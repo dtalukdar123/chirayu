@@ -1,12 +1,12 @@
 # Builds Chirayu HMIS and publishes it to the MonsterASP demo (https://chirayudemo.runasp.net)
 # on every push to main, or by hand from the Actions tab ("Run workflow").
 #
-# Needs two repository secrets (Settings > Secrets and variables > Actions), typed in by the owner:
-#   MONSTERASP_WEBDEPLOY_PASSWORD  the Web Deploy password (MonsterASP > Websites > chirayudemo > Deploy)
-#   MONSTERASP_APPSETTINGS         the whole server settings file (appsettings.Production.json):
-#                                  connection string, keys, admin first password, Demo/Database settings
+# Repository secrets (Settings > Secrets and variables > Actions), typed in by the owner:
+#   MONSTERASP_WEBDEPLOY_PASSWORD  required: the Web Deploy password (MonsterASP > Websites > chirayudemo > Deploy)
+#   MONSTERASP_APPSETTINGS         optional: a whole appsettings.Production.json to replace the server's.
+#                                  Without it the settings file already on the server is kept as it is.
 # Optional repository variable MONSTERASP_SITE (default site113204).
-# Without the secrets the build still runs and the publish step is skipped.
+# Without the password the build still runs and the publish step is skipped.
 # New database\NNN_*.sql scripts are applied by the app itself on start-up (Database:ApplyScripts).
 name: Publish demo to MonsterASP
 
@@ -54,12 +54,17 @@ jobs:
           WD_PASSWORD: ${{ secrets.MONSTERASP_WEBDEPLOY_PASSWORD }}
           SITE: ${{ vars.MONSTERASP_SITE || 'site113204' }}
         run: |
-          if (-not $env:APPSETTINGS -or -not $env:WD_PASSWORD) {
-            Write-Host '::warning::Secrets MONSTERASP_APPSETTINGS / MONSTERASP_WEBDEPLOY_PASSWORD are not set: built only, not published.'
+          if (-not $env:WD_PASSWORD) {
+            Write-Host '::warning::Secret MONSTERASP_WEBDEPLOY_PASSWORD is not set: built only, not published.'
             exit 0
           }
-          try { $env:APPSETTINGS | ConvertFrom-Json | Out-Null } catch { throw 'MONSTERASP_APPSETTINGS is not valid JSON: paste the whole appsettings.Production.json file.' }
-          [IO.File]::WriteAllText((Join-Path $PWD 'site/appsettings.Production.json'), $env:APPSETTINGS)
+          if ($env:APPSETTINGS) {
+            try { $env:APPSETTINGS | ConvertFrom-Json | Out-Null } catch { throw 'MONSTERASP_APPSETTINGS is not valid JSON: paste the whole appsettings.Production.json file.' }
+            [IO.File]::WriteAllText((Join-Path $PWD 'site/appsettings.Production.json'), $env:APPSETTINGS)
+            Write-Host 'Server settings: replaced from the MONSTERASP_APPSETTINGS secret.'
+          } else {
+            Write-Host 'Server settings: the appsettings.Production.json already on the server is kept.'
+          }
 
           $msdeploy = 'C:\Program Files\IIS\Microsoft Web Deploy V3\msdeploy.exe'
           if (-not (Test-Path $msdeploy)) {
