@@ -426,6 +426,14 @@
 
   /* ---------------- start */
   (async () => {
+    // With a server, the lists come from the database (lookups.js has only the standard ones, not e.g. UNIT_TYPE).
+    if (!H.config.offline) {
+      try { const l = await api.get('/api/lookups'); Object.keys(l).forEach((k) => { window.HMIS_LOOKUPS.lookups[k] = l[k]; }); }
+      catch (ex) { /* keep the built-in lists */ }
+    }
+    if (!lk('UNIT_TYPE').length) window.HMIS_LOOKUPS.lookups.UNIT_TYPE = [['HOSPITAL', 'Hospital'], ['COLLEGE', 'Medical college'], ['CLINIC', 'Clinic / OPD centre'],
+      ['DAYCARE', 'Day-care centre'], ['DIAGNOSTIC', 'Diagnostic centre'], ['COLLECTION', 'Sample collection centre'], ['PHARMACY', 'Pharmacy outlet'],
+      ['WAREHOUSE', 'Central store / warehouse'], ['OFFICE', 'Office']].map(([code, name]) => ({ code, name }));
     ui.fillSelect($('#o-stateCode'), lk('STATE'), { placeholder: '—' });
     await H.brand.refresh();
     brandNow();
