@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Service groups and types · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/opd-offline.js"></script>
+<script src="../assets/billing-offline.js"></script>
+<style>
+  .sg-cols { grid-template-columns: 320px minmax(0, 1fr); }
+  .tools { display: flex; gap: 8px; align-items: center; margin-bottom: 6px; }
+  .tools h3 { margin: 0; font-size: var(--fs-lg); margin-right: auto; }
+  .tbl { flex: 1; min-height: 0; overflow: auto; border: 1px solid var(--line); border-radius: var(--r-md); }
+  tr.inactive td { color: var(--ink-3); }
+  .doc-item .n .cnt { margin-left: auto; font-weight: 400; color: var(--ink-3); font-size: var(--fs-xs); }
+  @media (max-width: 1100px) { .sg-cols { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body data-root="../" data-module="admin" data-title="Service groups and types" class="fill-page">
+<main id="page">
+  <div class="page-head">
+    <div><div class="crumbs"></div><h1 class="page-title">Service groups and types</h1></div>
+    <div class="page-actions"><button class="btn" type="button" id="add-group">Add group</button></div>
+  </div>
+  <div class="page-body">
+    <div class="cols sg-cols grow">
+      <section class="card" aria-label="Service groups">
+        <p class="help" style="margin:0 0 6px">A group (Laboratory, Radiology…) holds types (Biochemistry, CT scan…). Each service in Services and prices belongs to a group and, optionally, a type.</p>
+        <label class="check" style="margin-bottom:6px"><input type="checkbox" id="g-inactive"> Show inactive groups</label>
+        <div class="doc-list-items col-scroll" id="groups"></div>
+      </section>
+      <section class="card" aria-label="Service types">
+        <div class="tools"><h3 id="g-title">Types</h3>
+          <button class="btn btn-ghost btn-sm" type="button" id="edit-group">Rename group</button>
+          <label class="check"><input type="checkbox" id="t-inactive"> Show inactive types</label>
+          <button class="btn btn-primary btn-sm" type="button" id="add-type">Add type</button></div>
+        <div class="tbl">
+          <table class="data">
+            <thead><tr><th style="width:120px">Code</th><th>Type</th><th class="n" style="width:90px">Order</th><th class="n" style="width:90px">Services</th><th style="width:100px">Status</th><th style="width:70px"></th></tr></thead>
+            <tbody id="types"></tbody>
+          </table>
+          <div class="empty" id="empty" hidden></div>
+        </div>
+      </section>
+    </div>
+  </div>
+</main>
+<script>
+(function () {
+  const H = HMIS;
+  const { $, esc, api, ui } = H;
+  if (!H.shell.render()) return;
+  const canTypes = H.auth.can('masters.billing'), canGroups = H.auth.can('masters.lookups');
+  let groups = [], types = [], services = [], current = null;
+  if (!canGroups) { $('#add-group').hidden = true; $('#edit-group').hidden = true; }
+  if (!canTypes) $('#add-type').hidden = true;
+
+  async function load() {
+    try {
+      const [g, t, sv] = await Promise.all([
+        canGroups ? api.get('/api/lookups/SERVICE_GROUP') : api.get('/api/lookups').then((l) => (l.SERVICE_GROUP || []).map((x, i) => Object.assign({ sort: i, active: true }, x))),
+        api.get('/api/billing/service-types?all=1'), api.get('/api/billing/services?all=1&limit=5000')]);
+      groups = g.filter((x) => x.code !== 'CONSULT'); types = t; services = sv;
+    } catch (e) { ui.toast(e.message, 'error'); return; }
+    if (!current || !groups.some((x) => x.code === current)) current = (groups.find((x) => x.active) || groups[0] || {}).code || null;
+    drawGroups(); drawTypes();
+  }
+  function drawGroups() {
+    const inact = $('#g-inactive').checked;
+    $('#groups').innerHTML = groups.filter((g) => inact || g.active).map((g) => {
+      const nt = types.filter((t) => t.groupCode === g.code && t.active).length, ns = services.filter((s) => s.groupCode === g.code).length;
+      return `<button type="button" class="doc-item ${g.code === current ? 'active' : ''} ${g.active ? '' : 'inactive'}" data-code="${esc(g.code)}">
+        <span class="n">${esc(g.name)} ${g.active ? '' : '<span class="tag muted">inactive</span>'}<span class="cnt">${esc(g.code)}</span></span>
+        <span class="m">${nt} type${nt === 1 ? '' : 's'} · ${ns} service${ns === 1 ? '' : 's'}</span></button>`;
+    }).join('');
+  }
+  function drawTypes() {
+    const g = groups.find((x) => x.code === current);
+    $('#g-title').textContent = g ? `Types in ${g.name}` : 'Types';
+    $('#edit-group').disabled = !g; $('#add-type').disabled = !g;
+    const inact = $('#t-inactive').checked;
+    const list = types.filter((t) => t.groupCode === current && (inact || t.active));
+    $('#types').innerHTML = list.map((t) => `<tr class="${t.active ? '' : 'inactive'}"><td><strong>${esc(t.code)}</strong></td><td>${esc(t.name)}</td><td class="n">${esc(t.sortOrder)}</td>
+      <td class="n">${esc(t.serviceCount)}</td><td><span class="tag ${t.active ? 'ok' : 'muted'}">${t.active ? 'Active' : 'Inactive'}</span></td>
+      <td>${canTypes ? `<button class="btn btn-ghost btn-sm" type="button" data-id="${t.id}">Edit</button>` : ''}</td></tr>`).join('');
+    $('#empty').hidden = list.length > 0;
+    $('#empty').innerHTML = g ? `<strong>No types in ${esc(g.name)}</strong>Services in this group can still be billed. Add types to sort them, e.g. X-ray, CT scan, MRI.` : '<strong>Choose a group</strong>';
+  }
+  $('#groups').addEventListener('click', (e) => { const b = e.target.closest('[data-code]'); if (b) { current = b.dataset.code; drawGroups(); drawTypes(); } });
+  $('#g-inactive').addEventListener('change', drawGroups);
+  $('#t-inactive').addEventListener('change', drawTypes);
+
+  function typeEditor(t) {
+    const isNew = !t;
+    const g = groups.find((x) => x.code === current);
+    const body = document.createElement('div');
+    body.innerHTML = `<div class="fields">
+      <div class="field w12"><label for="e-name">Type name <span class="req">*</span></label><input id="e-name" type="text" maxlength="100" autocomplete="off"><span class="err" role="alert"></span></div>
+      <div class="field w6"><label for="e-group">Group</label><select id="e-group"></select></div>
+      <div class="field w3"><label for="e-sort">Order</label><input id="e-sort" type="number" step="10" placeholder="auto"></div>
+      <div class="field w3"><span class="label">Code</span><input type="text" readonly tabindex="-1" value="${isNew ? '' : esc(t.code)}" placeholder="Given on save"></div>
+      <div class="field w12"><label class="check"><input type="checkbox" id="e-active"> Active</label></div></div>`;
+    const d = ui.dialog({ title: isNew ? `Add a type to ${g.name}` : 'Edit ' + t.name, body, buttons: [{ label: 'Cancel', value: 'cancel' }, { label: isNew ? 'Add type' : 'Save', value: 'ok', primary: true }] });
+    d.classList.add('dlg-sm');
+    ui.fillSelect($('#e-group', body), groups.filter((x) => x.active || (t && x.code === t.groupCode)), { placeholder: null, value: isNew ? current : t.groupCode });
+    $('#e-name', body).value = isNew ? '' : t.name;
+    $('#e-sort', body).value = isNew ? '' : t.sortOrder;
+    $('#e-active', body).checked = isNew ? true : t.active;
+    setTimeout(() => $('#e-name', body).focus(), 30);
+    $('#e-name', body).addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); $('[data-v="ok"]', d).click(); } });
+    d.beforeClose = (v) => {
+      if (v !== 'ok') return true;
+      const name = $('#e-name', body).value.trim(), f = $('#e-name', body).closest('.field');
+      if (name.length < 2) { f.classList.add('invalid'); $('.err', f).textContent = 'Enter the type name'; return false; }
+      const payload = { name, groupCode: $('#e-group', body).value, sortOrder: $('#e-sort', body).value === '' ? null : Number($('#e-sort', body).value), active: $('#e-active', body).checked };
+      (isNew ? api.post('/api/billing/service-types', payload) : api.put('/api/billing/service-types?id=' + t.id, payload))
+        .then((saved) => { d.close('done'); ui.toast(isNew ? `${saved.name} added (${saved.code})` : `${saved.name} saved`); load(); })
+        .catch((ex) => { if (ex.errors && ex.errors.name) { f.classList.add('invalid'); $('.err', f).textContent = ex.errors.name[0]; } else ui.toast(ex.message, 'error'); });
+      return false;
+    };
+  }
+  $('#add-type').addEventListener('click', () => typeEditor(null));
+  $('#types').addEventListener('click', (e) => { const b = e.target.closest('[data-id]'); if (b) typeEditor(types.find((x) => x.id === Number(b.dataset.id))); });
+
+  function groupEditor(g) {
+    const isNew = !g;
+    const body = document.createElement('div');
+    body.innerHTML = `<div class="fields"><div class="field w12"><label for="g-name">Group name <span class="req">*</span></label><input id="g-name" type="text" maxlength="100" autocomplete="off"><span class="err" role="alert"></span></div>
+      ${isNew ? '' : '<div class="field w12"><label class="check"><input type="checkbox" id="g-active"> Active</label></div>'}</div>`;
+    const d = ui.dialog({ title: isNew ? 'Add service group' : 'Edit ' + g.name, body, buttons: [{ label: 'Cancel', value: 'cancel' }, { label: isNew ? 'Add group' : 'Save', value: 'ok', primary: true }] });
+    d.classList.add('dlg-sm');
+    $('#g-name', body).value = isNew ? '' : g.name;
+    if (!isNew) $('#g-active', body).checked = g.active;
+    setTimeout(() => $('#g-name', body).focus(), 30);
+    d.beforeClose = (v) => {
+      if (v !== 'ok') return true;
+      const name = $('#g-name', body).value.trim(), f = $('#g-name', body).closest('.field');
+      if (name.length < 2) { f.classList.add('invalid'); $('.err', f).textContent = 'Enter the group name'; return false; }
+      (isNew ? api.post('/api/lookups/SERVICE_GROUP', { name }) : api.put('/api/lookups/SERVICE_GROUP/' + encodeURIComponent(g.code), { name, active: $('#g-active', body).checked }))
+        .then((r) => { d.close('done'); ui.toast(isNew ? `${name} added` : `${name} saved`); if (isNew && r && r.code) current = r.code; load(); })
+        .catch((ex) => ui.toast(ex.message, 'error'));
+      return false;
+    };
+  }
+  $('#add-group').addEventListener('click', () => groupEditor(null));
+  $('#edit-group').addEventListener('click', () => groupEditor(groups.find((x) => x.code === current)));
+
+  load();
+})();
+</script>
+</body>
+</html>

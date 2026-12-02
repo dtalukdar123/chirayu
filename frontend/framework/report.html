@@ -1,0 +1,310 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reports · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/opd-offline.js"></script>
+<script src="../assets/billing-offline.js"></script>
+<script src="../assets/fx.js"></script>
+<script src="../assets/fx-offline.js"></script>
+<script src="../assets/report-offline.js"></script>
+<script src="../assets/tools.js"></script>
+<script src="../assets/fx-report.js"></script>
+<style>
+  .rp-opts { display: grid; grid-template-columns: minmax(300px, 1.1fr) minmax(0, 2fr) 210px; gap: 10px 16px; align-items: start; }
+  .rp-opts h3 { margin: 0 0 4px; font-size: var(--fs-sm); font-weight: 600; color: var(--ink-2); }
+  .rp-dates .inline input { width: 140px; }
+  .rp-presets { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+  .rp-presets .btn { height: 24px; padding: 0 8px; font-size: var(--fs-xs); }
+  .rp-presets .btn.on { background: var(--primary-tint); border-color: var(--info-line); color: var(--primary); }
+  .rp-qs { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 6px 10px; }
+  .rp-qs .none { color: var(--ink-3); font-size: var(--fs-sm); }
+  .rp-out .checks { flex-direction: column; align-items: flex-start; gap: 3px; min-height: 0; }
+  .rp-out .btn-primary { width: 100%; margin-top: 8px; }
+  .rp-about { color: var(--ink-2); font-size: var(--fs-sm); margin: 0; }
+  .rp-know { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 16px; padding-bottom: 8px; margin-bottom: 8px; border-bottom: 1px solid var(--line); }
+  .rp-know h3 { margin: 0; font-size: var(--fs-xs); font-weight: 600; color: var(--ink-3); text-transform: uppercase; letter-spacing: .03em; }
+  .rp-res { padding: 0; }
+  .rp-res-head { display: flex; gap: 10px; align-items: center; padding: 6px var(--pad-x); border-bottom: 1px solid var(--line); font-size: var(--fs-sm); color: var(--ink-2); }
+  .rp-res-head strong { color: var(--ink); }
+  .rp-tbl { flex: 1; }
+  .rp-tbl table.data td.n, .rp-tbl table.data th.n { text-align: right; }
+  .rp-between { display: flex; gap: 4px; align-items: center; } .rp-between input { min-width: 0; flex: 1; }
+  .rp-res-head .btn { height: 24px; padding: 0 8px; font-size: var(--fs-xs); }
+  .rp-tbl table.data tfoot td { position: sticky; bottom: 0; background: var(--surface-2); font-weight: 700; border-top: 2px solid var(--line-strong); }
+  .ms { position: relative; }
+  .ms > button { width: 100%; height: var(--ctl-h); text-align: left; border: 1px solid var(--line-strong); border-radius: var(--r-md); background: var(--surface); padding: 0 26px 0 8px; cursor: pointer; font: inherit; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; position: relative; }
+  .ms > button::after { content: '▾'; position: absolute; right: 8px; color: var(--ink-3); }
+  .ms-pop { position: absolute; z-index: 40; left: 0; top: 100%; margin-top: 2px; width: max(100%, 260px); background: var(--surface); border: 1px solid var(--line-strong); border-radius: var(--r-md); box-shadow: 0 10px 28px var(--shadow); padding: 6px; }
+  .ms-pop input[type=search] { width: 100%; height: 28px; border: 1px solid var(--line-strong); border-radius: var(--r-sm); padding: 0 6px; }
+  .ms-pop .acts { display: flex; gap: 6px; margin: 4px 0; font-size: var(--fs-xs); }
+  .ms-pop .acts button { border: 0; background: none; color: var(--primary); cursor: pointer; padding: 0; font: inherit; }
+  .ms-pop .list { max-height: 220px; overflow: auto; display: flex; flex-direction: column; gap: 2px; }
+  .lib { padding: 0; }
+  .lib-tools { display: flex; gap: 10px; align-items: end; padding: 8px var(--pad-x); border-bottom: 1px solid var(--line); }
+  .lib-tools .field { width: 320px; }
+  .lib-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 8px; padding: 10px var(--pad-x); align-content: start; }
+  .lib-card { display: block; text-decoration: none; color: var(--ink); border: 1px solid var(--line); border-radius: var(--r-lg); padding: 8px 10px; background: var(--surface); }
+  .lib-card:hover { border-color: var(--primary); background: var(--primary-tint); }
+  .lib-card strong { display: block; }
+  .lib-card small { color: var(--ink-2); display: block; }
+  .lib-card .src { font-size: var(--fs-xs); color: var(--ink-3); margin-top: 2px; }
+  @media (max-width: 1100px) { .rp-opts { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body data-root="../" data-module="studio" data-title="Reports" class="fill-page">
+<main id="page">
+  <div class="page-head">
+    <div><div class="crumbs"></div><h1 class="page-title" id="title">Reports</h1></div>
+    <div class="page-actions"><a class="btn" id="btn-design" href="report-designer.html" hidden>Report designer</a></div>
+  </div>
+  <div class="page-body" id="body"></div>
+</main>
+<script>
+(async function () {
+  const H = HMIS;
+  const { $, $$, esc, api, ui, icon } = H;
+  const code = (new URLSearchParams(location.search).get('r') || '').toUpperCase();
+  if (code) {
+    const href = 'framework/report.html?r=' + code;
+    const home = H.menu().modules.find((m) => m.groups.some((g) => g.screens.some((s) => s.href === href)));
+    if (home) document.body.dataset.module = home.id;
+  }
+  if (!H.shell.render()) return;
+  const body = $('#body');
+  if (H.auth.can('fx.reports.design')) $('#btn-design').hidden = false;
+
+  /* ------------------------------------------------------------ library */
+  if (!code) {
+    body.innerHTML = `<section class="card lib grow" style="display:flex;flex-direction:column;min-height:0">
+      <div class="lib-tools"><div class="field" style="grid-column:auto"><label for="lq">Find report</label><input id="lq" type="search" autocomplete="off" placeholder="Name or description"></div><span class="help" id="lcount"></span></div>
+      <div class="lib-grid col-scroll" id="lib"></div></section>`;
+    let list = [];
+    try { list = await api.get('/api/fx/reports/library'); } catch (e) { ui.toast(e.message, 'error'); }
+    const draw = () => {
+      const q = $('#lq').value.trim().toLowerCase();
+      const hits = list.filter((r) => !q || (r.name + ' ' + (r.description || '') + ' ' + r.sourceName).toLowerCase().includes(q));
+      $('#lib').innerHTML = hits.length ? hits.map((r) => `<a class="lib-card" href="report.html?r=${encodeURIComponent(r.code)}"><strong>${esc(r.name)}</strong>
+        ${r.description ? `<small>${esc(r.description)}</small>` : ''}<div class="src">${esc(r.code)} · ${esc(r.sourceName)}</div></a>`).join('')
+        : `<div class="empty" style="grid-column:1/-1"><strong>${list.length ? 'Nothing matches' : 'No reports yet'}</strong>${list.length ? 'Change the search.' : 'Reports made in the Report designer appear here for the roles allowed to run them.'}</div>`;
+      $('#lcount').textContent = `${hits.length} report${hits.length === 1 ? '' : 's'}`;
+    };
+    $('#lq').addEventListener('input', draw);
+    draw();
+    return;
+  }
+
+  /* ------------------------------------------------------------ one report */
+  const R = H.report;
+  const url = new URLSearchParams(location.search);
+  let info;
+  try { info = await api.get('/api/fx/reports/run-info?code=' + encodeURIComponent(code)); }
+  catch (e) { body.innerHTML = `<div class="card"><div class="empty"><strong>This report is not available</strong>${esc(e.message)}</div></div>`; return; }
+  $('#title').textContent = info.name;
+  document.title = info.name + ' · ' + H.config.hospitalShort;
+  body.innerHTML = `
+    <section class="card">
+      ${(() => {
+        const what = (info.about && info.about.what) || info.description, verify = info.about && info.about.verify;
+        if (!what && !verify) return '';
+        return `<div class="rp-know">${what ? `<div><h3>What is this report?</h3><p class="rp-about">${esc(what)}</p></div>` : ''}${verify ? `<div><h3>How do I check it?</h3><p class="rp-about">${esc(verify)}</p></div>` : ''}</div>`;
+      })()}
+      <div class="rp-opts">
+        <div class="rp-dates" ${info.dateKey ? '' : 'hidden'}><h3>Date range</h3>
+          <div class="inline"><label class="visually-hidden" for="d-from">From</label><input id="d-from" type="date"><span>to</span><label class="visually-hidden" for="d-to">To</label><input id="d-to" type="date"></div>
+          <div class="rp-presets" id="presets"></div></div>
+        <div><h3>${info.params.length ? 'Choose' : 'Filters'}</h3><div class="rp-qs" id="qs"></div></div>
+        <div class="rp-out"><h3>Show the result</h3><div class="checks">
+          <label class="check"><input type="radio" name="out" value="screen" checked> On screen</label>
+          <label class="check"><input type="radio" name="out" value="excel"> Download to Excel</label>
+          <label class="check"><input type="radio" name="out" value="print"> Print or save as PDF</label></div>
+          <button class="btn btn-primary" type="button" id="go">Run report <kbd>Enter</kbd></button></div>
+      </div>
+    </section>
+    <section class="card rp-res grow" style="display:flex;flex-direction:column;min-height:0">
+      <div class="rp-res-head" id="res-head"><span>Choose the options and press Run report.</span></div>
+      <div class="rp-tbl col-scroll" id="res"></div>
+    </section>`;
+
+  // Date presets (hospital calendar; the financial year starts in April).
+  const iso = (d) => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+  const PRESETS = [
+    ['today', 'Today', () => { const t = new Date(); return [t, t]; }],
+    ['yesterday', 'Yesterday', () => { const t = new Date(); t.setDate(t.getDate() - 1); return [t, t]; }],
+    ['last7', 'Last 7 days', () => { const t = new Date(), f = new Date(); f.setDate(f.getDate() - 6); return [f, t]; }],
+    ['mtd', 'This month', () => { const t = new Date(); return [new Date(t.getFullYear(), t.getMonth(), 1), t]; }],
+    ['lastMonth', 'Last month', () => { const t = new Date(); return [new Date(t.getFullYear(), t.getMonth() - 1, 1), new Date(t.getFullYear(), t.getMonth(), 0)]; }],
+    ['last3m', 'Last 3 months', () => { const t = new Date(); return [new Date(t.getFullYear(), t.getMonth() - 2, 1), t]; }],
+    ['last6m', 'Last 6 months', () => { const t = new Date(); return [new Date(t.getFullYear(), t.getMonth() - 5, 1), t]; }],
+    ['ytd', 'This financial year', () => { const t = new Date(); const y = t.getMonth() >= 3 ? t.getFullYear() : t.getFullYear() - 1; return [new Date(y, 3, 1), t]; }],
+    ['lastYear', 'Last financial year', () => { const t = new Date(); const y = (t.getMonth() >= 3 ? t.getFullYear() : t.getFullYear() - 1) - 1; return [new Date(y, 3, 1), new Date(y + 1, 2, 31)]; }]
+  ];
+  const setRange = (key) => {
+    const p = PRESETS.find((x) => x[0] === key) || PRESETS[0];
+    const [f, t] = p[2]();
+    $('#d-from').value = iso(f); $('#d-to').value = iso(t);
+    $$('#presets .btn').forEach((b) => b.classList.toggle('on', b.dataset.p === p[0]));
+  };
+  $('#presets').innerHTML = PRESETS.map(([k, l]) => `<button type="button" class="btn btn-sm" data-p="${k}">${l}</button>`).join('');
+  $('#presets').addEventListener('click', (e) => { const b = e.target.closest('[data-p]'); if (b) setRange(b.dataset.p); });
+  ['#d-from', '#d-to'].forEach((s) => $(s).addEventListener('change', () => $$('#presets .btn').forEach((b) => b.classList.remove('on'))));
+  // Values passed in the link: ?range=mtd or ?from=…&to=…
+  setRange(url.get('range') || info.defaultRange || 'today');
+  if (/^\d{4}-\d{2}-\d{2}$/.test(url.get('from') || '')) { $('#d-from').value = url.get('from'); $$('#presets .btn').forEach((b) => b.classList.remove('on')); }
+  if (/^\d{4}-\d{2}-\d{2}$/.test(url.get('to') || '')) { $('#d-to').value = url.get('to'); $$('#presets .btn').forEach((b) => b.classList.remove('on')); }
+
+  // Questions. Pick lists: fixed choices, doctors/departments/payers/lookups, or the values in the data itself.
+  let lookups = null;
+  const fixedChoices = async (q) => {
+    if (q.options) return q.options;
+    if (q.pick && q.pick.startsWith('lookup:')) { lookups = lookups || await api.get('/api/fx/lookups').catch(() => ({})); return (lookups[q.pick.slice(7)] || []).map((x) => x.name); }
+    if (q.pick) return api.get('/api/fx/pick/values?kind=' + q.pick).catch(() => []);
+    return null;
+  };
+  const dataValues = (q) => async (t) => {
+    const qs = new URLSearchParams({ code, key: q.key });
+    if (t) qs.set('q', t);
+    if (info.dateKey && $('#d-from').value) { qs.set('from', $('#d-from').value); qs.set('to', $('#d-to').value || $('#d-from').value); }
+    return api.get('/api/fx/reports/values?' + qs);
+  };
+  const answers = {};
+  const passed = (key) => url.getAll(key).flatMap((v) => (v.includes('~') ? [v] : v.split('|'))).filter((v) => v !== '');
+  const qs = $('#qs');
+  if (!info.params.length) qs.innerHTML = '<span class="none">This report has no questions; it uses the dates only.</span>';
+  for (const q of info.params) {
+    const wrap = document.createElement('div');
+    wrap.className = 'field'; wrap.style.gridColumn = 'auto';
+    wrap.innerHTML = `<label for="q-${esc(q.key)}">${esc(q.label)}${q.required ? ' <span class="req">*</span>' : ''}</label><div class="q-host"></div>`;
+    qs.appendChild(wrap);
+    const host = $('.q-host', wrap);
+    const given = passed(q.key);
+    const kind = q.type === 'date' || q.type === 'datetime' ? 'date' : q.type === 'number' || q.type === 'money' ? 'number' : 'text';
+    if (q.op === 'between') {
+      const [lo, hi] = (given[0] || '').split('~');
+      host.innerHTML = `<div class="rp-between"><input id="q-${esc(q.key)}" type="${kind}" aria-label="${esc(q.label)} from" placeholder="From" value="${esc(lo || '')}"><span>–</span><input type="${kind}" aria-label="${esc(q.label)} to" placeholder="To" value="${esc(hi || '')}"></div>`;
+      const ins = $$('input', host);
+      const put = () => { answers[q.key] = ins[0].value || ins[1].value ? [ins[0].value, ins[1].value] : []; };
+      ins.forEach((x) => x.addEventListener('input', put)); put();
+      continue;
+    }
+    if (q.op === 'contains' || (q.op === 'value' && kind !== 'text') || (q.op === 'value' && !q.pick)) {
+      host.innerHTML = `<input id="q-${esc(q.key)}" type="${q.op === 'value' ? kind : 'text'}" autocomplete="off" placeholder="${q.op === 'contains' ? 'Contains…' : 'Any'}" value="${esc(given[0] || '')}">`;
+      const put = (v) => { answers[q.key] = v.trim() ? [v.trim()] : []; };
+      $('input', host).addEventListener('input', (e) => put(e.target.value)); put(given[0] || '');
+      continue;
+    }
+    // A pick list, one value (a SQL query's parameter) or several. Text columns without a fixed list use the values in the data.
+    // Choices: a Studio data list chosen in the designer, else the column's own list, else the values found in the data.
+    const fixed = q.list ? null : await fixedChoices(q);
+    const values = q.list ? async (t) => (await api.get(`/api/fx/datalists/items?code=${encodeURIComponent(q.list)}&limit=1000${t ? '&q=' + encodeURIComponent(t) : ''}`)).map((x) => x.name)
+      : fixed ? async (t) => fixed.filter((c) => !t || c.toLowerCase().includes(t.toLowerCase())) : q.op === 'value' ? async () => [] : dataValues(q);
+    answers[q.key] = given;
+    R.picker(host, { id: 'q-' + q.key, label: q.label, single: q.op === 'value', required: q.required, values, initial: given, allowTyped: false, onChange: (v) => { answers[q.key] = v; } });
+  }
+
+  /* ------------------------------------------------------------ running */
+  let last = null;
+  const chosenText = () => [
+    info.dateKey ? `${H.fmtDate($('#d-from').value)} to ${H.fmtDate($('#d-to').value)}` : '',
+    ...info.params.map((q) => {
+      const a = answers[q.key] || [];
+      if (!a.length || a.every((x) => !x)) return '';
+      return `${q.label}: ${q.op === 'between' ? `${a[0] || '…'} – ${a[1] || '…'}` : q.op === 'contains' ? `contains “${a[0]}”` : a.join(', ')}`;
+    })
+  ].filter(Boolean).join(' · ');
+  /** A link that opens this report with the same choices (to share, bookmark or put in a menu). */
+  const linkNow = () => {
+    const q = new URLSearchParams({ r: code });
+    if (info.dateKey) { q.set('from', $('#d-from').value); q.set('to', $('#d-to').value); }
+    info.params.forEach((p) => {
+      const a = answers[p.key] || [];
+      if (p.op === 'between') { if (a.some(Boolean)) q.set(p.key, `${a[0] || ''}~${a[1] || ''}`); }
+      else a.filter(Boolean).forEach((v) => q.append(p.key, v));
+    });
+    q.set('run', '1');
+    return new URL('report.html?' + q, location.href).href;
+  };
+  async function run() {
+    const out = $('input[name="out"]:checked').value;
+    const payload = { from: info.dateKey ? $('#d-from').value || null : null, to: info.dateKey ? $('#d-to').value || null : null, params: answers };
+    $('#go').disabled = true;
+    $('#res-head').innerHTML = '<span>Running…</span>';
+    try {
+      const r = await api.post('/api/fx/reports/run?code=' + encodeURIComponent(code), payload);
+      last = r;
+      draw(r);
+      if (out === 'excel') download(r);
+      if (out === 'print') print(r);
+    } catch (e) { $('#res-head').innerHTML = `<span style="color:var(--danger)">${esc(e.message)}</span>`; ui.toast(e.message, 'error'); }
+    finally { $('#go').disabled = false; }
+  }
+  function draw(r) {
+    const grouped = r.kind === 'table' && r.groups > 0;
+    const what = r.kind === 'pivot' ? `${r.count.toLocaleString('en-IN')} row${r.count === 1 ? '' : 's'} × ${new Set(r.columns.filter((c) => c.role === 'value').map((c) => JSON.stringify(c.band))).size} columns` : `${r.count.toLocaleString('en-IN')} row${r.count === 1 ? '' : 's'}`;
+    $('#res-head').innerHTML = `<strong>${what}</strong><span>${esc(chosenText())}</span>
+      ${r.truncated ? `<span class="tag warn">Only the first ${r.count.toLocaleString('en-IN')} rows are shown${grouped ? ', so the last group and the subtotals may be short' : ''}. Narrow the dates or filters.</span>` : ''}
+      ${r.drill ? `<span class="tag info" title="Click a row to open report ${esc(r.drill)} for it">Click a row for details</span>` : ''}
+      <span style="margin-left:auto;display:flex;gap:4px;align-items:center">${grouped ? '<button class="btn" type="button" data-all="0">Collapse all</button><button class="btn" type="button" data-all="1">Expand all</button>' : ''}
+      <button class="btn" type="button" id="copy-link" title="A link that opens this report with these choices">Copy link</button><span>${r.ms} ms</span></span>`;
+    const host = $('#res');
+    host.innerHTML = r.rows.length ? R.tableHtml(r) : '<div class="empty"><strong>No rows</strong>Nothing matches these options.</div>';
+    R.wire(host, r, { onDrill: (vals) => { location.href = R.drillUrl(r.drill, vals, info.dateKey ? { from: $('#d-from').value, to: $('#d-to').value } : null); } });
+  }
+  $('#res-head').addEventListener('click', async (e) => {
+    const a = e.target.closest('[data-all]'); if (a) { R.setAll($('#res'), a.dataset.all === '1'); return; }
+    if (e.target.id === 'copy-link') {
+      const l = linkNow();
+      try { await navigator.clipboard.writeText(l); ui.toast('Link copied. Paste it in a message, a bookmark or the Menu builder.'); }
+      catch { ui.dialog({ title: 'Link to this report', body: `<p>Copy this link:</p><input type="text" readonly value="${esc(l)}" style="width:100%" onfocus="this.select()">`, buttons: [{ label: 'Close', value: 'close', primary: true }] }); }
+    }
+  });
+  function download(r) {
+    const f = R.flatten(r);
+    const cols = f.headers.map((h, i) => ({ key: h, get: (row) => row[i] }));
+    H.tools.csv.download(`${code}-${H.today()}.csv`, cols, f.rows);
+    ui.toast(`${r.count} row(s) downloaded`);
+  }
+  function print(r) {
+    const wide = r.kind === 'pivot' ? r.columns.length > 9 : r.columns.length - (r.groups || 0) > 7;
+    const html = `<!doctype html><html><head><meta charset="utf-8"><title>${esc(info.name)}</title><style>
+      @page { size: A4 ${wide ? 'landscape' : 'portrait'}; margin: 12mm; }
+      body { font: 9.5pt/1.35 'Segoe UI', Arial, sans-serif; color: #111; margin: 0; }
+      .hd { display: flex; justify-content: space-between; align-items: flex-end; border-bottom: 2px solid #111; padding-bottom: 4px; margin-bottom: 6px; }
+      .hd h1 { font-size: 14pt; margin: 0; } .sub { color: #333; margin: 0 0 6px; }
+      table { width: 100%; border-collapse: collapse; } th, td { border: 1px solid #999; padding: 2px 5px; text-align: left; vertical-align: top; }
+      th { background: #eee; } thead { display: table-header-group; } tr { page-break-inside: avoid; }
+      ${R.css}
+      table.rpt tr.rg td { background: #e9e9e9 !important; } table.rpt tr.rs td { background: #fafafa !important; }
+      .ft { margin-top: 8px; font-size: 8.5pt; color: #444; display: flex; justify-content: space-between; }
+    </style></head><body>${H.brand.printHeader({ logoHeight: 11 })}<div class="hd"><div><h1>${esc(info.name)}</h1></div><div>${esc(code)}</div></div>
+      <p class="sub">${esc(chosenText())}${r.truncated ? ' · first ' + r.count + ' rows only' : ''}</p>
+      ${R.tableHtml(r, { print: true, drill: false })}
+      <div class="ft"><span>${r.count} row(s)</span><span>Printed by ${esc(H.auth.session().user.displayName || H.auth.session().user.username)}, ${esc(H.fmtDateTime(new Date().toISOString()))}</span></div></body></html>`;
+    const f = document.createElement('iframe');
+    f.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0';
+    document.body.appendChild(f);
+    f.srcdoc = html;
+    f.onload = () => { f.contentWindow.focus(); f.contentWindow.print(); setTimeout(() => f.remove(), 60000); };
+  }
+  $('#go').addEventListener('click', run);
+  document.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.target.closest('dialog') && !e.target.closest('.ms') && e.target.tagName !== 'BUTTON') { e.preventDefault(); run(); } });
+
+  H.tools.attach({
+    info: { what: (info.about && info.about.what) || info.description || '', verify: (info.about && info.about.verify) || '' },
+    exportCsv: async () => {
+      if (!last) throw new Error('Run the report first');
+      const f = R.flatten(last);
+      return { fileName: `${code}-${H.today()}.csv`, columns: f.headers.map((h, i) => ({ key: h, get: (row) => row[i] })), rows: f.rows };
+    }
+  });
+  if (url.get('run') === '1') run();
+})();
+</script>
+</body>
+</html>

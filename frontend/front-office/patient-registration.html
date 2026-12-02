@@ -1,0 +1,1329 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Register patient · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/patient-card.js"></script>
+<script src="../assets/abdm-offline.js"></script>
+<script src="../assets/geo-offline.js"></script>
+<script src="../assets/abha.js"></script>
+</head>
+<body data-root="../" data-module="front-office" data-title="Register patient">
+<main id="page">
+  <div class="page-head">
+    <div>
+      <div class="crumbs"></div>
+      <h1 class="page-title" id="title">Register patient</h1>
+    </div>
+    <div class="page-actions">
+      <a class="btn" href="patient-search.html">Find patient</a>
+    </div>
+  </div>
+
+  <div class="page-body">
+    <div id="load-error" class="alert alert-danger" hidden role="alert"></div>
+
+    <!-- Shown after a successful save -->
+    <section id="done" class="success-panel" hidden aria-live="polite">
+      <div>
+        <div class="label" id="done-label">Patient registered</div>
+        <div class="uhid-big" id="done-uhid"></div>
+        <div id="done-name" style="font-size:var(--fs-lg)"></div>
+        <div class="label" id="done-meta" style="margin-top:4px"></div>
+        <div id="done-docs" style="margin-top:8px" hidden></div>
+      </div>
+      <div class="done-actions">
+        <button class="btn btn-primary" type="button" id="done-print"></button>
+        <a class="btn" id="done-open" href="#">Open patient record</a>
+        <button class="btn" type="button" id="done-new">Register another patient</button>
+        <button class="btn" type="button" disabled title="Arrives with the appointments module in phase 1">Book appointment</button>
+      </div>
+    </section>
+
+    <form id="reg" novalidate autocomplete="off">
+      <!-- 1. Patient -->
+      <section class="form-section">
+        <header><h2>Patient</h2><p>Fields marked <span class="req">*</span> are needed to register</p>
+          <button type="button" class="more-tile aside" data-open="dlg-intl" id="tile-intl"><span class="t">International patient</span><span class="s" id="sum-intl">Not a foreign national</span></button></header>
+        <div class="with-photo">
+          <div class="photo-slot">
+            <div class="photo-box" id="photo-box">No photo</div>
+            <div class="photo-actions">
+              <button class="btn" type="button" id="photo-cam" title="Take photo with the camera" aria-label="Take photo with the camera"></button>
+              <label class="btn" for="photo-file" title="Upload a photo" aria-label="Upload a photo"></label>
+              <input type="file" id="photo-file" accept="image/*" hidden>
+              <button class="btn btn-ghost" type="button" id="photo-clear" title="Remove the photo" aria-label="Remove the photo" hidden></button>
+            </div>
+          </div>
+          <div class="fields">
+            <div class="field w1">
+              <label for="title-sel">Title</label>
+              <select id="title-sel" name="title" data-lookup="TITLE"></select>
+            </div>
+            <div class="field w3">
+              <label for="firstName">First name<span class="req">*</span></label>
+              <input id="firstName" name="firstName" type="text" maxlength="60" required autocapitalize="words">
+              <span class="err">Enter the first name</span>
+            </div>
+            <div class="field w2">
+              <label for="middleName">Middle name</label>
+              <input id="middleName" name="middleName" type="text" maxlength="60" autocapitalize="words">
+            </div>
+            <div class="field w2">
+              <label for="lastName" title="Leave blank if the patient has a single name">Last name</label>
+              <input id="lastName" name="lastName" type="text" maxlength="60" autocapitalize="words">
+            </div>
+            <div class="field w4" id="gender-field">
+              <span class="label" id="gender-label">Gender<span class="req">*</span></span>
+              <div class="seg" role="radiogroup" aria-labelledby="gender-label" id="gender-seg"></div>
+              <span class="err">Choose the gender</span>
+            </div>
+
+            <div class="field w2" id="dob-field">
+              <label for="dob">Date of birth<span class="req">*</span></label>
+              <input id="dob" name="dob" type="date">
+              <span class="err" id="dob-err">Enter the date of birth or the age</span>
+            </div>
+            <div class="field w2">
+              <label for="age">Or age <span class="age-readout" id="age-readout"></span></label>
+              <div class="inline">
+                <input id="age" type="number" min="0" max="130" inputmode="numeric" class="grow" aria-describedby="age-readout">
+                <select id="age-unit" aria-label="Age unit" style="width:62px;flex:none;padding:0 4px">
+                  <option value="Y">Yrs</option><option value="M">Mths</option><option value="D">Days</option>
+                </select>
+              </div>
+            </div>
+            <div class="field w2">
+              <label for="maritalStatus">Marital status</label>
+              <select id="maritalStatus" name="maritalStatus" data-lookup="MARITAL"></select>
+            </div>
+            <div class="field w2">
+              <label for="bloodGroup">Blood group</label>
+              <select id="bloodGroup" name="bloodGroup" data-lookup="BLOOD"></select>
+            </div>
+            <div class="field w2">
+              <label for="nationality">Nationality<span class="req">*</span></label>
+              <select id="nationality" name="nationality" data-lookup="NATIONALITY" required></select>
+              <span class="err">Choose the nationality</span>
+            </div>
+            <div class="field w2">
+              <label for="preferredLanguage">Preferred language</label>
+              <select id="preferredLanguage" name="preferredLanguage" data-lookup="LANGUAGE"></select>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 2. Contact and address -->
+      <section class="form-section">
+        <header><h2>Contact and address</h2></header>
+        <div class="fields">
+          <div class="field w3" id="mobile-field">
+            <label for="mobile">Mobile number<span class="req">*</span></label>
+            <div class="prefix">
+              <select id="mobileCountryCode" name="mobileCountryCode" aria-label="Country code"></select>
+              <input id="mobile" name="mobile" type="tel" inputmode="numeric" maxlength="15" required>
+            </div>
+            <span class="err" id="mobile-err">Enter a 10-digit mobile number starting with 6 to 9</span>
+          </div>
+          <div class="field w2">
+            <label for="altPhone">Other phone</label>
+            <input id="altPhone" name="altPhone" type="tel" inputmode="numeric" maxlength="15">
+            <span class="err">Enter digits only</span>
+          </div>
+          <div class="field w3">
+            <label for="email">Email</label>
+            <input id="email" name="email" type="email" maxlength="120">
+            <span class="err">Check the email address</span>
+          </div>
+          <div class="field w4">
+            <span class="label">Send reports and reminders by</span>
+            <div class="checks">
+              <label class="check"><input type="checkbox" name="commSms" checked> SMS</label>
+              <label class="check"><input type="checkbox" name="commWhatsapp" checked> WhatsApp</label>
+              <label class="check"><input type="checkbox" name="commEmail"> Email</label>
+            </div>
+          </div>
+
+          <div class="field w3">
+            <label for="addr1">House, street<span class="req">*</span></label>
+            <input id="addr1" name="address.line1" type="text" maxlength="150" required>
+            <span class="err">Enter the house or street</span>
+          </div>
+          <div class="field w2">
+            <label for="locality">Locality / area</label>
+            <input id="locality" name="address.locality" type="text" maxlength="80" list="dl-locality" autocomplete="off"><datalist id="dl-locality"></datalist>
+          </div>
+          <div class="field w1">
+            <label for="pin">PIN</label>
+            <input id="pin" name="address.pin" type="text" inputmode="numeric" maxlength="6" title="Type the PIN to fill the district and state">
+            <span class="err">6 digits, not starting with 0</span>
+            <span class="help" id="pin-help"></span>
+          </div>
+          <div class="field w2">
+            <label for="city">City / town / village<span class="req">*</span></label>
+            <input id="city" name="address.city" type="text" maxlength="80" required list="dl-city" autocomplete="off"><datalist id="dl-city"></datalist>
+            <span class="err">Enter the city, town or village</span>
+          </div>
+          <div class="field w1">
+            <label for="district">District</label>
+            <input id="district" name="address.district" type="text" maxlength="80" list="dl-district" autocomplete="off"><datalist id="dl-district"></datalist>
+          </div>
+          <div class="field w2">
+            <label for="state">State / UT</label>
+            <select id="state" name="address.stateCode" data-lookup="STATE"></select>
+          </div>
+          <div class="field w1">
+            <label for="country">Country</label>
+            <select id="country" name="address.countryCode" data-lookup="COUNTRY"></select>
+          </div>
+        </div>
+      </section>
+
+      <!-- Identity, payer, family and other details: side by side so the whole form fits on one screen -->
+      <div class="section-pair">
+        <section class="form-section">
+          <header><h2>Identity and ABHA</h2><p>For insurance and government schemes</p><button class="btn btn-sm aside" type="button" id="add-id">Add identity document</button></header>
+          <div class="fields">
+            <div class="field w4">
+              <label for="abhaNumber">ABHA number</label>
+              <input id="abhaNumber" name="abhaNumber" type="text" inputmode="numeric" maxlength="17" placeholder="12-3456-7890-1234">
+              <span class="err">ABHA number has 14 digits</span>
+            </div>
+            <div class="field w4">
+              <label for="abhaAddress">ABHA address</label>
+              <input id="abhaAddress" name="abhaAddress" type="text" maxlength="40" placeholder="name@abdm">
+              <span class="err">Looks like name@abdm</span>
+            </div>
+            <div class="field w4">
+              <span class="label" id="abha-ok-wrap"><span class="abha-ok" id="abha-ok" hidden>✓ Verified with ABDM</span>&nbsp;</span>
+              <button class="btn btn-primary" type="button" id="abha-btn" title="Verify the patient's ABHA by OTP, or create one with Aadhaar, and fill this form from it">Create or verify ABHA</button>
+            </div>
+            <div class="rows" id="id-rows"></div>
+          </div>
+        </section>
+
+        <section class="form-section">
+          <header><h2>Who pays</h2><p>Rate contracts and credit limits are set at billing</p></header>
+          <div class="fields">
+            <div class="field w12">
+              <span class="label" id="payer-label">Payer</span>
+              <div class="seg" role="radiogroup" aria-labelledby="payer-label" id="payer-seg"></div>
+            </div>
+            <div class="field w6 payer-org" hidden>
+              <label for="payerId" id="payerId-label">Company<span class="req">*</span></label>
+              <select id="payerId" name="payer.payerId"></select>
+              <span class="err" id="payerId-err">Choose the company or insurer</span>
+            </div>
+            <div class="field w3 payer-policy" hidden><label for="policy" id="policy-label">Policy / member ID</label><input id="policy" name="payer.policyNumber" type="text" maxlength="40"></div>
+            <div class="field w3 payer-policy" hidden><label for="validTill">Valid till</label><input id="validTill" name="payer.validTill" type="date"><span class="err">Cover has expired</span></div>
+            <div class="field w4 payer-emp" hidden><label for="empCode">Employee code</label><input id="empCode" name="payer.employeeCode" type="text" maxlength="30"></div>
+            <div class="field w8 payer-scheme" hidden>
+              <label for="scheme">Scheme<span class="req">*</span></label>
+              <select id="scheme" name="payer.schemeCode" data-lookup="GOV_SCHEME"></select>
+              <span class="err">Choose the scheme</span>
+            </div>
+            <div class="field w4 payer-member" hidden><label for="benId">Beneficiary ID</label><input id="benId" name="payer.memberId" type="text" maxlength="30"></div>
+            <div class="field w12 payer-free" hidden>
+              <label for="freeReason" id="freeReason-label">Reason for free care</label>
+              <input id="freeReason" name="payer.reason" type="text" maxlength="200" placeholder="e.g. BPL card holder, approved by the Medical Superintendent">
+              <span class="err">Give the reason for free care</span>
+            </div>
+            <div class="field w12 payer-note" hidden></div>
+          </div>
+        </section>
+      </div>
+
+      <div class="section-pair">
+        <section class="form-section">
+          <header><h2>Family and emergency contact</h2><button class="btn btn-sm aside" type="button" id="add-kin">Add contact person</button></header>
+          <div class="fields">
+            <div class="field w4"><label for="fatherName">Father’s name</label><input id="fatherName" name="fatherName" type="text" maxlength="100"></div>
+            <div class="field w4"><label for="motherName">Mother’s name</label><input id="motherName" name="motherName" type="text" maxlength="100"></div>
+            <div class="field w4"><label for="spouseName">Spouse’s name</label><input id="spouseName" name="spouseName" type="text" maxlength="100"></div>
+            <div class="rows" id="kin-rows"></div>
+          </div>
+        </section>
+
+        <section class="form-section">
+          <header><h2>Other details</h2><p>Optional</p></header>
+          <div class="fields">
+            <div class="field w3"><label for="religion">Religion</label><select id="religion" name="religion" data-lookup="RELIGION"></select></div>
+            <div class="field w3"><label for="occupation">Occupation</label><select id="occupation" name="occupation" data-lookup="OCCUPATION"></select></div>
+            <div class="field w3"><label for="education">Education</label><select id="education" name="education" data-lookup="EDUCATION"></select></div>
+            <div class="field w3"><label for="refSource">Heard of us through</label><select id="refSource" name="referralSource" data-lookup="REF_SOURCE"></select></div>
+            <div class="field w5"><label for="referredBy">Referred by (doctor or hospital)</label><input id="referredBy" name="referredBy" type="text" maxlength="120"></div>
+            <div class="field w2">
+              <span class="label">Priority</span>
+              <div class="checks"><label class="check"><input type="checkbox" name="isVip" id="isVip"> VIP</label></div>
+            </div>
+            <div class="field w12" id="vip-note" hidden><label for="vipNote">VIP note</label><input id="vipNote" name="vipNote" type="text" maxlength="200"></div>
+            <div class="field w5"><label for="remarks">Remarks</label><input id="remarks" name="remarks" type="text" maxlength="500"></div>
+          </div>
+        </section>
+      </div>
+
+      <!-- Patient documents: scanned copies, uploaded once the patient is saved -->
+      <section class="form-section docs-section">
+        <header><h2>Patient documents</h2><p id="doc-hint">None attached. ID proof, insurance letter, BPL card · PDF, JPG or PNG up to 10 MB</p>
+          <button class="btn btn-sm aside" type="button" id="add-doc">Add document</button></header>
+        <div class="doc-grid-wrap" id="doc-wrap" hidden>
+          <table class="data doc-grid" id="doc-table">
+            <thead><tr><th class="num">#</th><th class="c-type">Document type</th><th class="c-name">Document name</th><th>Attachment</th><th class="c-act"><span class="visually-hidden">Remove</span></th></tr></thead>
+            <tbody id="doc-rows"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- International patient: opened from the Patient section, or automatically when a foreign nationality is chosen -->
+      <dialog class="modal sub-form wide" id="dlg-intl" aria-labelledby="dlg-intl-title">
+        <div class="modal-head"><h2 id="dlg-intl-title">International patient</h2><small><span id="intl-hint">Passport, visa, arrival and FRRO Form C</span></small><label class="check intl-toggle"><input type="checkbox" id="isInternational" name="isInternational"> Foreign national</label>
+          <button type="button" class="btn btn-ghost btn-sm close" data-close aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+        <div class="modal-body">
+        <p class="intl-off" id="intl-off">Tick <strong>Foreign national</strong> above to record passport, visa and arrival details.</p>
+        <div class="fields">
+            <div class="subhead w12">Passport</div>
+            <div class="field w2"><label for="ppNo">Passport number<span class="req">*</span></label><input id="ppNo" name="international.passportNumber" type="text" maxlength="12" class="upper"><span class="err">Enter the passport number</span></div>
+            <div class="field w2"><label for="ppCountry">Issuing country<span class="req">*</span></label><select id="ppCountry" name="international.passportCountry" data-lookup="COUNTRY"></select><span class="err">Choose the issuing country</span></div>
+            <div class="field w2"><label for="ppPlace">Place of issue</label><input id="ppPlace" name="international.passportPlace" type="text" maxlength="60"></div>
+            <div class="field w2"><label for="ppIssue">Issue date</label><input id="ppIssue" name="international.passportIssueDate" type="date"><span class="err">Issue date cannot be in the future</span></div>
+            <div class="field w2"><label for="ppExp">Expiry date<span class="req">*</span></label><input id="ppExp" name="international.passportExpiryDate" type="date"><span class="err">Enter a valid expiry date</span></div>
+            <div class="field w2"><label for="ociNo">OCI / PIO card number</label><input id="ociNo" name="international.ociNumber" type="text" maxlength="20" class="upper"></div>
+
+            <div class="subhead w12">Visa</div>
+            <div class="field w3"><label for="visaType">Visa type<span class="req">*</span></label><select id="visaType" name="international.visaType" data-lookup="VISA_TYPE"></select><span class="err">Choose the visa type</span></div>
+            <div class="field w2 visa-only"><label for="visaNo">Visa number<span class="req">*</span></label><input id="visaNo" name="international.visaNumber" type="text" maxlength="20" class="upper"><span class="err">Enter the visa number</span></div>
+            <div class="field w2 visa-only"><label for="visaEntries">Entries</label><select id="visaEntries" name="international.visaEntries" data-lookup="VISA_ENTRY"></select></div>
+            <div class="field w2 visa-only"><label for="visaPlace">Issued at</label><input id="visaPlace" name="international.visaPlace" type="text" maxlength="60" placeholder="e.g. Indian Embassy, Kabul"></div>
+            <div class="field w1 visa-only"><label for="visaIssue">Issued on</label><input id="visaIssue" name="international.visaIssueDate" type="date"></div>
+            <div class="field w2 visa-only"><label for="visaTill">Valid till<span class="req">*</span></label><input id="visaTill" name="international.visaValidTill" type="date"><span class="err">Enter the visa validity</span><span class="help" id="visa-days"></span></div>
+
+            <div class="subhead w12">Arrival in India</div>
+            <div class="field w2"><label for="arrDate">Date of arrival<span class="req">*</span></label><input id="arrDate" name="international.arrivalDate" type="date"><span class="err">Arrival date cannot be in the future</span></div>
+            <div class="field w2"><label for="arrFrom">Arrived from (country)</label><select id="arrFrom" name="international.arrivedFrom" data-lookup="COUNTRY"></select></div>
+            <div class="field w3"><label for="arrPort">Port of arrival</label><input id="arrPort" name="international.portOfArrival" type="text" maxlength="60" list="ports"><datalist id="ports"></datalist></div>
+            <div class="field w2"><label for="stayDays">Intended stay in India (days)</label><input id="stayDays" name="international.intendedStayDays" type="number" min="1" max="730" inputmode="numeric"></div>
+            <div class="field w3"><label for="stayAddr">Staying at in India</label><input id="stayAddr" name="international.localStay" type="text" maxlength="150" placeholder="Hotel or guest house, if not the address above"></div>
+
+            <div class="subhead w12">Home country</div>
+            <div class="field w4"><label for="homeAddr">Home address</label><input id="homeAddr" name="international.homeAddress" type="text" maxlength="200"></div>
+            <div class="field w2"><label for="homeCity">City</label><input id="homeCity" name="international.homeCity" type="text" maxlength="80"></div>
+            <div class="field w2"><label for="homeCountry">Country</label><select id="homeCountry" name="international.homeCountry" data-lookup="COUNTRY"></select></div>
+            <div class="field w2"><label for="homePhone">Home phone</label><input id="homePhone" name="international.homePhone" type="tel" maxlength="20" placeholder="+964 ..."><span class="err">Use digits, spaces and +</span></div>
+            <div class="field w2"></div>
+            <div class="field w4"><label for="homeContact">Contact person at home</label><input id="homeContact" name="international.homeContactName" type="text" maxlength="100"></div>
+            <div class="field w2"><label for="homeContactRel">Relationship</label><select id="homeContactRel" name="international.homeContactRelation" data-lookup="RELATION"></select></div>
+            <div class="field w2"><label for="homeContactPhone">Their phone</label><input id="homeContactPhone" name="international.homeContactPhone" type="tel" maxlength="20"><span class="err">Use digits, spaces and +</span></div>
+
+            <div class="subhead w12">Treatment arrangement</div>
+            <div class="field w2"><label for="sponsor">Treatment paid by</label><select id="sponsor" name="international.sponsor" data-lookup="SPONSOR"></select></div>
+            <div class="field w3 sponsor-letter" hidden><label for="sponsorName">Embassy / sponsor name</label><input id="sponsorName" name="international.sponsorName" type="text" maxlength="120"></div>
+            <div class="field w2 sponsor-letter" hidden><label for="sponsorLetter">Letter / guarantee no.</label><input id="sponsorLetter" name="international.sponsorLetterNumber" type="text" maxlength="40"></div>
+            <div class="field w1 sponsor-letter" hidden><label for="sponsorDate">Letter date</label><input id="sponsorDate" name="international.sponsorLetterDate" type="date"></div>
+            <div class="field w2"><label for="facName">Facilitator / agent</label><input id="facName" name="international.facilitatorName" type="text" maxlength="100"></div>
+            <div class="field w2"><label for="facPhone">Facilitator phone</label><input id="facPhone" name="international.facilitatorPhone" type="tel" maxlength="20"><span class="err">Use digits, spaces and +</span></div>
+            <div class="field w3"><label for="refHosp">Referring hospital or doctor abroad</label><input id="refHosp" name="international.referringHospital" type="text" maxlength="150"></div>
+            <div class="field w2"><span class="label">Language support</span><div class="checks"><label class="check"><input type="checkbox" id="interpNeeded" name="international.interpreterNeeded"> Interpreter needed</label></div></div>
+            <div class="field w2" id="interp-lang" hidden><label for="interpLang">Interpreter for</label><input id="interpLang" name="international.interpreterLanguage" type="text" maxlength="40" list="intl-langs" placeholder="e.g. Arabic, Dari"><datalist id="intl-langs"><option>Arabic</option><option>Dari</option><option>Pashto</option><option>Persian</option><option>Bengali</option><option>Nepali</option><option>Russian</option><option>Uzbek</option><option>French</option><option>Swahili</option><option>Amharic</option><option>Somali</option></datalist></div>
+            <div class="field w2"><span class="label">FRRO Form C</span><div class="checks"><label class="check"><input type="checkbox" id="formC" name="international.formCSubmitted"> Submitted</label></div></div>
+            <div class="field w2 formc" hidden><label for="formCNo">Form C number</label><input id="formCNo" name="international.formCNumber" type="text" maxlength="30" class="upper"></div>
+            <div class="field w1 formc" hidden><label for="formCDate">Submitted on</label><input id="formCDate" name="international.formCDate" type="date"></div>
+            <div class="field w12 help" id="formc-note">Form C must reach the FRRO within 24 hours of admission. Submitting it online from this screen is planned for Phase 2.</div>
+
+            <div class="subhead w12">Medical attendants <small>Travelling with the patient on attendant visas</small></div>
+            <div class="rows two-up attendants" id="att-rows"></div>
+            <div class="add-row"><button class="btn btn-sm" type="button" id="add-att">Add attendant</button></div>
+          </div>
+        </div>
+        <div class="modal-foot"><span class="dlg-note"></span><button type="button" class="btn btn-primary" data-close>Done</button></div>
+      </dialog>
+    </form>
+  </div>
+
+  <div class="action-bar" id="actions">
+    <span class="status" id="status">Nothing entered yet</span>
+    <span class="spacer"></span>
+    <span class="hint"><kbd>Ctrl</kbd>+<kbd>S</kbd> save</span>
+    <button class="btn btn-ghost" type="button" id="clear">Clear form</button>
+    <button class="btn" type="button" id="save-print">Register and print card</button>
+    <button class="btn btn-primary" type="button" id="save">Register patient</button>
+  </div>
+</main>
+
+<script>
+(function () {
+  const H = HMIS;
+  const { $, $$, esc, api, ui, valid } = H;
+  if (!H.shell.render()) return;
+
+  const form = $('#reg');
+  const params = new URLSearchParams(location.search);
+  const editUhid = params.get('uhid');
+  let lookups = {};
+  let payers = [];
+  let payerTypes = [];    // "Who pays" buttons, from Masters > Billing > Payer types
+  let original = null;    // patient being edited
+  let dirty = false;
+  HMIS.shell.isDirty = () => dirty;   // Back and Close ask before leaving unsaved work
+  let photo = '';
+  let busy = false;
+  let abhaSid = null, abhaNo = null;   // ABHA verified with ABDM in this visit to the screen
+
+  /* ---------------- set-up ---------------- */
+  async function init() {
+    try {
+      lookups = await api.get('/api/lookups');
+    } catch (e) {
+      showLoadError('Could not load the standard lists: ' + e.message);
+      lookups = H.store.get('hmis.lookupsCache', null) || {};
+    }
+    H.store.set('hmis.lookupsCache', lookups);
+    Object.keys(lookups).forEach((t) => { window.HMIS_LOOKUPS.lookups[t] = lookups[t]; });
+    $$('select[data-lookup]', form).forEach((sel) => H.ui.fillSelect(sel, lookups[sel.dataset.lookup] || [], { placeholder: 'Select' }));
+    $('#mobileCountryCode').innerHTML = window.HMIS_LOOKUPS.dialCodes.map((c) => `<option>${esc(c)}</option>`).join('');
+    $('#ports').innerHTML = window.HMIS_LOOKUPS.ports.map((x) => `<option value="${esc(x)}"></option>`).join('');
+
+    $('#gender-seg').innerHTML = (lookups.GENDER || []).filter((g) => g.code !== 'U').map((g) =>
+      `<label><input type="radio" name="gender" value="${esc(g.code)}"><span>${esc(g.name)}</span></label>`).join('');
+    await loadPayerTypes();
+
+    if (editUhid) {
+      $('#title').textContent = 'Edit patient details';
+      document.title = 'Edit patient · ' + H.config.hospitalShort;
+      $('#save').textContent = 'Save changes';
+      $('#save-print').textContent = 'Save and print card';
+      try {
+        original = await api.get('/api/patients/record?uhid=' + encodeURIComponent(editUhid));
+        if (original.payer && original.payer.type) await ensurePayerType(original.payer.type);
+        fill(original);
+        abhaBadge(original.abhaVerifiedAt ? `✓ Verified with ABDM ${H.fmtDate(original.abhaVerifiedAt)}` : '');
+        await loadDocs(original.uhid);
+        $('#title').textContent = 'Edit patient details · ' + original.uhid;
+      } catch (e) {
+        showLoadError(e.status === 404 ? `No patient has UHID ${editUhid}. Check the number or search by name.` : e.message);
+        form.hidden = true; $('#actions').hidden = true;
+        return;
+      }
+    } else {
+      setDefaults();
+      // Pre-filled from an appointment booked before registration (?firstName=&mobile=).
+      const pre = (params.get('firstName') || '').trim().split(/\s+/).filter(Boolean);
+      if (pre.length) { $('#firstName').value = pre[0]; if (pre.length > 1) $('#lastName').value = pre.slice(1).join(' '); }
+      const preMobile = (params.get('mobile') || '').replace(/\D/g, '');
+      if (preMobile) $('#mobile').value = preMobile;
+      await loadShare();
+    }
+    dirty = false;
+    refresh();
+    $('#firstName').focus();
+  }
+
+  function setDefaults() {
+    form.reset();
+    $('#nationality').value = 'IN';
+    $('#country').value = 'IN';
+    $('#state').value = H.config.defaultStateCode || '';
+    $('#city').value = '';
+    $('#mobileCountryCode').value = H.config.defaultCountryCode || '+91';
+    $('#preferredLanguage').value = 'HI';
+    $('#id-rows').innerHTML = '';
+    $('#kin-rows').innerHTML = '';
+    $('#att-rows').innerHTML = '';
+    $('#doc-rows').innerHTML = '';
+    docsChanged();
+    addKinRow();
+    setPhoto('');
+    $$('.field.invalid', form).forEach((f) => f.classList.remove('invalid'));
+    onPayerType();
+    onNationality();
+    $('#vip-note').hidden = true;
+    $('#age').value = '';
+    $('#age-readout').textContent = '';
+  }
+
+  function showLoadError(msg) { const el = $('#load-error'); el.innerHTML = '<div><p>' + esc(msg) + '</p></div>'; el.hidden = false; }
+
+  /* ---------------- popups for secondary details ---------------- */
+  function openDlg(id) {
+    const d = $('#' + id);
+    if (!d || d.open) return;
+    d.showModal();
+    const first = $('.field.invalid input, .field.invalid select', d) || $('input:not([type=hidden]):not([type=checkbox]):not([readonly]), select', d);
+    if (first && first.offsetParent) first.focus();
+  }
+  form.addEventListener('click', (e) => {
+    const t = e.target.closest('[data-open]');
+    if (t) { openDlg(t.dataset.open); return; }
+    if (e.target.closest('[data-close]')) e.target.closest('dialog').close();
+  });
+  $$('dialog.sub-form', form).forEach((d) => d.addEventListener('close', () => {
+    refresh();
+    const tile = $(`[data-open="${d.id}"]`);
+    if (tile) tile.focus();
+  }));
+
+  /* ---------------- repeating rows ---------------- */
+  function addIdRow(row = {}) {
+    const wrap = document.createElement('div');
+    wrap.className = 'row-item';
+    wrap.style.gridTemplateColumns = 'minmax(0, 1fr) minmax(0, 1.4fr) auto';
+    wrap.innerHTML = `<div class="field"><label>Identity document</label><select class="id-type"></select></div>
+      <div class="field"><label>Number</label><input class="id-no" type="text" maxlength="30"><span class="err"></span></div>
+      <button class="btn btn-ghost btn-sm remove" type="button" aria-label="Remove this document">${H.icon('trash')}</button>`;
+    H.ui.fillSelect($('.id-type', wrap), lookups.ID_TYPE || [], { placeholder: null, value: row.type || 'AADHAAR' });
+    $('.id-no', wrap).value = row.number || '';
+    if (row.masked) {
+      // The server returns Aadhaar masked; keep the stored number unless the user replaces it.
+      wrap.dataset.masked = '1';
+      $('.id-type', wrap).disabled = true;
+      const no = $('.id-no', wrap);
+      no.readOnly = true;
+      no.title = 'Stored number is hidden. Remove this row and add it again to replace it.';
+      $('.err', wrap).insertAdjacentHTML('afterend', '<span class="help">Stored securely; only the last 4 digits are shown</span>');
+    }
+    $('#id-rows').appendChild(wrap);
+    return wrap;
+  }
+  function addKinRow(row = {}) {
+    const wrap = document.createElement('div');
+    wrap.className = 'row-item';
+    wrap.style.gridTemplateColumns = 'minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1fr) auto auto';
+    wrap.innerHTML = `<div class="field"><label>Contact person</label><input class="kin-name" type="text" maxlength="100"><span class="err">Enter the name</span></div>
+      <div class="field"><label>Relationship</label><select class="kin-rel"></select><span class="err">Choose the relationship</span></div>
+      <div class="field"><label>Phone</label><input class="kin-phone" type="tel" inputmode="numeric" maxlength="15"><span class="err">Enter a valid phone number</span></div>
+      <label class="check" title="Emergency contact"><input type="checkbox" class="kin-emergency"> Emergency</label>
+      <button class="btn btn-ghost btn-sm remove" type="button" aria-label="Remove this person">${H.icon('trash')}</button>`;
+    H.ui.fillSelect($('.kin-rel', wrap), lookups.RELATION || [], { value: row.relation || '' });
+    $('.kin-name', wrap).value = row.name || '';
+    $('.kin-phone', wrap).value = row.phone || '';
+    $('.kin-emergency', wrap).checked = row.isEmergency !== undefined ? !!row.isEmergency : $('#kin-rows').children.length === 0;
+    $('#kin-rows').appendChild(wrap);
+    return wrap;
+  }
+  function addAttRow(row = {}) {
+    const wrap = document.createElement('div');
+    wrap.className = 'row-item';
+    wrap.style.gridTemplateColumns = 'minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr) auto';
+    wrap.innerHTML = `<div class="field"><label>Attendant name</label><input class="att-name" type="text" maxlength="100"><span class="err">Enter the name</span></div>
+      <div class="field"><label>Relationship</label><select class="att-rel"></select></div>
+      <div class="field"><label>Passport number</label><input class="att-pp upper" type="text" maxlength="12"><span class="err">6 to 12 letters or digits</span></div>
+      <div class="field"><label>Visa number</label><input class="att-visa upper" type="text" maxlength="20"></div>
+      <button class="btn btn-ghost btn-sm remove" type="button" aria-label="Remove this attendant">${H.icon('trash')}</button>`;
+    H.ui.fillSelect($('.att-rel', wrap), lookups.RELATION || [], { value: row.relation || '' });
+    $('.att-name', wrap).value = row.name || '';
+    $('.att-pp', wrap).value = row.passportNumber || '';
+    $('.att-visa', wrap).value = row.visaNumber || '';
+    $('#att-rows').appendChild(wrap);
+    return wrap;
+  }
+  $('#add-att').addEventListener('click', () => { $('.att-name', addAttRow()).focus(); });
+  $('#add-id').addEventListener('click', () => { $('.id-no', addIdRow()).focus(); });
+  $('#add-kin').addEventListener('click', () => { $('.kin-name', addKinRow({ isEmergency: false })).focus(); });
+  form.addEventListener('click', (e) => {
+    const rm = e.target.closest('.remove');
+    if (rm) { rm.closest('.row-item').remove(); dirty = true; refresh(); }
+  });
+
+  /* ---------------- patient documents ---------------- */
+  const DOC_MAX = 10 * 1024 * 1024;
+  const DOC_TYPES = /^(application\/pdf|image\/jpeg|image\/png)$/;
+  const DOC_EXT = /\.(pdf|jpe?g|png)$/i;
+
+  function docsChanged() {
+    const rows = $$('#doc-rows tr');
+    rows.forEach((tr, i) => { $('.rn', tr).textContent = i + 1; });
+    $('#doc-wrap').hidden = rows.length === 0;
+    $('#doc-hint').textContent = rows.length
+      ? `${rows.length} document${rows.length === 1 ? '' : 's'} · PDF, JPG or PNG up to 10 MB`
+      : 'None attached. ID proof, insurance letter, BPL card · PDF, JPG or PNG up to 10 MB';
+  }
+  function addDocRow(doc) {
+    const tr = document.createElement('tr');
+    tr.innerHTML = `<td class="num rn"></td>
+      <td><div class="field"><select class="doc-type" aria-label="Document type"></select><span class="err">Choose the document type</span></div></td>
+      <td><div class="field"><input class="doc-name" type="text" maxlength="150" aria-label="Document name" placeholder="e.g. Star Health card, front side"></div></td>
+      <td><div class="field"><input type="file" class="doc-input" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" hidden><div class="doc-file"></div><span class="err">Attach the file, or remove this row</span></div></td>
+      <td class="c-act"><button class="btn btn-ghost btn-sm doc-remove" type="button" aria-label="Remove this document">${H.icon('trash')}</button></td>`;
+    H.ui.fillSelect($('.doc-type', tr), lookups.DOC_TYPE || [], { placeholder: 'Select' });
+    if (doc) {
+      tr.dataset.id = doc.id;
+      tr._doc = doc;
+      $('.doc-type', tr).value = doc.docType;
+      $('.doc-type', tr).disabled = true;
+      $('.doc-name', tr).value = doc.documentName;
+      $('.doc-name', tr).readOnly = true;
+    }
+    $('#doc-rows').appendChild(tr);
+    drawDocFile(tr);
+    docsChanged();
+    return tr;
+  }
+  function drawDocFile(tr) {
+    const box = $('.doc-file', tr);
+    if (tr._doc) {
+      const d = tr._doc;
+      box.innerHTML = `<button class="btn btn-sm doc-view" type="button">View</button>
+        <span class="doc-meta" title="${esc(d.fileName)}">${esc(d.fileName)} · ${esc(H.fmtSize(d.sizeBytes))}</span>
+        <span class="tag ok" title="Uploaded ${esc(H.fmtDateTime(d.uploadedAt))} by ${esc(d.uploadedBy)}">Saved</span>`;
+    } else if (tr._file) {
+      const f = tr._file;
+      box.innerHTML = `<button class="btn btn-sm doc-view" type="button">View</button><button class="btn btn-ghost btn-sm doc-choose" type="button">Change</button>
+        <span class="doc-meta" title="${esc(f.name)}">${esc(f.name)} · ${esc(H.fmtSize(f.size))}</span><span class="tag warn">Uploads when you save</span>`;
+    } else {
+      box.innerHTML = `<button class="btn btn-sm doc-choose" type="button">Choose file</button><span class="doc-meta">No file chosen</span>`;
+    }
+  }
+  /** Rows the user added in this session that hold anything. */
+  const pendingDocRows = () => $$('#doc-rows tr').filter((tr) => !tr.dataset.id && (tr._file || $('.doc-type', tr).value || $('.doc-name', tr).value.trim()));
+
+  async function loadDocs(uhid) {
+    $('#doc-rows').innerHTML = '';
+    try { (await api.get('/api/patients/documents?uhid=' + encodeURIComponent(uhid))).forEach((d) => addDocRow(d)); }
+    catch (e) { ui.toast('Could not load the patient’s documents: ' + e.message, 'error'); }
+    docsChanged();
+  }
+
+  $('#add-doc').addEventListener('click', () => { const tr = addDocRow(); tr.scrollIntoView({ block: 'nearest' }); $('.doc-type', tr).focus(); });
+  $('#doc-rows').addEventListener('click', async (e) => {
+    const tr = e.target.closest('tr');
+    if (!tr) return;
+    if (e.target.closest('.doc-choose')) { $('.doc-input', tr).click(); return; }
+    if (e.target.closest('.doc-view')) {
+      const win = window.open('', '_blank');   // opened now, so the browser does not block it as a pop-up
+      try {
+        const url = tr._file ? URL.createObjectURL(tr._file) : await api.fileUrl('/api/patients/documents/file?id=' + tr.dataset.id);
+        if (win) win.location = url; else location.assign(url);
+      } catch (ex) { if (win) win.close(); ui.toast(ex.message, 'error'); }
+      return;
+    }
+    if (e.target.closest('.doc-remove')) {
+      if (tr._doc) {
+        const ok = await ui.confirm('Remove this document?', `“${tr._doc.documentName}” will be removed from the patient’s record. A copy stays in the audit history.`, 'Remove document', true);
+        if (!ok) return;
+        try { await api.del('/api/patients/documents?id=' + tr.dataset.id); ui.toast('Document removed'); }
+        catch (ex) { ui.toast(ex.message, 'error'); return; }
+      } else {
+        dirty = true;
+      }
+      tr.remove();
+      docsChanged();
+    }
+  });
+  $('#doc-rows').addEventListener('change', (e) => {
+    const tr = e.target.closest('tr');
+    if (!e.target.classList.contains('doc-input')) return;
+    const f = e.target.files[0];
+    e.target.value = '';
+    if (!f) return;
+    if (!DOC_TYPES.test(f.type) && !DOC_EXT.test(f.name)) { ui.toast('Only PDF, JPG and PNG files can be attached', 'error'); return; }
+    if (f.size > DOC_MAX) { ui.toast(`${f.name} is ${H.fmtSize(f.size)}. Files can be up to 10 MB; scan at a lower resolution.`, 'error'); return; }
+    if (H.config.offline && f.size > 2 * 1024 * 1024) { ui.toast('Offline test mode takes files up to 2 MB. The server takes up to 10 MB.', 'error'); return; }
+    tr._file = f;
+    const name = $('.doc-name', tr);
+    if (!name.value.trim()) name.value = f.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').slice(0, 150);
+    $('.doc-file', tr).closest('.field').classList.remove('invalid');
+    dirty = true;
+    drawDocFile(tr);
+  });
+
+  /** Marks rows that have a file but no type, or a type but no file. Returns the invalid fields. */
+  function validateDocs() {
+    const bad = [];
+    pendingDocRows().forEach((tr) => {
+      const typeF = $('.doc-type', tr).closest('.field'), fileF = $('.doc-file', tr).closest('.field');
+      const typeOk = !!$('.doc-type', tr).value, fileOk = !!tr._file;
+      typeF.classList.toggle('invalid', !typeOk);
+      fileF.classList.toggle('invalid', !fileOk);
+      if (!typeOk) bad.push(typeF);
+      if (!fileOk) bad.push(fileF);
+    });
+    return bad;
+  }
+
+  /** Uploads the new rows one by one, after the patient is saved. */
+  async function uploadDocs(uhid) {
+    const result = { ok: 0, failed: [] };
+    for (const tr of pendingDocRows()) {
+      const type = $('.doc-type', tr).value;
+      const name = $('.doc-name', tr).value.trim() || H.lookupName('DOC_TYPE', type);
+      $('.doc-file .tag', tr) && ($('.doc-file .tag', tr).textContent = 'Uploading…');
+      try {
+        const d = await api.upload('/api/patients/documents?uhid=' + encodeURIComponent(uhid), { docType: type, documentName: name }, tr._file);
+        tr._doc = d; tr.dataset.id = d.id; delete tr._file;
+        result.ok += 1;
+      } catch (e) {
+        result.failed.push({ name: name + ' (' + tr._file.name + ')', reason: e.message });
+      }
+    }
+    return result;
+  }
+
+  /* ---------------- reading and writing the form ---------------- */
+  function setPath(obj, path, val) {
+    const keys = path.split('.');
+    let o = obj;
+    keys.slice(0, -1).forEach((k) => { o[k] = o[k] || {}; o = o[k]; });
+    o[keys.at(-1)] = val;
+  }
+  function getPath(obj, path) { return path.split('.').reduce((o, k) => (o == null ? undefined : o[k]), obj); }
+
+  function collect() {
+    const p = {};
+    $$('[name]', form).forEach((el) => {
+      if (el.type === 'radio') { if (el.checked) setPath(p, el.name, el.value); return; }
+      if (el.type === 'checkbox') { setPath(p, el.name, el.checked); return; }
+      let v = el.value.trim();
+      if (el.name === 'abhaNumber') v = v.replace(/\D/g, '');
+      if (el.classList.contains('upper')) v = v.toUpperCase();
+      setPath(p, el.name, v || null);
+    });
+    p.dobEstimated = !!$('#dob').dataset.estimated;
+    p.identifiers = $$('#id-rows .row-item').map((r) => r.dataset.masked
+      ? { type: $('.id-type', r).value, number: $('.id-no', r).value, masked: true, keep: true }
+      : { type: $('.id-type', r).value, number: $('.id-no', r).value.replace(/\s/g, '').toUpperCase() }).filter((x) => x.number);
+    p.kin = $$('#kin-rows .row-item').map((r) => ({
+      name: $('.kin-name', r).value.trim(), relation: $('.kin-rel', r).value || null,
+      phone: $('.kin-phone', r).value.trim() || null, isEmergency: $('.kin-emergency', r).checked
+    })).filter((k) => k.name || k.phone);
+    p.photo = photo || null;
+    if (p.payer) {
+      // Only the boxes the payer type uses are sent.
+      const t = payerType(p.payer.type), x = p.payer, kind = t ? t.kind : 'SELF';
+      if (kind === 'ORG') {
+        const hit = payers.find((o) => String(o.id) === String(x.payerId));
+        p.payer = { type: x.type, payerId: x.payerId ? Number(x.payerId) : null, payerName: hit ? hit.name : null,
+          policyNumber: t.askPolicy ? x.policyNumber : null, validTill: t.askPolicy ? x.validTill : null,
+          memberId: null, employeeCode: t.askEmployeeCode ? x.employeeCode : null };
+      } else if (kind === 'SCHEME') p.payer = { type: x.type, schemeCode: x.schemeCode, memberId: t.askMemberId ? x.memberId : null };
+      else if (kind === 'FREE') p.payer = { type: x.type, reason: (x.reason || '').trim() || null };
+      else p.payer = { type: x.type || 'CASH' };
+    }
+    if (p.isInternational && p.international) {
+      const i = p.international;
+      i.intendedStayDays = i.intendedStayDays ? Number(i.intendedStayDays) : null;
+      if (['OCI', 'NEPBHU'].includes(i.visaType)) { i.visaNumber = i.visaEntries = i.visaPlace = i.visaIssueDate = i.visaValidTill = null; }
+      if (!i.sponsor || i.sponsor === 'SELF') { i.sponsorName = i.sponsorLetterNumber = i.sponsorLetterDate = null; }
+      if (!i.interpreterNeeded) i.interpreterLanguage = null;
+      if (!i.formCSubmitted) { i.formCNumber = i.formCDate = null; }
+      i.attendants = $$('#att-rows .row-item').map((r) => ({
+        name: $('.att-name', r).value.trim(), relation: $('.att-rel', r).value || null,
+        passportNumber: $('.att-pp', r).value.trim().toUpperCase() || null, visaNumber: $('.att-visa', r).value.trim().toUpperCase() || null
+      })).filter((a) => a.name || a.passportNumber);
+    } else {
+      p.international = null;
+    }
+    delete p.isInternational;
+    if (!p.isVip) p.vipNote = null;
+    return p;
+  }
+
+  function fill(p) {
+    form.reset();
+    p = Object.assign({}, p, { isInternational: !!p.international });
+    $$('[name]', form).forEach((el) => {
+      const v = getPath(p, el.name);
+      if (el.type === 'radio') el.checked = v != null && String(v) === el.value;
+      else if (el.type === 'checkbox') el.checked = !!v;
+      else el.value = v == null ? '' : (el.name === 'abhaNumber' ? H.fmtAbha(v) : v);
+    });
+    if (p.dobEstimated) $('#dob').dataset.estimated = '1'; else delete $('#dob').dataset.estimated;
+    $('#id-rows').innerHTML = '';
+    (p.identifiers || []).forEach((x) => addIdRow(x));
+    $('#kin-rows').innerHTML = '';
+    (p.kin || []).forEach((k) => addKinRow(k));
+    if (!(p.kin || []).length) addKinRow();
+    $('#att-rows').innerHTML = '';
+    ((p.international && p.international.attendants) || []).forEach((a) => addAttRow(a));
+    setPhoto(p.photo || '');
+    onPayerType().then(() => { if (p.payer && p.payer.payerId) $('#payerId').value = String(p.payer.payerId); });
+    onIntl();
+    $('#vip-note').hidden = !p.isVip;
+    updateAgeReadout();
+  }
+
+  /* ---------------- dependent fields ---------------- */
+  function updateAgeReadout() {
+    const dob = $('#dob').value;
+    const a = H.ageFrom(dob);
+    if (dob && a) {
+      $('#age-readout').textContent = '· ' + a.text + ($('#dob').dataset.estimated ? ' (estimated DOB)' : '');
+    } else if (dob) {
+      $('#age-readout').textContent = '· DOB is in the future';
+    }
+  }
+  $('#dob').addEventListener('input', () => { delete $('#dob').dataset.estimated; $('#age').value = ''; updateAgeReadout(); });
+  const onAge = () => {
+    const v = $('#age').value;
+    if (v === '') return;
+    const n = Number(v), unit = $('#age-unit').value;
+    const max = unit === 'Y' ? 130 : unit === 'M' ? 36 : 90;
+    if (!(n >= 0 && n <= max)) { $('#age-readout').textContent = `Enter an age from 0 to ${max} ${unit === 'Y' ? 'years' : unit === 'M' ? 'months' : 'days'}`; return; }
+    $('#dob').value = H.dobFromAge(n, unit);
+    $('#dob').dataset.estimated = '1';
+    $('#dob-field').classList.remove('invalid');
+    updateAgeReadout();
+    refresh();
+  };
+  $('#age').addEventListener('input', onAge);
+  $('#age-unit').addEventListener('change', onAge);
+
+  $('#abhaNumber').addEventListener('input', (e) => {
+    e.target.value = H.fmtAbha(e.target.value);
+    const n = e.target.value.replace(/\D/g, '');
+    if (abhaNo && n !== abhaNo) { abhaSid = null; abhaNo = null; abhaBadge(''); }
+    else if (!abhaNo && original && original.abhaVerifiedAt) abhaBadge(n === String(original.abhaNumber || '') ? `✓ Verified with ABDM ${H.fmtDate(original.abhaVerifiedAt)}` : '');
+  });
+
+  /* ---------------- ABHA: verify or create with ABDM, fill the form ---------------- */
+  function abhaBadge(text) { const b = $('#abha-ok'); b.hidden = !text; b.textContent = text; }
+  $('#abha-btn').addEventListener('click', async () => {
+    const r = await H.abha.open({ mobile: $('#mobile').value, uhid: original ? original.uhid : null });
+    if (!r) return;
+    await fillFromAbha(r.profile, true);
+    abhaSid = r.sid; abhaNo = String(r.profile.abhaNumber);
+    abhaBadge('✓ Verified with ABDM');
+  });
+  /** Fills the form from an ABHA profile (verified ABHA, or a Scan and Share). ask: confirm before replacing details already typed. */
+  async function fillFromAbha(p, ask) {
+    const typed = ['firstName', 'lastName', 'dob'].some((k) => $('#' + k).value.trim());
+    const same = $('#firstName').value.trim().toLowerCase() === String(p.firstName || '').toLowerCase();
+    let replace = true;
+    if (ask && typed && !same) {
+      replace = await ui.confirm('Use the ABHA details?', `The form has ${$('#firstName').value} ${$('#lastName').value}. Replace the name, gender, date of birth, mobile and address with the ABHA details of ${[p.firstName, p.lastName].filter(Boolean).join(' ')}? Choose Cancel to keep the form and add only the ABHA number and address.`, 'Replace with ABHA details');
+    }
+    $('#abhaNumber').value = H.fmtAbha(p.abhaNumber);
+    $('#abhaAddress').value = p.abhaAddress || '';
+    if (replace) {
+      const set = (id, v, onlyEmpty) => { const el = $('#' + id); if (v && (!onlyEmpty || !el.value.trim())) el.value = String(v).slice(0, el.maxLength > 0 ? el.maxLength : 200); };
+      set('firstName', p.firstName); $('#middleName').value = p.middleName || ''; set('lastName', p.lastName || '');
+      const g = $(`#gender-seg input[value="${p.gender}"]`); if (g) g.checked = true;
+      if (p.dob) { $('#dob').value = p.dob; delete $('#dob').dataset.estimated; }
+      else if (p.yearOfBirth) { $('#dob').value = `${p.yearOfBirth}-01-01`; $('#dob').dataset.estimated = '1'; }
+      set('mobile', p.mobile); set('email', p.email, true);
+      if (p.address || p.pin || p.district) {
+        set('addr1', p.address); set('pin', p.pin); set('district', p.district); set('city', p.district, true);
+        const st = (lookups.STATE || []).find((x) => String(x.name).toLowerCase() === String(p.state || '').toLowerCase());
+        if (st) $('#state').value = st.code;
+      }
+      if (p.photo && !photo) setPhoto(p.photo);
+      updateAgeReadout();
+    }
+    dirty = true; refresh();
+    ui.toast(replace ? 'Filled from the ABHA. Check the details and complete the rest.' : 'ABHA number and address added');
+  }
+
+  /* ---------------- Scan and Share: register from a profile shared at the counter (?share=id) ---------------- */
+  const shareId = Number(params.get('share')) || null;
+  let share = null;
+  async function loadShare() {
+    if (!shareId || editUhid) return;
+    try {
+      share = await api.get('/api/abdm/shares/one?id=' + shareId);
+      if (share.uhid || share.matchUhid) { ui.toast(`Token ${share.tokenNo} is already registered as ${share.uhid || share.matchUhid}`, 'error'); return; }
+      const parts = String(share.name || '').trim().split(/\s+/);
+      const p = { firstName: parts[0] || '', lastName: parts.length > 1 ? parts[parts.length - 1] : '', middleName: parts.length > 2 ? parts.slice(1, -1).join(' ') : '',
+        gender: share.gender, dob: share.dateOfBirth ? share.dateOfBirth.slice(0, 10) : null, yearOfBirth: share.yearOfBirth, mobile: share.mobile,
+        abhaNumber: share.abhaNumber, abhaAddress: share.abhaAddress, address: share.address, pin: share.pin, district: share.district, state: share.state };
+      await fillFromAbha(p, false);
+      $('#title').textContent = `Register patient · token ${share.tokenNo}`;
+      if (share.abhaNumber) abhaBadge('✓ Shared from the ABHA app');
+    } catch (e) { ui.toast('Could not load the shared profile: ' + e.message, 'error'); }
+  }
+  $('#mobile').addEventListener('input', (e) => { e.target.value = e.target.value.replace(/\D/g, ''); });
+  $('#altPhone').addEventListener('input', (e) => { e.target.value = e.target.value.replace(/\D/g, ''); });
+  $('#pin').addEventListener('input', (e) => { e.target.value = e.target.value.replace(/\D/g, ''); if (e.target.value.length === 6) pinLookup(); else $('#pin-help').textContent = ''; });
+
+  /* Location masters (change 032): the PIN fills district and state; lists of districts, cities and localities to pick from.
+     Typing a name that is not in a list is still allowed (a new city goes to Admin > Locations for review). */
+  const geo = { districts: {}, cities: {} };
+  const opts = (list) => list.map((x) => `<option value="${esc(x)}">`).join('');
+  async function districtsOf(state) {
+    if (!state) return [];
+    if (!geo.districts[state]) geo.districts[state] = await api.get('/api/geo/districts?state=' + encodeURIComponent(state)).catch(() => []);
+    return geo.districts[state];
+  }
+  async function fillDistricts() { $('#dl-district').innerHTML = opts((await districtsOf($('#state').value)).map((d) => d.name)); }
+  async function fillCities() {
+    const name = $('#district').value.trim().toLowerCase();
+    const d = (await districtsOf($('#state').value)).find((x) => x.name.toLowerCase() === name);
+    if (!d) return;
+    if (!geo.cities[d.id]) geo.cities[d.id] = await api.get('/api/geo/cities?districtId=' + d.id).catch(() => []);
+    $('#dl-city').innerHTML = opts(geo.cities[d.id].map((c) => c.name));
+  }
+  let pinSeq = 0;
+  async function pinLookup() {
+    const pin = $('#pin').value, my = ++pinSeq;
+    if (!/^[1-9]\d{5}$/.test(pin) || ($('#country').value && $('#country').value !== 'IN')) return;
+    let r;
+    try { r = await api.get('/api/geo/pin?pin=' + pin); } catch (e) { if (my === pinSeq) $('#pin-help').textContent = e.status === 404 ? 'PIN not in the list' : ''; return; }
+    if (my !== pinSeq || !r.districts.length) return;
+    const d = r.districts[0];
+    if ($('#state').value !== d.stateCode) { $('#state').value = d.stateCode; await fillDistricts(); }
+    const known = r.districts.some((x) => x.name.toLowerCase() === $('#district').value.trim().toLowerCase());
+    if (!known) $('#district').value = d.name;
+    $('#dl-locality').innerHTML = opts(r.localities);
+    $('#dl-city').innerHTML = opts(r.cities);
+    if (!$('#city').value.trim() && r.cities.length === 1) $('#city').value = r.cities[0];
+    $('#pin-help').textContent = `${r.districts.map((x) => x.name).join(' / ')}, ${d.stateName}`;
+    dirty = true; refresh();
+  }
+  $('#state').addEventListener('change', () => { fillDistricts(); $('#dl-city').innerHTML = ''; });
+  $('#district').addEventListener('change', fillCities);
+  $('#district').addEventListener('focus', () => { if (!$('#dl-district').options.length) fillDistricts(); });
+  $('#city').addEventListener('focus', () => { if (!$('#dl-city').options.length) fillCities(); });
+
+  /* International patient: switched on by a foreign nationality, or by hand. */
+  function onNationality(fromUser) {
+    const nat = $('#nationality').value;
+    const foreign = !!nat && nat !== 'IN';
+    $('#isInternational').checked = foreign;
+    if (foreign) {
+      if (!$('#ppCountry').value && nat !== 'OTH') $('#ppCountry').value = nat;
+      if (!$('#homeCountry').value && nat !== 'OTH') $('#homeCountry').value = nat;
+      if (!$('#arrFrom').value && nat !== 'OTH') $('#arrFrom').value = nat;
+      if ($('#preferredLanguage').value === 'HI') $('#preferredLanguage').value = 'EN';
+    }
+    onIntl();
+    if (foreign && fromUser === true) openDlg('dlg-intl');
+  }
+  function onIntl() {
+    const on = $('#isInternational').checked;
+    $('#dlg-intl .fields').hidden = !on;
+    $('#intl-off').hidden = on;
+    $('#intl-hint').textContent = on ? 'Needed for the FRRO Form C and the medical visa record' : 'Passport, visa, arrival and FRRO Form C';
+    const vt = $('#visaType').value;
+    $$('.visa-only').forEach((f) => { f.hidden = ['OCI', 'NEPBHU'].includes(vt); });
+    const sp = $('#sponsor').value;
+    $$('.sponsor-letter').forEach((f) => { f.hidden = !sp || sp === 'SELF'; });
+    $('#interp-lang').hidden = !$('#interpNeeded').checked;
+    $$('.formc').forEach((f) => { f.hidden = !$('#formC').checked; });
+    const till = $('#visaTill').value;
+    const days = till ? Math.round((Date.parse(till) - Date.parse(H.today())) / 864e5) : null;
+    $('#visa-days').textContent = days == null ? '' : days < 0 ? `Expired ${-days} day${days === -1 ? '' : 's'} ago` : `${days} day${days === 1 ? '' : 's'} left`;
+    $('#visa-days').style.color = days != null && days < 15 ? 'var(--danger)' : '';
+  }
+  $('#nationality').addEventListener('change', () => onNationality(true));
+  $('#isInternational').addEventListener('change', onIntl);
+  ['visaType', 'sponsor', 'interpNeeded', 'formC', 'visaTill'].forEach((id) => $('#' + id).addEventListener('change', onIntl));
+  $('#visaTill').addEventListener('input', onIntl);
+
+  /* ---------------- who pays: buttons and boxes come from the payer type master ---------------- */
+  const BUILT_IN = [   // used only if the payer type list cannot be loaded
+    { code: 'CASH', name: 'Self pay', buttonLabel: 'Self pay', kind: 'SELF' },
+    { code: 'CORP', name: 'Corporate', buttonLabel: 'Corporate', kind: 'ORG', orgLabel: 'Company', askPolicy: true, askEmployeeCode: true },
+    { code: 'INS', name: 'Insurance / TPA', buttonLabel: 'Insurance', kind: 'ORG', orgLabel: 'Insurer or TPA', askPolicy: true },
+    { code: 'GOV', name: 'Government scheme', buttonLabel: 'Govt scheme', kind: 'SCHEME', askMemberId: true }];
+  const payerType = (code) => payerTypes.find((t) => t.code === code) || null;
+
+  async function loadPayerTypes() {
+    try { payerTypes = await api.get('/api/billing/payer-types'); }
+    catch (e) { payerTypes = BUILT_IN.slice(); showLoadError('Could not load the payer types: ' + e.message); }
+    if (!payerTypes.some((t) => t.code === 'CASH')) payerTypes.unshift(BUILT_IN[0]);
+    drawPayerSeg();
+  }
+  function drawPayerSeg() {
+    $('#payer-seg').innerHTML = payerTypes.map((p, i) =>
+      `<label><input type="radio" name="payer.type" value="${esc(p.code)}" ${i === 0 ? 'checked' : ''}><span title="${esc(p.name)}">${esc(p.buttonLabel || p.name)}</span></label>`).join('');
+  }
+  // A patient registered under a type that has since been switched off keeps it until changed.
+  async function ensurePayerType(code) {
+    if (payerType(code)) return;
+    try {
+      const all = await api.get('/api/billing/payer-types?all=1');
+      const t = all.find((x) => x.code === code);
+      if (t && t.kind) { payerTypes.push(Object.assign({}, t, { buttonLabel: (t.buttonLabel || t.name) + ' (old)' })); drawPayerSeg(); }
+    } catch (e) { /* the save will say if it is not allowed */ }
+  }
+
+  async function onPayerType() {
+    const code = (form.querySelector('input[name="payer.type"]:checked') || {}).value || 'CASH';
+    const t = payerType(code) || BUILT_IN[0], kind = t.kind;
+    const show = (cls, on) => $$('.' + cls).forEach((f) => { f.hidden = !on; });
+    show('payer-org', kind === 'ORG');
+    show('payer-policy', kind === 'ORG' && !!t.askPolicy);
+    show('payer-emp', kind === 'ORG' && !!t.askEmployeeCode);
+    show('payer-scheme', kind === 'SCHEME');
+    show('payer-member', kind === 'SCHEME' && !!t.askMemberId);
+    show('payer-free', kind === 'FREE');
+    // Free care: fill in the type's default reason, unless staff typed their own.
+    const reason = $('#freeReason'), defaults = payerTypes.map((x) => x.defaultReason).filter(Boolean);
+    if (kind === 'FREE' && t.defaultReason && (!reason.value.trim() || defaults.includes(reason.value.trim()))) reason.value = t.defaultReason;
+    $('#freeReason-label').innerHTML = 'Reason for free care' + (t.reasonRequired ? '<span class="req">*</span>' : '');
+    const note = $('.payer-note');
+    note.textContent = t.note || '';
+    note.hidden = !t.note;
+    const label = t.orgLabel || 'Organisation';
+    $('#payerId-label').innerHTML = esc(label) + '<span class="req">*</span>';
+    $('#payerId-err').textContent = 'Choose the ' + label.toLowerCase();
+    if (kind === 'ORG') {
+      try {
+        const keep = $('#payerId').value;
+        payers = await api.get('/api/payers?type=' + encodeURIComponent(code));
+        H.ui.fillSelect($('#payerId'), payers, { valueKey: 'id', labelKey: 'name', placeholder: payers.length ? 'Select' : 'None set up: add one in Companies and insurers' });
+        if (payers.some((o) => String(o.id) === keep)) $('#payerId').value = keep;
+        else if (payers.length === 1) $('#payerId').value = String(payers[0].id);   // only one: pick it
+      } catch (e) { ui.toast('Could not load the payer list: ' + e.message, 'error'); }
+    }
+  }
+  form.addEventListener('change', (e) => { if (e.target.name === 'payer.type') onPayerType(); });
+  $('#isVip').addEventListener('change', (e) => { $('#vip-note').hidden = !e.target.checked; });
+
+  /* ---------------- photo: passport size, 35 x 45 mm (7:9), saved as 350 x 450 px ---------------- */
+  const PW = 350, PH = 450;
+  $('#photo-cam').innerHTML = H.icon('camera');
+  $('label[for="photo-file"]').innerHTML = H.icon('upload');
+  $('#photo-clear').innerHTML = H.icon('trash');
+  function setPhoto(dataUrl) {
+    photo = dataUrl || '';
+    $('#photo-box').innerHTML = photo ? `<img alt="Patient photo" src="${photo}">` : 'No photo';
+    $('#photo-clear').hidden = !photo;
+  }
+  function shrink(src) {
+    return new Promise((resolve, reject) => {
+      const img = new Image();
+      img.onload = () => {
+        // cut the middle of the picture to 7:9, keeping a little more of the top (the head) than the bottom
+        const w = PW, h = PH, c = document.createElement('canvas');
+        c.width = w; c.height = h;
+        const s = Math.max(w / img.width, h / img.height);
+        const x = (w - img.width * s) / 2, y = Math.min(0, (h - img.height * s) * 0.35);
+        const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, w, h);
+        g.drawImage(img, x, y, img.width * s, img.height * s);
+        resolve(c.toDataURL('image/jpeg', 0.82));
+      };
+      img.onerror = () => reject(new Error('That file is not an image'));
+      img.src = src;
+    });
+  }
+  $('#photo-file').addEventListener('change', async (e) => {
+    const f = e.target.files[0];
+    if (!f) return;
+    if (f.size > 8 * 1024 * 1024) { ui.toast('Choose a photo smaller than 8 MB', 'error'); return; }
+    const r = new FileReader();
+    r.onload = async () => { try { setPhoto(await shrink(r.result)); dirty = true; refresh(); } catch (ex) { ui.toast(ex.message, 'error'); } };
+    r.readAsDataURL(f);
+    e.target.value = '';
+  });
+  $('#photo-clear').addEventListener('click', () => { setPhoto(''); dirty = true; refresh(); });
+  $('#photo-cam').addEventListener('click', async () => {
+    if (!window.isSecureContext) { ui.toast('The camera works only on the secure (https://) address of HMIS. Ask IT for it, or upload a photo instead.', 'error'); return; }
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { ui.toast('This browser cannot use a camera. Upload a photo instead.', 'error'); return; }
+    let stream;
+    try { stream = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 1280 }, height: { ideal: 960 } } }); }
+    catch (e) { ui.toast('Camera not available: allow camera access, or upload a photo.', 'error'); return; }
+    const body = document.createElement('div');
+    body.innerHTML = `<div class="cam-wrap"><video autoplay playsinline muted></video><div class="cam-frame" hidden><span class="cam-face"></span></div></div>
+      <p class="help" style="margin:8px 0 0">Passport size (35 × 45 mm). Keep the face inside the oval, eyes on the line, plain light background, looking straight at the camera.</p>`;
+    const video = $('video', body), frame = $('.cam-frame', body);
+    video.srcObject = stream;
+    // the passport frame: 90% of the picture's height, 7:9, in the middle; only this part is kept
+    const crop = () => { const vh = video.videoHeight, vw = video.videoWidth, ch = Math.min(vh * 0.9, vw * 0.9 * 9 / 7), cw = ch * 7 / 9; return { x: (vw - cw) / 2, y: (vh - ch) / 2, w: cw, h: ch, vw, vh }; };
+    video.addEventListener('loadedmetadata', () => {
+      const r = crop(); frame.hidden = false;
+      Object.assign(frame.style, { left: (r.x / r.vw * 100) + '%', top: (r.y / r.vh * 100) + '%', width: (r.w / r.vw * 100) + '%', height: (r.h / r.vh * 100) + '%' });
+    });
+    const d = ui.dialog({ title: 'Take photo', body, buttons: [{ label: 'Cancel', value: 'cancel' }, { label: 'Capture', value: 'capture', primary: true }] });
+    d.beforeClose = (v) => {
+      if (v === 'capture') {
+        const r = crop(), c = document.createElement('canvas');
+        c.width = PW; c.height = PH;
+        c.getContext('2d').drawImage(video, r.x, r.y, r.w, r.h, 0, 0, PW, PH);
+        setPhoto(c.toDataURL('image/jpeg', 0.85)); dirty = true; refresh();
+      }
+      stream.getTracks().forEach((t) => t.stop());
+    };
+  });
+
+  /* ---------------- validation ---------------- */
+  function mark(field, ok, message) {
+    if (!field) return ok;
+    field.classList.toggle('invalid', !ok);
+    if (message) { const e = $('.err', field); if (e) e.textContent = message; }
+    return ok;
+  }
+  const fieldOf = (id) => $('#' + id).closest('.field');
+
+  function validate() {
+    const p = collect();
+    const results = [];
+    const check = (field, ok, msg) => { results.push(mark(field, ok, msg) ? null : field); };
+
+    check(fieldOf('firstName'), !!p.firstName && /[A-Za-zऀ-ॿ]/.test(p.firstName), 'Enter the first name');
+    check($('#gender-field'), !!p.gender);
+    const a = H.ageFrom(p.dob);
+    check($('#dob-field'), !!p.dob && !!a && a.years <= 130, !p.dob ? 'Enter the date of birth or the age' : 'Date of birth cannot be in the future or over 130 years ago');
+    check(fieldOf('nationality'), !!p.nationality);
+
+    const cc = p.mobileCountryCode || '+91';
+    const mobileOk = !!p.mobile && (cc === '+91' ? valid.mobileIN(p.mobile) : valid.mobileAny(p.mobile));
+    check($('#mobile-field'), mobileOk, cc === '+91' ? 'Enter a 10-digit mobile number starting with 6 to 9' : 'Enter the mobile number in digits');
+    check(fieldOf('altPhone'), !p.altPhone || valid.mobileAny(p.altPhone));
+    check(fieldOf('email'), !p.email || valid.email(p.email));
+
+    check(fieldOf('addr1'), !!(p.address && p.address.line1));
+    check(fieldOf('city'), !!(p.address && p.address.city));
+    check(fieldOf('pin'), !(p.address && p.address.pin) || (p.address.countryCode !== 'IN' && p.address.countryCode) || valid.pin(p.address.pin));
+
+    check(fieldOf('abhaNumber'), !p.abhaNumber || valid.abhaNumber(p.abhaNumber));
+    check(fieldOf('abhaAddress'), !p.abhaAddress || valid.abhaAddress(p.abhaAddress));
+    const seen = new Set();
+    $$('#id-rows .row-item').forEach((r) => {
+      const type = $('.id-type', r).value, num = $('.id-no', r).value.replace(/\s/g, '').toUpperCase();
+      const f = $('.id-no', r).closest('.field');
+      if (r.dataset.masked) { seen.add(type); check(f, true); return; }
+      if (!num) { check(f, false, 'Enter the number, or remove this row'); return; }
+      const res = valid.idNumber(type, num);
+      if (res !== true) { check(f, false, res); return; }
+      if (seen.has(type)) { check(f, false, 'This document type is already added'); return; }
+      seen.add(type);
+      check(f, true);
+    });
+    if (p.international) {
+      const i = p.international;
+      const t = H.today();
+      const phoneOk = (v) => !v || /^\+?[0-9][0-9 -]{5,19}$/.test(v);
+      check(fieldOf('ppNo'), !!i.passportNumber && valid.passport(i.passportNumber), i.passportNumber ? 'Passport number must be 6 to 12 letters or digits' : 'Enter the passport number');
+      check(fieldOf('ppCountry'), !!i.passportCountry);
+      check(fieldOf('ppIssue'), !i.passportIssueDate || i.passportIssueDate <= t);
+      check(fieldOf('ppExp'), !!i.passportExpiryDate && (!i.passportIssueDate || i.passportExpiryDate > i.passportIssueDate),
+        !i.passportExpiryDate ? 'Enter the expiry date' : 'Expiry must be after the issue date');
+      check(fieldOf('visaType'), !!i.visaType);
+      if (i.visaType && !['OCI', 'NEPBHU'].includes(i.visaType)) {
+        check(fieldOf('visaNo'), !!i.visaNumber);
+        check(fieldOf('visaTill'), !!i.visaValidTill, 'Enter the visa validity');
+      }
+      check(fieldOf('arrDate'), !!i.arrivalDate && i.arrivalDate <= t, i.arrivalDate ? 'Arrival date cannot be in the future' : 'Enter the date of arrival');
+      ['homePhone', 'homeContactPhone', 'facPhone'].forEach((id) => check(fieldOf(id), phoneOk($('#' + id).value.trim())));
+      $$('#att-rows .row-item').forEach((r) => {
+        const name = $('.att-name', r).value.trim(), pp = $('.att-pp', r).value.trim().toUpperCase();
+        check($('.att-name', r).closest('.field'), !(pp || $('.att-visa', r).value.trim()) || !!name);
+        check($('.att-pp', r).closest('.field'), !pp || valid.passport(pp));
+      });
+    }
+
+    $$('#kin-rows .row-item').forEach((r) => {
+      const name = $('.kin-name', r).value.trim(), phone = $('.kin-phone', r).value.trim(), rel = $('.kin-rel', r).value;
+      const used = name || phone || rel;
+      check($('.kin-name', r).closest('.field'), !used || !!name);
+      check($('.kin-rel', r).closest('.field'), !used || !!rel);
+      check($('.kin-phone', r).closest('.field'), !phone || valid.mobileAny(phone.replace(/\D/g, '')));
+    });
+
+    const pt = p.payer && payerType(p.payer.type), kind = pt ? pt.kind : 'SELF';
+    if (kind === 'ORG') {
+      check(fieldOf('payerId'), !!p.payer.payerId);
+      if (pt.askPolicy) check(fieldOf('validTill'), !p.payer.validTill || p.payer.validTill >= H.today());
+    }
+    if (kind === 'SCHEME') check(fieldOf('scheme'), !!p.payer.schemeCode);
+    if (kind === 'FREE' && pt.reasonRequired) check(fieldOf('freeReason'), !!(p.payer.reason && p.payer.reason.length >= 3));
+
+    const bad = results.filter(Boolean).concat(validateDocs());
+    markTiles();
+    if (bad.length) {
+      const dlg = bad[0].closest('dialog');
+      if (dlg) openDlg(dlg.id);
+      const target = $('input:not([type=hidden]), select, textarea', bad[0]);
+      bad[0].scrollIntoView({ behavior: 'smooth', block: 'center' });
+      if (target) setTimeout(() => target.focus({ preventScroll: true }), 250);
+    }
+    return { ok: !bad.length, count: bad.length, patient: p };
+  }
+
+  /* ---------------- completeness and status ---------------- */
+  function refresh() {
+    const p = collect();
+    const items = [
+      ['Name', !!p.firstName],
+      ['Gender', !!p.gender],
+      ['Date of birth or age', !!p.dob],
+      ['Mobile number', !!p.mobile],
+      ['Address and city', !!(p.address && p.address.line1 && p.address.city)],
+      ['Emergency contact', (p.kin || []).some((k) => k.isEmergency && k.name && k.phone)],
+      ['ABHA or an ID document', !!p.abhaNumber || (p.identifiers || []).length > 0],
+      ['Photo', !!p.photo]
+    ];
+    const i = p.international;
+    if (i && !(i.passportNumber && i.visaType && i.arrivalDate)) items.splice(5, 0, ['Passport, visa and arrival', false]);
+    const nReq = i && !(i.passportNumber && i.visaType && i.arrivalDate) ? 6 : 5;
+    const missing = items.slice(0, nReq).filter(([, ok]) => !ok).map(([label]) => label);
+    const optionalLeft = items.slice(nReq).filter(([, ok]) => !ok).map(([label]) => label);
+    $('#status').innerHTML = !dirty && !original ? 'Nothing entered yet'
+      : missing.length ? `<strong>Still needed:</strong> ${esc(missing.join(', '))}`
+      : `<strong>Ready to save.</strong>${optionalLeft.length ? ' Recommended: ' + esc(optionalLeft.join(', ')) : ''}`;
+    summarise(p);
+  }
+  /** The International patient button shows what the popup holds. */
+  function summarise(p) {
+    const L = H.lookupName;
+    const i = p.international;
+    let text = 'Not a foreign national', state = '';
+    if (i) {
+      const ok = i.passportNumber && i.visaType && i.arrivalDate;
+      text = ok ? `Passport ${i.passportNumber} · ${L('VISA_TYPE', i.visaType).replace(/ \(.*\)$/, '')}${i.visaValidTill ? ' till ' + H.fmtDate(i.visaValidTill) : ''}`
+        : 'Add passport, visa and arrival';
+      state = ok ? 'done' : 'todo';
+    }
+    $('#sum-intl').textContent = text;
+    $('#tile-intl').dataset.state = state;
+    markTiles();
+  }
+  function markTiles() {
+    $$('dialog.sub-form', form).forEach((d) => {
+      const tile = $(`[data-open="${d.id}"]`);
+      if (tile) tile.classList.toggle('has-error', !!$('.field.invalid', d));
+    });
+  }
+
+  form.addEventListener('input', (e) => {
+    dirty = true;
+    const f = e.target.closest('.field');
+    if (f && f.classList.contains('invalid')) f.classList.remove('invalid');
+    refresh();
+  });
+  form.addEventListener('change', () => { dirty = true; refresh(); });
+  window.addEventListener('beforeunload', (e) => { if (dirty && !busy) { e.preventDefault(); e.returnValue = ''; } });
+
+  /* ---------------- saving ---------------- */
+  async function checkDuplicates(p) {
+    const hits = await api.post('/api/patients/duplicates', {
+      firstName: p.firstName, lastName: p.lastName, dob: p.dob, mobile: p.mobile, gender: p.gender,
+      abhaNumber: p.abhaNumber, identifiers: p.identifiers, excludeUhid: original ? original.uhid : null,
+      passportNumber: p.international ? p.international.passportNumber : null
+    });
+    if (!hits.length) return true;
+    const body = document.createElement('div');
+    body.innerHTML = `<div class="alert alert-warn"><div><h3>${hits.length === 1 ? 'This patient may already be registered' : hits.length + ' existing records look similar'}</h3>
+      <p>Matching name with date of birth or mobile, or the same ABHA or ID document. Open the existing record instead of creating a second one.</p></div></div>
+      <div class="table-wrap"><table class="data"><thead><tr><th>UHID</th><th>Name</th><th>Gender, age</th><th>Mobile</th><th>City</th><th>Registered</th></tr></thead><tbody>
+      ${hits.map((h) => `<tr><td><a href="patient-search.html?uhid=${encodeURIComponent(h.uhid)}" target="_blank" rel="noopener">${esc(h.uhid)}</a></td><td>${esc(H.fullName(h))}</td>
+        <td>${esc(H.lookupName('GENDER', h.gender))}${h.dob ? ', ' + esc((H.ageFrom(h.dob) || {}).text || '') : ''}</td><td>${esc(h.mobile || '')}</td><td>${esc(h.city || '')}</td><td>${esc(H.fmtDate(String(h.registeredAt || '').slice(0, 10)))}</td></tr>`).join('')}
+      </tbody></table></div>`;
+    const d = ui.dialog({ title: 'Check for an existing record', body, wide: true,
+      buttons: [{ label: 'Go back', value: 'cancel' }, { label: 'Different person, register new', value: 'new', primary: true }] });
+    return (await d.result) === 'new';
+  }
+
+  /** An expired passport or visa does not stop treatment, but the desk must know and the FRRO be informed. */
+  async function confirmTravelDocs(p) {
+    const i = p.international;
+    if (!i) return true;
+    const t = H.today();
+    const issues = [];
+    if (i.passportExpiryDate && i.passportExpiryDate < t) issues.push(`the passport expired on ${H.fmtDate(i.passportExpiryDate)}`);
+    if (i.visaValidTill && i.visaValidTill < t) issues.push(`the visa expired on ${H.fmtDate(i.visaValidTill)}`);
+    if (!issues.length) return true;
+    return ui.confirm('Travel documents have expired',
+      `For this patient, ${issues.join(' and ')}. You can still register the patient; inform the FRRO and the international patient desk.`,
+      'Register anyway');
+  }
+
+  async function askReason() {
+    const body = document.createElement('div');
+    body.innerHTML = `<div class="field" style="grid-column:auto"><label for="reason">Reason for the change<span class="req">*</span></label>
+      <select id="reason"><option value="">Select</option><option>Spelling correction</option><option>Patient gave updated details</option><option>Document verified</option><option>Payer changed</option><option>Other</option></select></div>
+      <div class="field" style="grid-column:auto;margin-top:12px"><label for="reason-note">Note</label><input id="reason-note" type="text" maxlength="200"><span class="err">Describe the reason</span></div>`;
+    const d = ui.dialog({ title: 'Save changes to ' + original.uhid, body, buttons: [{ label: 'Cancel', value: 'cancel' }, { label: 'Save changes', value: 'ok', primary: true }] });
+    let reason = null;
+    d.beforeClose = (v) => {
+      if (v !== 'ok') return true;
+      const r = $('#reason', body).value, note = $('#reason-note', body).value.trim();
+      if (!r) { $('#reason', body).focus(); $('#reason', body).closest('.field').classList.add('invalid'); return false; }
+      if (r === 'Other' && !note) { $('#reason-note', body).closest('.field').classList.add('invalid'); $('#reason-note', body).focus(); return false; }
+      reason = note ? `${r}: ${note}` : r;
+      return true;
+    };
+    await d.result;
+    return reason;
+  }
+
+  async function save(andPrint) {
+    if (busy) return;
+    const v = validate();
+    if (!v.ok) { ui.toast(v.count === 1 ? 'One field needs attention' : `${v.count} fields need attention`, 'error'); return; }
+    const p = v.patient;
+    busy = true;
+    $$('.action-bar .btn').forEach((b) => { b.disabled = true; });
+    try {
+      if (!(await confirmTravelDocs(p))) return;
+      if (!(await checkDuplicates(p))) return;
+      let saved;
+      if (original) {
+        const reason = await askReason();
+        if (!reason) return;
+        p.modificationReason = reason;
+        await api.put('/api/patients/record?uhid=' + encodeURIComponent(original.uhid), p);
+        saved = Object.assign({}, p, { uhid: original.uhid, registeredAt: original.registeredAt });
+      } else {
+        const r = await api.post('/api/patients', p);
+        saved = Object.assign({}, p, { uhid: r.uhid, registeredAt: r.registeredAt });
+      }
+      dirty = false;
+      if (abhaSid && String(saved.abhaNumber || '').replace(/\D/g, '') === abhaNo) {
+        try { await H.abha.link(abhaSid, saved.uhid); } catch (ex) { ui.toast('Saved, but the ABHA could not be marked as verified: ' + ex.message, 'error'); }
+      }
+      if (share && !share.uhid) {
+        try { await api.post('/api/abdm/shares/link?id=' + share.id, { uhid: saved.uhid }); share.uhid = saved.uhid; }
+        catch (ex) { ui.toast('Saved, but token ' + share.tokenNo + ' could not be marked registered: ' + ex.message, 'error'); }
+      }
+      const docs = await uploadDocs(saved.uhid);
+      showDone(saved, !!original, docs);
+      if (andPrint) H.card.print(saved);
+    } catch (e) {
+      ui.toast(e.message || 'Could not save', 'error');
+      if (e.errors) Object.entries(e.errors).forEach(([k]) => { const el = form.querySelector(`[name="${k}"]`); if (el) mark(el.closest('.field'), false); });
+    } finally {
+      busy = false;
+      $$('.action-bar .btn').forEach((b) => { b.disabled = false; });
+    }
+  }
+
+  function showDone(p, edited, docs) {
+    const box = $('#done-docs');
+    box.hidden = !docs || (!docs.ok && !docs.failed.length);
+    if (docs && docs.failed.length) {
+      box.innerHTML = `<div class="alert alert-warn" style="margin:0"><div><h3>${docs.failed.length === 1 ? 'One document was' : docs.failed.length + ' documents were'} not attached</h3>
+        <p>${docs.failed.map((f) => esc(f.name) + ': ' + esc(f.reason)).join('<br>')}</p>
+        <p>The patient is saved. Open the record with <strong>Edit details</strong> and attach ${docs.failed.length === 1 ? 'it' : 'them'} again.</p></div></div>`;
+    } else if (docs && docs.ok) {
+      box.innerHTML = `<span class="tag ok">${docs.ok} document${docs.ok === 1 ? '' : 's'} attached</span>`;
+    }
+    form.hidden = true;
+    $('#actions').hidden = true;
+    $('#load-error').hidden = true;
+    const done = $('#done');
+    done.hidden = false;
+    $('#done-label').textContent = edited ? 'Changes saved' : 'Patient registered';
+    $('#done-uhid').textContent = p.uhid;
+    $('#done-name').textContent = H.fullName(p);
+    const a = H.ageFrom(p.dob);
+    $('#done-meta').textContent = [H.lookupName('GENDER', p.gender), a ? a.text : '', p.mobile].filter(Boolean).join(' · ');
+    $('#done-print').textContent = 'Print registration card';
+    $('#done-open').href = 'patient-search.html?uhid=' + encodeURIComponent(p.uhid);
+    $('#done-print').onclick = () => H.card.print(p);
+    $('#done-new').onclick = () => { location.href = 'patient-registration.html'; };
+    window.scrollTo(0, 0);
+    $('#done-print').focus();
+  }
+
+  $('#save').addEventListener('click', () => save(false));
+  $('#save-print').addEventListener('click', () => save(true));
+  $('#clear').addEventListener('click', async () => {
+    if (dirty && !(await ui.confirm('Clear the form?', 'Everything entered so far will be removed.', 'Clear form', true))) return;
+    if (original) { fill(original); pendingDocRows().forEach((tr) => tr.remove()); docsChanged(); } else { setDefaults(); }
+    dirty = false; refresh(); $('#firstName').focus();
+  });
+  document.addEventListener('keydown', (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); if (!form.hidden) save(false); }
+  });
+
+  init();
+})();
+</script>
+</body>
+</html>

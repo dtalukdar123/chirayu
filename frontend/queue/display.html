@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OPD token display</title>
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/opd-offline.js"></script>
+<style>
+  /* A screen for the waiting hall: shows token numbers only, never patient names. Open it on the TV's browser in full screen (F11). */
+  :root { --bg: #0B1514; --tile: #13221F; --line: #24403B; --ink: #F2F7F6; --ink-2: #9FB8B3; --accent: #3FD1C2; --call: #FFC94D; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); font-family: "Segoe UI", Roboto, Arial, sans-serif; }
+  body { display: flex; flex-direction: column; overflow: hidden; }
+  header { display: flex; align-items: center; gap: 16px; padding: 1.2vh 2vw; border-bottom: 1px solid var(--line); }
+  header .logo { background: #fff; border-radius: 8px; padding: 4px 8px; display: inline-flex; }
+  header .logo img { height: clamp(28px, 5vh, 64px); width: auto; display: block; }
+  header h1 { margin: 0; font-size: clamp(18px, 2.4vh, 34px); font-weight: 600; }
+  header .dep { color: var(--ink-2); font-size: clamp(14px, 2vh, 26px); }
+  header .clock { margin-left: auto; font-size: clamp(20px, 3.2vh, 44px); font-variant-numeric: tabular-nums; font-weight: 600; }
+  header button { background: none; border: 1px solid var(--line); color: var(--ink-2); border-radius: 8px; padding: 6px 10px; cursor: pointer; font: inherit; font-size: 14px; }
+  main { flex: 1; min-height: 0; padding: 1.5vh 2vw; display: grid; gap: 1.5vh 1.5vw; grid-template-columns: repeat(var(--cols, 3), minmax(0, 1fr)); grid-template-rows: repeat(var(--rows, 2), minmax(0, 1fr)); }
+  .tile { background: var(--tile); border: 2px solid var(--line); border-radius: 14px; padding: 1.2vh 1.2vw; display: grid; grid-template-rows: auto 1fr auto; min-height: 0; overflow: hidden; }
+  .tile .who { display: flex; justify-content: space-between; gap: 10px; align-items: baseline; }
+  .tile .doc { font-size: clamp(16px, 2.6vh, 36px); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tile .room { font-size: clamp(16px, 2.6vh, 36px); color: var(--accent); font-weight: 700; white-space: nowrap; }
+  .tile .deptn { color: var(--ink-2); font-size: clamp(12px, 1.7vh, 22px); }
+  .tile .now { display: flex; align-items: center; justify-content: center; gap: 2vw; }
+  .tile .now small { color: var(--ink-2); font-size: clamp(12px, 1.8vh, 24px); text-transform: uppercase; letter-spacing: .12em; }
+  .tile .num { font-size: clamp(48px, 11vh, 180px); font-weight: 800; font-variant-numeric: tabular-nums; line-height: 1; }
+  .tile .next { color: var(--ink-2); font-size: clamp(14px, 2.2vh, 30px); display: flex; gap: 1vw; flex-wrap: wrap; align-items: baseline; }
+  .tile .next b { color: var(--ink); font-variant-numeric: tabular-nums; }
+  .tile.calling { border-color: var(--call); animation: pulse 1.2s ease-in-out 6; }
+  .tile.calling .num { color: var(--call); }
+  @keyframes pulse { 50% { box-shadow: 0 0 0 8px rgba(255, 201, 77, .25); } }
+  .none { grid-column: 1 / -1; display: grid; place-items: center; color: var(--ink-2); font-size: clamp(18px, 3vh, 40px); text-align: center; }
+  footer { padding: .8vh 2vw; color: var(--ink-2); font-size: clamp(12px, 1.6vh, 20px); border-top: 1px solid var(--line); display: flex; gap: 16px; }
+  footer .msg { margin-left: auto; }
+  dialog { background: #fff; color: #111; border: 0; border-radius: 10px; padding: 16px; width: min(420px, 92vw); font: 15px/1.4 Arial, sans-serif; }
+  dialog label { display: block; margin: 8px 0 4px; font-weight: 600; }
+  dialog select { width: 100%; height: 34px; }
+  dialog .row { display: flex; gap: 8px; justify-content: flex-end; margin-top: 14px; }
+  dialog button { height: 34px; padding: 0 14px; }
+</style>
+</head>
+<body>
+<header>
+  <span class="logo" id="logo" hidden><img alt=""></span><h1 id="hosp"></h1><span class="dep" id="dep-name">OPD</span>
+  <span class="clock" id="clock"></span>
+  <button type="button" id="settings" aria-label="Display settings">Settings</button>
+</header>
+<main id="board" aria-live="polite"></main>
+<footer><span id="sound-note">Click anywhere once to switch on the call chime.</span><span class="msg" id="status"></span></footer>
+
+<dialog id="dlg">
+  <strong>Display settings</strong>
+  <label for="s-dep">Department shown on this screen</label>
+  <select id="s-dep"><option value="">All departments</option></select>
+  <label for="s-cols">Tiles per row</label>
+  <select id="s-cols"><option>2</option><option>3</option><option>4</option><option>5</option></select>
+  <div class="row"><button type="button" value="cancel" id="s-cancel">Cancel</button><button type="button" id="s-save">Save</button></div>
+</dialog>
+
+<script>
+(function () {
+  const H = HMIS;
+  const { $, esc, api, store } = H;
+  const cfg = Object.assign({ dep: '', cols: 3 }, store.get('hmis.display', {}));
+  let seen = {}, audio = null, first = true;
+
+  const paintBrand = () => {
+    $('#hosp').textContent = H.config.hospitalName;
+    const logo = H.brand.logo();
+    $('#logo').hidden = !logo;
+    if (logo) $('img', $('#logo')).src = logo;
+  };
+  paintBrand();
+  H.brand.refresh().then(paintBrand);
+  document.documentElement.style.setProperty('--cols', cfg.cols);
+  const tick = () => { $('#clock').textContent = new Date().toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' }); };
+  tick(); setInterval(tick, 10000);
+
+  // Browsers allow sound only after someone clicks the page once.
+  document.addEventListener('click', () => {
+    if (audio) return;
+    try { audio = new (window.AudioContext || window.webkitAudioContext)(); $('#sound-note').textContent = 'Call chime on'; } catch { /* no sound */ }
+  });
+  function chime() {
+    if (!audio) return;
+    [660, 880].forEach((f, i) => {
+      const o = audio.createOscillator(), g = audio.createGain();
+      o.frequency.value = f; o.connect(g); g.connect(audio.destination);
+      const t = audio.currentTime + i * 0.35;
+      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.3, t + 0.03); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.3);
+      o.start(t); o.stop(t + 0.32);
+    });
+  }
+
+  async function load() {
+    try {
+      const q = cfg.dep ? '?departmentId=' + encodeURIComponent(cfg.dep) : '';
+      const r = await api.get('/api/opd/display' + q);
+      draw(r.doctors);
+      $('#status').textContent = '';
+    } catch (e) {
+      $('#status').textContent = 'Cannot reach the server. Showing the last known tokens.';
+    }
+  }
+
+  function draw(list) {
+    let called = false;
+    // At least two rows, so a single doctor does not fill the whole screen; more rows as doctors are added.
+    document.documentElement.style.setProperty('--rows', Math.max(2, Math.ceil(list.length / cfg.cols)));
+    $('#board').innerHTML = list.length ? list.map((d) => {
+      const isNew = d.lastCalledAt && seen[d.doctorId] !== d.lastCalledAt;
+      if (isNew && !first) called = true;
+      const fresh = isNew && !first && d.calling.length;
+      return `<section class="tile ${fresh ? 'calling' : ''}">
+        <div><div class="who"><span class="doc">Dr ${esc(d.doctorName)}</span>${d.roomNo ? `<span class="room">Room ${esc(d.roomNo)}</span>` : ''}</div>
+          <div class="deptn">${esc(d.departmentName || '')}</div></div>
+        <div class="now"><small>Now</small><span class="num">${d.nowServing != null ? esc(d.nowServing) : '–'}</span></div>
+        <div class="next"><span>Next:</span>${d.next.length ? d.next.map((t) => `<b>${esc(t)}</b>`).join('') : '<span>none waiting</span>'}<span style="margin-left:auto">${esc(d.waiting)} waiting</span></div>
+      </section>`;
+    }).join('') : '<div class="none">No OPD tokens yet today.</div>';
+    list.forEach((d) => { seen[d.doctorId] = d.lastCalledAt; });
+    if (called) chime();
+    first = false;
+  }
+
+  // Settings
+  const dlg = $('#dlg');
+  $('#settings').addEventListener('click', async () => {
+    try {
+      const deps = await api.get('/api/opd/display/departments').catch(() => null);
+      if (deps) $('#s-dep').innerHTML = '<option value="">All departments</option>' + deps.map((x) => `<option value="${x.id}">${esc(x.name)}</option>`).join('');
+    } catch { /* keep list */ }
+    $('#s-dep').value = cfg.dep; $('#s-cols').value = String(cfg.cols);
+    dlg.showModal();
+  });
+  $('#s-cancel').addEventListener('click', () => dlg.close());
+  $('#s-save').addEventListener('click', () => {
+    cfg.dep = $('#s-dep').value; cfg.cols = Number($('#s-cols').value) || 3;
+    cfg.depName = cfg.dep ? ($('#s-dep').selectedOptions[0] || {}).textContent || '' : '';
+    store.set('hmis.display', cfg);
+    document.documentElement.style.setProperty('--cols', cfg.cols);
+    $('#dep-name').textContent = cfg.depName || 'OPD';
+    dlg.close(); first = true; load();
+  });
+  if (cfg.depName) $('#dep-name').textContent = cfg.depName;
+
+  load();
+  setInterval(() => { if (!document.hidden) load(); }, 8000);
+})();
+</script>
+</body>
+</html>

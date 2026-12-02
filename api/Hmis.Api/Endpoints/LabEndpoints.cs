@@ -1,0 +1,88 @@
+using Hmis.Api.Auth;
+using Hmis.Api.Lab;
+using Hmis.Api.Opd;
+using Hmis.Api.Patients;
+
+namespace Hmis.Api.Endpoints;
+
+/// <summary>
+/// Laboratory.
+///   GET  /api/lab/collection?date=&q=              tests to collect, and the day's collections
+///   POST /api/lab/collect                          { labOrderIds } → samples with numbers (labels)
+///   POST /api/lab/samples/receive?no=              receive a sample in the lab
+///   PUT  /api/lab/samples/reject?id=               reject a sample (its tests go back to "to collect")
+///   GET  /api/lab/samples/one?id=|no=
+///   GET  /api/lab/worklist?date=&sectionId=&q=     tests being worked on, and the day's verified tests
+///   GET  /api/lab/sheet?sampleId=                  result sheet (ranges for this patient, previous values)
+///   PUT  /api/lab/results?labOrderId=              save results { values, comment, verify }
+///   POST /api/lab/results/unverify?labOrderId=     re-open a verified test (reason)
+///   GET  /api/lab/patient-results?uhid=            results for the doctor
+///   GET  /api/lab/report?labOrderId=               one test's report (the print format) for the doctor
+///   GET  /api/lab/sections, /parameters, /tests, /tests/one?serviceId=, /panels
+///   POST/PUT /api/lab/parameters, PUT /api/lab/tests?serviceId=
+/// </summary>
+public static class LabEndpoints
+{
+    private static async Task<IResult> Run(HttpContext http, Func<int, string, Task<IResult>> work)
+    {
+        var fac = http.User.FacilityId();
+        if (fac == 0) return Results.Problem(title: "Your account has no facility. Ask IT to assign one.", statusCode: 403);
+        try { return await work(fac, http.User.Username()); }
+        catch (ValidationFailed v)
+        {
+            var title = v.Errors.Count == 1 ? v.Errors.Values.First().First() : v.Message;
+            return Results.ValidationProblem(v.Errors, title: title);
+        }
+        catch (NotFound n) { return Results.Problem(title: n.Message, statusCode: 404); }
+        catch (OpdConflict x) { return Results.Problem(title: x.Message, statusCode: 409); }
+    }
+
+    private static bool Can(HttpContext http, string perm) => http.User.HasClaim("role", "ADMIN") || http.User.HasClaim("perm", perm);
+
+    public static void MapLabEndpoints(this IEndpointRouteBuilder app)
+    {
+        var g = app.MapGroup("/api/lab");
+
+        g.MapGet("/collection", (DateOnly? date, string? q, LabService svc, HttpContext http) =>
+            Run(http, async (fac, _) => Results.Ok(await svc.CollectionAsync(fac, date, q)))).RequireAuthorization(Permissions.LabAny);
+        g.MapPost("/collect", (CollectRequest body, LabService svc, HttpContext http) =>
+            Run(http, async (fac, by) => Results.Ok(await svc.CollectAsync(body, fac, by)))).RequireAuthorization(Permissions.LabCollect);
+        g.MapPost("/samples/receive", (string? no, LabService svc, HttpContext http) =>
+            Run(http, async (fac, by) => Results.Ok(await svc.ReceiveAsync(no, fac, by)))).RequireAuthorization(Permissions.LabResult);
+        g.MapPut("/samples/reject", (long id, SampleReasonRequest body, LabService svc, HttpContext http) =>
+            Run(http, async (fac, by) => Results.Ok(await svc.RejectAsync(id, body.Reason, fac, by)))).RequireAuthorization(Permissions.LabAny);
+        g.MapGet("/samples/one", (long? id, string? no, LabService svc, HttpContext http) =>
+            Run(http, async (fac, _) => Results.Ok(await svc.SampleAsync(id, no, fac)))).RequireAuthorization(Permissions.LabAny);
+
+        g.MapGet("/worklist", (DateOnly? date, int? sectionId, string? q, LabService svc, HttpContext http) =>
+            Run(http, async (fac, _) => Results.Ok(await svc.WorklistAsync(fac, date, sectionId, q)))).RequireAuthorization(Permissions.LabAny);
+        g.MapGet("/sheet", (long sampleId, LabService svc, HttpContext http) =>
+            Run(http, async (fac, _) => Results.Ok(await svc.SheetAsync(sampleId, fac)))).RequireAuthorization(Permissions.LabAny);
+        g.MapPut("/results", (long labOrderId, ResultsEdit body, LabService svc, HttpContext http) =>
+            Run(http, async (fac, by) => Results.Ok(await svc.SaveResultsAsync(labOrderId, body, Can(http, Permissions.LabVerify), fac, by)))).RequireAuthorization(Permissions.LabResult);
+        g.MapPost("/results/unverify", (long labOrderId, SampleReasonRequest body, LabService svc, HttpContext http) =>
+            Run(http, async (fac, by) => Results.Ok(await svc.UnverifyAsync(labOrderId, body.Reason, fac, by)))).RequireAuthorization(Permissions.LabVerify);
+
+        g.MapGet("/report", (long labOrderId, LabService svc, HttpContext http) =>
+            Run(http, async (fac, _) => Results.Ok(await svc.ReportAsync(labOrderId, fac)))).RequireAuthorization(Permissions.PatientsRead);
+        g.MapGet("/patient-results", (string? uhid, int? limit, LabService svc, HttpContext http) =>
+            Run(http, async (_, _) => Results.Ok(await svc.PatientResultsAsync(uhid, limit ?? 100)))).RequireAuthorization(Permissions.PatientsRead);
+
+        g.MapGet("/sections", (LabService svc, HttpContext http) =>
+            Run(http, async (_, _) => Results.Ok(await svc.SectionsAsync()))).RequireAuthorization(Permissions.LabAny);
+        g.MapGet("/parameters", (string? q, string? all, LabService svc, HttpContext http) =>
+            Run(http, async (_, _) => Results.Ok(await svc.ParametersAsync(q, all is "1" or "true")))).RequireAuthorization(Permissions.LabAny);
+        g.MapPost("/parameters", (ParameterEdit body, LabService svc, HttpContext http) =>
+            Run(http, async (_, by) => Results.Ok(await svc.SaveParameterAsync(null, body, by)))).RequireAuthorization(Permissions.LabMasters);
+        g.MapPut("/parameters", (int id, ParameterEdit body, LabService svc, HttpContext http) =>
+            Run(http, async (_, by) => Results.Ok(await svc.SaveParameterAsync(id, body, by)))).RequireAuthorization(Permissions.LabMasters);
+        g.MapGet("/tests", (string? q, LabService svc, HttpContext http) =>
+            Run(http, async (fac, _) => Results.Ok(await svc.TestsAsync(fac, q)))).RequireAuthorization(Permissions.LabAny);
+        g.MapGet("/tests/one", (int serviceId, LabService svc, HttpContext http) =>
+            Run(http, async (fac, _) => Results.Ok(await svc.TestAsync(serviceId, fac)))).RequireAuthorization(Permissions.LabAny);
+        g.MapPut("/tests", (int serviceId, TestSetupEdit body, LabService svc, HttpContext http) =>
+            Run(http, async (fac, by) => Results.Ok(await svc.SaveTestAsync(serviceId, body, fac, by)))).RequireAuthorization(Permissions.LabMasters);
+        g.MapGet("/panels", (LabService svc, HttpContext http) =>
+            Run(http, async (_, _) => Results.Ok(await svc.PanelsAsync()))).RequireAuthorization(Permissions.LabAny);
+    }
+}

@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Emergency board · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<link rel="stylesheet" href="../assets/er.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/opd-offline.js"></script>
+<script src="../assets/emr-offline.js"></script>
+<script src="../assets/adt-offline.js"></script>
+<script src="../assets/opd.js"></script>
+<script src="../assets/er.js"></script>
+</head>
+<body data-root="../" data-module="emergency" data-title="Emergency board">
+<main id="page">
+  <div class="page-head"><div><div class="crumbs"></div><h1 class="page-title">Emergency board</h1></div></div>
+  <div class="page-body">
+    <div class="er-kpis" id="kpis"></div>
+    <div class="er-bar">
+      <button class="btn btn-primary" type="button" id="reg">＋ Register a patient <kbd>F2</kbd></button>
+      <div class="seg" id="view"><label><input type="radio" name="view" value="patients" checked><span>Patients</span></label><label><input type="radio" name="view" value="bays"><span>Bays</span></label></div>
+      <input type="search" id="q" placeholder="Name, UHID, ER no., complaint">
+      <span class="spacer"></span>
+      <span class="help" id="upd"></span>
+    </div>
+    <div id="cards" class="er-cards"></div>
+    <div id="bays" class="er-bays" hidden></div>
+  </div>
+</main>
+<script>
+(function () {
+  const H = HMIS;
+  const { $, $$, esc, api, ui } = H;
+  if (!H.shell.render()) return;
+  const E = H.er;
+  let rows = [], sum = {}, filter = null, setup = null;
+  const canRegister = H.auth.can('er.desk'), clinical = H.auth.can('er.clinical');
+  $('#reg').hidden = !canRegister;
+
+  const KPI = [['inside', 'In the emergency', '#2E6DB0', null], ['red', 'Red', '#D92D20', (r) => r.triageLevel === 'RED'], ['notTriaged', 'Not triaged', '#B4730C', (r) => r.status === 'WAITING'],
+    ['notSeen', 'Waiting for doctor', '#C2410C', (r) => r.status === 'TRIAGED'], ['observation', 'Under observation', '#6F4BB0', (r) => r.status === 'OBSERVATION'],
+    ['today', 'Came today', '#0B8466', null], ['mlcToday', 'MLC today', '#4E5E69', null]];
+
+  async function load() {
+    try { [rows, sum, setup] = await Promise.all([api.get('/api/er/board'), api.get('/api/er/summary'), E.setup(true)]); }
+    catch (e) { ui.toast(e.message, 'error'); return; }
+    $('#upd').textContent = 'Updated ' + new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' });
+    draw();
+  }
+  function draw() {
+    $('#kpis').innerHTML = KPI.map(([k, l, c, f]) => `<button type="button" class="er-kpi ${sum[k] ? '' : 'zero'}" style="--kc:${c}" data-k="${k}" aria-pressed="${filter === k}" ${f ? '' : 'data-nofilter="1"'}><b>${sum[k] || 0}</b><span>${esc(l)}</span></button>`).join('');
+    const t = $('#q').value.trim().toLowerCase(), f = filter && (KPI.find((x) => x[0] === filter) || [])[3];
+    const list = rows.filter((r) => (!f || f(r)) && (!t || [r.patientName, r.uhid, r.erNo, r.chiefComplaint, r.bayCode].some((x) => x && x.toLowerCase().includes(t))));
+    $('#cards').innerHTML = list.length ? list.map(card).join('') : `<div class="er-empty">${rows.length ? 'No patient matches' : 'No patient in the emergency'}</div>`;
+    drawBays();
+  }
+  function next(r) {
+    if (!r.triageLevel && clinical) return ['triage', 'Triage'];
+    if (!r.doctorId && clinical) return ['doctor', 'Assign doctor'];
+    if (r.visitId && !r.noteStatus && H.auth.can('emr.write')) return ['note', 'Case sheet'];
+    return null;
+  }
+  function card(r) {
+    const m = E.mins(r.arrivedAt), target = E.targetMinutes(r.triageLevel), over = !r.doctorId && m > target;
+    const lc = r.triageLevel ? E.LEVEL_COLOR[r.triageLevel] : '#8A94A0';
+    const n = next(r);
+    return `<div class="er-card" tabindex="0" style="--lc:${lc}" data-id="${r.id}">
+      <div class="top">${r.bayCode ? `<span class="bay">${esc(r.bayCode)}</span>` : ''}${E.levelTag(r.triageLevel)}${r.isMlc ? ' <span class="tag danger">MLC</span>' : ''}${r.isUnknown ? ' <span class="tag warn">Unknown</span>' : ''}
+        <span class="wait ${over ? 'over' : ''}" title="Time since arrival${over ? ': past the time to be seen' : ''}">${esc(E.waitText(m))}</span></div>
+      <div class="nm">${esc(r.patientName)}</div>
+      <div class="meta">${esc(E.ageSex(r))} · ${esc(r.uhid)} · ${esc(r.erNo)}</div>
+      <div class="cc">${esc(r.chiefComplaint)}</div>
+      ${E.vitalsText(r) ? `<div class="vit">${esc(E.vitalsText(r))}</div>` : ''}
+      ${r.allergies ? `<div class="vit" style="color:var(--danger)">⚠ ${esc(r.allergies)}</div>` : ''}
+      <div class="foot">${r.doctorName ? `<span>Dr ${esc(r.doctorName)}</span>` : '<span class="late">No doctor yet</span>'}
+        ${r.status === 'OBSERVATION' ? '<span class="tag">Observation</span>' : ''}${r.noteStatus ? `<span class="tag ${r.noteStatus === 'FINAL' ? 'ok' : ''}">Note ${r.noteStatus === 'FINAL' ? 'done' : 'started'}</span>` : ''}
+        ${r.ordersPending ? `<span class="tag info">${r.ordersPending} order${r.ordersPending === 1 ? '' : 's'}</span>` : ''}
+        ${n ? `<button type="button" class="btn btn-sm btn-primary next" data-next="${n[0]}">${esc(n[1])}</button>` : ''}</div></div>`;
+  }
+  function drawBays() {
+    if (!setup) return;
+    const t = $('#q').value.trim().toLowerCase();
+    $('#bays').innerHTML = ['RED', 'YELLOW', 'GREEN'].map((z) => {
+      const bs = setup.bays.filter((b) => b.active && b.zone === z);
+      if (!bs.length) return '';
+      return `<section class="er-zone" style="--lc:${E.LEVEL_COLOR[z]}"><h3>${esc(E.LEVEL[z][0])} zone · ${bs.filter((b) => b.occupiedBy).length} of ${bs.length} taken</h3><div class="tiles">${bs.map((b) => {
+        const r = rows.find((x) => x.bayId === b.id);
+        if (t && !(r && [r.patientName, r.uhid, r.erNo].some((x) => x && x.toLowerCase().includes(t))) && !b.code.toLowerCase().includes(t)) return '';
+        return r ? `<div class="er-bay taken" data-id="${r.id}" style="--lc:${r.triageLevel ? E.LEVEL_COLOR[r.triageLevel] : E.LEVEL_COLOR[z]}"><b>${esc(b.code)}</b><span>${esc(r.patientName)}</span><small>${esc(E.ageSex(r))} · ${esc(E.waitText(E.mins(r.arrivedAt)))}</small><small>${r.doctorName ? 'Dr ' + esc(r.doctorName) : 'No doctor yet'}</small></div>`
+          : `<div class="er-bay"><b>${esc(b.code)}</b><span>${esc(b.name)}</span><small>Free</small></div>`;
+      }).join('')}</div></section>`;
+    }).join('') + (rows.some((r) => !r.bayId) ? `<section class="er-zone" style="--lc:var(--ink-2)"><h3>Waiting area (no bay)</h3><div class="tiles">${rows.filter((r) => !r.bayId).map((r) =>
+      `<div class="er-bay taken" data-id="${r.id}" style="--lc:${r.triageLevel ? E.LEVEL_COLOR[r.triageLevel] : '#8A94A0'}"><b>${esc(r.erNo.split('/').pop())}</b><span>${esc(r.patientName)}</span><small>${esc(E.waitText(E.mins(r.arrivedAt)))}</small></div>`).join('')}</div></section>` : '');
+  }
+  $('#kpis').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-k]'); if (!b || b.dataset.nofilter) { filter = null; draw(); return; }
+    filter = filter === b.dataset.k ? null : b.dataset.k; draw();
+  });
+  const openOne = (id) => E.openVisit(id, () => load());
+  async function quick(id, what) {
+    const r = rows.find((x) => x.id === id);
+    if (what === 'note') { location.href = `note.html?id=${id}`; return; }
+    openOne(id);   // triage and doctor are done from the record, which opens on the right step
+    setTimeout(() => { const b = document.querySelector(`dialog[open] [data-a="${what}"]`); if (b) b.click(); }, 350);
+  }
+  ['#cards', '#bays'].forEach((s) => $(s).addEventListener('click', (e) => {
+    const n = e.target.closest('[data-next]'), c = e.target.closest('[data-id]');
+    if (!c) return;
+    if (n) { e.stopPropagation(); quick(Number(c.dataset.id), n.dataset.next); return; }
+    openOne(Number(c.dataset.id));
+  }));
+  $('#cards').addEventListener('keydown', (e) => { if (e.key === 'Enter') { const c = e.target.closest('[data-id]'); if (c) openOne(Number(c.dataset.id)); } });
+  $('#view').addEventListener('change', () => { const b = $('input[name="view"]:checked').value === 'bays'; $('#cards').hidden = b; $('#bays').hidden = !b; });
+  $('#q').addEventListener('input', draw);
+  const register = async () => { const v = await E.registerDialog(); if (v) { await load(); openOne(v.id); } };
+  $('#reg').addEventListener('click', register);
+  document.addEventListener('keydown', (e) => { if (e.key === 'F2' && canRegister && !document.querySelector('dialog[open]')) { e.preventDefault(); register(); } });
+  load().then(() => {
+    const p = new URLSearchParams(location.search);
+    if (p.get('new') === '1' && canRegister) { history.replaceState(null, '', location.pathname); register(); }
+    else if (p.get('id')) openOne(Number(p.get('id')));
+  });
+  setInterval(() => { if (!document.querySelector('dialog[open]') && document.visibilityState === 'visible') load(); }, 30000);
+})();
+</script>
+</body>
+</html>

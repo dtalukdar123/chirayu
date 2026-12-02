@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Orders to bill · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/staff-offline.js"></script>
+<script src="../assets/opd-offline.js"></script>
+<script src="../assets/billing-offline.js"></script>
+<script src="../assets/emr-offline.js"></script>
+<script src="../assets/lab-offline.js"></script>
+<script src="../assets/opd.js"></script>
+<style>
+  .ob-tools { display: grid; grid-template-columns: 150px 150px minmax(200px, 1fr) auto auto auto; gap: var(--gap-x); align-items: end; }
+  .ob-tools .field { grid-column: auto; }
+  .ob-sum { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: var(--fs-sm); color: var(--ink-2); margin-top: 6px; align-items: center; }
+  .ob-sum strong { color: var(--ink); }
+  .tbl { overflow: auto; min-height: 0; padding: 0; }
+  table.data td { vertical-align: top; }
+  .pn { font-weight: 600; }
+  .sub { color: var(--ink-2); font-size: var(--fs-xs); }
+  .ords { display: flex; flex-wrap: wrap; gap: 4px; }
+  .ord { display: inline-flex; gap: 4px; align-items: center; border: 1px solid var(--line); border-radius: 999px; padding: 1px 8px; font-size: var(--fs-sm); background: var(--surface-2); }
+  .ord .g { font-size: var(--fs-xs); color: var(--ink-3); }
+  tr.urgent td:first-child { box-shadow: inset 3px 0 0 var(--danger, #b42318); }
+  tr.pt-row { cursor: pointer; }
+  tr.pt-row:hover td { background: var(--surface-2); }
+  .wait.late { color: var(--danger, #b42318); font-weight: 600; }
+  @media (max-width: 1100px) { .ob-tools { grid-template-columns: 1fr 1fr; } }
+</style>
+</head>
+<body data-root="../" data-module="front-office" data-title="Orders to bill" class="fill-page">
+<main id="page">
+  <div class="page-head">
+    <div><div class="crumbs"></div><h1 class="page-title">Orders to bill</h1></div>
+    <div class="page-actions"><a class="btn" href="bills.html">Bills and receipts</a><a class="btn btn-primary" href="op-bill.html">New OP bill</a></div>
+  </div>
+  <div class="page-body">
+    <div class="card">
+      <div class="ob-tools">
+        <div class="field"><label for="f-from">Visits from</label><input id="f-from" type="date"></div>
+        <div class="field"><label for="f-to">To</label><input id="f-to" type="date"></div>
+        <div class="field"><label for="f-q">Find</label><input id="f-q" type="search" placeholder="UHID, mobile or name" autocomplete="off"></div>
+        <div class="field"><label for="f-grp">Show</label><select id="f-grp"><option value="">All orders</option></select></div>
+        <div class="field"><button class="btn" type="button" id="f-today">Today</button></div>
+        <div class="field"><button class="btn" type="button" id="refresh">Refresh</button></div>
+      </div>
+      <div class="ob-sum" id="sum"></div>
+    </div>
+    <div class="card tbl grow">
+      <table class="data">
+        <thead><tr><th style="width:24%">Patient</th><th style="width:20%">Doctor and visit</th><th>Tests and procedures ordered</th><th style="width:110px">Waiting</th><th style="width:120px"></th></tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+      <div class="empty" id="empty" hidden><strong>Nothing to bill</strong>Tests and procedures the doctors order appear here until they are billed.</div>
+    </div>
+  </div>
+</main>
+<script>
+(function () {
+  const H = HMIS, O = H.opd;
+  const { $, esc, api, ui, store } = H;
+  if (!H.shell.render()) return;
+  const GROUPS = { LAB: 'Laboratory', RAD: 'Radiology', CARD: 'Cardiology', PROC: 'Procedures' };
+  let rows = [];
+
+  const ageSex = (p) => (O && O.ageSex ? O.ageSex(p) : [H.ageFrom(p.dob)?.text, p.gender].filter(Boolean).join(' / '));
+  const groupName = (g) => H.lookupName('SERVICE_GROUP', g) || GROUPS[g] || g;
+  function waited(iso) {
+    const m = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60000));
+    return m < 60 ? `${m} min` : m < 1440 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${Math.floor(m / 1440)} day${m >= 2880 ? 's' : ''}`;
+  }
+
+  async function load() {
+    const qs = new URLSearchParams({ from: $('#f-from').value, to: $('#f-to').value });
+    if ($('#f-q').value.trim()) qs.set('q', $('#f-q').value.trim());
+    try { rows = await api.get('/api/billing/orders-to-bill?' + qs.toString()); draw(); }
+    catch (e) { ui.toast(e.message, 'error'); }
+  }
+  const reload = H.debounce(load, 250);
+
+  function draw() {
+    const g = $('#f-grp').value;
+    const groups = [...new Set(rows.map((r) => r.groupCode))];
+    const sel = $('#f-grp');
+    sel.innerHTML = '<option value="">All orders</option>' + groups.map((x) => `<option value="${esc(x)}" ${x === g ? 'selected' : ''}>${esc(groupName(x))}</option>`).join('');
+    const list = rows.filter((r) => !g || r.groupCode === g);
+    // One row per patient and visit.
+    const by = new Map();
+    list.forEach((r) => {
+      const k = r.uhid + '|' + r.visitNo;
+      if (!by.has(k)) by.set(k, Object.assign({ orders: [] }, r));
+      const x = by.get(k); x.orders.push(r); if (r.priority === 'URGENT') x.priority = 'URGENT';
+      if (r.orderedAt < x.orderedAt) x.orderedAt = r.orderedAt;
+    });
+    const pts = [...by.values()];
+    $('#sum').innerHTML = `<span><strong>${pts.length}</strong> patient${pts.length === 1 ? '' : 's'}</span><span><strong>${list.length}</strong> order${list.length === 1 ? '' : 's'} waiting</span>`
+      + (pts.some((p) => p.priority === 'URGENT') ? `<span class="tag danger">${pts.filter((p) => p.priority === 'URGENT').length} urgent</span>` : '')
+      + '<span>Click a patient to open the OP bill with their orders ticked.</span>';
+    $('#empty').hidden = pts.length > 0;
+    $('#rows').innerHTML = pts.map((p) => {
+      const mins = (Date.now() - new Date(p.orderedAt).getTime()) / 60000;
+      return `<tr class="pt-row ${p.priority === 'URGENT' ? 'urgent' : ''}" data-uhid="${esc(p.uhid)}">
+        <td><div class="pn">${esc(p.patientName)}${p.isVip ? ' <span class="tag warn">VIP</span>' : ''}</div><div class="sub">${esc(p.uhid)} · ${esc(ageSex(p))}${p.mobile ? ' · ' + esc(p.mobile) : ''}</div></td>
+        <td>Dr ${esc(p.doctorName)}<div class="sub">${esc(p.departmentName || '')}${p.tokenNo != null ? ' · token ' + esc(p.tokenNo) : ''} · ${esc(p.visitDate === H.today() ? 'today' : H.fmtDate(p.visitDate))}</div></td>
+        <td><div class="ords">${p.orders.map((o) => `<span class="ord" title="${esc(o.remarks || '')}">${esc(o.serviceName)}${o.qty > 1 ? ' × ' + o.qty : ''}<span class="g">${esc(groupName(o.groupCode))}</span>${o.priority === 'URGENT' ? '<span class="tag danger">urgent</span>' : ''}</span>`).join('')}</div></td>
+        <td><span class="wait ${mins > 30 ? 'late' : ''}">${esc(waited(p.orderedAt))}</span><div class="sub">${esc(H.fmtDateTime(p.orderedAt).split(', ').pop())}</div></td>
+        <td><a class="btn btn-sm btn-primary" href="op-bill.html?uhid=${encodeURIComponent(p.uhid)}&orders=all">Bill →</a></td></tr>`;
+    }).join('');
+  }
+
+  $('#rows').addEventListener('click', (e) => {
+    if (e.target.closest('a')) return;
+    const tr = e.target.closest('tr[data-uhid]'); if (!tr) return;
+    location.href = 'op-bill.html?uhid=' + encodeURIComponent(tr.dataset.uhid) + '&orders=all';
+  });
+  $('#f-from').addEventListener('change', reload);
+  $('#f-to').addEventListener('change', reload);
+  $('#f-q').addEventListener('input', reload);
+  $('#f-grp').addEventListener('change', () => { try { store.set('hmis.ob.group', $('#f-grp').value); } catch { /* ignore */ } draw(); });
+  $('#refresh').addEventListener('click', load);
+  $('#f-today').addEventListener('click', () => { $('#f-from').value = $('#f-to').value = H.today(); load(); });
+
+  const t = H.today();
+  $('#f-to').value = t;
+  $('#f-from').value = O && O.addDays ? O.addDays(t, -7) : t;
+  load().then(() => { const g = store.get('hmis.ob.group', ''); if (g && rows.some((r) => r.groupCode === g)) { $('#f-grp').value = g; draw(); } });
+  // Keep the list fresh while the counter is open.
+  setInterval(() => { if (!document.hidden && !document.querySelector('dialog[open]')) load(); }, 30000);
+})();
+</script>
+</body>
+</html>

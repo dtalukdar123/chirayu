@@ -1,0 +1,330 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Asset register · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<link rel="stylesheet" href="../assets/asset.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/opd-offline.js"></script>
+<script src="../assets/staff-offline.js"></script>
+<script src="../assets/emr-offline.js"></script>
+<script src="../assets/scm-offline.js"></script>
+<script src="../assets/asset.js"></script>
+</head>
+<body data-root="../" data-module="assets" data-title="Asset register">
+<main id="page">
+  <div class="page-head"><div><div class="crumbs"></div><h1 class="page-title">Asset register</h1></div></div>
+  <div class="page-body">
+    <section id="list-view">
+      <div class="am-bar">
+        <input type="search" id="f-q" placeholder="Asset no., name, serial, tag, model, place or custodian">
+        <select id="f-vertical" aria-label="Team"><option value="">Every team</option></select>
+        <select id="f-cat" aria-label="Category"><option value="">Every category</option></select>
+        <select id="f-dep" aria-label="Department"><option value="">Every department</option></select>
+        <select id="f-status" aria-label="Status"><option value="">Not condemned</option></select>
+      </div>
+      <div class="am-bar">
+        <div class="chips" id="f-due">
+          <button type="button" class="chip" data-due="" aria-pressed="true">All</button>
+          <button type="button" class="chip" data-due="down" aria-pressed="false">Out of order or under repair</button>
+          <button type="button" class="chip" data-due="ppm" aria-pressed="false">Maintenance due in 30 days</button>
+          <button type="button" class="chip" data-due="contract" aria-pressed="false">Warranty or contract ending in 60 days</button>
+        </div>
+        <span class="spacer"></span>
+        <span class="help" id="count"></span>
+        <button class="btn btn-sm" type="button" id="print-tags" disabled>Print QR tags</button>
+        <button class="btn btn-primary btn-sm can-manage" type="button" id="add" hidden>Add asset</button>
+      </div>
+      <div class="table-wrap">
+        <table class="data">
+          <thead><tr><th class="sel-col"><input type="checkbox" id="sel-all" aria-label="Select all"></th><th style="width:150px">Asset no.</th><th>Asset</th><th>Team · category</th><th>Where</th>
+            <th style="width:110px">Status</th><th style="width:120px">Next maintenance</th><th style="width:150px">Warranty / contract</th></tr></thead>
+          <tbody id="rows"></tbody>
+        </table>
+        <div class="empty" id="empty" hidden><strong>No assets</strong>Add assets here, or register the ones received into Stores.</div>
+      </div>
+    </section>
+    <section id="one-view" hidden></section>
+  </div>
+</main>
+<script>
+(function () {
+  const H = HMIS;
+  const { $, $$, esc, api, ui } = H;
+  if (!H.shell.render()) return;
+  const A = H.assets;
+  const P = new URLSearchParams(location.search);
+  const manage = H.auth.can('assets.manage');
+  const read = manage || ['assets.view', 'mnt.work', 'mnt.manage'].some((p) => H.auth.can(p));
+  let S = { verticals: [], categories: [], departments: [] }, rows = [], due = P.get('due') || '';
+  const sel = new Set();
+  $$('.can-manage').forEach((x) => { x.hidden = !manage; });
+  Object.entries(A.STATUS).forEach(([k, v]) => $('#f-status').insertAdjacentHTML('beforeend', `<option value="${k}">${esc(v[0])}</option>`));
+  const today = H.today(), in60 = new Date(Date.now() + 60 * 86400000).toISOString().slice(0, 10);
+  const cover = (a) => {
+    if (a.contractType && a.contractType !== 'NONE' && a.contractTill) return `<span class="${a.contractTill < today ? 'late' : a.contractTill <= in60 ? 'late' : ''}">${esc(a.contractType)} till ${esc(H.fmtDate(a.contractTill))}</span>`;
+    if (a.warrantyTill) return `<span class="${a.warrantyTill <= in60 && a.warrantyTill >= today ? 'late' : ''}">${a.warrantyTill < today ? 'Warranty ended' : 'Warranty till'} ${esc(H.fmtDate(a.warrantyTill))}</span>`;
+    return '<span class="muted">—</span>';
+  };
+
+  /* ---------------- list */
+  async function loadList() {
+    const qs = new URLSearchParams({ q: $('#f-q').value.trim(), vertical: $('#f-vertical').value, categoryId: $('#f-cat').value, departmentId: $('#f-dep').value, status: $('#f-status').value, due });
+    [...qs.keys()].forEach((k) => { if (!qs.get(k)) qs.delete(k); });
+    try { rows = await api.get('/api/assets?' + qs); } catch (e) { ui.toast(e.message, 'error'); return; }
+    $('#rows').innerHTML = rows.map((a) => `<tr class="clickable" data-id="${a.id}">
+      <td class="sel-col"><input type="checkbox" data-sel="${a.id}" ${sel.has(a.id) ? 'checked' : ''} aria-label="Select ${esc(a.assetNo)}"></td>
+      <td><strong>${esc(a.assetNo)}</strong>${a.tagNo ? `<span class="sub">Tag ${esc(a.tagNo)}</span>` : ''}</td>
+      <td>${esc(a.name)}<span class="sub">${esc([a.make, a.model].filter(Boolean).join(' '))}${a.serialNo ? ' · S/N ' + esc(a.serialNo) : ''}</span></td>
+      <td>${esc(a.verticalName)}<span class="sub">${esc(a.categoryName)}</span></td>
+      <td>${esc(a.departmentName || '')}<span class="sub">${esc(a.location || '')}</span></td>
+      <td>${A.statusTag(a.status)}${a.openTickets ? `<span class="sub">${a.openTickets} open job${a.openTickets === 1 ? '' : 's'}</span>` : ''}</td>
+      <td class="${a.nextPpmDue && a.nextPpmDue < today ? 'late' : ''}">${esc(H.fmtDate(a.nextPpmDue)) || '<span class="muted">—</span>'}</td>
+      <td>${cover(a)}</td></tr>`).join('');
+    $('#empty').hidden = rows.length > 0;
+    $('#count').textContent = rows.length >= 500 ? 'First 500 assets: narrow the search' : `${rows.length} asset${rows.length === 1 ? '' : 's'}`;
+    drawSel();
+  }
+  function drawSel() { $('#print-tags').disabled = sel.size === 0; $('#print-tags').textContent = sel.size ? `Print ${sel.size} QR tag${sel.size === 1 ? '' : 's'}` : 'Print QR tags'; }
+  function fillCats() {
+    const v = $('#f-vertical').value, keep = $('#f-cat').value;
+    $('#f-cat').innerHTML = '<option value="">Every category</option>' + S.categories.filter((k) => !v || k.verticalCode === v).map((k) => `<option value="${k.id}">${esc(k.name)}</option>`).join('');
+    $('#f-cat').value = keep;
+  }
+  $('#rows').addEventListener('click', (e) => {
+    const c = e.target.closest('[data-sel]');
+    if (c) { const id = Number(c.dataset.sel); if (c.checked) sel.add(id); else sel.delete(id); drawSel(); return; }
+    const tr = e.target.closest('tr[data-id]'); if (tr) go(Number(tr.dataset.id));
+  });
+  $('#sel-all').addEventListener('change', (e) => { rows.forEach((a) => { if (e.target.checked) sel.add(a.id); else sel.delete(a.id); }); loadList(); });
+  $('#print-tags').addEventListener('click', () => A.printLabels(rows.filter((a) => sel.has(a.id))));
+  $('#f-due').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-due]'); if (!b) return; due = b.dataset.due;
+    $$('#f-due .chip').forEach((x) => x.setAttribute('aria-pressed', String(x === b))); loadList();
+  });
+  $('#f-vertical').addEventListener('change', () => { fillCats(); loadList(); });
+  ['#f-cat', '#f-dep', '#f-status'].forEach((s) => $(s).addEventListener('change', loadList));
+  $('#f-q').addEventListener('input', H.debounce(loadList, 300));
+  $('#add').addEventListener('click', () => editor(null));
+
+  /* ---------------- one asset */
+  function go(id) { history.pushState(null, '', '?id=' + id); showOne(id); }
+  window.addEventListener('popstate', route);
+  function backToList() { $('#one-view').hidden = true; $('#list-view').hidden = false; $('.page-title').textContent = 'Asset register'; }
+  async function showOne(id, no) {
+    let a;
+    try { a = await api.get('/api/assets/one?' + (id ? 'id=' + id : 'no=' + encodeURIComponent(no))); }
+    catch (e) {
+      if ((e.status === 403 || !read) && no) return scanned(no);
+      ui.toast(e.message, 'error'); backToList(); return;
+    }
+    $('#list-view').hidden = true; $('#one-view').hidden = false;
+    $('.page-title').textContent = a.assetNo;
+    await loadPrintTools();
+    const qr = window.HMIS.print && window.HMIS.print.qrSvg ? window.HMIS.print.qrSvg(A.tagUrl(a)) : '';
+    const dl = (pairs) => `<dl>${pairs.filter(([, v]) => v != null && v !== '').map(([k, v]) => `<dt>${esc(k)}</dt><dd>${v}</dd>`).join('')}</dl>`;
+    const money = (n) => n == null ? '' : esc(A.fmtMoney(n));
+    const contract = a.contractType !== 'NONE' ? `${esc(a.contractType)} with ${esc(a.contractVendorName || '')}${a.contractNo ? ' (' + esc(a.contractNo) + ')' : ''}` : 'None';
+    $('#one-view').innerHTML = `<div class="as-head"><div><h2>${esc(a.name)}</h2><div class="job-tags" style="margin-top:6px">${A.statusTag(a.status)} <span class="tag">${esc(a.verticalName)}</span> <span class="tag">${esc(a.categoryName)}</span> <span class="tag">${esc(A.CRIT[a.criticality])} criticality</span></div></div>
+        <div class="acts"><button class="btn btn-sm" type="button" data-a="back">Back to the register</button><button class="btn btn-sm" type="button" data-a="tag">Print QR tag</button>
+          ${manage ? '<button class="btn btn-sm" type="button" data-a="move">Move or change status</button><button class="btn btn-sm" type="button" data-a="edit">Edit</button>' : ''}
+          ${a.status !== 'CONDEMNED' ? '<button class="btn btn-sm btn-primary" type="button" data-a="raise">Raise a complaint</button>' : ''}</div></div>
+      <div class="as-cards">
+        <div class="as-card"><h3>Asset</h3>${dl([['Asset no.', esc(a.assetNo)], ['Make', esc(a.make || '')], ['Model', esc(a.model || '')], ['Serial no.', esc(a.serialNo || '')], ['Tag no.', esc(a.tagNo || '')],
+          ['Stores item', a.itemName ? esc(a.itemName) : ''], ['Received', a.stockRefNo ? 'Stores receipt ' + esc(a.stockRefNo) : '']])}</div>
+        <div class="as-card"><h3>Where</h3>${dl([['Department', esc(a.departmentName || '—')], ['Place', esc(a.location || '—')], ['Custodian', esc(a.custodian || '—')]])}
+          <h3 style="margin-top:10px">Purchase</h3>${dl([['Purchased', esc(H.fmtDate(a.purchaseDate))], ['Installed', esc(H.fmtDate(a.installDate))], ['Cost', money(a.cost)], ['Supplier', esc(a.supplierName || '')]])}</div>
+        <div class="as-card"><h3>Warranty and contract</h3>${dl([['Warranty till', a.warrantyTill ? esc(H.fmtDate(a.warrantyTill)) + (a.warrantyTill < today ? ' (ended)' : '') : '—'], ['Contract', contract],
+          ['Contract period', a.contractType !== 'NONE' ? esc([H.fmtDate(a.contractFrom), H.fmtDate(a.contractTill)].filter(Boolean).join(' to ')) : ''], ['Contract cost', money(a.contractCost)]])}
+          <h3 style="margin-top:10px">Maintenance</h3>${dl([['Every', a.ppmMonths ? a.ppmMonths + ' months' : 'No preventive maintenance'], ['Last done', esc(H.fmtDate(a.lastPpmDate))],
+          ['Next due', a.nextPpmDue ? `<span class="${a.nextPpmDue < today ? 'late' : ''}">${esc(H.fmtDate(a.nextPpmDue))}</span>` : ''], ['Spares used', money(a.sparesValue)]])}</div>
+        <div class="as-card" style="display:flex;gap:12px;align-items:center"><div class="as-qr">${qr}</div><div class="help">Stick the printed tag on the asset. Anyone signed in can scan it to open this page and raise a complaint.${a.remarks ? `<p style="color:var(--ink)"><strong>Remarks:</strong> ${esc(a.remarks)}</p>` : ''}</div></div>
+      </div>
+      <div class="am-tabs" role="tablist"><button type="button" data-t="jobs" aria-selected="true">Complaints and jobs (${a.tickets.length})</button><button type="button" data-t="hist" aria-selected="false">History</button></div>
+      <div id="one-jobs"><div class="table-wrap"><table class="data"><thead><tr><th style="width:150px">Job</th><th>What</th><th style="width:110px">Status</th><th>Done by</th><th style="width:150px">Raised</th><th style="width:150px">Fixed</th></tr></thead>
+        <tbody>${a.tickets.map((t) => `<tr class="clickable" data-t="${t.id}"><td><strong>${esc(t.ticketNo)}</strong> ${A.priTag(t.priority)}<span class="sub">${esc(A.KIND[t.kind])}</span></td><td>${esc(t.title)}</td>
+          <td>${A.ticketTag(t.status)}</td><td>${esc(t.assignedName || '—')}</td><td>${esc(H.fmtDateTime(t.raisedAt))}</td><td class="${t.late ? 'late' : ''}">${esc(H.fmtDateTime(t.resolvedAt))}</td></tr>`).join('')}</tbody></table>
+        ${a.tickets.length ? '' : '<div class="empty"><strong>No complaints yet</strong></div>'}</div></div>
+      <div id="one-hist" hidden><ol class="timeline">${a.events.map((e) => `<li><span class="ev-dot">●</span><div><div class="ev-text">${esc(e.text)}</div><small>${esc(e.by)} · ${esc(H.fmtDateTime(e.at))}</small></div></li>`).join('')}</ol></div>`;
+    const v = $('#one-view');
+    v.onclick = async (e) => {
+      const t = e.target.closest('[data-t]');
+      if (t && t.tagName === 'BUTTON') { $$('.am-tabs button', v).forEach((x) => x.setAttribute('aria-selected', String(x === t))); $('#one-jobs', v).hidden = t.dataset.t !== 'jobs'; $('#one-hist', v).hidden = t.dataset.t !== 'hist'; return; }
+      if (t) { A.openTicket(Number(t.dataset.t), () => showOne(a.id)); return; }
+      const b = e.target.closest('[data-a]'); if (!b) return;
+      if (b.dataset.a === 'back') { history.pushState(null, '', location.pathname); backToList(); loadList(); }
+      if (b.dataset.a === 'tag') A.printLabels([a]);
+      if (b.dataset.a === 'edit') editor(a);
+      if (b.dataset.a === 'move') mover(a);
+      if (b.dataset.a === 'raise') { const tk = await A.raise({ asset: { id: a.id, assetNo: a.assetNo, name: a.name, status: a.status, categoryName: a.categoryName, departmentName: a.departmentName, location: a.location, departmentId: a.departmentId } }); if (tk) showOne(a.id); }
+    };
+  }
+  /** A QR tag scanned by someone who cannot open the register: they can still raise a complaint on it. */
+  async function scanned(no) {
+    let r = [];
+    try { r = (await api.get('/api/assets/lookup?q=' + encodeURIComponent(no))).filter((x) => x.assetNo === no.toUpperCase()); } catch { /* none */ }
+    $('#list-view').hidden = true; $('#one-view').hidden = false;
+    const a = r[0];
+    $('.page-title').textContent = a ? a.assetNo : 'Asset';
+    $('#one-view').innerHTML = a ? `<div class="as-card" style="max-width:560px"><h3>${esc(a.name)}</h3><p>${esc(a.assetNo)} ${A.statusTag(a.status)}</p><p class="help">${esc([a.categoryName, a.departmentName, a.location].filter(Boolean).join(' · '))}</p>
+        <button class="btn btn-primary" type="button" id="scan-raise">Raise a complaint about it</button> <a class="btn" href="../maint/complaints.html">My complaints</a></div>`
+      : '<div class="empty"><strong>Asset not found</strong>The tag may be from another unit.</div>';
+    if (a) $('#scan-raise').addEventListener('click', async () => { const t = await A.raise({ asset: a }); if (t) location.href = '../maint/complaints.html?id=' + t.id; });
+  }
+  let printTools = null;
+  const loadPrintTools = () => (printTools = printTools || new Promise((res) => {
+    if (window.HMIS.print && window.HMIS.print.qrSvg) { res(); return; }
+    const s = document.createElement('script'); s.src = '../assets/fx-print.js'; s.onload = res; s.onerror = res; document.head.appendChild(s);
+  }));
+
+  /* ---------------- vendor picker (Stores vendor master) */
+  function vendorPicker(input, hidden) {
+    const list = document.createElement('div'); list.className = 'ap-list'; list.hidden = true; input.after(list);
+    let rows = [];
+    input.addEventListener('input', H.debounce(async () => {
+      hidden.value = '';
+      const t = input.value.trim(); if (t.length < 2) { list.hidden = true; return; }
+      try { rows = await api.get('/api/assets/vendors?q=' + encodeURIComponent(t)); } catch { rows = []; }
+      list.innerHTML = rows.length ? rows.map((v, i) => `<button type="button" data-i="${i}">${esc(v.name)}<small>${esc(v.code)}${v.mobile ? ' · ' + esc(v.mobile) : ''}</small></button>`).join('') : '<div class="ap-none">No vendor found. Add it in Stores › Vendors.</div>';
+      list.hidden = false;
+    }, 250));
+    list.addEventListener('click', (e) => { const b = e.target.closest('[data-i]'); if (!b) return; const v = rows[Number(b.dataset.i)]; input.value = v.name; hidden.value = v.id; list.hidden = true; });
+  }
+
+  /* ---------------- add / edit */
+  function editor(a, intake) {
+    const isNew = !a;
+    const body = document.createElement('div');
+    const F = (w, id, label, input, extra) => `<div class="field w${w}"><label for="e-${id}">${label}</label>${input}${extra || ''}</div>`;
+    const txt = (id, max, ph) => `<input id="e-${id}" type="text" maxlength="${max}" ${ph ? `placeholder="${esc(ph)}"` : ''}>`;
+    const date = (id) => `<input id="e-${id}" type="date">`;
+    const num = (id, attrs) => `<input id="e-${id}" type="number" ${attrs || ''}>`;
+    body.innerHTML = `<div class="fields" style="display:grid;grid-template-columns:repeat(12,1fr);gap:12px 14px">
+      ${intake ? `<p class="help" style="grid-column:span 12;margin:0">From Stores: ${esc(intake.itemName)}, ${esc(intake.refNo)} at ${esc(intake.storeName)} (${intake.registered + 1} of ${intake.received}).</p>` : ''}
+      ${F(6, 'name', 'What it is<span class="req">*</span>', txt('name', 150, 'e.g. Multipara patient monitor'), '<span class="err">Enter what the asset is</span>')}
+      ${F(6, 'categoryId', 'Category<span class="req">*</span>', '<select id="e-categoryId"></select>', '<span class="err">Choose what kind of asset it is</span>')}
+      ${F(3, 'make', 'Make', txt('make', 100))}${F(3, 'model', 'Model', txt('model', 100))}${F(3, 'serialNo', 'Serial no.', txt('serialNo', 80), '<span class="err">Already in the register</span>')}${F(3, 'tagNo', 'Old tag no.', txt('tagNo', 40), '<span class="help">A number already painted or stuck on it</span>')}
+      ${F(4, 'departmentId', 'Department', '<select id="e-departmentId"></select>')}${F(5, 'location', 'Place', txt('location', 150, 'Floor, room, bed'))}${F(3, 'custodian', 'Custodian', txt('custodian', 100, 'Who looks after it'))}
+      ${F(3, 'status', 'Status', `<select id="e-status">${Object.entries(A.STATUS).map(([k, v]) => `<option value="${k}">${esc(v[0])}</option>`).join('')}</select>`)}
+      ${F(3, 'criticality', 'Criticality', '<select id="e-criticality"><option value="HIGH">High</option><option value="MEDIUM">Medium</option><option value="LOW">Low</option></select>')}
+      ${F(3, 'purchaseDate', 'Purchased on', date('purchaseDate'), '<span class="err">Cannot be in the future</span>')}${F(3, 'installDate', 'Installed on', date('installDate'))}
+      ${F(3, 'cost', 'Cost (₹)', num('cost', 'min="0" step="0.01"'))}
+      ${F(6, 'supplier', 'Supplier', '<input id="e-supplier" type="search" placeholder="Type to find the vendor" autocomplete="off"><input type="hidden" id="e-supplierId">')}
+      ${F(3, 'warrantyTill', 'Warranty till', date('warrantyTill'))}
+      ${F(3, 'contractType', 'Service contract', '<select id="e-contractType"><option value="NONE">None</option><option value="AMC">AMC (maintenance)</option><option value="CMC">CMC (maintenance and parts)</option></select>')}
+      <div class="field w6 k-con"><label for="e-cvendor">Contract vendor<span class="req">*</span></label><input id="e-cvendor" type="search" placeholder="Type to find the vendor" autocomplete="off"><input type="hidden" id="e-contractVendorId"><span class="err">Choose the contract vendor</span></div>
+      <div class="field w3 k-con"><label for="e-contractNo">Contract no.</label>${txt('contractNo', 60)}</div>
+      <div class="field w3 k-con"><label for="e-contractFrom">From</label>${date('contractFrom')}</div>
+      <div class="field w3 k-con"><label for="e-contractTill">Till<span class="req">*</span></label>${date('contractTill')}<span class="err">Enter when it ends</span></div>
+      <div class="field w3 k-con"><label for="e-contractCost">Contract cost (₹)</label>${num('contractCost', 'min="0" step="0.01"')}</div>
+      ${F(3, 'ppmMonths', 'Maintenance every (months)', num('ppmMonths', 'min="1" max="60"'), '<span class="help" id="ppm-help">Empty: none</span><span class="err">1 to 60</span>')}
+      ${F(3, 'lastPpmDate', 'Last maintenance', date('lastPpmDate'))}${F(3, 'nextPpmDue', 'Next due', date('nextPpmDue'), '<span class="help">Worked out when empty</span>')}
+      ${F(12, 'remarks', 'Remarks', '<textarea id="e-remarks" rows="2" maxlength="500"></textarea>')}
+    </div>`;
+    ui.fillSelect($('#e-categoryId', body), [], {});
+    $('#e-categoryId', body).innerHTML = '<option value="">Choose</option>' + S.verticals.map((v) => `<optgroup label="${esc(v.name)}">${S.categories.filter((k) => k.verticalCode === v.code && (k.active || (a && k.id === a.categoryId))).map((k) => `<option value="${k.id}">${esc(k.name)}</option>`).join('')}</optgroup>`).join('');
+    ui.fillSelect($('#e-departmentId', body), S.departments, { placeholder: '—', valueKey: 'id' });
+    const x = a || { status: 'IN_USE', criticality: 'MEDIUM', contractType: 'NONE' };
+    if (intake) Object.assign(x, { name: intake.itemName, categoryId: intake.categoryId, make: intake.manufacturerName, cost: intake.unitCost, purchaseDate: String(intake.txnAt).slice(0, 10), status: 'IN_STORE' });
+    ['name', 'make', 'model', 'serialNo', 'tagNo', 'location', 'custodian', 'status', 'criticality', 'purchaseDate', 'installDate', 'cost', 'warrantyTill', 'contractType', 'contractNo', 'contractFrom', 'contractTill', 'contractCost', 'ppmMonths', 'lastPpmDate', 'nextPpmDue', 'remarks']
+      .forEach((k) => { $('#e-' + k, body).value = x[k] ?? ''; });
+    $('#e-categoryId', body).value = x.categoryId || ''; $('#e-departmentId', body).value = x.departmentId || '';
+    $('#e-supplier', body).value = x.supplierName || ''; $('#e-supplierId', body).value = x.supplierId || '';
+    $('#e-cvendor', body).value = x.contractVendorName || ''; $('#e-contractVendorId', body).value = x.contractVendorId || '';
+    vendorPicker($('#e-supplier', body), $('#e-supplierId', body)); vendorPicker($('#e-cvendor', body), $('#e-contractVendorId', body));
+    const onCon = () => { const on = $('#e-contractType', body).value !== 'NONE'; $$('.k-con', body).forEach((f) => { f.hidden = !on; }); };
+    $('#e-contractType', body).addEventListener('change', onCon); onCon();
+    const onCat = () => {
+      const k = S.categories.find((c) => c.id === Number($('#e-categoryId', body).value));
+      $('#ppm-help', body).textContent = k ? (k.ppmMonths ? `Category: every ${k.ppmMonths} months${isNew ? ' (used when empty)' : ''}` : 'Category: none') : 'Empty: none';
+      if (k && isNew && !intake) $('#e-criticality', body).value = k.criticality;
+    };
+    $('#e-categoryId', body).addEventListener('change', onCat); onCat();
+    if (intake) { const k = S.categories.find((c) => c.id === intake.categoryId); if (k) $('#e-criticality', body).value = k.criticality; }
+    const d = ui.dialog({ title: isNew ? (intake ? 'Register asset from Stores' : 'Add asset') : 'Edit ' + a.assetNo, body, wide: true,
+      buttons: [{ label: 'Cancel', value: 'cancel' }].concat(intake && intake.received - intake.registered > 1 ? [{ label: 'Save and register the next unit', value: 'next' }] : []).concat([{ label: isNew ? 'Add to the register' : 'Save changes', value: 'save', primary: true }]) });
+    let saved = null;
+    d.beforeClose = (btn) => {
+      if (btn !== 'save' && btn !== 'next') return true;
+      const v = (k) => $('#e-' + k, body).value.trim() || null, n = (k) => $('#e-' + k, body).value === '' ? null : Number($('#e-' + k, body).value);
+      const p = { name: v('name') || '', categoryId: n('categoryId') || 0, make: v('make'), model: v('model'), serialNo: v('serialNo'), tagNo: v('tagNo'), departmentId: n('departmentId'), location: v('location'),
+        custodian: v('custodian'), status: v('status'), criticality: v('criticality'), purchaseDate: v('purchaseDate'), installDate: v('installDate'), cost: n('cost'), supplierId: n('supplierId'),
+        warrantyTill: v('warrantyTill'), contractType: v('contractType'), contractVendorId: n('contractVendorId'), contractNo: v('contractNo'), contractFrom: v('contractFrom'), contractTill: v('contractTill'),
+        contractCost: n('contractCost'), ppmMonths: n('ppmMonths'), lastPpmDate: v('lastPpmDate'), nextPpmDue: v('nextPpmDue'), remarks: v('remarks'),
+        itemId: a ? a.itemId : intake ? intake.itemId : null, stockTxnId: intake ? intake.txnId : null };
+      $$('.field.invalid', body).forEach((f) => f.classList.remove('invalid'));
+      const mark = (id, ok) => { if (!ok) $('#e-' + id, body).closest('.field').classList.add('invalid'); return ok; };
+      const ok = [mark('name', p.name.length >= 2), mark('categoryId', !!p.categoryId),
+        p.contractType === 'NONE' || mark('cvendor', !!p.contractVendorId), p.contractType === 'NONE' || mark('contractTill', !!p.contractTill)].every(Boolean);
+      if (!ok) return false;
+      return (isNew ? api.post('/api/assets', p) : api.put('/api/assets?id=' + a.id, p)).then((r) => {
+        saved = r; ui.toast(isNew ? `Added ${r.assetNo}` : `Saved ${r.assetNo}`);
+        if (btn === 'next') { intake.registered += 1; setTimeout(() => editor(null, intake), 50); saved = null; }
+        return true;
+      }).catch((e) => {
+        Object.keys(e.errors || {}).forEach((k) => { const el = $('#e-' + (k === 'contractVendorId' ? 'cvendor' : k), body); if (el) el.closest('.field').classList.add('invalid'); });
+        ui.toast(e.message, 'error'); return false;
+      });
+    };
+    d.result.then(() => {
+      if (!saved) return;
+      if (intake) { location.href = 'intake.html'; return; }
+      go(saved.id);
+    });
+  }
+
+  function mover(a) {
+    const body = document.createElement('div');
+    body.innerHTML = `<div class="fields" style="display:grid;grid-template-columns:repeat(12,1fr);gap:12px 14px">
+      <div class="field w6"><label for="m-dep">Department</label><select id="m-dep"></select></div>
+      <div class="field w6"><label for="m-loc">Place</label><input id="m-loc" type="text" maxlength="150"></div>
+      <div class="field w6"><label for="m-cus">Custodian</label><input id="m-cus" type="text" maxlength="100"></div>
+      <div class="field w6"><label for="m-status">Status</label><select id="m-status">${Object.entries(A.STATUS).map(([k, v]) => `<option value="${k}">${esc(v[0])}</option>`).join('')}</select>
+        <span class="help">Condemned assets leave the register lists and get no more maintenance.</span></div>
+      <div class="field w12"><label for="m-note">Note</label><input id="m-note" type="text" maxlength="200" placeholder="e.g. Shifted for the new ICU; condemned by committee on …"></div></div>`;
+    ui.fillSelect($('#m-dep', body), S.departments, { placeholder: '—', valueKey: 'id' });
+    $('#m-dep', body).value = a.departmentId || ''; $('#m-loc', body).value = a.location || ''; $('#m-cus', body).value = a.custodian || ''; $('#m-status', body).value = a.status;
+    const d = ui.dialog({ title: 'Move or change status · ' + a.assetNo, body, buttons: [{ label: 'Cancel', value: 'cancel' }, { label: 'Save', value: 'save', primary: true }] });
+    d.beforeClose = async (btn) => {
+      if (btn !== 'save') return true;
+      const st = $('#m-status', body).value;
+      if (st === 'CONDEMNED' && a.status !== 'CONDEMNED' && !(await ui.confirm('Condemn this asset?', `${a.assetNo} will leave the register lists and get no more maintenance. Its history is kept.`, 'Condemn', true))) return false;
+      return api.post('/api/assets/move?id=' + a.id, { departmentId: Number($('#m-dep', body).value) || null, location: $('#m-loc', body).value.trim() || null, custodian: $('#m-cus', body).value.trim() || null,
+        status: st, note: $('#m-note', body).value.trim() || null }).then(() => { ui.toast('Saved'); showOne(a.id); return true; }).catch((e) => { ui.toast(e.message, 'error'); return false; });
+    };
+  }
+
+  /* ---------------- start */
+  async function route() {
+    const p = new URLSearchParams(location.search);
+    if (p.get('id')) return showOne(Number(p.get('id')));
+    if (p.get('no')) return showOne(null, p.get('no'));
+    backToList();
+    if (read) loadList();
+  }
+  (async () => {
+    try { S = await A.setup(); } catch (e) { ui.toast(e.message, 'error'); }
+    S.verticals.forEach((v) => $('#f-vertical').insertAdjacentHTML('beforeend', `<option value="${esc(v.code)}">${esc(v.name)}</option>`));
+    S.departments.forEach((d) => $('#f-dep').insertAdjacentHTML('beforeend', `<option value="${d.id}">${esc(d.name)}</option>`));
+    if (P.get('vertical')) $('#f-vertical').value = P.get('vertical');
+    fillCats();
+    if (due) $$('#f-due .chip').forEach((x) => x.setAttribute('aria-pressed', String(x.dataset.due === due)));
+    const intakeId = Number(P.get('intake'));
+    if (intakeId && manage) {
+      const r = (await api.get('/api/assets/intake').catch(() => [])).find((x) => x.txnId === intakeId);
+      history.replaceState(null, '', location.pathname);
+      await route();
+      if (r) editor(null, r); else ui.toast('That Stores receipt is fully registered', 'error');
+      return;
+    }
+    route();
+  })();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Drug list · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/tools.js"></script>
+<script src="../assets/staff-offline.js"></script>
+<script src="../assets/opd-offline.js"></script>
+<script src="../assets/billing-offline.js"></script>
+<script src="../assets/emr-offline.js"></script>
+<script src="../assets/opd.js"></script>
+<style>
+  .dg-cols { grid-template-columns: 360px minmax(0, 1fr); }
+  .list-tools { display: grid; gap: 6px; margin-bottom: 6px; }
+  .form-card { padding: 0; display: flex; flex-direction: column; min-height: 0; }
+  .form-card .form-section { border: 0; border-radius: 0; margin: 0; border-bottom: 1px solid var(--line); }
+  .form-foot { display: flex; gap: 8px; align-items: center; padding: 8px var(--pad-x); border-top: 1px solid var(--line); background: var(--surface-2); border-radius: 0 0 var(--r-lg) var(--r-lg); }
+  .form-foot .status { margin-right: auto; color: var(--ink-2); font-size: var(--fs-sm); }
+  .doc-item .n .tag { margin-left: 4px; }
+  @media (max-width: 1100px) { .dg-cols { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body data-root="../" data-module="admin" data-title="Drug list" class="fill-page">
+<main id="page">
+  <div class="page-head">
+    <div><div class="crumbs"></div><h1 class="page-title">Drug list</h1></div>
+    <div class="page-actions"><button class="btn btn-primary" type="button" id="btn-new">New medicine</button></div>
+  </div>
+  <div class="page-body">
+    <div class="cols dg-cols grow">
+      <section class="card" aria-label="Medicines">
+        <div class="list-tools grid-auto">
+          <div class="field"><label for="l-q">Find medicine</label><input id="l-q" type="search" autocomplete="off" placeholder="Name, generic or code"></div>
+          <label class="check"><input type="checkbox" id="l-inactive"> Show inactive</label>
+        </div>
+        <div class="doc-list-items col-scroll" id="list" role="listbox" aria-label="Medicines"></div>
+      </section>
+      <form class="card form-card" id="form" novalidate>
+        <div class="col-scroll" style="flex:1">
+          <section class="form-section">
+            <header><h2 id="form-title">New medicine</h2><p id="form-sub">As the doctor should see it in the prescription. The code is made on save.</p></header>
+            <div class="fields">
+              <div class="field w6"><label for="d-name">Name on the prescription <span class="req">*</span></label><input id="d-name" maxlength="150" placeholder="e.g. Paracetamol 650 mg"><span class="err" role="alert"></span></div>
+              <div class="field w6"><label for="d-generic">Generic / salt</label><input id="d-generic" maxlength="250"><span class="err" role="alert"></span></div>
+              <div class="field w3"><label for="d-form">Form</label><select id="d-form"></select><span class="err" role="alert"></span></div>
+              <div class="field w3"><label for="d-strength">Strength</label><input id="d-strength" maxlength="60" placeholder="e.g. 650 mg"></div>
+              <div class="field w2"><span class="label">Status</span><label class="check"><input type="checkbox" id="d-active" checked> Active</label></div>
+            </div>
+          </section>
+          <section class="form-section">
+            <header><h2>Usual prescription</h2><p>Filled in when the doctor picks this medicine. The doctor can change any of it.</p></header>
+            <div class="fields">
+              <div class="field w2"><label for="d-defaultDose">Dose</label><input id="d-defaultDose" maxlength="40" placeholder="1 tab"></div>
+              <div class="field w3"><label for="d-defaultFrequency">How often</label><select id="d-defaultFrequency"></select><span class="err" role="alert"></span></div>
+              <div class="field w2"><label for="d-defaultRoute">Route</label><select id="d-defaultRoute"></select><span class="err" role="alert"></span></div>
+              <div class="field w2"><label for="d-defaultDays">Days</label><input id="d-defaultDays" type="number" min="1" max="365"><span class="err" role="alert"></span></div>
+              <div class="field w3"><label for="d-defaultInstruction">Instruction</label><select id="d-defaultInstruction"></select><span class="err" role="alert"></span></div>
+            </div>
+          </section>
+          <div class="info-strip" id="state"></div>
+        </div>
+        <div class="form-foot">
+          <span class="status" id="status"></span>
+          <button class="btn" type="button" id="btn-discard">Discard changes</button>
+          <button class="btn btn-primary" type="submit" id="btn-save">Add medicine</button>
+        </div>
+      </form>
+    </div>
+  </div>
+</main>
+<script>
+(function () {
+  const H = HMIS;
+  const { $, $$, esc, api, ui } = H;
+  if (!H.shell.render()) return;
+  let list = [], freqs = [], current = null, dirty = false;
+  H.shell.isDirty = () => dirty;
+  const canEdit = H.auth.can('emr.masters');
+  const status = (t) => { $('#status').textContent = t; };
+  const F = ['name', 'generic', 'form', 'strength', 'defaultDose', 'defaultFrequency', 'defaultRoute', 'defaultDays', 'defaultInstruction'];
+  const lk = (t) => (window.HMIS_LOOKUPS.lookups[t] || []).filter((x) => x.active !== false);
+
+  async function fetchList() {
+    const qs = new URLSearchParams({ limit: 2000 });
+    if ($('#l-q').value.trim()) qs.set('q', $('#l-q').value.trim());
+    if ($('#l-inactive').checked) qs.set('all', '1');
+    try { list = await api.get('/api/emr/drugs?' + qs.toString()); drawList(); } catch (e) { ui.toast(e.message, 'error'); }
+  }
+  function drawList() {
+    $('#list').innerHTML = list.length ? list.map((d) => `<button type="button" role="option" class="doc-item ${current && current.id === d.id ? 'active' : ''} ${d.active ? '' : 'inactive'}" data-id="${d.id}">
+      <span class="n">${esc(d.name)}${d.active ? '' : '<span class="tag muted">inactive</span>'}</span>
+      <span class="m">${esc([d.code, d.generic, d.form ? H.lookupName('MED_FORM', d.form) : ''].filter(Boolean).join(' · '))}</span>
+      <span class="m">${esc([d.defaultDose, d.defaultFrequency, d.defaultDays ? d.defaultDays + ' days' : '', d.defaultInstruction ? H.lookupName('MED_INSTR', d.defaultInstruction) : ''].filter(Boolean).join(' · '))}</span></button>`).join('')
+      : '<div class="empty" style="padding:12px"><strong>No medicine</strong>Nothing matches.</div>';
+  }
+  $('#l-q').addEventListener('input', H.debounce(fetchList, 200));
+  $('#l-inactive').addEventListener('change', fetchList);
+  $('#list').addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-id]'); if (!b) return;
+    if (dirty && !(await ui.confirm('Unsaved changes', 'Leave this medicine without saving?', 'Leave without saving'))) return;
+    fill(list.find((x) => x.id === Number(b.dataset.id)));
+  });
+
+  function fill(d) {
+    current = d || null;
+    $$('#form .field.invalid').forEach((f) => f.classList.remove('invalid'));
+    F.forEach((k) => { $('#d-' + k).value = d && d[k] != null ? d[k] : ''; });
+    $('#d-active').checked = d ? d.active : true;
+    $('#form-title').textContent = d ? d.name : 'New medicine';
+    $('#form-sub').textContent = d ? d.code : 'As the doctor should see it in the prescription. The code is made on save.';
+    $('#btn-save').textContent = d ? 'Save changes' : 'Add medicine';
+    $$('#form input, #form select').forEach((el) => { el.disabled = !canEdit; });
+    $('#btn-save').disabled = !canEdit;
+    $('#state').innerHTML = canEdit ? '<span>Medicines not in this list can still be written on a prescription; they print as typed.</span>' : '<span>Read only: your role cannot edit the drug list.</span>';
+    dirty = false; status('');
+    drawList();
+  }
+  $('#form').addEventListener('input', () => { dirty = true; status('Unsaved changes'); });
+  $('#form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    $$('#form .field.invalid').forEach((f) => f.classList.remove('invalid'));
+    const body = {};
+    F.forEach((k) => { const v = $('#d-' + k).value.trim(); body[k] = v === '' ? null : k === 'defaultDays' ? Number(v) : v; });
+    body.active = $('#d-active').checked;
+    if (!body.name) { const f = $('#d-name').closest('.field'); f.classList.add('invalid'); $('.err', f).textContent = 'Enter the name'; return; }
+    try {
+      const saved = current ? await api.put('/api/emr/drugs?id=' + current.id, body) : await api.post('/api/emr/drugs', body);
+      ui.toast(current ? 'Saved' : `Added (${saved.code})`);
+      await fetchList(); fill(list.find((x) => x.id === saved.id) || saved);
+    } catch (ex) {
+      if (ex.errors) Object.entries(ex.errors).forEach(([k, m]) => { const el = $('#d-' + k); const f = el && el.closest('.field'); if (f) { f.classList.add('invalid'); const er = $('.err', f); if (er) er.textContent = m[0]; } });
+      ui.toast(ex.message, 'error'); status('Not saved');
+    }
+  });
+  $('#btn-discard').addEventListener('click', () => fill(current));
+  $('#btn-new').addEventListener('click', async () => {
+    if (dirty && !(await ui.confirm('Unsaved changes', 'Start a new medicine without saving?', 'Discard and start new'))) return;
+    fill(null); $('#d-name').focus();
+  });
+
+  (async () => {
+    try { await H.opd.loadLookups(); freqs = await api.get('/api/emr/frequencies'); } catch (e) { ui.toast(e.message, 'error'); }
+    ui.fillSelect($('#d-form'), lk('MED_FORM'), { placeholder: '—' });
+    ui.fillSelect($('#d-defaultRoute'), lk('MED_ROUTE'), { placeholder: '—' });
+    ui.fillSelect($('#d-defaultInstruction'), lk('MED_INSTR'), { placeholder: '—' });
+    ui.fillSelect($('#d-defaultFrequency'), freqs.map((f) => ({ code: f.code, name: f.code + (f.pattern ? ' ' + f.pattern : '') + ' · ' + f.name })), { placeholder: '—' });
+    $('#btn-new').hidden = !canEdit;
+    await fetchList();
+    if (list.length) fill(list[0]); else fill(null);
+  })();
+  H.tools.attach({
+    info: { what: 'The medicines doctors pick when they write a prescription, with the usual dose, frequency, days and instruction filled in for them.', verify: 'Open History to see who changed a medicine. An inactive medicine no longer shows in the prescription search.' },
+    history: () => (current ? { entity: 'Drug', key: current.code, title: current.name } : null)
+  });
+})();
+</script>
+</body>
+</html>

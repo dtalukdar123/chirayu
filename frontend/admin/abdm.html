@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ABDM set-up · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/abdm-offline.js"></script>
+<style>
+  .ab-grid { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 12px; align-items: start; }
+  @media (max-width: 1100px) { .ab-grid { grid-template-columns: 1fr; } }
+  .ab-card { border: 1px solid var(--line); border-radius: 12px; background: var(--surface); padding: 12px 14px; margin-bottom: 12px; }
+  .ab-card h2 { font-size: 15px; margin: 0 0 8px; }
+  .ab-kv { display: grid; grid-template-columns: 190px minmax(0, 1fr); gap: 4px 12px; font-size: 13px; }
+  .ab-kv dt { color: var(--ink-2); } .ab-kv dd { margin: 0; word-break: break-all; }
+  .ab-steps { margin: 0; padding-left: 20px; font-size: 13px; } .ab-steps li { margin-bottom: 6px; }
+  .ab-steps li.done { color: var(--ok-ink); } .ab-steps li.todo b { color: var(--warn-ink); }
+  .ab-acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+  .ab-tbl { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+  .ab-tbl th, .ab-tbl td { text-align: left; padding: 5px 6px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  .ab-tbl th { color: var(--ink-3); font-weight: 600; background: var(--surface-2); }
+  .ab-tbl tr.bad td { color: var(--danger-ink); }
+  .ab-tbl pre { white-space: pre-wrap; word-break: break-all; max-height: 260px; overflow: auto; margin: 4px 0 0; font-size: 11.5px; background: var(--surface-2); padding: 6px; border-radius: 6px; }
+  .pill { display: inline-block; font-size: 11px; font-weight: 700; padding: 1px 8px; border-radius: 999px; }
+  .pill.sim { background: var(--warn-tint); color: var(--warn-ink); } .pill.sbx { background: var(--primary-tint); color: var(--primary); } .pill.prod { background: var(--ok-tint); color: var(--ok-ink); }
+</style>
+</head>
+<body data-root="../" data-module="admin" data-title="ABDM set-up">
+<main id="page">
+  <div class="page-head"><div><div class="crumbs"></div><h1 class="page-title">ABDM set-up</h1></div></div>
+  <div class="page-body">
+    <div class="ab-grid">
+      <div>
+        <div class="ab-card" id="cfg"><span class="help">Loading…</span></div>
+        <div class="ab-card">
+          <h2>Registration counters (Scan and Share)</h2>
+          <p class="help" style="margin:0 0 8px">Each counter's code goes into its ABDM QR code. Download the counter QR codes from the Health Facility Registry (HFR) portal using the same codes, print them, and put them at the counters. When a patient scans one and shares their profile, they get a token here: Front Office › ABHA Scan and Share.</p>
+          <table class="ab-tbl"><thead><tr><th>Code</th><th>Counter</th><th>Shares today</th><th>On</th><th></th></tr></thead><tbody id="counters"></tbody></table>
+          <div class="ab-acts"><button type="button" class="btn" id="add-counter">＋ Counter</button></div>
+        </div>
+        <div class="ab-card" id="sim-card" hidden>
+          <h2>Try a Scan and Share</h2>
+          <p class="help" style="margin:0 0 8px">Plays a shared profile as if a patient had scanned a counter's QR, to test the desk's queue. Not available in production.</p>
+          <div class="fields" style="display:grid;grid-template-columns:repeat(6,1fr);gap:8px 12px">
+            <div class="field" style="grid-column:span 2"><label for="s-counter">Counter</label><select id="s-counter"></select></div>
+            <div class="field" style="grid-column:span 2"><label for="s-name">Name</label><input id="s-name" value="Kavita Saini"></div>
+            <div class="field"><label for="s-gender">Gender</label><select id="s-gender"><option value="F">Female</option><option value="M">Male</option><option value="O">Other</option></select></div>
+            <div class="field"><label for="s-yob">Year of birth</label><input id="s-yob" type="number" value="1984"></div>
+            <div class="field" style="grid-column:span 2"><label for="s-abha">ABHA number (14 digits, optional)</label><input id="s-abha" inputmode="numeric" maxlength="17"></div>
+            <div class="field" style="grid-column:span 2"><label for="s-addr">ABHA address</label><input id="s-addr" placeholder="kavita.saini@sbx"></div>
+            <div class="field" style="grid-column:span 2"><label for="s-mobile">Mobile</label><input id="s-mobile" inputmode="numeric" maxlength="10" value="9829011122"></div>
+          </div>
+          <div class="ab-acts"><button type="button" class="btn btn-primary" id="sim">Play Scan and Share</button></div>
+        </div>
+      </div>
+      <div class="ab-card">
+        <h2>Messages with ABDM</h2>
+        <div class="ab-acts" style="margin:0 0 8px">
+          <div class="seg" id="dir"><label><input type="radio" name="dir" value="" checked><span>All</span></label><label><input type="radio" name="dir" value="IN"><span>From ABDM</span></label><label><input type="radio" name="dir" value="OUT"><span>To ABDM</span></label></div>
+          <input type="search" id="mq" placeholder="Path or request ID" aria-label="Find a message">
+          <button type="button" class="btn" id="mref">Refresh</button>
+        </div>
+        <table class="ab-tbl"><thead><tr><th>Time</th><th></th><th>Path</th><th>Result</th></tr></thead><tbody id="msgs"></tbody></table>
+      </div>
+    </div>
+  </div>
+</main>
+<script>
+(function () {
+  const H = HMIS;
+  const { $, $$, esc, api, ui } = H;
+  if (!H.shell.render()) return;
+  let S = null, counters = [], msgs = [];
+  const pill = (m) => `<span class="pill ${m === 'Simulator' ? 'sim' : m === 'Production' ? 'prod' : 'sbx'}">${esc(m)}</span>`;
+  const t = (iso) => iso ? H.fmtDateTime(iso) : '—';
+
+  function drawCfg() {
+    const step = (ok, text) => `<li class="${ok ? 'done' : 'todo'}">${ok ? '✓ ' : ''}${text}</li>`;
+    $('#cfg').innerHTML = `<h2>Connection ${pill(S.mode)}</h2>
+      <dl class="ab-kv">
+        <dt>Client ID</dt><dd>${esc(S.clientId || '—')}${S.hasSecret ? ' · secret set' : S.simulator ? '' : ' · <b class="ch-hi">no secret</b>'}</dd>
+        <dt>Hospital HFR ID (HIP ID)</dt><dd>${esc(S.hipId || '—')}${S.hipName ? ' · ' + esc(S.hipName) : ''}</dd>
+        <dt>Bridge URL</dt><dd>${esc(S.bridgeUrl || '—')}</dd>
+        <dt>Gateway</dt><dd>${esc(S.gatewayBaseUrl)} · CM ${esc(S.cmId)}</dd>
+        <dt>Callback signature check</dt><dd>${S.simulator ? 'Not in the simulator' : S.verifyCallbacks ? 'On' : '<b>Off</b> (switch on before going live)'}</dd>
+        <dt>Last message from ABDM</dt><dd>${esc(t(S.lastInbound))}</dd>
+        <dt>Last accepted by ABDM</dt><dd>${esc(t(S.lastAccepted))}</dd>
+      </dl>
+      <h2 style="margin-top:12px">Steps</h2>
+      <ol class="ab-steps">
+        ${step(!S.simulator && S.clientId && S.hasSecret, 'Sandbox client ID and secret in <code>C:\\HMIS\\config\\appsettings.Production.json</code> (Abdm:ClientId, Abdm:ClientSecret, Abdm:Mode = Sandbox)')}
+        ${step(!!S.hipId, 'The hospital\'s HFR ID in Abdm:HipId (sandbox: the test facility\'s ID)')}
+        ${step(S.bridgeUrl && S.bridgeUrl.startsWith('https://'), 'Public HTTPS address of the HMIS in Abdm:BridgeUrl, ending in <code>/abdm-bridge</code>')}
+        ${step(!!S.lastAccepted, 'Test the keys, register the bridge URL, then attach the hospital as a HIP (buttons below)')}
+        ${step(!!S.lastInbound, 'ABDM reaches the bridge: scan a counter QR with the sandbox ABHA app')}
+        ${step(counters.some((c) => c.isActive), 'Registration counters added below, QR codes printed from the HFR portal')}
+      </ol>
+      <div class="ab-acts">
+        <button type="button" class="btn" data-do="test-session">Test the keys</button>
+        <button type="button" class="btn" data-do="register-bridge">Register the bridge URL</button>
+        <button type="button" class="btn" data-do="register-hip">Attach the hospital as HIP</button>
+      </div>
+      <p class="help" style="margin:8px 0 0">Keys and addresses are set on the server only (never on this screen), then the HMIS service is restarted. Each button sends one request to ABDM; the result shows in the messages.</p>`;
+  }
+  function drawCounters() {
+    $('#counters').innerHTML = counters.length ? counters.map((c) => `<tr><td><code>${esc(c.code)}</code></td><td>${esc(c.name)}</td><td>${c.sharesToday}</td><td>${c.isActive ? 'Yes' : 'No'}</td>
+      <td><button type="button" class="btn btn-sm" data-edit="${c.id}">Edit</button></td></tr>`).join('') : '<tr><td colspan="5" class="help">No counters yet.</td></tr>';
+    $('#s-counter').innerHTML = counters.filter((c) => c.isActive).map((c) => `<option value="${esc(c.code)}">${esc(c.code)} · ${esc(c.name)}</option>`).join('') || '<option value="">(no counter)</option>';
+  }
+  function drawMsgs() {
+    $('#msgs').innerHTML = msgs.length ? msgs.map((m) => `<tr class="${m.ok ? '' : 'bad'}"><td style="white-space:nowrap">${esc(t(m.at))}</td>
+      <td>${m.direction === 'IN' ? '← in' : 'out →'}</td>
+      <td><details><summary>${esc(m.method)} ${esc(m.path)}</summary>${m.requestId ? `<div class="help">Request ${esc(m.requestId)}${m.responseTo ? ' · answers ' + esc(m.responseTo) : ''}</div>` : ''}${m.body ? `<pre>${esc(JSON.stringify(JSON.parse(m.body), null, 2))}</pre>` : ''}</details></td>
+      <td>${m.httpStatus ?? ''} ${m.verified === true ? '· signed' : m.verified === false ? '· <b>unsigned</b>' : ''}${m.error ? `<div class="help">${esc(m.error)}</div>` : ''}</td></tr>`).join('') : '<tr><td colspan="4" class="help">No messages yet.</td></tr>';
+  }
+  async function loadMsgs() {
+    const dir = $('input[name=dir]:checked').value, q = $('#mq').value.trim();
+    try { msgs = await api.get(`/api/abdm/admin/messages?take=150${dir ? '&dir=' + dir : ''}${q ? '&q=' + encodeURIComponent(q) : ''}`); drawMsgs(); } catch (e) { ui.toast(e.message, 'error'); }
+  }
+  async function load() {
+    try { [S, counters] = await Promise.all([api.get('/api/abdm/admin/setup'), api.get('/api/abdm/admin/counters')]); }
+    catch (e) { $('#cfg').innerHTML = `<div class="alert alert-danger">${esc(e.message)}</div>`; return; }
+    drawCounters(); drawCfg();
+    $('#sim-card').hidden = S.mode === 'Production';
+    loadMsgs();
+  }
+  async function editCounter(c) {
+    const body = document.createElement('div');
+    body.innerHTML = `<div class="fields" style="display:grid;grid-template-columns:1fr 2fr;gap:8px 12px">
+      <div class="field"><label for="c-code">Code<span class="req">*</span></label><input id="c-code" maxlength="20" value="${esc(c ? c.code : '')}" placeholder="OPD-REG-1"></div>
+      <div class="field"><label for="c-name">Counter<span class="req">*</span></label><input id="c-name" maxlength="80" value="${esc(c ? c.name : '')}" placeholder="OPD registration counter 1"></div>
+      <label class="check"><input type="checkbox" id="c-on" ${!c || c.isActive ? 'checked' : ''}> In use</label></div>
+      <p class="help">Use the same code when you download this counter's QR from the HFR portal. Changing a code makes the printed QR point nowhere.</p>`;
+    const d = ui.dialog({ title: c ? 'Edit counter' : 'New counter', body, buttons: [{ label: 'Cancel', value: 'cancel' }, { label: 'Save', value: 'save', primary: true }] });
+    d.beforeClose = (b) => b !== 'save' || api.post('/api/abdm/admin/counters', { id: c ? c.id : null, code: $('#c-code', body).value, name: $('#c-name', body).value, isActive: $('#c-on', body).checked })
+      .then((r) => { counters = r; drawCounters(); drawCfg(); ui.toast('Saved'); return true; }).catch((e) => { ui.toast(e.message, 'error'); return false; });
+  }
+  $('#cfg').addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-do]'); if (!b) return;
+    b.disabled = true;
+    try { const r = await api.post('/api/abdm/admin/' + b.dataset.do, {}); ui.toast(r.message); } catch (ex) { ui.toast(ex.message, 'error'); }
+    finally { b.disabled = false; load(); }
+  });
+  $('#counters').addEventListener('click', (e) => { const b = e.target.closest('[data-edit]'); if (b) editCounter(counters.find((c) => c.id === Number(b.dataset.edit))); });
+  $('#add-counter').addEventListener('click', () => editCounter(null));
+  $('#sim').addEventListener('click', async () => {
+    try {
+      const r = await api.post('/api/abdm/admin/simulate-share', { counter: $('#s-counter').value || null, name: $('#s-name').value, gender: $('#s-gender').value, yearOfBirth: Number($('#s-yob').value) || null,
+        mobile: $('#s-mobile').value, abhaAddress: $('#s-addr').value || null, abhaNumber: $('#s-abha').value.replace(/\D/g, '') || null });
+      ui.toast(`Token ${r.tokenNo} given to ${r.name}. See Front Office › ABHA Scan and Share.`); load();
+    } catch (ex) { ui.toast(ex.message, 'error'); }
+  });
+  $('#dir').addEventListener('change', loadMsgs);
+  $('#mq').addEventListener('input', H.debounce ? H.debounce(loadMsgs, 300) : loadMsgs);
+  $('#mref').addEventListener('click', loadMsgs);
+  load();
+})();
+</script>
+</body>
+</html>

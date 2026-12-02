@@ -1,0 +1,15 @@
+# Build output
+bin/
+obj/
+*.user
+.vs/
+
+# Release packages (built by deploy\publish.ps1)
+deploy/releases/
+
+# Secrets never go into the repository
+appsettings.Production.json
+appsettings.*.local.json
+secrets.json
+*.publishSettings
+*.publishsettings

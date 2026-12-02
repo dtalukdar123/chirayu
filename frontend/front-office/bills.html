@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bills and receipts · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/opd-offline.js"></script>
+<script src="../assets/billing-offline.js"></script>
+<script src="../assets/emr-offline.js"></script>
+<script src="../assets/lab-offline.js"></script>
+<script src="../assets/billing.js"></script>
+<style>
+  .b-tools { display: grid; grid-template-columns: 150px 150px minmax(180px, 1fr) 150px auto auto; gap: var(--gap-x); align-items: end; }
+  .coll { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: var(--fs-sm); color: var(--ink-2); align-items: center; }
+  .coll strong { color: var(--ink); }
+  .b-cols { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: var(--section-gap); min-height: 0; }
+  .b-cols:has(> .detail[hidden]) { grid-template-columns: minmax(0, 1fr); }
+  .tbl { overflow: auto; min-height: 0; padding: 0; }
+  tr.cancelled td { color: var(--ink-3); }
+  tr.cancelled td .bn { text-decoration: line-through; }
+  .detail { overflow: auto; min-height: 0; }
+  .detail h3 { margin: 0; font-size: var(--fs-lg); }
+  .detail table.data { margin-top: 6px; }
+  @media (max-width: 1100px) { .b-tools { grid-template-columns: 1fr 1fr; } .b-cols { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body data-root="../" data-module="front-office" data-title="Bills and receipts" class="fill-page">
+<main id="page">
+  <div class="page-head">
+    <div><div class="crumbs"></div><h1 class="page-title">Bills and receipts</h1></div>
+    <div class="page-actions"><a class="btn btn-primary" href="op-bill.html">New OP bill</a></div>
+  </div>
+  <div class="page-body">
+    <div class="card">
+      <div class="b-tools grid-auto">
+        <div class="field"><label for="f-from">From</label><input id="f-from" type="date"></div>
+        <div class="field"><label for="f-to">To</label><input id="f-to" type="date"></div>
+        <div class="field"><label for="f-q">Find</label><input id="f-q" type="search" placeholder="Bill no, UHID or name" autocomplete="off"></div>
+        <div class="field"><label for="f-status">Show</label><select id="f-status"><option value="">All bills</option><option value="FINAL">Final</option><option value="CANCELLED">Cancelled</option><option value="DUE">With balance due</option></select></div>
+        <div class="field"><button class="btn" type="button" id="f-today">Today</button></div>
+        <div class="field"><button class="btn" type="button" id="refresh">Refresh</button></div>
+      </div>
+      <div class="coll" id="coll" style="margin-top:6px"></div>
+    </div>
+    <div class="b-cols grow">
+      <div class="card tbl">
+        <table class="data">
+          <thead><tr><th>Bill no</th><th>Date</th><th>Patient</th><th>Doctor</th><th class="n">Net</th><th class="n">Paid</th><th class="n">Due</th><th>Status</th><th>By</th></tr></thead>
+          <tbody id="rows"></tbody>
+        </table>
+        <div class="empty" id="empty" hidden></div>
+      </div>
+      <aside class="card detail" id="detail" hidden></aside>
+    </div>
+  </div>
+</main>
+<script>
+(function () {
+  const H = HMIS, B = H.billing;
+  const { $, esc, api, ui } = H;
+  if (!H.shell.render()) return;
+  const canCancel = H.auth.can('bill.cancel'), canCollect = H.auth.can('bill.create');
+  let rows = [], current = null;
+
+  async function load() {
+    const qs = new URLSearchParams({ from: $('#f-from').value, to: $('#f-to').value });
+    if ($('#f-q').value.trim()) qs.set('q', $('#f-q').value.trim());
+    const st = $('#f-status').value;
+    if (st === 'DUE') qs.set('due', '1'); else if (st) qs.set('status', st);
+    try {
+      const [list, coll] = await Promise.all([api.get('/api/billing/bills?' + qs.toString()), api.get(`/api/billing/collections?from=${$('#f-from').value}&to=${$('#f-to').value}`)]);
+      rows = list; draw(); drawColl(coll);
+    } catch (e) { ui.toast(e.message, 'error'); }
+  }
+  const reload = H.debounce(load, 250);
+  function draw() {
+    $('#rows').innerHTML = rows.map((b) => `<tr class="clickable ${b.status === 'CANCELLED' ? 'cancelled' : ''} ${current && current.id === b.id ? 'active' : ''}" data-id="${b.id}" tabindex="0">
+      <td class="nw"><strong class="bn">${esc(b.billNo)}</strong></td><td class="nw">${esc(H.fmtDateTime(b.billDate))}</td><td>${esc(b.patientName)}<div class="help-inline">${esc(b.uhid)}</div></td>
+      <td>${b.doctorNames ? 'Dr ' + esc(b.doctorNames) : ''}</td><td class="n">${esc(B.money(b.netAmount))}</td><td class="n">${esc(B.money(b.paidAmount))}</td>
+      <td class="n">${b.dueAmount > 0 && b.status === 'FINAL' ? `<strong style="color:var(--danger)">${esc(B.money(b.dueAmount))}</strong>` : ''}</td>
+      <td><span class="tag ${b.status === 'CANCELLED' ? 'muted' : b.dueAmount > 0 ? 'warn' : 'ok'}">${b.status === 'CANCELLED' ? 'Cancelled' : b.dueAmount > 0 ? 'Due' : 'Paid'}</span></td><td>${esc(b.createdBy)}</td></tr>`).join('');
+    $('#empty').hidden = rows.length > 0;
+    $('#empty').innerHTML = '<strong>No bills</strong>Nothing matches these dates and filters.';
+  }
+  function drawColl(c) {
+    const act = c.filter((x) => x.status === 'ACTIVE');
+    const byMode = {};
+    act.forEach((x) => { byMode[x.mode] = (byMode[x.mode] || 0) + x.amount; });
+    const total = act.reduce((a, x) => a + x.amount, 0);
+    const finals = rows.filter((b) => b.status === 'FINAL');
+    $('#coll').innerHTML = `<span>Bills <strong>${finals.length}</strong></span><span>Billed <strong>${esc(B.money(finals.reduce((a, b) => a + b.netAmount, 0)))}</strong></span>
+      <span>Collected <strong>${esc(B.money(total))}</strong></span>${Object.entries(byMode).map(([m, a]) => `<span>${esc(B.modeName(m))} <strong>${esc(B.money(a))}</strong></span>`).join('')}
+      <span>Due <strong>${esc(B.money(finals.reduce((a, b) => a + b.dueAmount, 0)))}</strong></span>`;
+  }
+  ['#f-from', '#f-to', '#f-status'].forEach((s) => $(s).addEventListener('change', load));
+  $('#f-q').addEventListener('input', reload);
+  $('#refresh').addEventListener('click', load);
+  $('#f-today').addEventListener('click', () => { $('#f-from').value = $('#f-to').value = H.today(); load(); });
+  $('#rows').addEventListener('click', (e) => { const tr = e.target.closest('tr[data-id]'); if (tr) open(Number(tr.dataset.id)); });
+
+  async function open(id) {
+    try { current = await api.get('/api/billing/bills/one?id=' + id); } catch (e) { ui.toast(e.message, 'error'); return; }
+    draw();
+    const b = current, box = $('#detail');
+    box.hidden = false;
+    box.innerHTML = `<h3>${esc(b.billNo)} ${b.status === 'CANCELLED' ? '<span class="tag muted">Cancelled</span>' : ''}</h3>
+      <div class="help-inline">${esc(H.fmtDateTime(b.billDate))} · by ${esc(b.createdBy)}</div>
+      <dl class="kv-tight"><dt>Patient</dt><dd>${esc(b.patientName)} · ${esc(b.uhid)}</dd>
+        <dt>Tariff</dt><dd>${esc(b.tariffName || 'Hospital price')}${b.payerName ? ' · ' + esc(b.payerName) : ''}</dd>
+        ${b.discountAmount > 0 ? `<dt>Discount</dt><dd>${esc(B.money(b.discountAmount))}${b.discountReason ? ' · ' + esc(b.discountReason) : ''}</dd>` : ''}
+        ${b.remarks ? `<dt>Remarks</dt><dd>${esc(b.remarks)}</dd>` : ''}
+        ${b.status === 'CANCELLED' ? `<dt>Cancelled</dt><dd>${esc(H.fmtDateTime(b.cancelledAt))} by ${esc(b.cancelledBy)}: ${esc(b.cancelReason)}${b.paidAmount > 0 ? `<br><strong>Refund ${esc(B.money(b.paidAmount))} to the patient</strong>` : ''}</dd>` : ''}</dl>
+      <table class="data"><thead><tr><th>Service</th><th class="n">Qty</th><th class="n">Net</th></tr></thead><tbody>
+        ${b.lines.map((l) => `<tr><td>${esc(l.serviceName)}</td><td class="n">${l.qty}</td><td class="n">${esc(Number(l.netAmount).toFixed(2))}</td></tr>`).join('')}</tbody></table>
+      <div class="totals" style="margin-top:6px"><span>Net amount</span><span class="v"><strong>${esc(B.money(b.netAmount))}</strong></span><span>Paid</span><span class="v">${esc(B.money(b.paidAmount))}</span>
+        ${b.creditAmount > 0 ? `<span>Payer to pay</span><span class="v">${esc(B.money(b.creditAmount))}</span>` : ''}<span>Due</span><span class="v">${esc(B.money(b.dueAmount))}</span></div>
+      <h4 style="margin:10px 0 0;font-size:var(--fs-sm);color:var(--ink-2)">Receipts</h4>
+      ${b.payments.length ? `<table class="data"><tbody>${b.payments.map((p) => `<tr class="${p.status === 'CANCELLED' ? 'cancelled' : ''}"><td>${esc(p.receiptNo)}<div class="help-inline">${esc(H.fmtDateTime(p.receivedAt))} · ${esc(p.receivedBy)}</div></td><td>${esc(B.modeName(p.mode))}${p.reference ? '<div class="help-inline">' + esc(p.reference) + '</div>' : ''}</td><td class="n">${esc(B.money(p.amount))}</td></tr>`).join('')}</tbody></table>` : '<p class="help">No payment received.</p>'}
+      <div class="btn-row"><button class="btn btn-sm" type="button" id="d-print">Print</button>
+        ${b.status === 'FINAL' && b.dueAmount > 0 && canCollect ? '<button class="btn btn-primary btn-sm" type="button" id="d-collect">Collect due</button>' : ''}
+        ${b.status === 'FINAL' && canCancel ? '<button class="btn btn-danger btn-sm" type="button" id="d-cancel">Cancel bill</button>' : ''}
+        <button class="btn btn-ghost btn-sm" type="button" id="d-close">Close</button></div>`;
+  }
+  $('#detail').addEventListener('click', async (e) => {
+    const b = current; if (!b) return;
+    if (e.target.id === 'd-close') { current = null; $('#detail').hidden = true; draw(); }
+    if (e.target.id === 'd-print') B.printBill(b);
+    if (e.target.id === 'd-cancel') {
+      const body = document.createElement('div');
+      body.innerHTML = `<p style="margin-top:0">Cancel <strong>${esc(b.billNo)}</strong> for ${esc(b.patientName)}?${b.paidAmount > 0 ? ` <strong>${esc(B.money(b.paidAmount))}</strong> must be refunded to the patient.` : ''} Consultations on it become unbilled again.</p>
+        <div class="field"><label for="c-why">Reason <span class="req">*</span></label><input id="c-why" type="text" maxlength="200"><span class="err" role="alert"></span></div>`;
+      const d = ui.dialog({ title: 'Cancel bill', body, buttons: [{ label: 'Back', value: 'cancel' }, { label: 'Cancel bill', value: 'ok', danger: true }] });
+      d.beforeClose = (v) => {
+        if (v !== 'ok') return true;
+        const why = $('#c-why', body).value.trim();
+        if (why.length < 3) { const f = $('#c-why', body).closest('.field'); f.classList.add('invalid'); $('.err', f).textContent = 'Give the reason'; return false; }
+        api.put('/api/billing/bills/cancel?id=' + b.id, { reason: why }).then(() => { d.close('done'); ui.toast(`${b.billNo} cancelled`); load(); open(b.id); }).catch((ex) => ui.toast(ex.message, 'error'));
+        return false;
+      };
+    }
+    if (e.target.id === 'd-collect') {
+      const body = document.createElement('div');
+      body.innerHTML = `<p style="margin-top:0">Balance due on ${esc(b.billNo)}: <strong>${esc(B.money(b.dueAmount))}</strong></p><div id="c-pay"></div>`;
+      const d = ui.dialog({ title: 'Collect due', body, buttons: [{ label: 'Cancel', value: 'cancel' }, { label: 'Save receipt', value: 'ok', primary: true }] });
+      d.classList.add('dlg-md');
+      const pe = B.paymentEditor($('#c-pay', body), {});
+      pe.reset(b.dueAmount);
+      d.beforeClose = (v) => {
+        if (v !== 'ok') return true;
+        if (!pe.list.length) { pe.error('Enter the amount received'); return false; }
+        if (pe.sum > b.dueAmount) { pe.error('More than the amount due'); return false; }
+        api.post('/api/billing/bills/collect?id=' + b.id, { payments: pe.list }).then((nb) => { d.close('done'); ui.toast('Receipt saved'); B.printBill(nb); load(); open(b.id); }).catch((ex) => { pe.error(ex.message); });
+        return false;
+      };
+    }
+  });
+
+  (async () => {
+    $('#f-from').value = $('#f-to').value = H.today();
+    try { const l = await api.get('/api/lookups'); Object.keys(l).forEach((t) => { window.HMIS_LOOKUPS.lookups[t] = l[t]; }); } catch { /* names fall back */ }
+    const sp = new URLSearchParams(location.search);
+    const id = Number(sp.get('id'));
+    if (sp.get('due') === '1') { $('#f-status').value = 'DUE'; $('#f-from').value = H.opd && H.opd.addDays ? H.opd.addDays(H.today(), -365) : '2000-01-01'; }
+    if (sp.get('uhid')) $('#f-q').value = sp.get('uhid');
+    if (id) {
+      try { const b = await api.get('/api/billing/bills/one?id=' + id); const d = new Date(b.billDate); const iso = new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); $('#f-from').value = iso; } catch { /* keep today */ }
+    }
+    await load();
+    if (id) open(id);
+  })();
+})();
+</script>
+</body>
+</html>

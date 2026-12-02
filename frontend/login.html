@@ -1,0 +1,246 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sign in · Chirayu</title>
+<link rel="stylesheet" href="assets/hmis.css">
+<script src="assets/config.js"></script>
+<script src="assets/modules.js"></script>
+<script src="assets/lookups.js"></script>
+<script src="assets/hmis.js"></script>
+<style>
+  body { margin: 0; }
+  .sg { min-height: 100vh; display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(400px, 520px); background: #0a3a3d; color: #fff; font-family: var(--font); }
+  /* left: the application */
+  .sg-hero { position: relative; overflow: hidden; display: flex; flex-direction: column; justify-content: center; padding: 56px 64px;
+    background: radial-gradient(1200px 700px at 15% 10%, #13867a 0%, transparent 60%), radial-gradient(900px 600px at 85% 95%, #0f6a6f 0%, transparent 60%), linear-gradient(160deg, #0c4a4c 0%, #08302f 100%); }
+  .sg-hero::before { content: ''; position: absolute; inset: 0; background-image: radial-gradient(rgba(255,255,255,.07) 1px, transparent 1.4px); background-size: 22px 22px; mask-image: linear-gradient(90deg, #000 0%, transparent 85%); pointer-events: none; }
+  .sg-ghost { position: absolute; right: -120px; bottom: -140px; width: 620px; height: 620px; opacity: .07; pointer-events: none; }
+  .sg-ghost svg { width: 100%; height: 100%; }
+  .sg-in { position: relative; max-width: 720px; }
+  .sg-logo { width: 168px; height: 168px; border-radius: 42px; box-shadow: 0 30px 60px -18px rgba(0,0,0,.55), 0 0 0 1px rgba(255,255,255,.12); animation: sg-rise .7s ease-out both; }
+  .sg-logo svg { width: 100%; height: 100%; border-radius: 42px; display: block; }
+  .sg-name { font-size: clamp(54px, 7vw, 92px); font-weight: 700; letter-spacing: -.02em; line-height: .95; margin: 30px 0 0; animation: sg-rise .7s .08s ease-out both; }
+  .sg-tag { font-size: clamp(16px, 1.6vw, 21px); margin-top: 12px; color: #bfeee3; letter-spacing: .02em; animation: sg-rise .7s .14s ease-out both; }
+  .sg-rule { width: 64px; height: 4px; border-radius: 4px; background: #f5b83d; margin: 28px 0 22px; animation: sg-rise .7s .2s ease-out both; }
+  .sg-lead { font-size: 18px; line-height: 1.5; color: rgba(255,255,255,.86); max-width: 34em; margin: 0; animation: sg-rise .7s .24s ease-out both; }
+  .sg-for { margin-top: 18px; font-size: 15px; color: rgba(255,255,255,.7); animation: sg-rise .7s .28s ease-out both; }
+  .sg-for b { color: #fff; font-weight: 600; }
+  .sg-chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 34px; animation: sg-rise .7s .32s ease-out both; }
+  .sg-chips span { display: inline-flex; align-items: center; gap: 7px; padding: 6px 12px; border-radius: 999px; background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.12); font-size: 12.5px; color: rgba(255,255,255,.9); }
+  .sg-chips i { width: 8px; height: 8px; border-radius: 50%; background: var(--dc); }
+  .sg-foot { position: absolute; left: 64px; bottom: 24px; font-size: 12px; color: rgba(255,255,255,.5); }
+  /* right: the sign-in card */
+  .sg-side { display: flex; align-items: center; justify-content: center; padding: 32px; background: #f3f6f6; color: var(--ink); }
+  .sg-card { width: 100%; max-width: 420px; background: #fff; border-radius: 22px; padding: 34px 32px 26px; box-shadow: 0 24px 60px -24px rgba(8, 48, 47, .35), 0 0 0 1px rgba(8, 48, 47, .06); animation: sg-rise .6s .1s ease-out both; }
+  .sg-card form { display: flex; flex-direction: column; gap: 14px; }
+  .sg-card .sg-mini { display: none; align-items: center; gap: 10px; margin-bottom: 4px; font-weight: 700; font-size: 22px; }
+  .sg-card .sg-mini svg { width: 44px; height: 44px; border-radius: 12px; }
+  .sg-card h2 { margin: 0; font-size: 26px; font-weight: 700; letter-spacing: -.01em; }
+  .sg-card .sg-sub { margin: -8px 0 4px; color: var(--ink-2); font-size: 14px; }
+  .sg-f { display: flex; flex-direction: column; gap: 5px; }
+  .sg-f label { font-size: 12.5px; font-weight: 600; color: var(--ink-2); }
+  .sg-in-wrap { position: relative; display: flex; align-items: center; }
+  .sg-in-wrap > svg { position: absolute; left: 12px; width: 17px; height: 17px; color: var(--ink-3); pointer-events: none; }
+  .sg-in-wrap input, .sg-in-wrap select { width: 100%; height: 46px; border: 1.5px solid var(--line-strong); border-radius: 12px; padding: 0 44px 0 40px; font: inherit; font-size: 15px; background: #fff; color: var(--ink); transition: border-color .15s, box-shadow .15s; appearance: none; }
+  .sg-in-wrap select { background-image: linear-gradient(45deg, transparent 50%, var(--ink-3) 50%), linear-gradient(135deg, var(--ink-3) 50%, transparent 50%); background-position: calc(100% - 20px) 20px, calc(100% - 15px) 20px; background-size: 5px 5px; background-repeat: no-repeat; cursor: pointer; }
+  .sg-in-wrap input:focus, .sg-in-wrap select:focus { outline: none; border-color: #0f766e; box-shadow: 0 0 0 4px rgba(15, 118, 110, .14); }
+  .sg-eye { position: absolute; right: 6px; width: 36px; height: 36px; border: 0; background: none; border-radius: 9px; color: var(--ink-3); cursor: pointer; display: grid; place-items: center; }
+  .sg-eye:hover { background: var(--surface-2); color: var(--ink); } .sg-eye svg { width: 18px; height: 18px; }
+  .sg-loc-one { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-radius: 12px; background: #eef7f5; color: #0b5d63; font-weight: 600; font-size: 14px; }
+  .sg-loc-one svg { width: 17px; height: 17px; color: #d58b0b; }
+  .sg-go { height: 50px; border: 0; border-radius: 12px; font: inherit; font-size: 16px; font-weight: 700; color: #fff; cursor: pointer; margin-top: 4px;
+    background: linear-gradient(135deg, #14a38b, #0b5d63); box-shadow: 0 10px 24px -10px rgba(11, 93, 99, .7); transition: transform .1s, box-shadow .15s, filter .15s; }
+  .sg-go:hover { filter: brightness(1.06); box-shadow: 0 14px 28px -10px rgba(11, 93, 99, .8); } .sg-go:active { transform: translateY(1px); }
+  .sg-go:disabled { filter: grayscale(.4); cursor: progress; }
+  .sg-go:focus-visible { outline: 3px solid #f5b83d; outline-offset: 2px; }
+  .sg-row { display: flex; justify-content: space-between; align-items: center; margin-top: 2px; }
+  .sg-link { border: 0; background: none; color: #0b5d63; font: inherit; font-size: 13px; cursor: pointer; padding: 4px 0; text-decoration: underline; text-underline-offset: 3px; }
+  .sg-mode { font-size: 12px; color: var(--ink-3); }
+  .sg-card .alert { margin: 0; }
+  .caps { font-size: 12px; color: var(--warn-ink); }
+  @keyframes sg-rise { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+  @media (prefers-reduced-motion: reduce) { .sg *, .sg-card { animation: none !important; } }
+  @media (max-width: 960px) {
+    .sg { grid-template-columns: 1fr; }
+    .sg-hero { padding: 36px 28px 30px; }
+    .sg-logo { width: 96px; height: 96px; border-radius: 26px; } .sg-logo svg { border-radius: 26px; }
+    .sg-name { margin-top: 18px; } .sg-chips, .sg-ghost, .sg-foot { display: none; }
+    .sg-side { padding: 20px 16px 32px; }
+  }
+</style>
+</head>
+<body data-root="./">
+<div class="sg">
+  <section class="sg-hero" aria-label="Chirayu">
+    <div class="sg-ghost" id="ghost" aria-hidden="true"></div>
+    <div class="sg-in">
+      <div class="sg-logo" id="logo" aria-hidden="true"></div>
+      <h1 class="sg-name" id="app-name">Chirayu</h1>
+      <div class="sg-tag" id="app-tag">Hospital Information System</div>
+      <div class="sg-rule" aria-hidden="true"></div>
+      <p class="sg-lead">Registration, wards, nursing, diagnostics, pharmacy and billing in one record, for every location of the hospital.</p>
+      <div class="sg-for">For <b id="hosp-name"></b><span id="loc-count"></span></div>
+      <div class="sg-chips" id="chips" aria-hidden="true"></div>
+    </div>
+    <div class="sg-foot" id="foot"></div>
+  </section>
+
+  <main class="sg-side">
+    <div class="sg-card">
+      <form id="login" novalidate>
+        <div class="sg-mini" id="mini"></div>
+        <h2>Welcome</h2>
+        <p class="sg-sub">Sign in to continue to Chirayu</p>
+        <div class="alert alert-warn" id="expired" hidden><div><h3>Your session ended</h3><p>Sign in again to continue where you left off.</p></div></div>
+        <div class="alert alert-info" id="offline-note" hidden><div><h3>Offline test mode</h3><p>No server is set up yet. Enter any user name; patients you register are kept in this browser only.</p></div></div>
+        <div class="alert alert-danger" id="error" hidden role="alert"></div>
+        <div class="sg-f" id="loc-field" hidden>
+          <label for="unit">Location</label>
+          <div class="sg-in-wrap" id="loc-pick"></div>
+        </div>
+        <div class="sg-f">
+          <label for="username">User name</label>
+          <div class="sg-in-wrap"><span id="i-user"></span><input id="username" type="text" autocomplete="username" autocapitalize="off" spellcheck="false" required></div>
+        </div>
+        <div class="sg-f" id="pw-field">
+          <label for="password">Password</label>
+          <div class="sg-in-wrap"><span id="i-lock"></span><input id="password" type="password" autocomplete="current-password" required>
+            <button type="button" class="sg-eye" id="eye" aria-label="Show the password" title="Show the password"></button></div>
+          <span class="caps" id="caps" hidden>Caps Lock is on</span>
+        </div>
+        <button class="sg-go" type="submit" id="submit">Sign in</button>
+        <div class="sg-row"><button class="sg-link" type="button" id="settings">Connection settings</button><span class="sg-mode" id="mode-note"></span></div>
+      </form>
+
+      <form id="change" novalidate hidden>
+        <h2>Set a new password</h2>
+        <p class="sg-sub" style="margin:0">This is your first sign-in, or your password was reset. Choose a password only you know.</p>
+        <div class="alert alert-danger" id="change-error" hidden role="alert"></div>
+        <div class="sg-f">
+          <label for="new1">New password</label>
+          <div class="sg-in-wrap"><span class="i-lock2"></span><input id="new1" type="password" autocomplete="new-password" minlength="10"></div>
+          <span class="help">At least 10 characters, with letters and numbers</span>
+        </div>
+        <div class="sg-f">
+          <label for="new2">Type it again</label>
+          <div class="sg-in-wrap"><span class="i-lock2"></span><input id="new2" type="password" autocomplete="new-password"></div>
+        </div>
+        <button class="sg-go" type="submit">Save password and continue</button>
+      </form>
+    </div>
+  </main>
+</div>
+<script>
+(function () {
+  const { config, auth, $, $$, esc, icon, menu, shell, store } = HMIS;
+  const A = HMIS.app;
+  // input icons sit inside the boxes
+  $('#i-user').outerHTML = icon('user'); $('#i-lock').outerHTML = icon('lock'); $$('.i-lock2').forEach((x) => { x.outerHTML = icon('lock'); });
+  $('#eye').innerHTML = icon('eye');
+  $('#logo').innerHTML = A.logo(); $('#ghost').innerHTML = A.logo(); $('#mini').innerHTML = A.logo() + `<span>${esc(A.name)}</span>`;
+  $('#app-name').textContent = A.name; $('#app-tag').textContent = A.tagline;
+  $('#chips').innerHTML = menu().domains.map((d) => `<span style="--dc:${d.color}"><i></i>${esc(d.name)}</span>`).join('');
+  $('#foot').textContent = '© ' + new Date().getFullYear() + ' ' + A.name;
+
+  // The hospital and its locations (no sign-in needed), from this browser's copy straight away, then from the server.
+  let units = [];
+  const paint = () => {
+    const o = HMIS.brand.org();
+    $('#hosp-name').textContent = (o && (o.legalName || o.displayName)) || config.hospitalName;
+    units = ((o && o.units) || []).filter((u) => u && u.id);
+    $('#loc-count').textContent = units.length > 1 ? ` · ${units.length} locations` : '';
+    const last = Number(store.get('hmis.lastUnit', 0));
+    const field = $('#loc-field'), pick = $('#loc-pick');
+    if (units.length > 1) {
+      field.hidden = false;
+      const keep = $('#unit') ? Number($('#unit').value) : 0;
+      const sel = keep || (units.some((u) => u.id === last) ? last : units[0].id);
+      pick.innerHTML = icon('mapPin') + `<select id="unit">${units.map((u) => `<option value="${u.id}" ${u.id === sel ? 'selected' : ''}>${esc(u.name)}</option>`).join('')}</select>`;
+    } else if (units.length === 1) {
+      field.hidden = false; field.querySelector('label').removeAttribute('for');
+      pick.outerHTML = `<div class="sg-loc-one" id="loc-pick">${icon('mapPin')}<span>${esc(units[0].name)}</span></div>`;
+    } else field.hidden = true;
+    document.title = 'Sign in · ' + A.name;
+  };
+  paint();
+  HMIS.brand.refresh().then(paint);
+
+  const params = new URLSearchParams(location.search);
+  if (params.get('expired')) $('#expired').hidden = false;
+  if (config.offline) {
+    $('#offline-note').hidden = false;
+    $('#pw-field').hidden = true;
+    $('#mode-note').textContent = 'Offline test mode';
+  } else {
+    $('#mode-note').textContent = config.apiBase === 'same-origin' ? '' : 'Server: ' + config.apiBase;
+  }
+  const existing = auth.session();
+  if (existing && !existing.user.mustChangePassword && !params.get('expired')) location.replace('index.html');
+  $('#username').focus();
+
+  $('#settings').addEventListener('click', () => shell.settingsDialog());
+  $('#eye').addEventListener('click', () => {
+    const p = $('#password'), show = p.type === 'password';
+    p.type = show ? 'text' : 'password';
+    $('#eye').innerHTML = icon(show ? 'eyeOff' : 'eye');
+    $('#eye').setAttribute('aria-label', show ? 'Hide the password' : 'Show the password'); $('#eye').title = $('#eye').getAttribute('aria-label');
+    p.focus();
+  });
+  $('#password').addEventListener('keyup', (e) => { $('#caps').hidden = !(e.getModifierState && e.getModifierState('CapsLock')); });
+
+  $('#login').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const err = $('#error');
+    err.hidden = true;
+    const u = $('#username').value.trim(), p = $('#password').value;
+    if (!u || (!config.offline && !p)) {
+      err.innerHTML = '<div><p>Enter your user name' + (config.offline ? '' : ' and password') + '.</p></div>';
+      err.hidden = false;
+      return;
+    }
+    const unit = $('#unit') ? Number($('#unit').value) : (units[0] ? units[0].id : null);
+    const btn = $('#submit');
+    btn.disabled = true; btn.textContent = 'Signing in…';
+    try {
+      const s = await auth.signIn(u, p, unit);
+      if (s.user.mustChangePassword) {
+        $('#login').hidden = true;
+        $('#change').hidden = false;
+        $('#change').dataset.current = p;
+        $('#new1').focus();
+        return;
+      }
+      goNext();
+    } catch (ex) {
+      err.innerHTML = '<div><p>' + esc(ex.status === 401 ? 'User name or password is wrong.' : ex.message) + '</p></div>';
+      err.hidden = false;
+      btn.disabled = false; btn.textContent = 'Sign in';
+    }
+  });
+
+  function goNext() {
+    const next = params.get('next');
+    location.replace(next && !/^[a-z]+:|^\/\//i.test(next) ? next : 'index.html');
+  }
+
+  $('#change').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const err = $('#change-error');
+    err.hidden = true;
+    const a = $('#new1').value, b = $('#new2').value;
+    const fail = (m) => { err.innerHTML = '<div><p>' + esc(m) + '</p></div>'; err.hidden = false; };
+    if (a.length < 10 || !/[A-Za-z]/.test(a) || !/\d/.test(a)) return fail('Use at least 10 characters, with letters and numbers.');
+    if (a !== b) return fail('The two passwords do not match.');
+    try {
+      const s = await HMIS.api.post('/api/auth/change-password', { currentPassword: $('#change').dataset.current, newPassword: a });
+      sessionStorage.setItem('hmis.session', JSON.stringify(s));
+      delete $('#change').dataset.current;
+      goNext();
+    } catch (ex) { fail(ex.message); }
+  });
+})();
+</script>
+</body>
+</html>

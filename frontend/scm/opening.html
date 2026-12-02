@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Opening stock · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<link rel="stylesheet" href="../assets/scm.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/tools.js"></script>
+<script src="../assets/staff-offline.js"></script>
+<script src="../assets/opd-offline.js"></script>
+<script src="../assets/emr-offline.js"></script>
+<script src="../assets/scm-offline.js"></script>
+<script src="../assets/opd.js"></script>
+<script src="../assets/emr.js"></script>
+<script src="../assets/scm.js"></script>
+<style>
+  .os-head { display: grid; grid-template-columns: 260px 160px minmax(200px, 1fr); gap: var(--gap-x); align-items: end; }
+  .os-head .field { grid-column: auto; margin: 0; }
+  .lines td.it { min-width: 260px; }
+  .lines td.it b { display: block; }
+  .lines input.bt { text-transform: uppercase; }
+  .pane { display: flex; flex-direction: column; min-height: 0; flex: 1; }
+  .err-list { margin: 0; padding: 6px var(--pad-x) 6px 28px; color: var(--danger); font-size: var(--fs-sm); }
+  .err-list:empty { display: none; }
+</style>
+</head>
+<body data-root="../" data-module="inventory" data-title="Opening stock" class="fill-page">
+<main id="page">
+  <div class="page-head">
+    <div><div class="crumbs"></div><h1 class="page-title">Opening stock</h1></div>
+    <div class="page-actions"><a class="btn" href="stock.html">Stock enquiry</a></div>
+  </div>
+  <div class="page-body">
+    <div class="tabs" role="tablist"><button type="button" data-tab="new" aria-selected="true">New entry</button><button type="button" data-tab="past" aria-selected="false">Past entries</button></div>
+    <div class="card tbl grow" style="display:flex;flex-direction:column">
+      <section class="pane" id="p-new">
+        <div style="padding:8px var(--pad-x)" class="os-head">
+          <div class="field"><label for="h-store">Store <span class="req">*</span></label><select id="h-store"></select></div>
+          <div class="field"><label for="h-date">Stock as on</label><input id="h-date" type="date"></div>
+          <div class="field"><label for="h-remarks">Remarks</label><input id="h-remarks" maxlength="500" placeholder="e.g. Physical count at go-live"></div>
+        </div>
+        <div class="adder"><input id="add-q" type="search" autocomplete="off" placeholder="Type an item name, generic or code and press Enter to add a line"><span class="sub">Quantity in packs and loose units. Cost and MRP per pack, as on the pack.</span></div>
+        <ul class="err-list" id="errs"></ul>
+        <div class="tbl" style="flex:1">
+          <table class="grid lines"><thead><tr><th style="width:34px">#</th><th>Item</th><th style="width:130px">Batch</th><th style="width:140px">Expiry</th><th style="width:90px">Packs</th><th style="width:80px">Loose</th><th class="n" style="width:110px">Quantity</th>
+            <th style="width:110px">Cost / pack</th><th style="width:110px">MRP / pack</th><th class="n" style="width:110px">Value</th><th style="width:34px"></th></tr></thead>
+            <tbody id="rows"></tbody>
+            <tfoot><tr><td colspan="9">Total cost value</td><td class="n" id="total">₹0.00</td><td></td></tr></tfoot></table>
+          <div class="empty" id="empty"><strong>No line yet</strong>Search for an item above to add it.</div>
+        </div>
+        <div class="form-foot"><span class="status" id="status"></span><button type="button" class="btn" id="btn-clear">Clear</button><button type="button" class="btn btn-primary" id="btn-save">Save opening stock</button></div>
+      </section>
+      <section class="pane" id="p-past" hidden>
+        <div class="tbl" style="flex:1"><table class="grid"><thead><tr><th>Entry no.</th><th>Date</th><th>Store</th><th class="n">Lines</th><th class="n">Value</th><th>Remarks</th><th>By</th></tr></thead><tbody id="past"></tbody></table></div>
+      </section>
+    </div>
+  </div>
+</main>
+<script>
+(function () {
+  const H = HMIS, S = H.scm;
+  const { $, $$, esc, api, ui } = H;
+  if (!H.shell.render()) return;
+  // Keep the way in (?m=pharmacy) on the links to the other stock screens.
+  const m = new URLSearchParams(location.search).get('m'); if (m) $$('.page-actions a').forEach((x) => { x.href += (x.href.includes('?') ? '&' : '?') + 'm=' + encodeURIComponent(m); });
+  let stores = [], lines = [];
+  H.shell.isDirty = () => lines.length > 0;
+  const qty = (l) => (Number(l.packs) || 0) * l.item.packSize + (Number(l.loose) || 0);
+  const value = (l) => qty(l) * (Number(l.packCost) || 0) / l.item.packSize;
+
+  function draw() {
+    $('#empty').hidden = lines.length > 0;
+    $('#rows').innerHTML = lines.map((l, i) => {
+      const it = l.item, packs = it.packSize > 1;
+      return `<tr data-i="${i}"><td>${i + 1}</td>
+        <td class="it"><b>${esc(it.name)}</b><span class="g">${esc([it.code, packs ? `${S.uom(it.purchaseUom)} of ${it.packSize} ${S.uom(it.issueUom)}` : S.uom(it.issueUom)].join(' · '))}</span></td>
+        <td><input class="bt" data-k="batchNo" maxlength="40" value="${esc(l.batchNo)}" ${it.batchControl ? '' : 'placeholder="no batch"'}></td>
+        <td><input type="date" data-k="expiryDate" value="${esc(l.expiryDate)}" ${it.expiryControl ? '' : 'title="Optional for this item"'}></td>
+        <td><input class="n" type="number" min="0" step="1" data-k="packs" value="${esc(l.packs)}"></td>
+        <td><input class="n" type="number" min="0" step="any" data-k="loose" value="${esc(l.loose)}" ${packs ? '' : 'disabled'}></td>
+        <td class="n" data-q>${esc(S.qn(qty(l)))} ${esc(S.uom(it.issueUom))}</td>
+        <td><input class="n" type="number" min="0" step="0.01" data-k="packCost" value="${esc(l.packCost)}"></td>
+        <td><input class="n" type="number" min="0" step="0.01" data-k="packMrp" value="${esc(l.packMrp)}"></td>
+        <td class="n" data-v>${esc(S.num(value(l)))}</td>
+        <td><button type="button" class="btn btn-sm btn-ghost" data-del="${i}" title="Remove this line">✕</button></td></tr>`;
+    }).join('');
+    total();
+  }
+  function total() {
+    $('#total').textContent = S.money(lines.reduce((t, l) => t + value(l), 0));
+    $('#status').textContent = lines.length ? `${lines.length} line${lines.length === 1 ? '' : 's'}, not saved` : '';
+  }
+  $('#rows').addEventListener('input', (e) => {
+    const tr = e.target.closest('[data-i]'); const l = lines[Number(tr.dataset.i)]; const k = e.target.dataset.k; if (!l || !k) return;
+    l[k] = k === 'batchNo' ? e.target.value.toUpperCase() : e.target.value;
+    $('[data-q]', tr).textContent = `${S.qn(qty(l))} ${S.uom(l.item.issueUom)}`; $('[data-v]', tr).textContent = S.num(value(l)); total();
+  });
+  $('#rows').addEventListener('click', (e) => { const b = e.target.closest('[data-del]'); if (!b) return; lines.splice(Number(b.dataset.del), 1); draw(); });
+  $('#rows').addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' || e.target.tagName !== 'INPUT') return;
+    e.preventDefault();
+    const all = $$('#rows input:not([disabled])'); const i = all.indexOf(e.target);
+    if (i >= 0 && i < all.length - 1) all[i + 1].focus(); else $('#add-q').focus();
+  });
+  S.itemSearch($('#add-q'), (it) => {
+    lines.push({ item: it, batchNo: '', expiryDate: '', packs: '', loose: '', packCost: '', packMrp: '' });
+    draw();
+    const tr = $(`#rows tr[data-i="${lines.length - 1}"]`); const f = tr && $(it.batchControl ? 'input[data-k=batchNo]' : 'input[data-k=packs]', tr); if (f) f.focus();
+  });
+
+  $('#btn-clear').addEventListener('click', async () => { if (lines.length && !(await ui.confirm('Clear the lines', 'Remove all the lines entered so far?', 'Clear'))) return; lines = []; $('#errs').innerHTML = ''; draw(); });
+  $('#btn-save').addEventListener('click', async () => {
+    $('#errs').innerHTML = '';
+    if (!$('#h-store').value) { ui.toast('Choose the store', 'error'); return; }
+    if (!lines.length) { ui.toast('Add the items first', 'error'); return; }
+    const st = stores.find((s) => String(s.id) === $('#h-store').value);
+    const tv = lines.reduce((t, l) => t + value(l), 0);
+    if (!(await ui.confirm('Save opening stock', `Add ${lines.length} line${lines.length === 1 ? '' : 's'} worth ${S.money(tv)} to ${st ? st.name : 'the store'}? Opening stock cannot be edited afterwards.`, 'Save'))) return;
+    const body = { storeId: Number($('#h-store').value), entryDate: $('#h-date').value || null, remarks: $('#h-remarks').value.trim() || null,
+      lines: lines.map((l) => ({ itemId: l.item.id, batchNo: l.batchNo.trim() || null, expiryDate: l.expiryDate || null, qty: qty(l),
+        packCost: l.packCost === '' ? null : Number(l.packCost), packMrp: l.packMrp === '' ? null : Number(l.packMrp) })) };
+    $('#btn-save').disabled = true;
+    try {
+      const e = await api.post('/api/scm/opening', body);
+      ui.toast(`Saved ${e.entryNo}`);
+      lines = []; $('#h-remarks').value = ''; draw();
+    } catch (ex) {
+      const list = ex.errors && ex.errors.lines ? ex.errors.lines : [ex.message];
+      $('#errs').innerHTML = list.map((m) => `<li>${esc(m)}</li>`).join('');
+      ui.toast(ex.message, 'error');
+    } finally { $('#btn-save').disabled = false; }
+  });
+
+  async function loadPast() {
+    try {
+      const r = await api.get('/api/scm/opening' + ($('#h-store').value ? '?storeId=' + $('#h-store').value : ''));
+      $('#past').innerHTML = r.length ? r.map((e) => `<tr class="clickable" data-id="${e.id}"><td><b>${esc(e.entryNo)}</b></td><td>${esc(H.fmtDate(e.entryDate))}</td><td>${esc(e.storeName)}</td>
+        <td class="n">${e.lineCount}</td><td class="n">${esc(S.money(e.totalValue))}</td><td>${esc(e.remarks || '')}</td><td>${esc(e.createdBy)} <span class="g">${esc(H.fmtDateTime(e.createdAt))}</span></td></tr>`).join('')
+        : '<tr><td colspan="7" class="sub" style="padding:12px">No opening stock entered yet.</td></tr>';
+    } catch (e) { ui.toast(e.message, 'error'); }
+  }
+  $('#past').addEventListener('click', async (e) => {
+    const tr = e.target.closest('[data-id]'); if (!tr) return;
+    try {
+      const x = await api.get('/api/scm/opening/one?id=' + tr.dataset.id);
+      const d = ui.dialog({ title: `${x.entryNo} · ${x.storeName} · ${H.fmtDate(x.entryDate)}`, wide: true, body: `<table class="grid"><thead><tr><th>#</th><th>Item</th><th>Batch</th><th>Expiry</th><th class="n">Quantity</th><th class="n">Cost / unit</th><th class="n">MRP / unit</th><th class="n">Value</th></tr></thead><tbody>
+        ${x.lines.map((l) => `<tr><td>${l.lineNo}</td><td>${esc(l.itemName)} <span class="g">${esc(l.itemCode)}</span></td><td>${esc(l.batchNo || '—')}</td><td>${esc(l.expiryDate ? H.fmtDate(l.expiryDate) : '—')}</td>
+          <td class="n">${esc(S.qtyText(l.qty, { packSize: l.packSize, issueUom: l.issueUom, purchaseUom: null }))}</td><td class="n">${esc(S.num(l.unitCost, 4))}</td><td class="n">${esc(S.num(l.unitMrp, 4))}</td><td class="n">${esc(S.num(l.qty * l.unitCost))}</td></tr>`).join('')}
+        </tbody><tfoot><tr><td colspan="7">Total</td><td class="n">${esc(S.money(x.totalValue))}</td></tr></tfoot></table>${x.remarks ? `<p class="help">${esc(x.remarks)}</p>` : ''}`,
+        buttons: [{ label: 'Close', value: 'close', primary: true }] });
+      await d.result;
+    } catch (ex) { ui.toast(ex.message, 'error'); }
+  });
+  $('.tabs').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-tab]'); if (!b) return;
+    $$('.tabs [data-tab]').forEach((x) => x.setAttribute('aria-selected', x === b));
+    $('#p-new').hidden = b.dataset.tab !== 'new'; $('#p-past').hidden = b.dataset.tab !== 'past';
+    if (b.dataset.tab === 'past') loadPast();
+  });
+
+  (async () => {
+    $('#h-date').value = H.today(); $('#h-date').max = H.today();
+    try { stores = await api.get('/api/scm/stores/mine'); } catch (e) { ui.toast(e.message, 'error'); }
+    if (!stores.length) $('#errs').innerHTML = '<li>You are not assigned to any store. Ask the administrator to add you in Masters › Stores.</li>';
+    S.fillStores($('#h-store'), stores, 'hmis.scm.store');
+    draw();
+    $('#add-q').focus();
+  })();
+  H.tools.attach({ info: { what: 'Enter the stock already on the shelves when a store starts using the system: item, batch, expiry, quantity, cost and MRP.',
+    verify: 'Saved entries cannot be edited; they show under Past entries and in the stock ledger of each item.' } });
+})();
+</script>
+</body>
+</html>

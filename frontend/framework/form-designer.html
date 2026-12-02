@@ -1,0 +1,844 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Form designer · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/opd-offline.js"></script>
+<script src="../assets/opd.js"></script>
+<script src="../assets/staff-offline.js"></script>
+<script src="../assets/staff.js"></script>
+<script src="../assets/fx.js"></script>
+<script src="../assets/fx-offline.js"></script>
+<script src="../assets/tools.js"></script>
+<style>
+  .fd-cols { grid-template-columns: 210px minmax(0, 1fr) 290px; }
+  .fd-tabs { display: flex; margin-bottom: 6px; }
+  .fd-tabs .seg { width: 100%; }
+  .fd-pane { display: flex; flex-direction: column; min-height: 0; flex: 1; }
+  .fd-list .doc-item .n { justify-content: space-between; }
+  .fd-list { margin-top: 6px; flex: 1; }
+  .fd-main { padding: 0; }
+  .fd-bar { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+  .fd-bar .t { font-weight: 600; font-size: var(--fs-lg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 40%; }
+  .fd-bar .sp { flex: 1; }
+  .fd-pal { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; align-content: start; flex: 1; }
+  .fd-pal .g { grid-column: 1 / -1; font-size: var(--fs-xs); font-weight: 600; color: var(--ink-3); margin-top: 4px; }
+  .fd-pal .g:first-child { margin-top: 0; }
+  .fd-pal .hint { grid-column: 1 / -1; font-size: var(--fs-xs); color: var(--ink-3); }
+  .fd-chip { height: 26px; padding: 0 6px; border: 1px solid var(--line-strong); border-radius: var(--r-md); background: var(--surface); font-size: var(--fs-xs); cursor: grab; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .fd-chip:hover { border-color: var(--primary); color: var(--primary); }
+  .fd-canvas { flex: 1; padding: 8px 10px; background: var(--ground); }
+  .fd-sec { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); margin-bottom: 8px; }
+  .fd-sec.sel { border-color: var(--primary); box-shadow: 0 0 0 1px var(--primary); }
+  .fd-sec-h { display: flex; align-items: center; gap: 8px; padding: 5px 10px; cursor: pointer; border-bottom: 1px dashed var(--line); }
+  .fd-sec-h strong { font-size: var(--fs-md); }
+  .fd-sec-h small { color: var(--ink-3); margin-left: auto; }
+  .fd-grid { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 6px; padding: 8px 10px; min-height: 46px; }
+  .fd-grid.over { background: var(--primary-tint); }
+  .fd-f { border: 1px dashed var(--line-strong); border-radius: var(--r-md); padding: 3px 6px 5px; background: var(--surface); cursor: pointer; min-width: 0; position: relative; }
+  .fd-f:hover { border-color: var(--ink-3); }
+  .fd-f.sel { border: 1px solid var(--primary); box-shadow: 0 0 0 1px var(--primary); background: var(--primary-tint); }
+  .fd-f.drop-before::before, .fd-f.drop-after::after { content: ''; position: absolute; top: -2px; bottom: -2px; width: 3px; background: var(--focus); border-radius: 2px; }
+  .fd-f.drop-before::before { left: -5px; } .fd-f.drop-after::after { right: -5px; }
+  .fd-f.dragging { opacity: .4; }
+  .fd-f .l { font-size: var(--fs-xs); color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: flex; gap: 4px; align-items: baseline; }
+  .fd-f .l b { font-weight: 600; color: var(--ink); overflow: hidden; text-overflow: ellipsis; }
+  .fd-f .l .ty { margin-left: auto; color: var(--ink-3); font-size: 10px; flex: none; }
+  .fd-f .l .req { color: var(--danger); }
+  .fd-f .c { height: 22px; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--surface-2); margin-top: 2px; font-size: 10.5px; color: var(--ink-3); padding: 2px 6px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .fd-f .c.tall { height: 40px; }
+  .fd-f .c.grid { height: auto; display: flex; gap: 0; padding: 0; }
+  .fd-f .c.grid span { flex: 1; padding: 2px 6px; border-right: 1px solid var(--line); overflow: hidden; text-overflow: ellipsis; }
+  .fd-f .c.grid span:last-child { border-right: 0; }
+  .fd-f.t-heading { border-style: dashed; } .fd-f.t-heading .c { display: none; } .fd-f.t-heading .l b { font-size: var(--fs-md); }
+  .fd-f.t-note .c { background: var(--warn-tint); color: var(--ink-2); }
+  .fd-f .cond { font-size: 10px; color: var(--info-ink); }
+  .fd-f.problem { border-color: var(--danger); }
+  .fd-empty-sec { grid-column: 1 / -1; color: var(--ink-3); font-size: var(--fs-sm); text-align: center; padding: 6px; }
+  .fd-add-sec { width: 100%; justify-content: center; border-style: dashed; }
+  .fd-props { padding: 0; }
+  .fd-props .ph { display: flex; align-items: center; gap: 6px; padding: 6px 10px; border-bottom: 1px solid var(--line); font-weight: 600; }
+  .fd-props .ph .acts { margin-left: auto; display: flex; gap: 2px; }
+  .fd-props .pb { padding: 8px 10px; flex: 1; }
+  .fd-props .fields { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: var(--gap-y) 8px; }
+  .fd-props .fields > .field { grid-column: span 12; }
+  .fd-props .fields > .field.w6 { grid-column: span 6; } .fd-props .fields > .field.w4 { grid-column: span 4; }
+  .fd-props .sub { grid-column: 1 / -1; font-size: var(--fs-xs); font-weight: 600; color: var(--ink-2); text-transform: uppercase; letter-spacing: .03em; border-top: 1px solid var(--line); padding-top: 6px; margin-top: 2px; }
+  .fd-props .dn { font-size: var(--fs-xs); color: var(--ink-3); grid-column: 1 / -1; }
+  .fd-props .dn code { color: var(--ink-2); }
+  .fd-cols-t { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); }
+  .fd-cols-t td { padding: 2px 2px; }
+  .fd-cols-t input[type=text], .fd-cols-t select { width: 100%; height: 26px; border: 1px solid var(--line-strong); border-radius: var(--r-sm); padding: 0 4px; background: var(--surface); }
+  .fd-ops { display: flex; gap: 3px; flex-wrap: wrap; }
+  .fd-ops .btn { min-width: 28px; padding: 0 6px; }
+  .fd-msg { font-size: var(--fs-xs); }
+  .fd-msg.bad { color: var(--danger); } .fd-msg.good { color: var(--ok); }
+  .fd-blank { display: grid; place-items: center; height: 100%; color: var(--ink-2); text-align: center; }
+  .fd-blank strong { display: block; font-size: var(--fs-lg); color: var(--ink); }
+  .problems li { margin: 2px 0; } .problems a { cursor: pointer; }
+  .roles-box { display: flex; flex-wrap: wrap; gap: 4px 12px; }
+  @media (max-width: 1200px) { .fd-cols { grid-template-columns: 200px minmax(0, 1fr) 270px; } }
+</style>
+</head>
+<body data-root="../" data-module="studio" data-title="Form designer" class="fill-page">
+<main id="page">
+  <div class="page-head">
+    <div><div class="crumbs"></div><h1 class="page-title">Form designer</h1></div>
+    <div class="page-actions"><button class="btn btn-primary" type="button" id="btn-new">New form</button></div>
+  </div>
+  <div class="page-body">
+    <div class="cols fd-cols grow">
+      <section class="card" aria-label="Forms and fields">
+        <div class="fd-tabs"><div class="seg" role="tablist"><label><input type="radio" name="tab" value="forms" checked><span>Forms</span></label><label><input type="radio" name="tab" value="fields"><span>Add field</span></label></div></div>
+        <div class="fd-pane" id="pane-forms">
+          <div class="field" style="grid-column:auto"><label for="l-q">Find form</label><input id="l-q" type="search" autocomplete="off" placeholder="Name or code"></div>
+          <label class="check" style="margin-top:4px"><input type="checkbox" id="l-inactive"> Show inactive forms</label>
+          <div class="fd-list col-scroll" id="list" role="listbox" aria-label="Forms"></div>
+        </div>
+        <div class="fd-pane" id="pane-fields" hidden><div class="fd-pal col-scroll" id="palette" aria-label="Add a field"></div></div>
+      </section>
+
+      <section class="card fd-main" aria-label="Design">
+        <div class="fd-bar">
+          <span class="t" id="d-name">No form open</span><span id="d-status"></span>
+          <span class="sp"></span>
+          <button class="btn btn-sm" type="button" id="btn-preview" disabled>Try it</button>
+          <button class="btn btn-sm" type="button" id="btn-copy" disabled title="Start a new form from this one">Copy</button>
+          <a class="btn btn-sm" id="btn-open" hidden target="_blank" rel="noopener">Open form</a>
+          <button class="btn btn-sm" type="button" id="btn-save" disabled title="Save draft (Ctrl+S)">Save draft</button>
+          <button class="btn btn-sm" type="button" id="btn-release" hidden title="Give the version the pilot users have to everyone">Release to all</button>
+          <button class="btn btn-primary btn-sm" type="button" id="btn-publish" disabled>Publish</button>
+        </div>
+        <div class="fd-canvas col-scroll" id="canvas"></div>
+      </section>
+
+      <section class="card fd-props" aria-label="Properties">
+        <div class="ph"><span id="p-title">Form settings</span><span class="acts" id="p-acts"></span></div>
+        <div class="pb col-scroll" id="props"></div>
+      </section>
+    </div>
+  </div>
+</main>
+<script>
+(function () {
+  const H = HMIS;
+  const { $, $$, esc, api, ui, icon } = H;
+  const FX = H.fx;
+  if (!H.shell.render()) return;
+  const canDesign = H.auth.can('fx.forms.design');
+  const canQuery = H.auth.can('fx.datalists.design');   // may write data list queries
+
+  let forms = [], form = null, def = null, saved = '', sel = null, lists = [], roles = [], src = null, lockedKeys = new Set(), problems = [], dataLists = [];
+  const uid = () => 'f' + Math.random().toString(36).slice(2, 9);
+  const W_NAMES = { 1: '1/12', 2: '2/12 (narrow)', 3: '3/12 (quarter)', 4: '4/12 (third)', 5: '5/12', 6: '6/12 (half)', 7: '7/12', 8: '8/12 (two thirds)', 9: '9/12 (three quarters)', 10: '10/12', 11: '11/12', 12: '12/12 (full width)' };
+
+  /* ------------------------------------------------------------ state helpers */
+  const state = () => JSON.stringify({ n: form && form.name, d: form && form.description, r: form && form.entryRoles, pr: form && form.pilotRoles, a: form && form.active, def });
+  const dirty = () => !!form && state() !== saved;
+  H.shell.isDirty = dirty;
+  const fields = () => FX.allFields(def);
+  const takenKeys = (except) => new Set(fields().filter((f) => f !== except).map((f) => f.key));
+  const find = (id) => { for (const s of def.sections) { const i = s.fields.findIndex((f) => f.id === id); if (i >= 0) return { s, i, f: s.fields[i] }; } return null; };
+  const secOf = (id) => def.sections.find((s) => s.id === id);
+
+  function newField(type) {
+    const t = FX.typeOf(type);
+    const label = t.id === 'heading' ? 'Heading' : t.id === 'note' ? 'Note' : t.name;
+    const f = { id: uid(), key: FX.keyFrom(label, takenKeys()), label, type, w: t.w };
+    if (t.options) f.options = [{ code: 'A', name: 'Choice A' }, { code: 'B', name: 'Choice B' }];
+    if (type === 'search' && dataLists.length) { delete f.options; f.dataList = dataLists[0].code; }   // search boxes usually look up the database
+    if (type === 'grid') f.columns = [{ key: 'item', label: 'Item', type: 'text' }, { key: 'qty', label: 'Quantity', type: 'number' }];
+    if (type === 'calc') { f.formula = ''; f.decimals = 2; }
+    if (type === 'heading' || type === 'note') f.text = type === 'note' ? 'Write the note here' : 'Heading';
+    return f;
+  }
+
+  /* ------------------------------------------------------------ list */
+  async function loadList() {
+    try { forms = await api.get('/api/fx/forms?all=1'); drawList(); }
+    catch (e) { ui.toast(e.message, 'error'); }
+  }
+  function statusTag(f) {
+    if (!f.active) return '<span class="tag muted">Inactive</span>';
+    if (!f.publishedVersion) return '<span class="tag warn">Draft</span>';
+    const rel = f.releasedVersion ?? f.publishedVersion;
+    if (rel < f.publishedVersion) return `<span class="tag vip" title="Version ${f.publishedVersion} is with the pilot users; everyone else has ${rel ? 'version ' + rel : 'nothing yet'}">v${f.publishedVersion} pilot</span>`;
+    return f.hasDraftChanges ? `<span class="tag info" title="Published version ${f.publishedVersion}; the draft has changes not yet published">v${f.publishedVersion} + draft</span>` : `<span class="tag ok">v${f.publishedVersion}</span>`;
+  }
+  function drawList() {
+    const q = $('#l-q').value.trim().toLowerCase(), inact = $('#l-inactive').checked;
+    const list = forms.filter((f) => (inact || f.active) && (!q || f.name.toLowerCase().includes(q) || f.code.toLowerCase().includes(q)));
+    $('#list').innerHTML = list.length ? list.map((f) => `<button type="button" role="option" class="doc-item ${form && form.id === f.id ? 'active' : ''} ${f.active ? '' : 'inactive'}" data-id="${f.id}">
+        <span class="n"><span>${esc(f.name)}</span>${statusTag(f)}</span><span class="m">${esc(f.code)} · ${f.recordCount} record${f.recordCount === 1 ? '' : 's'}</span></button>`).join('')
+      : `<div class="empty"><strong>${forms.length ? 'Nothing matches' : 'No forms yet'}</strong>${forms.length ? 'Change the search.' : 'Start with “New form”.'}</div>`;
+  }
+
+  /* ------------------------------------------------------------ open / new */
+  async function open(id) {
+    if (dirty() && !(await ui.confirm('Unsaved changes', 'Open another form without saving the changes to this one?', 'Discard changes'))) return;
+    try {
+      const f = await api.get('/api/fx/forms/one?id=' + id);
+      setForm(f);
+    } catch (e) { ui.toast(e.message, 'error'); }
+  }
+  function setForm(f) {
+    form = { id: f.id, code: f.code, name: f.name, description: f.description || '', entryRoles: f.entryRoles || [], pilotRoles: f.pilotRoles || [], active: f.active,
+      publishedVersion: f.publishedVersion, releasedVersion: f.releasedVersion ?? f.publishedVersion, hasDraftChanges: f.hasDraftChanges, recordCount: f.recordCount };
+    def = JSON.parse(JSON.stringify(f.definition || { sections: [] }));
+    def.sections.forEach((s) => { s.id = s.id || uid(); s.fields = (s.fields || []).map((x) => Object.assign({ id: uid() }, x)); });
+    lockedKeys = new Set(f.publishedDefinition ? FX.allFields(f.publishedDefinition).map((x) => x.key) : []);
+    saved = state(); sel = null; problems = [];
+    history.replaceState(null, '', '?id=' + f.id);
+    showTab('fields');
+    drawAll(); drawList();
+  }
+  async function create() {
+    if (dirty() && !(await ui.confirm('Unsaved changes', 'Start a new form without saving the changes to this one?', 'Discard changes'))) return;
+    const body = document.createElement('div');
+    body.innerHTML = `<div class="fields">
+      <div class="field w12"><label for="n-name">Form name <span class="req">*</span></label><input id="n-name" type="text" maxlength="100" autocomplete="off" placeholder="e.g. Nursing admission assessment"><span class="err" role="alert"></span></div>
+      <div class="field w12"><label for="n-desc">What it is for</label><input id="n-desc" type="text" maxlength="300" autocomplete="off"></div>
+      <div class="field w12"><span class="label">Code</span><input type="text" readonly tabindex="-1" placeholder="Given on save"></div></div>`;
+    const dlg = ui.dialog({ title: 'New form', body, buttons: [{ label: 'Cancel', value: 'cancel' }, { label: 'Create form', value: 'ok', primary: true }] });
+    dlg.classList.add('dlg-sm');
+    setTimeout(() => $('#n-name', body).focus(), 30);
+    $('#n-name', body).addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); $('[data-v="ok"]', dlg).click(); } });
+    dlg.beforeClose = (v) => {
+      if (v !== 'ok') return true;
+      const fEl = $('#n-name', body).closest('.field');
+      const name = $('#n-name', body).value.trim();
+      if (name.length < 3) { fEl.classList.add('invalid'); $('.err', fEl).textContent = 'Enter the form name (3 characters or more)'; return false; }
+      const first = { id: uid(), title: 'Details', fields: [] };
+      api.post('/api/fx/forms', { name, description: $('#n-desc', body).value.trim(), entryRoles: [], active: true, definition: { sections: [first] } })
+        .then((f) => { dlg.close('done'); forms.push(Object.assign({}, f)); setForm(f); ui.toast(`${f.name} created (code ${f.code}). Add fields from the “Add field” tab.`); loadList(); })
+        .catch((ex) => { fEl.classList.add('invalid'); $('.err', fEl).textContent = ex.message; });
+      return false;
+    };
+  }
+
+  function showTab(t) {
+    $(`input[name="tab"][value="${t}"]`).checked = true;
+    $('#pane-forms').hidden = t !== 'forms'; $('#pane-fields').hidden = t !== 'fields';
+  }
+  $$('input[name="tab"]').forEach((r) => r.addEventListener('change', () => showTab(r.value)));
+
+  /* ------------------------------------------------------------ drawing */
+  function drawAll() { drawBar(); drawPalette(); drawCanvas(); drawProps(); }
+  function drawBar() {
+    $('#d-name').textContent = form ? form.name : 'No form open';
+    $('#d-status').innerHTML = form ? statusTag(form) + (dirty() ? ' <span class="tag warn">Not saved</span>' : '') : '';
+    ['#btn-preview', '#btn-copy', '#btn-save', '#btn-publish'].forEach((b) => { $(b).disabled = !form || !canDesign && b !== '#btn-preview'; });
+    $('#btn-open').hidden = !(form && form.publishedVersion > 0 && form.active);
+    $('#btn-release').hidden = !(form && canDesign && form.publishedVersion > 0 && (form.releasedVersion ?? form.publishedVersion) < form.publishedVersion);
+    if (form) $('#btn-open').href = 'form.html?f=' + encodeURIComponent(form.code);
+  }
+  function drawPalette() {
+    if (!form || !canDesign) { $('#palette').innerHTML = `<span class="hint">${form ? 'Your role can look at designs but not change them.' : 'Open a form first.'}</span>`; return; }
+    const groups = [...new Set(FX.TYPES.map((t) => t.group))];
+    $('#palette').innerHTML = '<span class="hint">Click to add after the selected field, or drag onto the form.</span>' + groups.map((g) => `<span class="g">${esc(g)}</span>` + FX.TYPES.filter((t) => t.group === g).map((t) =>
+      `<button type="button" class="fd-chip" draggable="true" data-type="${t.id}" title="Click to add after the selected field, or drag onto the form">${esc(t.name)}</button>`).join('')).join('');
+  }
+  function fakeControl(f) {
+    switch (f.type) {
+      case 'textarea': return '<div class="c tall">Long text</div>';
+      case 'grid': return `<div class="c grid">${(f.columns || []).map((c) => `<span>${esc(c.label)}</span>`).join('') || '<span>No columns</span>'}</div>`;
+      case 'select': case 'radio': case 'multi': case 'search': {
+        const from = f.dataList ? 'From database: ' + esc(dlName(f.dataList)) + (f.parentKey ? ' · filtered by ' + esc(labelOf(f.parentKey)) : '')
+          : f.list ? 'List: ' + esc(listName(f.list)) : esc((f.options || []).map((o) => o.name).join(' · '));
+        return `<div class="c">${f.type === 'search' ? (f.multiple ? 'Type to search, pick many · ' : 'Type to search · ') : ''}${from}</div>`;
+      }
+      case 'calc': return `<div class="c">= ${esc(f.formula || 'formula not set')}</div>`;
+      case 'note': return `<div class="c">${esc(f.text || '')}</div>`;
+      case 'heading': return '';
+      case 'patient': return '<div class="c">Search patient by UHID, mobile or name</div>';
+      default: return `<div class="c">${esc(f.placeholder || '')}</div>`;
+    }
+  }
+  const listName = (t) => (lists.find((x) => x.type === t) || {}).name || t;
+  const dlName = (c) => (dataLists.find((x) => x.code === c) || {}).name || c;
+  function drawCanvas() {
+    const c = $('#canvas');
+    if (!form) { c.innerHTML = '<div class="fd-blank"><div><strong>No form open</strong>Pick a form on the left, or start a new one.</div></div>'; return; }
+    const bad = new Set(problems.map((p) => p.fieldId).filter(Boolean));
+    c.innerHTML = def.sections.map((s, si) => `<div class="fd-sec ${sel && sel.kind === 'section' && sel.id === s.id ? 'sel' : ''}" data-sec="${s.id}">
+        <div class="fd-sec-h" data-pick-sec="${s.id}"><strong>${esc(s.title || 'Untitled section')}</strong><small>Section ${si + 1} · ${s.fields.length} field${s.fields.length === 1 ? '' : 's'}</small></div>
+        <div class="fd-grid" data-drop="${s.id}">${s.fields.map((f) => {
+          const t = FX.typeOf(f.type);
+          const cond = f.showIf && f.showIf.key ? `<div class="cond">Shown when ${esc(labelOf(f.showIf.key))} = ${esc(condValueName(f))}</div>` : '';
+          return `<div class="fd-f w${f.w} t-${f.type} ${sel && sel.kind === 'field' && sel.id === f.id ? 'sel' : ''} ${bad.has(f.id) ? 'problem' : ''}" style="grid-column:span ${f.w}" data-fid="${f.id}" draggable="${canDesign}" tabindex="0">
+            <div class="l" title="${esc(f.label)} · ${esc(t.name)}"><b>${esc(f.type === 'heading' ? (f.text || f.label) : f.label)}</b>${f.required ? '<span class="req">*</span>' : ''}${f.w >= 4 ? `<span class="ty">${esc(t.name)}${f.inList ? ' · list' : ''}${f.searchable ? ' · search' : ''}</span>` : ''}</div>
+            ${fakeControl(f)}${cond}</div>`;
+        }).join('') || '<div class="fd-empty-sec">Drag fields here, or select this section and click a field type above.</div>'}</div></div>`).join('')
+      + (canDesign ? `<button type="button" class="btn fd-add-sec" id="add-sec">${icon('plus')} Add section</button>` : '');
+  }
+  const labelOf = (key) => { const f = fields().find((x) => x.key === key); return f ? f.label : key; };
+  function condValueName(f) {
+    const t = fields().find((x) => x.key === f.showIf.key);
+    if (!t) return f.showIf.value;
+    if (t.type === 'yesno') return f.showIf.value === 'true' ? 'ticked' : 'not ticked';
+    const o = FX.optionsOf(t, src).find((x) => x.code === f.showIf.value);
+    return o ? o.name : f.showIf.value;
+  }
+
+  /* ------------------------------------------------------------ properties */
+  const propField = (cls, id, label, control, help) => `<div class="field ${cls}"><label for="${id}">${label}</label>${control}${help ? `<span class="help">${help}</span>` : ''}<span class="err" role="alert"></span></div>`;
+  const checkRow = (id, label, on, help) => `<div class="field w12"><label class="check"><input type="checkbox" id="${id}" ${on ? 'checked' : ''}> ${label}</label>${help ? `<span class="help">${help}</span>` : ''}</div>`;
+  const ro = () => (canDesign ? '' : 'disabled');
+
+  function drawProps() {
+    const p = $('#props'), acts = $('#p-acts');
+    acts.innerHTML = '';
+    if (!form) { $('#p-title').textContent = 'Properties'; p.innerHTML = '<p style="color:var(--ink-2);margin:0">Open or create a form.</p>'; return; }
+    if (!sel) return formProps(p);
+    if (sel.kind === 'section') return sectionProps(p, acts);
+    return fieldProps(p, acts);
+  }
+
+  function formProps(p) {
+    $('#p-title').textContent = 'Form settings';
+    p.innerHTML = `<div class="fields">
+      ${propField('w12', 'pf-name', 'Form name <span class="req">*</span>', `<input id="pf-name" type="text" maxlength="100" ${ro()}>`)}
+      ${propField('w12', 'pf-desc', 'What it is for', `<textarea id="pf-desc" rows="2" maxlength="300" ${ro()}></textarea>`)}
+      <div class="field w12"><span class="label">Who can enter records</span><div class="roles-box" id="pf-roles">${roles.map((r) => `<label class="check"><input type="checkbox" value="${esc(r.code)}" ${form.entryRoles.includes(r.code) ? 'checked' : ''} ${ro()}> ${esc(r.name)}</label>`).join('')}</div>
+        <span class="help">Tick none to let every signed-in user use the form. Administrators can always use it.</span></div>
+      <div class="field w12"><span class="label">Pilot users (get new versions first)</span><div class="roles-box" id="pf-pilot">${roles.map((r) => `<label class="check"><input type="checkbox" value="${esc(r.code)}" ${form.pilotRoles.includes(r.code) ? 'checked' : ''} ${ro()}> ${esc(r.name)}</label>`).join('')}</div>
+        <span class="help">With pilot roles ticked, a newly published version goes to them only. Press “Release to all” when it has been tried.</span></div>
+      ${propField('w12', 'pf-verify', 'How to check the records are right', `<textarea id="pf-verify" rows="2" maxlength="500" ${ro()} placeholder="Shown to staff under Info on the form screen"></textarea>`)}
+      ${checkRow('pf-active', 'Active', form.active, 'An inactive form disappears from the menu. Its records are kept.')}
+      <div class="sub">About</div>
+      <div class="dn">Code <code>${esc(form.code)}</code> · ${form.publishedVersion ? 'published version ' + form.publishedVersion : 'never published'} · ${form.recordCount || 0} record(s)</div>
+      <div class="dn">To put the form in the menu, open <a href="menu-builder.html">Menu builder</a> after publishing.</div></div>`;
+    $('#pf-name').value = form.name; $('#pf-desc').value = form.description;
+    $('#pf-verify').value = (def.about && def.about.verify) || '';
+    $('#pf-verify').addEventListener('input', (e) => { def.about = Object.assign({}, def.about, { verify: e.target.value }); if (!def.about.verify) delete def.about.verify; touched(false); });
+    $('#pf-name').addEventListener('input', (e) => { form.name = e.target.value; $('#d-name').textContent = form.name || 'Untitled'; touched(false); });
+    $('#pf-desc').addEventListener('input', (e) => { form.description = e.target.value; touched(false); });
+    $('#pf-roles').addEventListener('change', () => { form.entryRoles = $$('#pf-roles input:checked').map((x) => x.value); touched(false); });
+    $('#pf-pilot').addEventListener('change', () => { form.pilotRoles = $$('#pf-pilot input:checked').map((x) => x.value); touched(false); });
+    $('#pf-active').addEventListener('change', (e) => { form.active = e.target.checked; touched(false); });
+    if (!canDesign) $('#pf-active').disabled = true;
+  }
+
+  function sectionProps(p, acts) {
+    const s = secOf(sel.id);
+    if (!s) { sel = null; return drawProps(); }
+    const i = def.sections.indexOf(s);
+    $('#p-title').textContent = 'Section';
+    if (canDesign) acts.innerHTML = `<button class="btn btn-ghost btn-sm" data-a="up" title="Move up" ${i === 0 ? 'disabled' : ''}>↑</button><button class="btn btn-ghost btn-sm" data-a="down" title="Move down" ${i === def.sections.length - 1 ? 'disabled' : ''}>↓</button>
+      <button class="btn btn-ghost btn-sm" data-a="del" title="Delete section">${icon('trash')}</button>`;
+    p.innerHTML = `<div class="fields">${propField('w12', 'ps-title', 'Section heading', `<input id="ps-title" type="text" maxlength="80" ${ro()}>`, 'Leave empty for no heading.')}
+      <div class="dn">Click a field type above to add it at the end of this section.</div></div>`;
+    $('#ps-title').value = s.title || '';
+    $('#ps-title').addEventListener('input', (e) => { s.title = e.target.value; touched(true, true); });
+    acts.onclick = async (e) => {
+      const a = e.target.closest('[data-a]'); if (!a) return;
+      if (a.dataset.a === 'up' || a.dataset.a === 'down') { const j = i + (a.dataset.a === 'up' ? -1 : 1); def.sections.splice(i, 1); def.sections.splice(j, 0, s); }
+      if (a.dataset.a === 'del') {
+        if (def.sections.length === 1) { ui.toast('A form needs at least one section', 'error'); return; }
+        if (s.fields.length && !(await ui.confirm('Delete section', `Delete “${s.title || 'Untitled section'}” and its ${s.fields.length} field(s)?`, 'Delete', true))) return;
+        def.sections.splice(i, 1); sel = null;
+      }
+      touched(true);
+    };
+  }
+
+  function fieldProps(p, acts) {
+    const hit = find(sel.id);
+    if (!hit) { sel = null; return drawProps(); }
+    const f = hit.f, t = FX.typeOf(f.type);
+    const locked = lockedKeys.has(f.key);
+    $('#p-title').textContent = t.name;
+    if (canDesign) acts.innerHTML = `<button class="btn btn-ghost btn-sm" data-a="up" title="Move earlier">←</button><button class="btn btn-ghost btn-sm" data-a="down" title="Move later">→</button>
+      <button class="btn btn-ghost btn-sm" data-a="dup" title="Duplicate">⧉</button><button class="btn btn-ghost btn-sm" data-a="del" title="Delete field (Delete key)">${icon('trash')}</button>`;
+    const isLayout = !t.hasValue;
+    const others = fields().filter((x) => x !== f && ['select', 'radio', 'yesno', 'multi'].includes(x.type));
+    const typeChoices = locked ? [t] : FX.TYPES;
+    let h = '<div class="fields">';
+    h += propField('w12', 'pp-label', (isLayout ? 'Name in the designer' : 'Label') + ' <span class="req">*</span>', `<input id="pp-label" type="text" maxlength="80" ${ro()}>`);
+    h += propField('w6', 'pp-type', 'Type', `<select id="pp-type" ${ro()} ${locked ? 'disabled title="Saved records hold this field, so its type cannot change"' : ''}>${typeChoices.map((x) => `<option value="${x.id}">${esc(x.name)}</option>`).join('')}</select>`);
+    h += propField('w6', 'pp-w', 'Width', `<select id="pp-w" ${ro()}>${Object.entries(W_NAMES).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select>`);
+    if (f.type === 'heading' || f.type === 'note') h += propField('w12', 'pp-text', f.type === 'heading' ? 'Heading text' : 'Note text', `<textarea id="pp-text" rows="3" maxlength="500" ${ro()}></textarea>`);
+    if (t.hasValue && f.type !== 'calc') h += checkRow('pp-req', f.type === 'yesno' ? 'Must be ticked' : 'Required', f.required);
+    if (['text', 'textarea', 'number', 'mobile', 'email', 'select', 'yesno', 'search'].includes(f.type))
+      h += propField('w12', 'pp-ph', f.type === 'yesno' ? 'Words beside the tick box' : f.type === 'select' ? 'Prompt in the drop-down' : 'Hint inside the box', `<input id="pp-ph" type="text" maxlength="80" ${ro()}>`);
+    if (t.hasValue) h += propField('w12', 'pp-help', 'Help under the field', `<input id="pp-help" type="text" maxlength="150" ${ro()}>`);
+
+    if (f.type === 'text' || f.type === 'textarea') h += propField('w6', 'pp-max', 'Most characters', `<input id="pp-max" type="text" inputmode="numeric" placeholder="${FX.MAX[f.type]}" ${ro()}>`);
+    if (f.type === 'number') {
+      h += '<div class="sub">Number</div>';
+      h += propField('w4', 'pp-min', 'Lowest', `<input id="pp-min" type="text" inputmode="decimal" ${ro()}>`) + propField('w4', 'pp-maxv', 'Highest', `<input id="pp-maxv" type="text" inputmode="decimal" ${ro()}>`)
+        + propField('w4', 'pp-dec', 'Decimals', `<select id="pp-dec" ${ro()}>${[0, 1, 2, 3, 4].map((n) => `<option>${n}</option>`).join('')}</select>`)
+        + propField('w6', 'pp-unit', 'Unit', `<input id="pp-unit" type="text" maxlength="12" placeholder="e.g. kg, mmHg" ${ro()}>`);
+    }
+    if (f.type === 'date') h += checkRow('pp-nofut', 'No future dates', f.noFuture) + checkRow('pp-nopast', 'No past dates', f.noPast) + checkRow('pp-today', 'Fill in today\'s date', f.defaultToday);
+    if (f.type === 'datetime') h += checkRow('pp-today', 'Fill in the current date and time', f.defaultToday);
+    if (t.options) {
+      const srcKind = f.dataList ? 'db' : f.list ? 'list' : 'own';
+      h += '<div class="sub">Choices</div>';
+      h += `<div class="field w12"><div class="seg" role="radiogroup" aria-label="Choices come from"><label><input type="radio" name="pp-src" value="list" ${srcKind === 'list' ? 'checked' : ''} ${ro()}><span>Code lists</span></label><label><input type="radio" name="pp-src" value="own" ${srcKind === 'own' ? 'checked' : ''} ${ro()}><span>Typed here</span></label><label><input type="radio" name="pp-src" value="db" ${srcKind === 'db' ? 'checked' : ''} ${ro()}><span>Database</span></label></div></div>`;
+      if (srcKind === 'list') h += propField('w12', 'pp-list', 'List', `<select id="pp-list" ${ro()}>${lists.map((x) => `<option value="${esc(x.type)}">${esc(x.name)}</option>`).join('')}</select>`, 'The list is kept in Masters and Access › Lists and codes.');
+      else if (srcKind === 'own') h += propField('w12', 'pp-opts', 'One choice per line', `<textarea id="pp-opts" rows="5" ${ro()}></textarea>`, 'Codes are given automatically.');
+      else {
+        const cur = dataLists.find((x) => x.code === f.dataList);
+        const parents = fields().filter((x) => x !== f && FX.PARENT_TYPES.includes(x.type) && !(x.type === 'search' && x.multiple));
+        h += propField('w12', 'pp-dl', 'Data list', `<select id="pp-dl" ${ro()}>${dataLists.length ? '' : '<option value="">No data lists yet</option>'}${dataLists.map((x) => `<option value="${esc(x.code)}">${esc(x.name)}${x.parentLabel && !x.name.toLowerCase().includes(x.parentLabel.toLowerCase()) ? ' (by ' + esc(x.parentLabel) + ')' : ''}</option>`).join('')}${cur || !f.dataList ? '' : `<option value="${esc(f.dataList)}">${esc(f.dataList)} (missing or inactive)</option>`}</select>`,
+          `${cur && cur.description ? esc(cur.description) + ' ' : ''}A data list is a saved query (joins and UNION are fine). <a href="data-lists.html${cur ? '?id=' + cur.id : ''}" target="_blank" rel="noopener">${canQuery ? 'Open data lists' : 'See data lists'}</a>`);
+        if (canQuery && canDesign) h += `<div class="field w12" style="flex-direction:row;gap:6px"><button class="btn btn-sm" type="button" id="pp-dl-new">Write a query</button>${cur ? '<button class="btn btn-sm" type="button" id="pp-dl-edit">Edit this query</button>' : ''}</div>`;
+        h += propField('w12', 'pp-parent', 'Filter by', `<select id="pp-parent" ${ro()}><option value="">No filter</option>${parents.map((x) => `<option value="${esc(x.key)}">${esc(x.label)}</option>`).join('')}</select>`,
+          cur && cur.parentLabel ? `This list is filtered by ${esc(cur.parentLabel)}: pick the field on this form that holds it. Its value goes to the query as @parent.` : 'Optional: another field whose value goes to the query as @parent.');
+      }
+      if (f.type === 'search') {
+        h += checkRow('pp-multi', 'Allow more than one choice (multi-select)', f.multiple);
+        h += propField('w6', 'pp-minc', 'Start searching after', `<select id="pp-minc" ${ro()}><option value="">Default</option><option value="1">1 letter</option><option value="2">2 letters</option><option value="3">3 letters</option></select>`);
+      }
+    }
+    if (f.type === 'calc') {
+      const nums = fields().filter((x) => x.type === 'number');
+      h += '<div class="sub">Formula</div>';
+      h += propField('w12', 'pp-formula', 'Formula', `<textarea id="pp-formula" rows="2" maxlength="300" ${ro()} placeholder="{weight} / (({height} / 100) * ({height} / 100))"></textarea>`);
+      h += `<div class="field w12"><span class="label">Insert</span><div class="fd-ops">${nums.length ? `<select id="pp-ins" ${ro()} style="flex:1;height:26px"><option value="">Number field…</option>${nums.map((x) => `<option value="${esc(x.key)}">${esc(x.label)}</option>`).join('')}</select>` : '<span class="help">Add Number fields to the form first.</span>'}
+        ${['+', '-', '*', '/', '(', ')'].map((o) => `<button type="button" class="btn btn-sm" data-op="${o}" ${ro()}>${o === '*' ? '×' : o === '/' ? '÷' : o}</button>`).join('')}</div></div>`;
+      h += '<div class="fd-msg" id="pp-fmsg" style="grid-column:1/-1"></div>';
+      h += propField('w6', 'pp-dec', 'Decimals', `<select id="pp-dec" ${ro()}>${[0, 1, 2, 3, 4].map((n) => `<option>${n}</option>`).join('')}</select>`) + propField('w6', 'pp-unit', 'Unit', `<input id="pp-unit" type="text" maxlength="12" ${ro()}>`);
+    }
+    if (f.type === 'grid') {
+      h += '<div class="sub">Columns</div><div class="field w12"><table class="fd-cols-t"><tbody id="pp-cols"></tbody></table>'
+        + (canDesign ? `<button type="button" class="btn btn-sm" id="pp-addcol" style="margin-top:4px">${icon('plus')} Add column</button>` : '') + '<span class="help">A drop-down column takes its choices from Lists and codes.</span></div>';
+    }
+    if (t.hasValue) {
+      h += '<div class="sub">Show only when</div>';
+      h += propField('w12', 'pp-if', 'Another field…', `<select id="pp-if" ${ro()}><option value="">Always show</option>${others.map((x) => `<option value="${esc(x.key)}">${esc(x.label)}</option>`).join('')}</select>`);
+      h += '<div class="field w12" id="pp-ifv-wrap"></div>';
+      h += '<div class="sub">Records list</div>';
+      h += checkRow('pp-inlist', 'Show in the records list', f.inList, 'Shown beside each saved record on the form screen.');
+      h += checkRow('pp-search', 'Search by this field', f.searchable);
+      h += `<div class="dn">Data name <code>${esc(f.key)}</code>${locked ? ' · fixed, because saved records use it' : ' · follows the label until the form is published'}</div>`;
+    }
+    h += '</div>';
+    p.innerHTML = h;
+
+    // values
+    $('#pp-label').value = f.type === 'heading' ? (f.label || '') : f.label;
+    $('#pp-type').value = f.type; $('#pp-w').value = String(f.w);
+    const setv = (id, v) => { const x = $('#' + id); if (x) x.value = v == null ? '' : String(v); };
+    setv('pp-text', f.text); setv('pp-ph', f.placeholder); setv('pp-help', f.help); setv('pp-max', f.maxLength); setv('pp-min', f.min); setv('pp-maxv', f.max);
+    setv('pp-dec', f.decimals ?? (f.type === 'calc' ? 2 : 0)); setv('pp-unit', f.unit); setv('pp-formula', f.formula);
+    if ($('#pp-list')) $('#pp-list').value = f.list;
+    if ($('#pp-dl')) $('#pp-dl').value = f.dataList || '';
+    if ($('#pp-parent')) $('#pp-parent').value = f.parentKey || '';
+    if ($('#pp-minc')) $('#pp-minc').value = f.minChars ? String(f.minChars) : '';
+    if ($('#pp-opts')) $('#pp-opts').value = (f.options || []).map((o) => o.name).join('\n');
+    if ($('#pp-if')) { $('#pp-if').value = (f.showIf && f.showIf.key) || ''; drawIfValue(f); }
+    if (f.type === 'grid') drawCols(f);
+    if (f.type === 'calc') formulaMsg(f);
+
+    // edits
+    const on = (id, ev, fn) => { const x = $('#' + id); if (x) x.addEventListener(ev, fn); };
+    on('pp-label', 'input', (e) => {
+      f.label = e.target.value;
+      if (!locked && t.hasValue && f.label.trim()) {
+        const old = f.key;
+        f.key = FX.keyFrom(f.label, takenKeys(f));
+        if (old !== f.key) fields().forEach((x) => {   // keep formulas and "show only when" pointing at this field
+          if (x.formula) x.formula = x.formula.split(`{${old}}`).join(`{${f.key}}`);
+          if (x.showIf && x.showIf.key === old) x.showIf.key = f.key;
+          if (x.parentKey === old) x.parentKey = f.key;
+        });
+      }
+      const dn = $('.dn code', p); if (dn) dn.textContent = f.key;
+      touched(true, true);
+    });
+    on('pp-type', 'change', (e) => { changeType(f, e.target.value); touched(true); });
+    on('pp-w', 'change', (e) => { f.w = Number(e.target.value); touched(true, true); });
+    on('pp-text', 'input', (e) => { f.text = e.target.value; touched(true, true); });
+    on('pp-req', 'change', (e) => { f.required = e.target.checked || undefined; touched(true, true); });
+    on('pp-ph', 'input', (e) => { f.placeholder = e.target.value || undefined; touched(true, true); });
+    on('pp-help', 'input', (e) => { f.help = e.target.value || undefined; touched(false); });
+    const num = (v) => (v.trim() === '' || !Number.isFinite(Number(v)) ? undefined : Number(v));
+    on('pp-max', 'input', (e) => { f.maxLength = num(e.target.value); touched(false); });
+    on('pp-min', 'input', (e) => { f.min = num(e.target.value); touched(false); });
+    on('pp-maxv', 'input', (e) => { f.max = num(e.target.value); touched(false); });
+    on('pp-dec', 'change', (e) => { f.decimals = Number(e.target.value); touched(false); });
+    on('pp-unit', 'input', (e) => { f.unit = e.target.value.trim() || undefined; touched(false); });
+    on('pp-nofut', 'change', (e) => { f.noFuture = e.target.checked || undefined; touched(false); });
+    on('pp-nopast', 'change', (e) => { f.noPast = e.target.checked || undefined; touched(false); });
+    on('pp-today', 'change', (e) => { f.defaultToday = e.target.checked || undefined; touched(false); });
+    $$('input[name="pp-src"]', p).forEach((r) => r.addEventListener('change', () => {
+      delete f.list; delete f.options; delete f.dataList; delete f.parentKey;
+      if (r.value === 'list') f.list = (lists[0] || {}).type;
+      else if (r.value === 'db') f.dataList = (dataLists[0] || {}).code;
+      else f.options = [{ code: 'A', name: 'Choice A' }, { code: 'B', name: 'Choice B' }];
+      if (f.showIf) fields().forEach((x) => { if (x.showIf && x.showIf.key === f.key) x.showIf.value = ''; });
+      touched(true);
+    }));
+    on('pp-list', 'change', (e) => { f.list = e.target.value; touched(true, true); });
+    on('pp-dl', 'change', (e) => { f.dataList = e.target.value || undefined; touched(true); });
+    on('pp-dl-new', 'click', () => queryDialog(f, null));
+    on('pp-dl-edit', 'click', async () => {
+      const cur = dataLists.find((x) => x.code === f.dataList);
+      try { queryDialog(f, await api.get('/api/fx/datalists/one?id=' + cur.id)); } catch (e) { ui.toast(e.message, 'error'); }
+    });
+    on('pp-parent', 'change', (e) => { f.parentKey = e.target.value || undefined; touched(true, true); });
+    on('pp-multi', 'change', (e) => { f.multiple = e.target.checked || undefined; touched(true, true); });
+    on('pp-minc', 'change', (e) => { f.minChars = e.target.value ? Number(e.target.value) : undefined; touched(false); });
+    on('pp-opts', 'input', (e) => { f.options = optionsFromText(e.target.value, f.options || []); touched(true, true); });
+    on('pp-formula', 'input', (e) => { f.formula = e.target.value; formulaMsg(f); touched(true, true); });
+    on('pp-ins', 'change', (e) => { if (e.target.value) { insertFormula(f, `{${e.target.value}}`); e.target.value = ''; } });
+    $$('[data-op]', p).forEach((b) => b.addEventListener('click', () => insertFormula(f, ` ${b.dataset.op} `)));
+    on('pp-if', 'change', (e) => { f.showIf = e.target.value ? { key: e.target.value, value: '' } : undefined; drawIfValue(f); touched(true, true); });
+    on('pp-inlist', 'change', (e) => { f.inList = e.target.checked || undefined; touched(true, true); });
+    on('pp-search', 'change', (e) => { f.searchable = e.target.checked || undefined; touched(true, true); });
+    on('pp-addcol', 'click', () => {
+      f.columns = f.columns || [];
+      if (f.columns.length >= 12) { ui.toast('A table can have at most 12 columns', 'error'); return; }
+      const taken = new Set(f.columns.map((c) => c.key));
+      f.columns.push({ key: FX.keyFrom('Column', taken), label: 'Column', type: 'text' }); drawCols(f); touched(true, true);
+    });
+
+    acts.onclick = (e) => {
+      const a = e.target.closest('[data-a]'); if (!a) return;
+      const { s, i } = find(f.id);
+      if (a.dataset.a === 'up' || a.dataset.a === 'down') {
+        const flat = def.sections.flatMap((x) => x.fields.map((y) => ({ s: x, f: y })));
+        const k = flat.findIndex((x) => x.f === f), j = k + (a.dataset.a === 'up' ? -1 : 1);
+        if (j < 0 || j >= flat.length) { // across a section edge into an empty neighbour
+          const si = def.sections.indexOf(s) + (a.dataset.a === 'up' ? -1 : 1);
+          if (si < 0 || si >= def.sections.length) return;
+          s.fields.splice(i, 1); a.dataset.a === 'up' ? def.sections[si].fields.push(f) : def.sections[si].fields.unshift(f);
+        } else if (flat[j].s === s) { s.fields.splice(i, 1); s.fields.splice(a.dataset.a === 'up' ? i - 1 : i + 1, 0, f); }
+        else { s.fields.splice(i, 1); a.dataset.a === 'up' ? flat[j].s.fields.push(f) : flat[j].s.fields.unshift(f); }
+      }
+      if (a.dataset.a === 'dup') {
+        const c = JSON.parse(JSON.stringify(f)); c.id = uid(); c.label = f.label + ' (copy)'; c.key = FX.keyFrom(c.label, takenKeys()); delete c.inList; delete c.searchable;
+        s.fields.splice(i + 1, 0, c); sel = { kind: 'field', id: c.id };
+      }
+      if (a.dataset.a === 'del') return removeField(f);
+      touched(true);
+    };
+  }
+
+  function optionsFromText(text, old) {
+    const names = text.split('\n').map((x) => x.trim()).filter(Boolean).slice(0, 100);
+    const used = new Set();
+    return names.map((name) => {
+      const prev = old.find((o) => o.name === name && !used.has(o.code));
+      let code = prev ? prev.code : FX.keyFrom(name, used).toUpperCase().slice(0, 20);
+      while (used.has(code)) code = code.slice(0, 17) + '_' + used.size;
+      used.add(code);
+      return { code, name };
+    });
+  }
+  function changeType(f, type) {
+    const n = newField(type);
+    const keepSource = FX.typeOf(f.type).options && FX.typeOf(type).options;   // drop-down ↔ buttons ↔ tick list ↔ search keep their choices
+    const kept = keepSource ? { options: f.options, list: f.list, dataList: f.dataList, parentKey: f.parentKey } : null;
+    ['options', 'list', 'dataList', 'parentKey', 'multiple', 'minChars', 'columns', 'formula', 'decimals', 'text', 'min', 'max', 'unit', 'maxLength', 'noFuture', 'noPast', 'defaultToday'].forEach((k) => { delete f[k]; });
+    ['options', 'dataList', 'columns', 'formula', 'decimals', 'text'].forEach((k) => { if (n[k] !== undefined) f[k] = n[k]; });
+    if (kept) { delete f.options; delete f.dataList; Object.entries(kept).forEach(([k, v]) => { if (v !== undefined) f[k] = v; }); }
+    f.type = type; f.w = n.w;
+    if (!FX.typeOf(type).hasValue) { delete f.required; delete f.inList; delete f.searchable; delete f.showIf; }
+  }
+  function insertFormula(f, text) {
+    const ta = $('#pp-formula');
+    const a = ta.selectionStart ?? ta.value.length, b = ta.selectionEnd ?? ta.value.length;
+    ta.value = ta.value.slice(0, a) + text + ta.value.slice(b);
+    ta.focus(); ta.selectionStart = ta.selectionEnd = a + text.length;
+    f.formula = ta.value.replace(/\s+/g, ' ').trim(); formulaMsg(f); touched(true, true);
+  }
+  function formulaMsg(f) {
+    const m = FX.checkFormula(f.formula, fields().filter((x) => x.type === 'number').map((x) => x.key));
+    const el = $('#pp-fmsg'); if (!el) return;
+    el.className = 'fd-msg ' + (m ? 'bad' : 'good');
+    el.textContent = m || 'Formula is fine. It is worked out as the numbers are typed.';
+  }
+  function drawIfValue(f) {
+    const wrap = $('#pp-ifv-wrap');
+    if (!f.showIf || !f.showIf.key) { wrap.innerHTML = ''; wrap.hidden = true; return; }
+    wrap.hidden = false;
+    const t = fields().find((x) => x.key === f.showIf.key);
+    const fill = (opts) => {
+      wrap.innerHTML = `<label for="pp-ifv">…has the value</label><select id="pp-ifv" ${ro()}><option value="">Choose</option>${opts.map((o) => `<option value="${esc(o.code)}">${esc(o.name)}</option>`).join('')}</select>`;
+      $('#pp-ifv').value = f.showIf.value || '';
+      $('#pp-ifv').addEventListener('change', (e) => { f.showIf.value = e.target.value; touched(true, true); });
+    };
+    if (t.dataList) {   // choices come from the database: load the first 200 (without a filter)
+      fill([]);
+      FX.dlItems(t.dataList, { limit: 200 }).then((items) => { if ($('#pp-ifv-wrap') === wrap && f.showIf && f.showIf.key === t.key) { fill(items); drawCanvas(); } }).catch((e) => ui.toast(e.message, 'error'));
+      return;
+    }
+    fill(t.type === 'yesno' ? [{ code: 'true', name: 'is ticked' }, { code: 'false', name: 'is not ticked' }] : FX.optionsOf(t, src));
+  }
+  function drawCols(f) {
+    const tb = $('#pp-cols');
+    tb.innerHTML = (f.columns || []).map((c, i) => `<tr data-i="${i}">
+      <td style="width:42%"><input type="text" data-k="label" maxlength="60" value="${esc(c.label)}" aria-label="Column ${i + 1} name" ${ro()}></td>
+      <td><select data-k="type" aria-label="Column ${i + 1} type" ${ro()}>${FX.GRID_TYPES.map((x) => `<option value="${x}" ${x === c.type ? 'selected' : ''}>${esc(FX.typeOf(x).name)}</option>`).join('')}</select>
+        ${c.type === 'select' ? `<select data-k="list" aria-label="Column ${i + 1} list" style="margin-top:2px" ${ro()}>${lists.map((x) => `<option value="${esc(x.type)}" ${x.type === c.list ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select>` : ''}</td>
+      <td style="width:22px" title="Required"><input type="checkbox" data-k="required" ${c.required ? 'checked' : ''} aria-label="Column ${i + 1} required" ${ro()}></td>
+      <td style="width:26px">${canDesign ? `<button type="button" class="btn btn-ghost btn-sm" data-del="${i}" aria-label="Remove column ${i + 1}">×</button>` : ''}</td></tr>`).join('');
+    tb.oninput = tb.onchange = (e) => {
+      const tr = e.target.closest('tr'); if (!tr) return;
+      const c = f.columns[Number(tr.dataset.i)], k = e.target.dataset.k;
+      if (k === 'label') { c.label = e.target.value; c.key = FX.keyFrom(c.label, new Set(f.columns.filter((x) => x !== c).map((x) => x.key))); }
+      if (k === 'type' && e.type === 'change') { c.type = e.target.value; if (c.type === 'select') c.list = c.list || (lists[0] || {}).type; else delete c.list; drawCols(f); }
+      if (k === 'list') c.list = e.target.value;
+      if (k === 'required') c.required = e.target.checked || undefined;
+      touched(true, true);
+    };
+    tb.onclick = (e) => { const b = e.target.closest('[data-del]'); if (!b) return; f.columns.splice(Number(b.dataset.del), 1); drawCols(f); touched(true, true); };
+  }
+  async function removeField(f) {
+    const users = fields().filter((x) => (x.showIf && x.showIf.key === f.key) || x.parentKey === f.key);
+    const inFormula = fields().filter((x) => x.type === 'calc' && String(x.formula || '').includes(`{${f.key}}`));
+    let msg = `Delete “${f.label}”?`;
+    if (lockedKeys.has(f.key)) msg += ' Saved records keep their value, but it will no longer show on the form.';
+    if (users.length || inFormula.length) msg += ` It is used by ${[...users, ...inFormula].map((x) => '“' + x.label + '”').join(', ')}.`;
+    if (!(await ui.confirm('Delete field', msg, 'Delete', true))) return;
+    const { s, i } = find(f.id);
+    s.fields.splice(i, 1);
+    users.forEach((x) => { if (x.showIf && x.showIf.key === f.key) delete x.showIf; if (x.parentKey === f.key) delete x.parentKey; });
+    sel = s.fields[i] ? { kind: 'field', id: s.fields[i].id } : s.fields[i - 1] ? { kind: 'field', id: s.fields[i - 1].id } : { kind: 'section', id: s.id };
+    touched(true);
+  }
+
+  /** After an edit: redraw what depends on it. light = only the canvas, keep the properties panel (typing in it). */
+  function touched(redrawCanvas, light) {
+    if (redrawCanvas) drawCanvas();
+    if (!light && redrawCanvas) drawProps();
+    drawBar();
+  }
+
+  /* ------------------------------------------------------------ adding and moving fields */
+  function addField(type, target) {
+    if (!form || !canDesign) return;
+    const f = newField(type);
+    if (target && target.sec) { const s = secOf(target.sec); s.fields.splice(target.index ?? s.fields.length, 0, f); }
+    else if (sel && sel.kind === 'field') { const { s, i } = find(sel.id); s.fields.splice(i + 1, 0, f); }
+    else if (sel && sel.kind === 'section') secOf(sel.id).fields.push(f);
+    else def.sections[def.sections.length - 1].fields.push(f);
+    sel = { kind: 'field', id: f.id };
+    touched(true);
+    const el = $(`[data-fid="${f.id}"]`); if (el) el.scrollIntoView({ block: 'nearest' });
+    setTimeout(() => { const l = $('#pp-label'); if (l) { l.focus(); l.select(); } }, 20);
+  }
+  $('#palette').addEventListener('click', (e) => { const c = e.target.closest('[data-type]'); if (c) addField(c.dataset.type); });
+  $('#palette').addEventListener('dragstart', (e) => { const c = e.target.closest('[data-type]'); if (c) { e.dataTransfer.setData('text/plain', 'new:' + c.dataset.type); e.dataTransfer.effectAllowed = 'copy'; } });
+
+  const canvas = $('#canvas');
+  canvas.addEventListener('click', (e) => {
+    if (e.target.closest('#add-sec')) {
+      const s = { id: uid(), title: 'Section ' + (def.sections.length + 1), fields: [] };
+      def.sections.push(s); sel = { kind: 'section', id: s.id }; touched(true);
+      setTimeout(() => { const t = $('#ps-title'); if (t) { t.focus(); t.select(); } }, 20);
+      return;
+    }
+    const fEl = e.target.closest('[data-fid]');
+    if (fEl) { sel = { kind: 'field', id: fEl.dataset.fid }; drawCanvas(); drawProps(); return; }
+    const sEl = e.target.closest('[data-pick-sec]');
+    if (sEl) { sel = { kind: 'section', id: sEl.dataset.pickSec }; drawCanvas(); drawProps(); return; }
+    if (e.target === canvas || e.target.classList.contains('fd-blank')) { sel = null; drawCanvas(); drawProps(); }
+  });
+  canvas.addEventListener('keydown', (e) => {
+    const fEl = e.target.closest('[data-fid]');
+    if (!fEl) return;
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fEl.click(); }
+    if (e.key === 'Delete' && canDesign) { const h = find(fEl.dataset.fid); if (h) removeField(h.f); }
+  });
+  let dragId = null;
+  canvas.addEventListener('dragstart', (e) => { const fEl = e.target.closest('[data-fid]'); if (!fEl) return; dragId = fEl.dataset.fid; e.dataTransfer.setData('text/plain', 'move:' + dragId); e.dataTransfer.effectAllowed = 'move'; fEl.classList.add('dragging'); });
+  canvas.addEventListener('dragend', () => { dragId = null; clearDrop(); $$('.dragging', canvas).forEach((x) => x.classList.remove('dragging')); });
+  const clearDrop = () => $$('.drop-before, .drop-after, .over', canvas).forEach((x) => x.classList.remove('drop-before', 'drop-after', 'over'));
+  function dropPoint(e) {
+    const grid = e.target.closest('[data-drop]');
+    if (!grid) return null;
+    const fEl = e.target.closest('[data-fid]');
+    const s = secOf(grid.dataset.drop);
+    if (!fEl) return { sec: s.id, index: s.fields.length, grid };
+    const r = fEl.getBoundingClientRect(), after = e.clientX > r.left + r.width / 2;
+    const i = s.fields.findIndex((f) => f.id === fEl.dataset.fid);
+    return { sec: s.id, index: after ? i + 1 : i, el: fEl, after, grid };
+  }
+  canvas.addEventListener('dragover', (e) => {
+    if (!canDesign) return;
+    const p = dropPoint(e); if (!p) return;
+    e.preventDefault();
+    clearDrop();
+    if (p.el) p.el.classList.add(p.after ? 'drop-after' : 'drop-before'); else p.grid.classList.add('over');
+  });
+  canvas.addEventListener('dragleave', (e) => { if (!canvas.contains(e.relatedTarget)) clearDrop(); });
+  canvas.addEventListener('drop', (e) => {
+    const p = dropPoint(e); clearDrop();
+    if (!p) return;
+    e.preventDefault();
+    const what = e.dataTransfer.getData('text/plain');
+    if (what.startsWith('new:')) return addField(what.slice(4), p);
+    if (!what.startsWith('move:')) return;
+    const h = find(what.slice(5)); if (!h) return;
+    const target = secOf(p.sec);
+    let idx = p.index;
+    if (h.s === target && h.i < idx) idx -= 1;
+    h.s.fields.splice(h.i, 1);
+    target.fields.splice(idx, 0, h.f);
+    sel = { kind: 'field', id: h.f.id };
+    touched(true);
+  });
+
+  /* ------------------------------------------------------------ save, publish, try */
+  function payload() {
+    const clean = JSON.parse(JSON.stringify(def));
+    clean.sections.forEach((s) => s.fields.forEach((f) => Object.keys(f).forEach((k) => { if (f[k] === undefined || f[k] === '') delete f[k]; })));
+    return { name: form.name.trim(), description: (form.description || '').trim(), entryRoles: form.entryRoles, pilotRoles: form.pilotRoles, active: form.active, definition: clean };
+  }
+  async function save(quiet) {
+    if (!form) return false;
+    if (form.name.trim().length < 3) { sel = null; drawProps(); ui.toast('Enter the form name (3 characters or more)', 'error'); $('#pf-name').focus(); return false; }
+    try {
+      const f = await api.put('/api/fx/forms?id=' + form.id, payload());
+      const keepSel = sel;
+      setForm(f); sel = keepSel; drawCanvas(); drawProps();
+      if (!quiet) ui.toast('Draft saved. Publish it to let staff use the changes.');
+      return true;
+    } catch (e) { ui.toast(e.message, 'error'); return false; }
+  }
+  async function publish() {
+    if (!form) return;
+    problems = FX.checkDefinition(def, lists.map((x) => x.type), null, dataLists.filter((x) => x.active !== false).map((x) => x.code));
+    if (problems.length) { drawCanvas(); return showProblems(problems); }
+    const pilotNames = form.pilotRoles.map((c) => (roles.find((r) => r.code === c) || {}).name || c).join(', ');
+    const msg = form.pilotRoles.length
+      ? `Publish version ${form.publishedVersion + 1} of “${form.name}” to the pilot users (${pilotNames})? Everyone else keeps ${form.releasedVersion ? 'version ' + form.releasedVersion : 'no access'} until you press “Release to all”.`
+      : form.publishedVersion
+        ? `Publish version ${form.publishedVersion + 1} of “${form.name}”? Staff see the changes the next time they open the form. Saved records keep their values.`
+        : `Publish “${form.name}”? Staff can then enter records with it once it is in the menu.`;
+    if (!(await ui.confirm('Publish form', msg, 'Publish'))) return;
+    if (dirty() && !(await save(true))) return;
+    try {
+      const f = await api.post('/api/fx/forms/publish?id=' + form.id);
+      setForm(f); loadList();
+      ui.toast(`${f.name} published (version ${f.publishedVersion}).`);
+    } catch (e) {
+      if (e.problems && e.problems.length) { problems = e.problems; drawCanvas(); showProblems(problems); }
+      else ui.toast(e.message, 'error');
+    }
+  }
+  function showProblems(list) {
+    const body = document.createElement('div');
+    body.innerHTML = `<p style="margin-top:0">Fix these, then publish again:</p><ul class="problems">${list.map((p, i) => `<li>${p.fieldId ? `<a data-i="${i}">${esc(p.message)}</a>` : esc(p.message)}</li>`).join('')}</ul>`;
+    const d = ui.dialog({ title: 'The form cannot be published yet', body });
+    body.addEventListener('click', (e) => { const a = e.target.closest('[data-i]'); if (!a) return; sel = { kind: 'field', id: list[Number(a.dataset.i)].fieldId }; d.close(); drawCanvas(); drawProps(); const el = $(`[data-fid="${sel.id}"]`); if (el) el.scrollIntoView({ block: 'nearest' }); });
+  }
+  function tryIt() {
+    const body = document.createElement('div');
+    body.style.cssText = 'max-height:70vh;overflow:auto';
+    const d = ui.dialog({ title: 'Try “' + form.name + '”', body, wide: true, buttons: [{ label: 'Clear', value: 'clear' }, { label: 'Check entries', value: 'check', primary: true }, { label: 'Close', value: 'close' }] });
+    const c = FX.render(body, def, { src, idPrefix: 'try' });
+    d.beforeClose = (v) => {
+      if (v === 'clear') { c.reset(); return false; }
+      if (v === 'check') { const r = c.check(); ui.toast(r.ok ? 'Everything entered is fine. Nothing was saved; this is only a try-out.' : Object.keys(r.errors).length + ' field(s) need attention', r.ok ? '' : 'error'); return false; }
+      return true;
+    };
+  }
+  async function copy() {
+    if (dirty() && !(await save(true))) return;
+    try { const f = await api.post('/api/fx/forms/copy?id=' + form.id); setForm(f); loadList(); ui.toast(`${f.name} created (code ${f.code}).`); }
+    catch (e) { ui.toast(e.message, 'error'); }
+  }
+
+  /* ------------------------------------------------------------ write a query here (saved as a data list) */
+  // The query is kept on the server as a data list; the form only stores its code, so nobody can change the SQL from a browser.
+  function queryDialog(f, dl) {
+    const isNew = !dl;
+    const d0 = dl || { name: f.label ? f.label + ' list' : '', parentLabel: '', description: '', query: '', roles: [], active: true };
+    const body = document.createElement('div');
+    body.innerHTML = `<div class="fields">
+      <div class="field w8"><label for="q-name">Name of the list <span class="req">*</span></label><input id="q-name" type="text" maxlength="100" autocomplete="off"><span class="err" role="alert"></span></div>
+      <div class="field w4"><label for="q-parent">Filtered by</label><input id="q-parent" type="text" maxlength="60" autocomplete="off" placeholder="e.g. Department"><span class="help">Only if the query uses @parent</span></div>
+      <div class="field w12"><label for="q-sql">Query <span class="req">*</span></label>
+        <textarea id="q-sql" spellcheck="false" style="height:200px;font-family:ui-monospace,Consolas,monospace;font-size:13px;white-space:pre;tab-size:2" placeholder="SELECT d.DoctorId AS code, d.FullName AS name, dep.Name AS info&#10;  FROM opd.Doctor d&#10;  JOIN core.Department dep ON dep.DepartmentId = d.DepartmentId&#10; WHERE d.FacilityId = @facilityId AND d.IsActive = 1"></textarea><span class="err" role="alert"></span>
+        <span class="help">One SELECT (JOINs, UNION / UNION ALL, sub-queries are fine) returning <b>code</b> (saved) and <b>name</b> (shown), optionally <b>info</b> (second line) and <b>sort</b>. Use @facilityId, @parent, @today. No ; comments, ORDER BY or changes to data.</span></div>
+      <div class="field w12"><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><button class="btn btn-sm" type="button" id="q-test">Test query</button>
+        <label for="q-pv" class="help" style="margin:0">@parent</label><input id="q-pv" type="text" autocomplete="off" placeholder="empty" style="width:120px"><span class="help" id="q-sum"></span></div>
+        <div id="q-out" style="max-height:220px;overflow:auto;margin-top:6px"></div></div>
+      ${isNew ? '' : `<p class="help" style="grid-column:1/-1;margin:0">This is data list ${esc(dl.code)}. Changes apply to every form that uses it.</p>`}</div>`;
+    const d = ui.dialog({ title: isNew ? 'Write a query for ' + (f.label || 'this field') : 'Edit query ' + dl.name, body,
+      buttons: [{ label: 'Cancel', value: 'cancel' }, { label: isNew ? 'Save and use' : 'Save', value: 'ok', primary: true }] });
+    d.classList.add('sub-form');
+    $('#q-name', body).value = d0.name; $('#q-parent', body).value = d0.parentLabel || ''; $('#q-sql', body).value = d0.query || '';
+    $('#q-sql', body).addEventListener('keydown', (e) => { if (e.key === 'Tab' && !e.shiftKey) { e.preventDefault(); const t = e.target; t.setRangeText('  ', t.selectionStart, t.selectionEnd, 'end'); } });
+    const bad = (sel, msg) => { const x = $(sel, body).closest('.field'); x.classList.add('invalid'); $('.err', x).textContent = msg; return false; };
+    const clear = () => $$('.invalid', body).forEach((x) => x.classList.remove('invalid'));
+    $('#q-test', body).addEventListener('click', async () => {
+      clear();
+      const query = $('#q-sql', body).value.trim(), parent = $('#q-pv', body).value.trim();
+      if (!query) return bad('#q-sql', 'Enter the query');
+      $('#q-out', body).innerHTML = '<div class="help">Running…</div>';
+      try {
+        const r = await api.post('/api/fx/datalists/test', { query, parent: parent || null });
+        $('#q-sum', body).textContent = `${r.rows.length} row${r.rows.length === 1 ? '' : 's'} (first 20)`;
+        $('#q-out', body).innerHTML = (r.notes || []).map((n) => `<div class="help">• ${esc(n)}</div>`).join('')
+          + (r.rows.length ? `<table class="data"><thead><tr>${r.columns.map((c) => `<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>${r.rows.map((row) => `<tr>${r.columns.map((c) => `<td>${row[c] == null ? '' : esc(row[c])}</td>`).join('')}</tr>`).join('')}</tbody></table>` : '');
+      } catch (ex) { $('#q-out', body).innerHTML = ''; $('#q-sum', body).textContent = ''; bad('#q-sql', (ex.errors && (ex.errors.query || [])[0]) || ex.message); }
+    });
+    setTimeout(() => $(isNew && !d0.name ? '#q-name' : '#q-sql', body).focus(), 30);
+    d.beforeClose = (v) => {
+      if (v !== 'ok') return true;
+      clear();
+      const payload = { name: $('#q-name', body).value.trim(), parentLabel: $('#q-parent', body).value.trim(), query: $('#q-sql', body).value.trim(),
+        description: d0.description || '', roles: d0.roles || [], active: true };
+      if (payload.name.length < 3) return bad('#q-name', 'Enter the name (3 characters or more)');
+      if (!payload.query) return bad('#q-sql', 'Enter the query');
+      (isNew ? api.post('/api/fx/datalists', payload) : api.put('/api/fx/datalists?id=' + dl.id, payload))
+        .then(async (r) => {
+          d.close('done');
+          try { dataLists = await api.get('/api/fx/datalists'); } catch { /* keep the old list */ }
+          f.dataList = r.code;
+          ui.toast(isNew ? `Query saved as data list ${r.code} and used for ${f.label}` : `${r.name} saved`);
+          touched(true);
+        })
+        .catch((ex) => { const k = ex.errors && Object.keys(ex.errors)[0]; if (k === 'name') bad('#q-name', ex.errors.name[0]); else if (k === 'query') bad('#q-sql', ex.errors.query[0]); else ui.toast(ex.message, 'error'); });
+      return false;
+    };
+  }
+
+  H.tools.attach({
+    info: { what: 'Design forms that staff fill in: drag fields onto the grid, set their rules, try the form, then publish it and add it to the menu with Menu builder.',
+      verify: 'Use “Try it” before publishing. Versions compares what changed between two published versions; History shows who changed the design.' },
+    history: () => (form ? { entity: 'FxForm', key: form.code, title: form.name } : null),
+    versions: { list: () => (form ? api.get('/api/fx/forms/versions?id=' + form.id) : Promise.resolve([])), get: (v) => api.get(`/api/fx/forms/version?id=${form.id}&v=${v}`) }
+  });
+
+  $('#btn-new').addEventListener('click', create);
+  $('#btn-save').addEventListener('click', () => save(false));
+  $('#btn-publish').addEventListener('click', publish);
+  $('#btn-preview').addEventListener('click', tryIt);
+  $('#btn-copy').addEventListener('click', copy);
+  $('#btn-release').addEventListener('click', async () => {
+    if (!(await ui.confirm('Release to everyone', `Give version ${form.publishedVersion} of “${form.name}” to everyone who uses the form?`, 'Release'))) return;
+    try { const f = await api.post('/api/fx/forms/release?id=' + form.id); setForm(f); loadList(); ui.toast(`Version ${f.publishedVersion} released to everyone`); }
+    catch (e) { ui.toast(e.message, 'error'); }
+  });
+  $('#list').addEventListener('click', (e) => { const b = e.target.closest('[data-id]'); if (b && (!form || Number(b.dataset.id) !== form.id)) open(Number(b.dataset.id)); });
+  $('#l-q').addEventListener('input', drawList);
+  $('#l-inactive').addEventListener('change', drawList);
+  document.addEventListener('keydown', (e) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); if (form && canDesign) save(false); } });
+  window.addEventListener('beforeunload', (e) => { if (dirty()) { e.preventDefault(); e.returnValue = ''; } });
+
+  if (!canDesign) $('#btn-new').hidden = true;
+  (async () => {
+    try { [lists, roles, src, dataLists] = await Promise.all([api.get('/api/fx/lists'), api.get('/api/fx/roles'), FX.sources(), api.get('/api/fx/datalists').catch(() => [])]); }
+    catch (e) { ui.toast(e.message, 'error'); }
+    drawAll();
+    await loadList();
+    const id = Number(new URLSearchParams(location.search).get('id'));
+    if (id) open(id);
+  })();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,258 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lab worklist · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/tools.js"></script>
+<script src="../assets/staff-offline.js"></script>
+<script src="../assets/opd-offline.js"></script>
+<script src="../assets/billing-offline.js"></script>
+<script src="../assets/emr-offline.js"></script>
+<script src="../assets/lab-offline.js"></script>
+<script src="../assets/opd.js"></script>
+<script src="../assets/lab.js"></script>
+<style>
+  .lw-cols { grid-template-columns: 380px minmax(0, 1fr); }
+  .lw-tools { display: grid; grid-template-columns: 140px 1fr; gap: 6px; margin-bottom: 6px; }
+  .lw-tools .field { grid-column: auto; margin: 0; }
+  .lw-tools .wide { grid-column: 1 / -1; }
+  .smp .n { display: flex; gap: 6px; align-items: baseline; }
+  .smp .n .no { font-family: var(--font-mono, monospace); }
+  .smp .tests { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 2px; }
+  .smp .tests .tag { font-size: 10px; }
+  .smp.late { box-shadow: inset 3px 0 0 var(--danger); }
+  .sheet-head { display: flex; justify-content: space-between; gap: 12px; padding: 8px 12px; border-bottom: 1px solid var(--line); align-items: flex-start; }
+  .sheet-head .nm { font-size: 17px; font-weight: 700; } .sheet-head .meta { color: var(--ink-2); font-size: var(--fs-sm); }
+  .sheet-head .acts { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+  .test { margin: 8px 12px; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--surface); }
+  .test > header { display: flex; gap: 8px; align-items: center; padding: 6px 10px; background: var(--surface-2); border-bottom: 1px solid var(--line); border-radius: var(--r-lg) var(--r-lg) 0 0; }
+  .test > header h3 { margin: 0; font-size: 14px; } .test > header .sp { flex: 1; } .test > header small { color: var(--ink-3); }
+  .rt { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); table-layout: fixed; }
+  .rt th { text-align: left; font-size: var(--fs-xs); color: var(--ink-2); font-weight: 600; padding: 4px 8px; border-bottom: 1px solid var(--line); }
+  .rt td { padding: 3px 8px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+  .rt tr.hd td { background: var(--surface-2); font-weight: 600; font-size: var(--fs-xs); text-transform: uppercase; letter-spacing: .04em; color: var(--ink-2); }
+  .rt input, .rt select, .rt textarea { width: 100%; height: 28px; padding: 0 6px; font: inherit; font-size: var(--fs-sm); }
+  .rt textarea { height: 56px; padding: 4px 6px; resize: vertical; }
+  .rt td.fl { text-align: center; }
+  .rt tr.f-H input, .rt tr.f-L input, .rt tr.f-A select { border-color: var(--warn); background: var(--warn-tint); font-weight: 700; }
+  .rt tr.f-HH input, .rt tr.f-LL input { border-color: var(--danger); background: var(--danger-tint); font-weight: 700; color: var(--danger); }
+  .rt .prev { color: var(--ink-3); font-size: var(--fs-xs); }
+  .rt .req { color: var(--danger); }
+  .test .foot { display: flex; gap: 8px; align-items: center; padding: 6px 10px; border-top: 1px solid var(--line); }
+  .test .foot input { flex: 1; height: 30px; }
+  .test.locked input, .test.locked select, .test.locked textarea { background: var(--surface-2); }
+  @media (max-width: 1100px) { .lw-cols { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body data-root="../" data-module="lab" data-title="Lab worklist" class="fill-page">
+<main id="page">
+  <div class="page-head">
+    <div><div class="crumbs"></div><h1 class="page-title">Lab worklist</h1></div>
+    <div class="page-actions"><a class="btn" href="collection.html">Sample collection</a><a class="btn" href="tests.html">Lab tests</a></div>
+  </div>
+  <div class="page-body">
+    <div class="cols lw-cols grow">
+      <section class="card" aria-label="Samples">
+        <div class="lw-tools">
+          <div class="field"><label for="f-date">Verified on</label><input id="f-date" type="date"></div>
+          <div class="field"><label for="f-sec">Section</label><select id="f-sec"></select></div>
+          <div class="field wide"><label for="f-q">Scan sample no. (receives it) or find</label><input id="f-q" type="search" autocomplete="off" placeholder="Sample no., UHID or name"></div>
+        </div>
+        <div class="chips" id="chips" style="margin-bottom:6px"></div>
+        <div class="doc-list-items col-scroll" id="list" role="listbox" aria-label="Samples"></div>
+      </section>
+      <section class="card" style="padding:0;display:flex;flex-direction:column;min-height:0">
+        <div class="col-scroll" style="flex:1" id="sheet"><div class="empty" style="margin:40px auto"><strong>Choose a sample</strong>Scan a sample number to receive it, or pick one from the list.</div></div>
+      </section>
+    </div>
+  </div>
+</main>
+<script>
+(function () {
+  const H = HMIS, L = H.lab, O = H.opd;
+  const { $, $$, esc, api, ui, store } = H;
+  if (!H.shell.render()) return;
+  const canResult = H.auth.can('lab.result'), canVerify = H.auth.can('lab.verify');
+  let rows = [], current = null, sheet = null, dirty = new Set();
+  let show = new URLSearchParams(location.search).get('show') || store.get('hmis.lab.show', 'OPEN');
+  H.shell.isDirty = () => dirty.size > 0;
+  const FILTERS = [['OPEN', 'To do', (s) => s.tests.some((t) => ['COLLECTED', 'RECEIVED', 'RESULTED'].includes(t.status))],
+    ['COLLECTED', 'To receive', (s) => s.tests.some((t) => t.status === 'COLLECTED')],
+    ['RECEIVED', 'To enter', (s) => s.tests.some((t) => t.status === 'RECEIVED')],
+    ['RESULTED', 'To verify', (s) => s.tests.some((t) => t.status === 'RESULTED')],
+    ['VERIFIED', 'Verified', (s) => s.tests.every((t) => t.status === 'VERIFIED')],
+    ['CRIT', 'Critical', (s) => s.tests.some((t) => t.criticalCount > 0)], ['ALL', 'All', () => true]];
+
+  async function load(quiet) {
+    const q = new URLSearchParams({ date: $('#f-date').value || H.today() });
+    if ($('#f-sec').value) q.set('sectionId', $('#f-sec').value);
+    const t = $('#f-q').value.trim(); if (t && !/^\d{10}$/.test(t)) q.set('q', t);
+    try { rows = await api.get('/api/lab/worklist?' + q.toString()); drawList(); } catch (e) { if (!quiet) ui.toast(e.message, 'error'); }
+  }
+  function samples() {
+    const by = {};
+    rows.forEach((r) => {
+      const s = by[r.sampleId] = by[r.sampleId] || { id: r.sampleId, no: r.sampleNo, uhid: r.uhid, name: r.patientName, gender: r.gender, dob: r.dob, at: r.collectedAt, urgent: false, tests: [], tat: null };
+      s.tests.push(r); if (r.priority === 'URGENT') s.urgent = true;
+      if (r.tatReportMin && !['VERIFIED'].includes(r.status)) s.tat = Math.min(s.tat ?? 1e9, r.tatReportMin);
+    });
+    return Object.values(by);
+  }
+  function drawList() {
+    const all = samples();
+    $('#chips').innerHTML = FILTERS.map(([k, n, f]) => `<button type="button" class="chip" data-show="${k}" aria-pressed="${show === k}">${esc(n)}<b>${all.filter(f).length}</b></button>`).join('');
+    const f = (FILTERS.find((x) => x[0] === show) || FILTERS[0])[2];
+    const list = all.filter(f).sort((a, b) => (b.urgent - a.urgent) || String(a.at).localeCompare(String(b.at)));
+    $('#list').innerHTML = list.length ? list.map((s) => {
+      const mins = Math.round((Date.now() - new Date(s.at).getTime()) / 60000);
+      const late = s.tat && mins > s.tat;
+      return `<button type="button" class="doc-item smp ${current === s.id ? 'active' : ''} ${late ? 'late' : ''}" data-id="${s.id}">
+        <span class="n"><span class="no">${esc(s.no)}</span> <strong>${esc(s.name)}</strong>${s.urgent ? '<span class="tag danger">urgent</span>' : ''}</span>
+        <span class="m">${esc(s.uhid)} · ${esc(O.ageSex(s))} · ${esc(H.fmtDateTime(s.at))}${late ? ' · <b style="color:var(--danger)">over time</b>' : ''}</span>
+        <span class="tests">${s.tests.map((t) => `<span class="tag ${(L.STATUS[t.status] || [''])[0]}">${esc(t.serviceName)}${t.criticalCount ? ' ⚠' : ''}</span>`).join('')}</span></button>`;
+    }).join('') : '<div class="empty" style="padding:12px"><strong>Nothing here</strong>Samples appear once collected.</div>';
+  }
+  $('#chips').addEventListener('click', (e) => { const b = e.target.closest('[data-show]'); if (b) { show = b.dataset.show; store.set('hmis.lab.show', show); drawList(); } });
+  $('#list').addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-id]'); if (!b) return;
+    if (dirty.size && !(await ui.confirm('Unsaved results', 'Leave this sample without saving the results?', 'Leave without saving'))) return;
+    openSheet(Number(b.dataset.id));
+  });
+
+  async function openSheet(id) {
+    try { sheet = await api.get('/api/lab/sheet?sampleId=' + id); current = id; dirty.clear(); drawSheet(); drawList(); }
+    catch (ex) { ui.toast(ex.message, 'error'); }
+  }
+
+  /* ---------------- result sheet */
+  function inputFor(l, locked) {
+    const v = l.value ?? '';
+    if (l.resultType === 'OPTION') return `<select data-p="${l.parameterId}" ${locked ? 'disabled' : ''}><option value=""></option>${String(l.options || '').split('|').map((o) => `<option ${o.trim().toLowerCase() === String(v).toLowerCase() ? 'selected' : ''}>${esc(o.trim())}</option>`).join('')}</select>`;
+    if (l.resultType === 'MEMO') return `<textarea data-p="${l.parameterId}" ${locked ? 'readonly' : ''}>${esc(v)}</textarea>`;
+    return `<input data-p="${l.parameterId}" value="${esc(v)}" ${l.resultType === 'NUMERIC' ? 'inputmode="decimal"' : ''} ${locked ? 'readonly' : ''} autocomplete="off">`;
+  }
+  function drawSheet() {
+    const s = sheet.sample;
+    const anyReport = sheet.tests.some((t) => ['RESULTED', 'VERIFIED'].includes(t.order.status));
+    $('#sheet').innerHTML = `
+      <div class="sheet-head"><div><div class="nm">${esc(s.patientName)}</div>
+        <div class="meta">${esc(s.uhid)} · ${esc(O.ageSex(s))} · Sample <b>${esc(s.sampleNo)}</b> · ${esc(L.tube(s.sampleTypeCode, s.containerCode))}${s.priority === 'URGENT' ? ' · <b style="color:var(--danger)">URGENT</b>' : ''}</div>
+        <div class="meta">Collected ${esc(H.fmtDateTime(s.collectedAt))} by ${esc(s.collectedBy)}${s.receivedAt ? ' · received ' + esc(H.fmtDateTime(s.receivedAt)) : ' · <b>not received yet</b>'}${sheet.doctorName ? ' · Dr ' + esc(sheet.doctorName) : ''}</div></div>
+        <div class="acts">${s.status === 'COLLECTED' && canResult ? '<button type="button" class="btn" id="receive">Receive in lab</button>' : ''}
+          ${anyReport ? '<button type="button" class="btn" id="print">Print report</button>' : ''}
+          ${s.status !== 'REJECTED' && sheet.tests.every((t) => ['COLLECTED', 'RECEIVED'].includes(t.order.status)) ? '<button type="button" class="btn btn-ghost" id="reject">Reject sample</button>' : ''}</div></div>
+      ${s.status === 'REJECTED' ? `<div class="alert alert-danger" style="margin:8px 12px">Rejected: ${esc(s.rejectReason || '')}</div>` : ''}
+      ${sheet.tests.map((t, ti) => {
+        const o = t.order, locked = !canResult || o.status === 'VERIFIED' || s.status === 'REJECTED';
+        let head = null;
+        return `<section class="test ${locked ? 'locked' : ''}" data-t="${ti}">
+          <header><h3>${esc(o.serviceName)}</h3>${L.statusTag(o.status)}${o.priority === 'URGENT' ? '<span class="tag danger">urgent</span>' : ''}<span class="sp"></span>
+            <small>${o.verifiedAt ? 'Verified by ' + esc(o.verifiedBy) + ', ' + esc(H.fmtDateTime(o.verifiedAt)) : o.resultedAt ? 'Entered by ' + esc(o.resultedBy) + ', ' + esc(H.fmtDateTime(o.resultedAt)) : esc(o.sectionName || '')}</small></header>
+          ${t.lines.length ? `<table class="rt"><thead><tr><th style="width:32%">Parameter</th><th style="width:20%">Result</th><th style="width:44px">Flag</th><th style="width:12%">Unit</th><th>Normal range</th><th style="width:15%">Last time</th></tr></thead><tbody>
+            ${t.lines.map((l) => {
+              const h = l.heading && l.heading !== head ? `<tr class="hd"><td colspan="6">${esc(l.heading)}</td></tr>` : '';
+              head = l.heading || head;
+              return `${h}<tr class="${l.flag ? 'f-' + l.flag : ''}" data-row="${l.parameterId}"><td>${esc(l.name)}${l.isMandatory ? '' : ' <span class="prev">(optional)</span>'}</td>
+                <td>${inputFor(l, locked)}</td><td class="fl">${L.flagTag(l.flag)}</td><td>${esc(l.unit || '')}</td><td>${esc(l.refText || '')}</td>
+                <td class="prev">${l.previousValue != null ? esc(l.previousValue) + (l.previousAt ? ' · ' + esc(H.fmtDate(l.previousAt)) : '') : ''}</td></tr>`;
+            }).join('')}</tbody></table>` : `<div class="empty" style="padding:10px"><strong>No parameters set up for this test</strong>Add them in <a href="tests.html?serviceId=${o.serviceId}">Lab tests and parameters</a>, or write the result as a comment below.</div>`}
+          <div class="foot"><input data-comment value="${esc(o.comment || '')}" placeholder="Comment printed under the test (optional)" maxlength="1000" ${locked ? 'readonly' : ''}>
+            ${locked ? (o.status === 'VERIFIED' && canVerify ? '<button type="button" class="btn btn-sm" data-unverify>Un-verify</button>' : '')
+              : `<button type="button" class="btn btn-sm" data-save>Save</button>${canVerify ? '<button type="button" class="btn btn-sm btn-primary" data-verify>Save and verify</button>' : ''}`}</div></section>`;
+      }).join('')}`;
+    const r = $('#receive'); if (r) r.addEventListener('click', () => receive(s.sampleNo));
+    const pr = $('#print'); if (pr) pr.addEventListener('click', () => L.printReport(sheet));
+    const rj = $('#reject'); if (rj) rj.addEventListener('click', rejectSample);
+    const first = $('#sheet .test:not(.locked) [data-p]'); if (first) first.focus();
+  }
+  // Live flag while typing, and Enter moves to the next box.
+  $('#sheet').addEventListener('input', (e) => {
+    const el = e.target.closest('[data-p]'); if (!el && !e.target.closest('[data-comment]')) return;
+    const sec = e.target.closest('.test'); const t = sheet.tests[Number(sec.dataset.t)];
+    dirty.add(Number(sec.dataset.t));
+    if (el) {
+      const l = t.lines.find((x) => x.parameterId === Number(el.dataset.p));
+      const f = L.flagFor(l, el.value);
+      const tr = el.closest('tr'); tr.className = f ? 'f-' + f : ''; $('.fl', tr).innerHTML = L.flagTag(f);
+    }
+  });
+  $('#sheet').addEventListener('change', (e) => { if (e.target.tagName === 'SELECT' && e.target.dataset.p) e.target.dispatchEvent(new Event('input', { bubbles: true })); });
+  $('#sheet').addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' || e.target.tagName === 'TEXTAREA' || !e.target.closest('[data-p], [data-comment]')) return;
+    e.preventDefault();
+    const all = $$('#sheet .test:not(.locked) [data-p], #sheet .test:not(.locked) [data-comment]');
+    const i = all.indexOf(e.target); if (all[i + 1]) all[i + 1].focus();
+  });
+  $('#sheet').addEventListener('click', async (e) => {
+    const sec = e.target.closest('.test'); if (!sec) return;
+    const ti = Number(sec.dataset.t), t = sheet.tests[ti];
+    if (e.target.closest('[data-unverify]')) {
+      const why = await O.askReason('Un-verify', `Why does the verified ${t.order.serviceName} need a change? This is kept in the history.`, 'Un-verify');
+      if (!why) return;
+      try { sheet = await api.post('/api/lab/results/unverify?labOrderId=' + t.order.id, { reason: why }); drawSheet(); load(true); } catch (ex) { ui.toast(ex.message, 'error'); }
+      return;
+    }
+    const verify = !!e.target.closest('[data-verify]');
+    if (!verify && !e.target.closest('[data-save]')) return;
+    const values = $$('[data-p]', sec).map((el) => ({ parameterId: Number(el.dataset.p), value: el.value.trim() || null }));
+    const crit = $$('tr.f-HH, tr.f-LL', sec).map((tr) => t.lines.find((l) => l.parameterId === Number(tr.dataset.row)).name);
+    if (verify && crit.length && !(await ui.confirm('Critical values', `Critical: ${crit.join(', ')}. Inform the doctor now. Verify the report?`, 'Verify'))) return;
+    const btns = $$('button', sec); btns.forEach((b) => { b.disabled = true; });
+    try {
+      sheet = await api.put('/api/lab/results?labOrderId=' + t.order.id, { values, comment: $('[data-comment]', sec).value.trim() || null, verify });
+      dirty.delete(ti);
+      ui.toast(verify ? `${t.order.serviceName} verified` : 'Results saved');
+      drawSheet(); load(true);
+    } catch (ex) {
+      ui.toast(ex.message, 'error'); btns.forEach((b) => { b.disabled = false; });
+      if (ex.errors) Object.keys(ex.errors).forEach((k) => { const tr = $(`tr[data-row="${k.replace(/^p/, '')}"]`, sec); if (tr) tr.className = 'f-HH'; });
+    }
+  });
+
+  async function receive(no) {
+    try {
+      const s = await api.post('/api/lab/samples/receive?no=' + encodeURIComponent(no));
+      ui.toast(`Sample ${s.sampleNo} received`);
+      await load(true); await openSheet(s.id);
+    } catch (ex) { ui.toast(ex.message, 'error'); }
+  }
+  async function rejectSample() {
+    const why = await O.askReason('Reject sample', 'Why is the sample rejected? Its tests go back to sample collection.', 'Reject sample');
+    if (!why) return;
+    try { await api.put('/api/lab/samples/reject?id=' + sheet.sample.id, { reason: why }); ui.toast('Sample rejected'); await openSheet(sheet.sample.id); load(true); } catch (ex) { ui.toast(ex.message, 'error'); }
+  }
+  $('#f-q').addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter') return;
+    e.preventDefault();
+    const t = $('#f-q').value.trim();
+    if (/^\d{10}$/.test(t)) { $('#f-q').value = ''; if (canResult) receive(t); else api.get('/api/lab/samples/one?no=' + t).then((s) => openSheet(s.id)).catch((ex) => ui.toast(ex.message, 'error')); }
+    else load();
+  });
+  $('#f-q').addEventListener('input', H.debounce(() => { if (!/^\d+$/.test($('#f-q').value.trim())) load(true); }, 300));
+  $('#f-date').addEventListener('change', () => load());
+  $('#f-sec').addEventListener('change', () => { store.set('hmis.lab.sec', $('#f-sec').value); load(); });
+
+  (async () => {
+    if (!canResult && !canVerify && !H.auth.can('lab.collect')) { ui.toast('Your role cannot use the lab worklist', 'error'); return; }
+    $('#f-date').value = H.today();
+    await O.loadLookups();
+    try { ui.fillSelect($('#f-sec'), await api.get('/api/lab/sections'), { placeholder: 'All sections', valueKey: 'id' }); } catch { /* none */ }
+    $('#f-sec').value = store.get('hmis.lab.sec', '');
+    await load();
+    const want = Number(new URLSearchParams(location.search).get('sampleId')); if (want) openSheet(want);
+    setInterval(() => { if (!document.hidden && !dirty.size && !document.querySelector('dialog[open]')) load(true); }, 30000);
+  })();
+  H.tools.attach({
+    info: { what: 'Samples in the lab: receive them (scan the sample number), enter results and verify them. Values outside the normal range are flagged H / L, critical values HH / LL.', verify: 'Every saved value and verification is kept in History. A verified test can be re-opened with Un-verify and a reason.' },
+    history: () => (sheet ? { entity: 'LabSample', key: sheet.sample.sampleNo, title: sheet.sample.sampleNo } : null)
+  });
+})();
+</script>
+</body>
+</html>

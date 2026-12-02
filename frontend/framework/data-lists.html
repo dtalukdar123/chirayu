@@ -1,0 +1,254 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Data lists · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/opd-offline.js"></script>
+<script src="../assets/opd.js"></script>
+<script src="../assets/staff-offline.js"></script>
+<script src="../assets/staff.js"></script>
+<script src="../assets/fx.js"></script>
+<script src="../assets/fx-offline.js"></script>
+<script src="../assets/tools.js"></script>
+<style>
+  .dl-cols { grid-template-columns: 260px minmax(0, 1fr); }
+  .dl-list { margin-top: 6px; flex: 1; }
+  .dl-list .doc-item .n { justify-content: space-between; }
+  .dl-main { padding: 0; }
+  .dl-bar { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+  .dl-bar .t { font-weight: 600; font-size: var(--fs-lg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 50%; }
+  .dl-bar .sp { flex: 1; }
+  .dl-body { padding: 10px var(--pad-x); flex: 1; }
+  .field textarea.dl-sql { height: 220px; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 13px; line-height: 1.45; min-height: 190px; resize: vertical; white-space: pre; tab-size: 2; }
+  .dl-rules { font-size: var(--fs-xs); color: var(--ink-2); margin: 0; padding-left: 18px; }
+  .dl-rules code, .dl-help code { font-size: 12px; background: var(--surface-2); padding: 0 3px; border-radius: 3px; }
+  .dl-test { border: 1px solid var(--line); border-radius: var(--r-lg); margin-top: 6px; }
+  .dl-test-h { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-bottom: 1px solid var(--line); background: var(--surface-2); flex-wrap: wrap; border-radius: var(--r-lg) var(--r-lg) 0 0; }
+  .dl-test-h .field { grid-column: auto; margin: 0; flex-direction: row; align-items: center; gap: 6px; }
+  .dl-test-h .field input { width: 140px; }
+  .dl-test-out { max-height: 280px; overflow: auto; }
+  .dl-notes { margin: 0; padding: 6px 10px 6px 28px; font-size: var(--fs-sm); color: var(--warn-ink, #8a5a00); }
+  .dl-ro { padding: 6px var(--pad-x); font-size: var(--fs-sm); background: var(--surface-2); border-bottom: 1px solid var(--line); }
+  .roles-box { display: flex; flex-wrap: wrap; gap: 4px 12px; }
+</style>
+</head>
+<body data-root="../" data-module="studio" data-title="Data lists" class="fill-page">
+<main id="page">
+  <div class="page-head">
+    <div><div class="crumbs"></div><h1 class="page-title">Data lists</h1></div>
+    <div class="page-actions"><button class="btn btn-primary" type="button" id="btn-new">New data list</button></div>
+  </div>
+  <div class="page-body">
+    <div class="cols dl-cols grow">
+      <section class="card" aria-label="Data lists">
+        <div class="field" style="grid-column:auto"><label for="l-q">Find data list</label><input id="l-q" type="search" autocomplete="off" placeholder="Name or code"></div>
+        <label class="check" style="margin-top:4px"><input type="checkbox" id="l-inactive"> Show inactive</label>
+        <div class="dl-list col-scroll" id="list" role="listbox" aria-label="Data lists"></div>
+      </section>
+      <section class="card dl-main" aria-label="Data list">
+        <div class="dl-bar">
+          <span class="t" id="d-name">No data list open</span><span id="d-code"></span>
+          <span class="sp"></span>
+          <button class="btn btn-sm" type="button" id="btn-test" disabled>Test query</button>
+          <button class="btn btn-primary btn-sm" type="button" id="btn-save" disabled title="Save (Ctrl+S)">Save</button>
+        </div>
+        <div id="ro" class="dl-ro" hidden>You can see the data lists, but only users with the “Write data lists” permission can change them.</div>
+        <div class="dl-body col-scroll" id="editor">
+          <div class="empty"><strong>Pick a data list or start a new one</strong>A data list is a query that fills drop-downs, buttons, tick lists and “Type and search” fields of designed forms with rows from the database.</div>
+        </div>
+      </section>
+    </div>
+  </div>
+</main>
+<script>
+(function () {
+  const H = HMIS;
+  const { $, $$, esc, api, ui } = H;
+  if (!H.shell.render()) return;
+  const canEdit = H.auth.can('fx.datalists.design');
+  let all = [], cur = null, saved = '', roles = [];
+
+  const EXAMPLES = [
+    { name: 'Doctors of a department', parent: 'Department', sql: `SELECT d.DoctorId AS code, d.FullName AS name, d.Designation AS info
+  FROM opd.Doctor d
+ WHERE d.FacilityId = @facilityId AND d.IsActive = 1
+   AND (@parent IS NULL OR d.DepartmentId = TRY_CAST(@parent AS int))` },
+    { name: 'Clinical departments', parent: '', sql: `SELECT d.DepartmentId AS code, d.Name AS name
+  FROM core.Department d
+ WHERE d.FacilityId = @facilityId AND d.IsActive = 1 AND d.Kind = 'CLINICAL'` },
+    { name: 'Values of a lookup list', parent: '', sql: `SELECT v.Code AS code, v.Name AS name, v.SortOrder AS sort
+  FROM core.LookupValue v
+ WHERE v.TypeCode = 'BLOOD' AND v.IsActive = 1` },
+    { name: 'Services with price', parent: '', sql: `SELECT s.Code AS code, s.Name AS name, CONCAT(s.Code, ' - Rs ', CAST(s.Price AS varchar(20))) AS info
+  FROM bill.Service s
+ WHERE s.FacilityId = @facilityId AND s.IsActive = 1` }
+  ];
+
+  const blank = () => ({ id: 0, code: '', name: '', description: '', query: '', parentLabel: '', roles: [], active: true });
+  const snap = (x) => JSON.stringify([x.name, x.description || '', x.query || '', x.parentLabel || '', [...(x.roles || [])].sort(), !!x.active]);
+  const dirty = () => cur && canEdit && snap(read()) !== saved;
+
+  async function loadList() {
+    try { all = await api.get('/api/fx/datalists?all=1'); } catch (e) { ui.toast(e.message, 'error'); all = []; }
+    drawList();
+  }
+  function drawList() {
+    const q = $('#l-q').value.trim().toLowerCase(), inact = $('#l-inactive').checked;
+    const list = all.filter((d) => (inact || d.active) && (!q || d.name.toLowerCase().includes(q) || d.code.toLowerCase().includes(q)));
+    $('#list').innerHTML = list.length ? list.map((d) => `<button type="button" role="option" class="doc-item ${cur && cur.id === d.id ? 'active' : ''} ${d.active ? '' : 'inactive'}" data-id="${d.id}">
+        <span class="n"><span>${esc(d.name)}</span>${d.active ? '' : '<span class="tag muted">Off</span>'}</span>
+        <span class="m">${esc(d.code)}${d.parentLabel ? ' · filtered by ' + esc(d.parentLabel) : ''}</span></button>`).join('')
+      : `<div class="empty"><strong>${all.length ? 'Nothing matches' : 'No data lists yet'}</strong>${all.length ? 'Change the search.' : (canEdit ? 'Start with “New data list”.' : '')}</div>`;
+  }
+
+  function show(d) {
+    cur = d;
+    const ro = canEdit ? '' : 'disabled';
+    $('#d-name').textContent = d.id ? d.name : 'New data list';
+    $('#d-code').innerHTML = d.id ? `<span class="tag">${esc(d.code)}</span>` : '<span class="tag info">Not saved</span>';
+    $('#btn-test').disabled = !canEdit; $('#btn-save').disabled = !canEdit;
+    $('#ro').hidden = canEdit;
+    $('#editor').innerHTML = `<div class="fields">
+      <div class="field w6"><label for="e-name">Name <span class="req">*</span></label><input id="e-name" type="text" maxlength="100" autocomplete="off" ${ro} placeholder="e.g. Doctors (by department)"><span class="err" role="alert"></span></div>
+      <div class="field w3"><label for="e-parent">Filtered by</label><input id="e-parent" type="text" maxlength="60" autocomplete="off" ${ro} placeholder="e.g. Department">
+        <span class="help">Only when the query uses @parent.</span><span class="err" role="alert"></span></div>
+      <div class="field w3" style="align-self:center"><label class="check"><input type="checkbox" id="e-active" ${ro}> Active</label></div>
+      <div class="field w12"><label for="e-desc">Description</label><input id="e-desc" type="text" maxlength="300" autocomplete="off" ${ro} placeholder="What the list shows, for form designers"></div>
+      <div class="field w12"><label for="e-sql">Query <span class="req">*</span>
+          ${canEdit ? `<select id="e-ex" style="float:right;width:auto;height:24px;font-size:var(--fs-xs)"><option value="">Start from an example…</option>${EXAMPLES.map((x, i) => `<option value="${i}">${esc(x.name)}</option>`).join('')}</select>` : ''}</label>
+        <textarea id="e-sql" class="dl-sql" spellcheck="false" ${canEdit ? '' : 'readonly'} placeholder="SELECT d.DoctorId AS code, d.FullName AS name FROM opd.Doctor d WHERE d.FacilityId = @facilityId"></textarea>
+        <span class="err" role="alert"></span>
+        <ul class="dl-rules">
+          <li>One <code>SELECT</code> that returns a column <code>code</code> (what the form saves) and <code>name</code> (what users see). Optional: <code>info</code> (a second line under the name) and <code>sort</code> (order; otherwise by name).</li>
+          <li>You can use <code>@facilityId</code> (the user's hospital), <code>@parent</code> (value of the “Filter by” field, empty when nothing is picked) and <code>@today</code>.</li>
+          <li>Not allowed: <code>;</code>, comments, <code>ORDER BY</code>, statements that change data, other databases, and the <code>sec</code>, <code>audit</code> and system tables. The query runs read-only with a 5 second limit; at most 1000 rows are offered.</li>
+        </ul></div>
+      <div class="field w12"><span class="label">Who can use it</span><div class="roles-box" id="e-roles">${roles.map((r) => `<label class="check"><input type="checkbox" value="${esc(r.code)}" ${ro}> ${esc(r.name)}</label>`).join('')}</div>
+        <span class="help">Tick none for everyone who can open the form.</span></div>
+      <div class="field w12">
+        <div class="dl-test">
+          <div class="dl-test-h"><strong>Test</strong>
+            <div class="field"><label for="t-parent">@parent</label><input id="t-parent" type="text" autocomplete="off" placeholder="empty"></div>
+            <span class="help" id="t-sum">Runs the query as typed (first 20 rows).</span>
+          </div>
+          <div class="dl-test-out" id="t-out"></div>
+        </div>
+      </div></div>
+      ${d.id ? `<p class="help">Created ${esc(H.fmtDateTime(d.createdAt))} by ${esc(d.createdBy)}${d.updatedAt ? ` · changed ${esc(H.fmtDateTime(d.updatedAt))} by ${esc(d.updatedBy || '')}` : ''}. Forms use it by its code ${esc(d.code)}.</p>` : ''}`;
+    $('#e-name').value = d.name; $('#e-parent').value = d.parentLabel || ''; $('#e-desc').value = d.description || '';
+    $('#e-active').checked = !!d.active; $('#e-sql').value = d.query || '';
+    $$('#e-roles input').forEach((x) => { x.checked = (d.roles || []).includes(x.value); });
+    const ex = $('#e-ex');
+    if (ex) ex.addEventListener('change', async () => {
+      const x = EXAMPLES[Number(ex.value)]; ex.value = '';
+      if (!x) return;
+      if ($('#e-sql').value.trim() && !(await ui.confirm('Replace query', 'Replace the query with the example?', 'Replace'))) return;
+      $('#e-sql').value = x.sql;
+      if (!$('#e-parent').value.trim() && x.parent) $('#e-parent').value = x.parent;
+      if (!$('#e-name').value.trim()) $('#e-name').value = x.name;
+    });
+    $('#e-sql').addEventListener('keydown', (e) => {
+      if (e.key === 'Tab' && !e.shiftKey && canEdit) { e.preventDefault(); const t = e.target, s = t.selectionStart; t.setRangeText('  ', s, t.selectionEnd, 'end'); }
+    });
+    saved = snap(read());
+    drawList();
+  }
+
+  function read() {
+    if (!$('#e-name')) return cur;
+    return { name: $('#e-name').value.trim(), description: $('#e-desc').value.trim(), query: $('#e-sql').value.trim(), parentLabel: $('#e-parent').value.trim(),
+      roles: $$('#e-roles input:checked').map((x) => x.value), active: $('#e-active').checked };
+  }
+  function bad(sel, msg) { const f = $(sel).closest('.field'); f.classList.add('invalid'); $('.err', f).textContent = msg; $(sel).focus(); return false; }
+  const clearBad = () => $$('#editor .invalid').forEach((x) => x.classList.remove('invalid'));
+
+  async function open(id) {
+    if (dirty() && !(await ui.confirm('Unsaved changes', 'Open another data list without saving the changes to this one?', 'Discard changes'))) return;
+    try { show(await api.get('/api/fx/datalists/one?id=' + id)); }
+    catch (e) {
+      // without the design permission only the list (no query) can be read
+      const d = all.find((x) => x.id === id);
+      if (d && e.status === 403) show({ ...d, query: '' }); else ui.toast(e.message, 'error');
+    }
+  }
+  async function create() {
+    if (dirty() && !(await ui.confirm('Unsaved changes', 'Start a new data list without saving the changes to this one?', 'Discard changes'))) return;
+    show(blank());
+    $('#e-name').focus();
+  }
+
+  async function save() {
+    if (!cur || !canEdit) return false;
+    clearBad();
+    const p = read();
+    if (p.name.length < 3) return bad('#e-name', 'Enter the name (3 characters or more)');
+    if (!p.query) return bad('#e-sql', 'Enter the query');
+    try {
+      const r = cur.id ? await api.put('/api/fx/datalists?id=' + cur.id, p) : await api.post('/api/fx/datalists', p);
+      ui.toast(cur.id ? `${r.name} saved` : `${r.name} added (code ${r.code}). Pick it in the form designer under Choices › Database.`);
+      await loadList();
+      show(r);
+      return true;
+    } catch (ex) {
+      const k = ex.errors && Object.keys(ex.errors)[0];
+      const map = { name: '#e-name', query: '#e-sql', parentLabel: '#e-parent' };
+      if (k && map[k]) bad(map[k], ex.errors[k][0]); else ui.toast(ex.message, 'error');
+      return false;
+    }
+  }
+
+  async function test() {
+    if (!cur || !canEdit) return;
+    clearBad();
+    const p = read();
+    if (!p.query) return bad('#e-sql', 'Enter the query');
+    const parent = $('#t-parent').value.trim();
+    $('#t-out').innerHTML = '<div class="empty">Running…</div>';
+    try {
+      const r = await api.post('/api/fx/datalists/test', { query: p.query, parent: parent || null });
+      const cols = r.columns || [];
+      $('#t-sum').textContent = `${r.rows.length} row${r.rows.length === 1 ? '' : 's'} shown (first 20)${parent ? ' for @parent = ' + parent : ''}.`;
+      $('#t-out').innerHTML = (r.notes && r.notes.length ? `<ul class="dl-notes">${r.notes.map((n) => `<li>${esc(n)}</li>`).join('')}</ul>` : '')
+        + (r.rows.length ? `<table class="data"><thead><tr>${cols.map((c) => `<th>${esc(c)}</th>`).join('')}</tr></thead>
+          <tbody>${r.rows.map((row) => `<tr>${cols.map((c) => `<td>${row[c] == null ? '<span class="muted">NULL</span>' : esc(row[c])}</td>`).join('')}</tr>`).join('')}</tbody></table>`
+          : '<div class="empty"><strong>No rows</strong>The query ran but returned nothing. Check the conditions or the @parent value.</div>');
+    } catch (ex) {
+      $('#t-sum').textContent = 'The query could not run.';
+      $('#t-out').innerHTML = '';
+      const msg = (ex.errors && (ex.errors.query || [])[0]) || ex.message;
+      bad('#e-sql', msg);
+    }
+  }
+
+  H.tools.attach({
+    info: { what: 'Write the queries that fill drop-downs, buttons, tick lists and “Type and search” fields of designed forms. In the form designer, set a field’s Choices to “Database” and pick the data list.',
+      verify: 'Use “Test query” before saving, with and without a @parent value. Forms check every saved value against the data list again on the server.' },
+    history: () => (cur && cur.id ? { entity: 'FxDataList', key: cur.code, title: cur.name } : null)
+  });
+
+  $('#btn-new').addEventListener('click', create);
+  $('#btn-save').addEventListener('click', save);
+  $('#btn-test').addEventListener('click', test);
+  $('#list').addEventListener('click', (e) => { const b = e.target.closest('[data-id]'); if (b && (!cur || Number(b.dataset.id) !== cur.id)) open(Number(b.dataset.id)); });
+  $('#l-q').addEventListener('input', drawList);
+  $('#l-inactive').addEventListener('change', drawList);
+  document.addEventListener('keydown', (e) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); save(); } });
+  window.addEventListener('beforeunload', (e) => { if (dirty()) { e.preventDefault(); e.returnValue = ''; } });
+
+  if (!canEdit) $('#btn-new').hidden = true;
+  (async () => {
+    try { roles = await api.get('/api/fx/roles'); } catch { roles = []; }
+    await loadList();
+    const id = Number(new URLSearchParams(location.search).get('id'));
+    if (id) open(id);
+  })();
+})();
+</script>
+</body>
+</html>

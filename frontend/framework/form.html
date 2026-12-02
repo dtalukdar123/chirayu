@@ -1,0 +1,216 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Form · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/opd-offline.js"></script>
+<script src="../assets/opd.js"></script>
+<script src="../assets/staff-offline.js"></script>
+<script src="../assets/staff.js"></script>
+<script src="../assets/fx.js"></script>
+<script src="../assets/fx-offline.js"></script>
+<script src="../assets/tools.js"></script>
+<style>
+  .fr-cols { grid-template-columns: 290px minmax(0, 1fr); }
+  .fr-tools { display: grid; gap: 4px; margin-bottom: 6px; }
+  .fr-list { flex: 1; }
+  .fr-list .doc-item .n { justify-content: space-between; }
+  .fr-list .doc-item .s { display: block; font-size: var(--fs-xs); color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .fr-main { padding: 0; }
+  .fr-head { display: flex; align-items: center; gap: 8px; padding: 6px var(--pad-x); border-bottom: 1px solid var(--line); }
+  .fr-head strong { font-size: var(--fs-lg); }
+  .fr-head .who { margin-left: auto; color: var(--ink-3); font-size: var(--fs-xs); }
+  .fr-body { flex: 1; padding: 0; }
+  .fr-body.fx-form .form-section { border: 0; border-radius: 0; margin: 0; border-bottom: 1px solid var(--line); }
+  .fr-body.fx-form .form-section:last-child { border-bottom: 0; }
+  .form-foot { display: flex; gap: 8px; align-items: center; padding: 8px var(--pad-x); border-top: 1px solid var(--line); background: var(--surface-2); border-radius: 0 0 var(--r-lg) var(--r-lg); }
+  .form-foot .status { margin-right: auto; color: var(--ink-2); font-size: var(--fs-sm); }
+  .fr-cancelled { background: var(--danger-tint); color: var(--danger-ink); padding: 4px var(--pad-x); font-size: var(--fs-sm); border-bottom: 1px solid var(--danger-line); }
+  @media (max-width: 1000px) { .fr-cols { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body data-root="../" data-module="studio" data-title="Form" class="fill-page">
+<main id="page">
+  <div class="page-head">
+    <div><div class="crumbs"></div><h1 class="page-title" id="title">Form</h1></div>
+    <div class="page-actions"><button class="btn btn-primary" type="button" id="btn-new">New record</button></div>
+  </div>
+  <div class="page-body">
+    <div class="cols fr-cols grow">
+      <section class="card" aria-label="Saved records">
+        <div class="fr-tools">
+          <div class="field" style="grid-column:auto"><label for="l-q">Find record</label><input id="l-q" type="search" autocomplete="off" placeholder="Record no., patient or searchable fields"></div>
+          <label class="check"><input type="checkbox" id="l-cancelled"> Show cancelled records</label>
+        </div>
+        <div class="fr-list col-scroll" id="list" role="listbox" aria-label="Records"></div>
+      </section>
+      <section class="card fr-main" aria-label="Record">
+        <div class="fr-head"><strong id="rec-title">New record</strong><span id="rec-tag"></span><span class="who" id="rec-who"></span></div>
+        <div class="fr-cancelled" id="rec-cx" hidden></div>
+        <div class="fr-body col-scroll" id="form"></div>
+        <div class="form-foot">
+          <span class="status" id="status"></span>
+          <button class="btn" type="button" id="btn-print" disabled>Print</button>
+          <button class="btn btn-danger" type="button" id="btn-cancel" hidden>Cancel record</button>
+          <button class="btn btn-primary" type="button" id="btn-save">Save <kbd>Ctrl+S</kbd></button>
+        </div>
+      </section>
+    </div>
+  </div>
+</main>
+<script>
+(async function () {
+  const H = HMIS;
+  const { $, esc, api, ui, icon } = H;
+  const FX = H.fx;
+  const params = new URLSearchParams(location.search);
+  const code = (params.get('f') || '').toUpperCase();
+  // Show the form under the module whose menu holds it.
+  const href = 'framework/form.html?f=' + code;
+  const home = H.menu().modules.find((m) => m.groups.some((g) => g.screens.some((s) => s.href === href)));
+  if (home) document.body.dataset.module = home.id;
+  if (!H.shell.render()) return;
+  $('#btn-print').innerHTML = icon('print') + ' Print';
+
+  let form = null, src = null, ctl = null, rec = null, snap = '', rows = [];
+  const dirty = () => !!ctl && JSON.stringify(ctl.values()) !== snap;
+  H.shell.isDirty = dirty;
+
+  try {
+    [form, src] = await Promise.all([api.get('/api/fx/forms/run?code=' + encodeURIComponent(code)), FX.sources()]);
+  } catch (e) {
+    $('#form').innerHTML = `<div class="empty"><strong>${esc(e.status === 404 ? 'This form is not available' : 'The form could not be opened')}</strong>${esc(e.message)}</div>`;
+    ['#btn-save', '#btn-new', '#l-q'].forEach((s) => { $(s).disabled = true; });
+    return;
+  }
+  $('#title').textContent = form.name;
+  document.title = form.name + ' · ' + H.config.hospitalShort;
+  ctl = FX.render($('#form'), form.definition, { src, idPrefix: 'r' });
+  ctl.on(() => { $('#status').textContent = dirty() ? 'Changes not saved' : ''; });
+
+  function fresh() {
+    rec = null;
+    ctl.reset(); ctl.readonly(false);
+    const pf = ctl.fields.find((f) => f.type === 'patient');
+    if (pf && params.get('uhid')) ctl.set(Object.assign(ctl.values(), { [pf.key]: { uhid: params.get('uhid') } }));
+    snap = JSON.stringify(ctl.values());
+    drawHead();
+    history.replaceState(null, '', '?f=' + encodeURIComponent(code) + (params.get('uhid') ? '&uhid=' + encodeURIComponent(params.get('uhid')) : ''));
+    const first = $('#form input:not([readonly]), #form select, #form textarea');
+    if (first) first.focus();
+  }
+  function drawHead() {
+    $('#rec-title').textContent = rec ? rec.recordNo : 'New record';
+    $('#rec-tag').innerHTML = rec ? (rec.status === 'CANCELLED' ? '<span class="tag danger">Cancelled</span>' : '<span class="tag ok">Saved</span>') : '';
+    $('#rec-who').textContent = rec ? `Entered by ${rec.createdBy}, ${H.fmtDateTime(rec.createdAt)}${rec.updatedBy ? ' · changed by ' + rec.updatedBy + ', ' + H.fmtDateTime(rec.updatedAt) : ''}` : '';
+    $('#rec-cx').hidden = !(rec && rec.status === 'CANCELLED');
+    if (rec && rec.status === 'CANCELLED') $('#rec-cx').textContent = 'Cancelled: ' + (rec.cancelReason || '');
+    $('#btn-print').disabled = !rec;
+    $('#btn-cancel').hidden = !(rec && rec.status === 'ACTIVE');
+    $('#btn-save').hidden = !!(rec && rec.status === 'CANCELLED');
+    $('#btn-save').innerHTML = (rec ? 'Save changes' : 'Save') + ' <kbd>Ctrl+S</kbd>';
+    $('#status').textContent = '';
+    drawList();
+  }
+
+  async function loadList() {
+    try {
+      rows = await api.get(`/api/fx/records?form=${encodeURIComponent(code)}&limit=200&q=${encodeURIComponent($('#l-q').value.trim())}${$('#l-cancelled').checked ? '&cancelled=1' : ''}`);
+      drawList();
+    } catch (e) { ui.toast(e.message, 'error'); }
+  }
+  function drawList() {
+    $('#list').innerHTML = rows.length ? rows.map((r) => `<button type="button" role="option" class="doc-item ${rec && rec.id === r.id ? 'active' : ''} ${r.status === 'CANCELLED' ? 'inactive' : ''}" data-id="${r.id}">
+        <span class="n"><span>${esc(r.patientName || r.recordNo)}</span>${r.status === 'CANCELLED' ? '<span class="tag danger">Cancelled</span>' : ''}</span>
+        ${r.summary ? `<span class="s">${esc(r.summary)}</span>` : ''}
+        <span class="m">${r.patientName ? esc(r.uhid) + ' · ' : ''}${esc(r.recordNo)} · ${esc(H.fmtDateTime(r.createdAt))}</span></button>`).join('')
+      : `<div class="empty"><strong>No records</strong>${$('#l-q').value.trim() ? 'Nothing matches the search.' : 'Saved records appear here.'}</div>`;
+  }
+  async function openRec(id) {
+    if (dirty() && !(await ui.confirm('Unsaved changes', 'Open another record without saving this one?', 'Discard changes'))) return;
+    try {
+      rec = await api.get('/api/fx/records/one?id=' + id);
+      ctl.set(rec.data);
+      ctl.readonly(rec.status !== 'ACTIVE');
+      snap = JSON.stringify(ctl.values());
+      drawHead();
+      history.replaceState(null, '', '?f=' + encodeURIComponent(code) + '&id=' + rec.id);
+    } catch (e) { ui.toast(e.message, 'error'); }
+  }
+  async function save() {
+    if (rec && rec.status !== 'ACTIVE') return;
+    const r = ctl.check();
+    if (!r.ok) { ui.toast(Object.keys(r.errors).length === 1 ? Object.values(r.errors)[0] : 'Some fields need attention', 'error'); return; }
+    $('#btn-save').disabled = true;
+    try {
+      const saved = rec ? await api.put('/api/fx/records?id=' + rec.id, { rowVer: rec.rowVer, data: r.values })
+        : await api.post('/api/fx/records?form=' + encodeURIComponent(code), { data: r.values });
+      const isNew = !rec;
+      rec = saved; ctl.set(rec.data); snap = JSON.stringify(ctl.values());
+      ui.toast(isNew ? `Saved as ${rec.recordNo}` : `${rec.recordNo} saved`);
+      history.replaceState(null, '', '?f=' + encodeURIComponent(code) + '&id=' + rec.id);
+      await loadList(); drawHead();
+    } catch (e) {
+      if (e.errors) ctl.showErrors(Object.fromEntries(Object.entries(e.errors).map(([k, v]) => [k, v[0]])));
+      ui.toast(e.message, 'error');
+    } finally { $('#btn-save').disabled = false; }
+  }
+  async function cancelRec() {
+    const body = document.createElement('div');
+    body.innerHTML = `<div class="fields"><div class="field w12"><label for="cx-r">Reason for cancelling <span class="req">*</span></label><textarea id="cx-r" rows="2" maxlength="300"></textarea><span class="err" role="alert"></span></div>
+      <p class="help" style="grid-column:1/-1;margin:0">The record is kept and marked cancelled. It cannot be changed afterwards.</p></div>`;
+    const d = ui.dialog({ title: 'Cancel ' + rec.recordNo, body, buttons: [{ label: 'Keep the record', value: 'close' }, { label: 'Cancel record', value: 'ok', danger: true }] });
+    d.classList.add('dlg-sm');
+    setTimeout(() => $('#cx-r', body).focus(), 30);
+    d.beforeClose = (v) => {
+      if (v !== 'ok') return true;
+      const f = $('#cx-r', body).closest('.field'), reason = $('#cx-r', body).value.trim();
+      if (reason.length < 5) { f.classList.add('invalid'); $('.err', f).textContent = 'Give the reason (5 characters or more)'; return false; }
+      api.post('/api/fx/records/cancel?id=' + rec.id, { reason })
+        .then((r) => { d.close('done'); rec = r; ctl.set(rec.data); ctl.readonly(true); snap = JSON.stringify(ctl.values()); ui.toast(rec.recordNo + ' cancelled'); loadList().then(drawHead); })
+        .catch((ex) => { f.classList.add('invalid'); $('.err', f).textContent = ex.message; });
+      return false;
+    };
+  }
+
+  // Info, History and Excel in the header.
+  const about = form.definition.about || {};
+  const labels = {}; ctl.fields.forEach((f) => { labels[f.key] = f.label; });
+  const valueFields = ctl.fields.filter((f) => FX.typeOf(f.type).hasValue);
+  H.tools.attach({
+    info: { what: form.description || about.what || '', verify: about.verify || '' },
+    history: () => (rec ? {
+      title: rec.recordNo, labels,
+      load: async () => (await api.get('/api/fx/records/history?id=' + rec.id)).entries
+    } : null),
+    exportCsv: async () => {
+      const list = await api.get(`/api/fx/records?form=${encodeURIComponent(code)}&data=1&limit=5000${$('#l-cancelled').checked ? '&cancelled=1' : ''}&q=${encodeURIComponent($('#l-q').value.trim())}`);
+      const cols = [{ key: 'recordNo' }, { key: 'createdAt', get: (r) => H.fmtDateTime(r.createdAt) }, { key: 'createdBy' }, { key: 'status' },
+        ...valueFields.map((f) => ({ key: f.key, get: (r) => FX.display(f, (r.data || {})[f.key], src) }))];
+      await FX.loadNames(form.definition, list);   // names for choices that come from data lists
+      return { fileName: `${code}-records-${H.today()}.csv`, columns: cols, rows: list };
+    }
+  });
+
+  $('#btn-new').addEventListener('click', async () => { if (dirty() && !(await ui.confirm('Unsaved changes', 'Start a new record without saving this one?', 'Discard changes'))) return; fresh(); });
+  $('#btn-save').addEventListener('click', save);
+  $('#btn-cancel').addEventListener('click', cancelRec);
+  $('#btn-print').addEventListener('click', async () => { if (!rec) return; await FX.loadNames(form.definition, [rec]); FX.print(form, rec, src); });
+  $('#list').addEventListener('click', (e) => { const b = e.target.closest('[data-id]'); if (b) openRec(Number(b.dataset.id)); });
+  $('#l-q').addEventListener('input', H.debounce(loadList, 250));
+  $('#l-cancelled').addEventListener('change', loadList);
+  document.addEventListener('keydown', (e) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); save(); } });
+  window.addEventListener('beforeunload', (e) => { if (dirty()) { e.preventDefault(); e.returnValue = ''; } });
+
+  await loadList();
+  if (params.get('id')) await openRec(Number(params.get('id'))); else fresh();
+})();
+</script>
+</body>
+</html>

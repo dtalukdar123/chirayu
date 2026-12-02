@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Team members and response times · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<link rel="stylesheet" href="../assets/asset.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/opd-offline.js"></script>
+<script src="../assets/staff-offline.js"></script>
+<script src="../assets/asset.js"></script>
+<style>
+  .ms-grid { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 16px; }
+  @media (max-width: 800px) { .ms-grid { grid-template-columns: 1fr; } }
+  .ms-teams { display: flex; flex-direction: column; gap: 4px; }
+  .ms-teams button { text-align: left; border: 1px solid var(--line); background: var(--surface); border-radius: var(--r-md); padding: 8px 10px; font: inherit; cursor: pointer; color: var(--ink); }
+  .ms-teams button[aria-pressed="true"] { border-color: var(--primary); box-shadow: inset 0 0 0 1px var(--primary); }
+  .ms-teams small { display: block; color: var(--ink-3); }
+  .ms-card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); padding: 12px 14px; margin-bottom: 14px; }
+  .ms-card h2 { margin: 0 0 4px; font-size: var(--fs-lg, 16px); }
+  .ms-card p.help { margin: 0 0 10px; }
+  .sla input { width: 90px; }
+  .ms-add { display: flex; gap: 8px; margin-top: 10px; }
+  .ms-add select { max-width: 320px; }
+</style>
+</head>
+<body data-root="../" data-module="maint" data-title="Team members and response times">
+<main id="page">
+  <div class="page-head"><div><div class="crumbs"></div><h1 class="page-title">Team members and response times</h1></div></div>
+  <div class="page-body">
+    <div class="ms-grid">
+      <nav class="ms-teams" id="teams" aria-label="Teams"></nav>
+      <div>
+        <section class="ms-card">
+          <h2>Members of <span class="t-name"></span></h2>
+          <p class="help">They see this team's jobs in their work queue and can take them. Team leads can also assign, re-prioritise, cancel and close jobs.
+            A user needs the <em>Maintenance technician</em> or <em>Maintenance supervisor</em> role (Users and roles). A team with no members is open to every maintenance user.</p>
+          <div class="table-wrap"><table class="data compact"><thead><tr><th>Name</th><th>User</th><th style="width:120px">Team lead</th><th style="width:80px"></th></tr></thead><tbody id="members"></tbody></table>
+            <div class="empty" id="members-empty" hidden><strong>No members yet</strong>Every maintenance user can work on this team's jobs.</div></div>
+          <div class="ms-add"><select id="add-user"></select><button class="btn" type="button" id="add">Add to team</button></div>
+        </section>
+        <section class="ms-card">
+          <h2>Response and fix times for <span class="t-name"></span></h2>
+          <p class="help">Counted from when the complaint is raised. Jobs past their fix time show in red in the queue and reports. Enter minutes (60 = 1 hour, 1440 = 1 day).</p>
+          <table class="data compact sla"><thead><tr><th>Priority</th><th>Respond within (min)</th><th>Fix within (min)</th></tr></thead><tbody id="sla"></tbody></table>
+        </section>
+        <div style="display:flex;gap:8px;justify-content:flex-end"><button class="btn btn-primary" type="button" id="save">Save changes</button></div>
+      </div>
+    </div>
+  </div>
+</main>
+<script>
+(function () {
+  const H = HMIS;
+  const { $, $$, esc, api, ui } = H;
+  if (!H.shell.render()) return;
+  const A = H.assets;
+  let verticals = [], data = null, cur = null, members = [], dirty = false;
+  H.shell.isDirty = () => dirty;
+
+  async function load() {
+    try {
+      const [s, t] = await Promise.all([A.setup(), api.get('/api/mnt/teams')]);
+      verticals = s.verticals; data = t;
+      if (!cur) cur = (verticals.find((v) => v.active) || verticals[0] || {}).code;
+      pick(cur);
+    } catch (e) { ui.toast(e.message, 'error'); }
+  }
+  function drawTeams() {
+    $('#teams').innerHTML = verticals.map((v) => `<button type="button" data-v="${esc(v.code)}" aria-pressed="${v.code === cur}">${esc(v.name)}
+      <small>${data.members.filter((m) => m.verticalCode === v.code).length} members${v.active ? '' : ' · switched off'}</small></button>`).join('');
+  }
+  function pick(code) {
+    cur = code; dirty = false;
+    members = data.members.filter((m) => m.verticalCode === code).map((m) => Object.assign({}, m));
+    $$('.t-name').forEach((x) => { x.textContent = (verticals.find((v) => v.code === code) || {}).name || ''; });
+    drawTeams(); drawMembers(); drawSla();
+  }
+  function drawMembers() {
+    $('#members').innerHTML = members.map((m, i) => `<tr><td>${esc(m.displayName)}</td><td>${esc(m.username)}</td>
+      <td><label class="check"><input type="checkbox" data-lead="${i}" ${m.isLead ? 'checked' : ''}> Lead</label></td>
+      <td><button type="button" class="btn btn-ghost btn-sm" data-rm="${i}">Remove</button></td></tr>`).join('');
+    $('#members-empty').hidden = members.length > 0;
+    const left = data.users.filter((u) => !members.some((m) => m.userId === u.userId));
+    ui.fillSelect($('#add-user'), left.map((u) => ({ code: u.userId, name: `${u.displayName} (${u.username})` })), { placeholder: 'Choose a user' });
+  }
+  function drawSla() {
+    $('#sla').innerHTML = ['P1', 'P2', 'P3', 'P4'].map((p) => {
+      const r = data.sla.find((x) => x.verticalCode === cur && x.priority === p) || { respondMinutes: 240, resolveMinutes: 1440 };
+      return `<tr><td>${esc(A.PRI[p][0])}<span class="sub">${esc(A.PRI[p][1])}</span></td>
+        <td><input type="number" min="5" max="20160" data-p="${p}" data-k="respondMinutes" value="${r.respondMinutes}"> <span class="help" style="display:inline">${esc(A.fmtMins(r.respondMinutes))}</span></td>
+        <td><input type="number" min="5" max="129600" data-p="${p}" data-k="resolveMinutes" value="${r.resolveMinutes}"> <span class="help" style="display:inline">${esc(A.fmtMins(r.resolveMinutes))}</span></td></tr>`;
+    }).join('');
+  }
+  $('#teams').addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-v]'); if (!b || b.dataset.v === cur) return;
+    if (dirty && !(await ui.confirm('Unsaved changes', 'Switch team without saving the changes?', 'Switch without saving'))) return;
+    pick(b.dataset.v);
+  });
+  $('#members').addEventListener('click', (e) => {
+    const rm = e.target.closest('[data-rm]'); if (rm) { members.splice(Number(rm.dataset.rm), 1); dirty = true; drawMembers(); }
+  });
+  $('#members').addEventListener('change', (e) => { const l = e.target.closest('[data-lead]'); if (l) { members[Number(l.dataset.lead)].isLead = l.checked; dirty = true; } });
+  $('#add').addEventListener('click', () => {
+    const id = Number($('#add-user').value); if (!id) return;
+    const u = data.users.find((x) => x.userId === id);
+    members.push({ verticalCode: cur, userId: id, username: u.username, displayName: u.displayName, isLead: false }); dirty = true; drawMembers();
+  });
+  $('#sla').addEventListener('input', (e) => { const i = e.target.closest('input'); if (i) { i.nextElementSibling.textContent = A.fmtMins(Number(i.value) || 0); dirty = true; } });
+  $('#save').addEventListener('click', async () => {
+    const rows = ['P1', 'P2', 'P3', 'P4'].map((p) => ({ verticalCode: cur, priority: p,
+      respondMinutes: Number($(`input[data-p="${p}"][data-k="respondMinutes"]`).value), resolveMinutes: Number($(`input[data-p="${p}"][data-k="resolveMinutes"]`).value) }));
+    const bad = rows.find((r) => !(r.respondMinutes >= 5) || !(r.resolveMinutes >= r.respondMinutes));
+    if (bad) { ui.toast(`${bad.priority}: the fix time must be at least the response time, and at least 5 minutes`, 'error'); return; }
+    $('#save').disabled = true;
+    try {
+      await api.put('/api/mnt/teams', { verticalCode: cur, members: members.map((m) => ({ userId: m.userId, isLead: !!m.isLead })) });
+      await api.put('/api/mnt/sla', rows);
+      ui.toast('Saved'); dirty = false; await load();
+    } catch (e) { ui.toast(e.message, 'error'); }
+    $('#save').disabled = false;
+  });
+  load();
+})();
+</script>
+</body>
+</html>

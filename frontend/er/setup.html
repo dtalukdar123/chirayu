@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Emergency bays · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<link rel="stylesheet" href="../assets/er.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/opd-offline.js"></script>
+<script src="../assets/opd.js"></script>
+<script src="../assets/er.js"></script>
+</head>
+<body data-root="../" data-module="emergency" data-title="Emergency bays">
+<main id="page">
+  <div class="page-head"><div><div class="crumbs"></div><h1 class="page-title">Emergency bays</h1></div></div>
+  <div class="page-body">
+    <p class="help" style="margin:0 0 12px;max-width:85ch">The beds and trolleys of the emergency, by zone: red (resuscitation), yellow (acute) and green (minor). One patient is in a bay at a time.
+      Emergency doctors are the doctors of a department whose name has Emergency, Casualty or Trauma (Masters › Doctors); they are listed first when a doctor is assigned.</p>
+    <div class="er-bar"><span class="spacer"></span><button class="btn btn-primary btn-sm" type="button" id="add">Add bay</button></div>
+    <div class="table-wrap"><table class="data"><thead><tr><th style="width:90px">Code</th><th>Name</th><th style="width:110px">Zone</th><th class="num" style="width:80px">Order</th><th>Patient now</th><th style="width:100px">Status</th><th style="width:70px"></th></tr></thead><tbody id="rows"></tbody></table></div>
+  </div>
+</main>
+<script>
+(function () {
+  const H = HMIS;
+  const { $, esc, ui } = H;
+  if (!H.shell.render()) return;
+  const E = H.er;
+  let bays = [];
+  async function load() {
+    try { bays = (await E.setup(true)).bays; } catch (e) { ui.toast(e.message, 'error'); return; }
+    $('#rows').innerHTML = bays.map((b) => `<tr><td><strong>${esc(b.code)}</strong></td><td>${esc(b.name)}</td><td>${E.levelTag(b.zone)}</td><td class="num">${b.sortOrder}</td>
+      <td>${b.occupiedBy ? esc(b.occupiedByErNo + ' · ' + (b.occupiedByName || '')) : '<span class="muted" style="color:var(--ink-3)">Free</span>'}</td>
+      <td>${b.active ? '<span class="tag ok">In use</span>' : '<span class="tag">Switched off</span>'}</td><td><button class="btn btn-ghost btn-sm" type="button" data-id="${b.id}">Edit</button></td></tr>`).join('');
+  }
+  function edit(b) {
+    const body = document.createElement('div');
+    body.innerHTML = `<div class="fields" style="display:grid;grid-template-columns:repeat(12,1fr);gap:10px 14px">
+      <div class="field w4"><label for="b-code">Code<span class="req">*</span></label><input id="b-code" type="text" maxlength="10" style="text-transform:uppercase"><span class="err">Enter the code</span></div>
+      <div class="field w8"><label for="b-name">Name<span class="req">*</span></label><input id="b-name" type="text" maxlength="60"><span class="err">Enter the name</span></div>
+      <div class="field w6"><label for="b-zone">Zone</label><select id="b-zone"><option value="RED">Red (resuscitation)</option><option value="YELLOW">Yellow (acute)</option><option value="GREEN">Green (minor)</option></select></div>
+      <div class="field w3"><label for="b-sort">Order</label><input id="b-sort" type="number"></div>
+      <div class="field w3"><span class="label">Status</span><div class="checks"><label class="check"><input type="checkbox" id="b-active"> In use</label></div></div></div>`;
+    const x = b || { code: '', name: '', zone: 'YELLOW', sortOrder: (bays.length + 1) * 10, active: true };
+    $('#b-code', body).value = x.code; $('#b-name', body).value = x.name; $('#b-zone', body).value = x.zone; $('#b-sort', body).value = x.sortOrder; $('#b-active', body).checked = x.active;
+    const d = ui.dialog({ title: b ? 'Edit bay ' + b.code : 'Add bay', body, buttons: [{ label: 'Cancel', value: 'cancel' }, { label: 'Save', value: 'save', primary: true }] });
+    d.beforeClose = (v) => {
+      if (v !== 'save') return true;
+      const p = { code: $('#b-code', body).value.trim().toUpperCase(), name: $('#b-name', body).value.trim(), zone: $('#b-zone', body).value, sortOrder: Number($('#b-sort', body).value) || 0, active: $('#b-active', body).checked };
+      return (b ? H.api.put('/api/er/bays?id=' + b.id, p) : H.api.post('/api/er/bays', p)).then(() => { ui.toast('Saved ' + p.code); load(); return true; }).catch((e) => { ui.toast(e.message, 'error'); return false; });
+    };
+  }
+  $('#rows').addEventListener('click', (e) => { const b = e.target.closest('[data-id]'); if (b) edit(bays.find((x) => x.id === Number(b.dataset.id))); });
+  $('#add').addEventListener('click', () => edit(null));
+  load();
+})();
+</script>
+</body>
+</html>

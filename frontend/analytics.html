@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Analytics · Chirayu</title>
+<link rel="stylesheet" href="assets/hmis.css">
+<script src="assets/config.js"></script>
+<script src="assets/modules.js"></script>
+<script src="assets/lookups.js"></script>
+<script src="assets/hmis.js"></script>
+<script src="assets/opd-offline.js"></script>
+<script src="assets/billing-offline.js"></script>
+<script src="assets/fx.js"></script>
+<script src="assets/fx-offline.js"></script>
+<script src="assets/report-offline.js"></script>
+<script src="assets/fx-dash.js"></script>
+<style>
+  .an-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); grid-auto-rows: 150px; gap: 10px; }
+  .an-grid .mt { height: 100%; }
+  .an-grid .mt.new { background: var(--surface); border: 1.5px dashed var(--line-strong); color: var(--ink-2); }
+  .an-grid .mt.new .mt-name { color: var(--ink); }
+  .an-none { padding: 40px 0; }
+</style>
+</head>
+<body data-root="./" data-title="Analytics" class="board-page">
+<main id="page">
+  <div class="page-head"><div><div class="crumbs"></div><h1 class="page-title">Analytics</h1></div></div>
+  <div class="bp-head" style="--hc:#2a78d6">
+    <span class="bp-ico" id="hico"></span>
+    <div class="bp-title"><h1>Analytics</h1><div class="bp-sub" id="sub">Every dashboard you can see. Open one to see today's figures; pick other dates inside.</div></div>
+    <div class="home-filter field" style="grid-column:auto"><label class="visually-hidden" for="q">Filter dashboards</label><span id="qico"></span><input id="q" type="search" placeholder="Filter dashboards" autocomplete="off"></div>
+  </div>
+  <div class="bp-body"><div class="bp-band grow" style="overflow:auto"><div class="an-grid" id="grid"><span class="help">Loading…</span></div></div></div>
+</main>
+<script>
+(async function () {
+  const H = HMIS;
+  const { $, esc, icon, ui } = H;
+  if (!H.shell.render()) return;
+  $('#hico').innerHTML = icon('chart'); $('#qico').innerHTML = icon('search');
+  // tiles take the categorical colours in a fixed order, so a dashboard keeps its colour as long as the list does not change
+  const PALETTE = ['#2a78d6', '#eb6834', '#1baf7a', '#eda100', '#e87ba4', '#008300', '#6250d6', '#e34948'];
+  const designer = H.auth.can('fx.dashboards.design');
+  let list = [];
+  try { list = await H.dash.api.list(false); } catch (e) { ui.toast(e.message, 'error'); }
+  const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+  function draw() {
+    const term = $('#q').value.trim().toLowerCase();
+    const shown = list.map((d, i) => ({ d, c: PALETTE[i % PALETTE.length] }))
+      .filter(({ d }) => !term || (d.name + ' ' + (d.description || '')).toLowerCase().includes(term));
+    const tiles = shown.map(({ d, c }) => `<a class="mt live" style="--dc:${c}" href="framework/dashboard.html?d=${encodeURIComponent(d.code)}" title="${esc(d.description || d.name)}">
+        <span class="mt-ico">${icon('chart')}</span>
+        <span class="mt-name">${esc(d.name)}</span>
+        <span class="mt-sum">${esc(d.description || '')}</span>
+        <span class="mt-foot"><span>${plural(d.tiles || 0, 'tile')}</span></span></a>`);
+    if (designer && !term) tiles.push(`<a class="mt new" href="framework/dashboard-designer.html"><span class="mt-ico">${icon('plus') || '+'}</span><span class="mt-name">New dashboard</span><span class="mt-sum">Make one in Studio › Dashboard designer</span></a>`);
+    $('#grid').innerHTML = tiles.join('') || `<div class="empty an-none"><strong>${list.length ? 'No dashboard matches' : 'No dashboards yet'}</strong><span>${list.length ? 'Clear the filter to see them all.' : designer ? 'Make one in Studio › Dashboard designer.' : 'Ask IT to make one in Studio › Dashboard designer.'}</span></div>`;
+    $('#sub').textContent = list.length ? `${plural(list.length, 'dashboard')} you can see. Open one to see today's figures; pick other dates inside.` : 'No dashboards are shared with you yet.';
+  }
+  $('#q').addEventListener('input', draw);
+  draw();
+})();
+</script>
+</body>
+</html>

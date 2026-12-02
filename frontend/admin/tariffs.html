@@ -1,0 +1,285 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tariffs · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/tools.js"></script>
+<script src="../assets/opd-offline.js"></script>
+<script src="../assets/billing-offline.js"></script>
+<script src="../assets/billing.js"></script>
+<style>
+  .tar-cols { grid-template-columns: 300px minmax(0, 1fr); }
+  .form-card { padding: 0; display: flex; flex-direction: column; min-height: 0; }
+  .form-card .form-section { border: 0; border-radius: 0; margin: 0; border-bottom: 1px solid var(--line); }
+  .items { display: flex; flex-direction: column; min-height: 0; flex: 1; padding: 6px var(--pad-x); gap: 6px; }
+  .items-tools { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .items-tools .pp { flex: 1; min-width: 240px; max-width: 460px; }
+  .items-tbl { flex: 1; min-height: 0; overflow: auto; border: 1px solid var(--line); border-radius: var(--r-md); }
+  .items-tbl input { width: 110px; text-align: right; height: 26px; border: 1px solid var(--line-strong); border-radius: var(--r-sm); padding: 0 6px; font: inherit; background: var(--surface); color: var(--ink); }
+  .form-foot { display: flex; gap: 8px; align-items: center; padding: 8px var(--pad-x); border-top: 1px solid var(--line); background: var(--surface-2); border-radius: 0 0 var(--r-lg) var(--r-lg); }
+  .form-foot .status { margin-right: auto; color: var(--ink-2); font-size: var(--fs-sm); }
+  .diff-up { color: var(--danger); } .diff-down { color: var(--ok); }
+  .items-tbl input.wc { width: 84px; }
+  .items-tbl.by-class td:nth-child(1), .items-tbl.by-class th:nth-child(1) { position: sticky; left: 0; background: var(--surface); z-index: 1; min-width: 110px; }
+  .items-tbl.by-class td:nth-child(2), .items-tbl.by-class th:nth-child(2) { position: sticky; left: 110px; background: var(--surface); z-index: 1; min-width: 200px; box-shadow: 1px 0 0 var(--line); }
+  .items-tbl.by-class thead th:nth-child(1), .items-tbl.by-class thead th:nth-child(2) { z-index: 3; background: var(--surface-2); }
+  .items-tbl th.wc { font-size: 11px; white-space: normal; min-width: 92px; line-height: 1.15; text-align: right; }
+  .items-tbl td.wc input::placeholder { color: var(--ink-3); }
+  .items-tbl tr.bed td:first-child { box-shadow: inset 3px 0 0 var(--primary); }
+  @media (max-width: 1100px) { .tar-cols { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body data-root="../" data-module="admin" data-title="Tariffs" data-side="collapsed" class="fill-page">
+<main id="page">
+  <div class="page-head">
+    <div><div class="crumbs"></div><h1 class="page-title">Tariffs</h1></div>
+    <div class="page-actions"><button class="btn btn-primary" type="button" id="btn-new">New tariff</button></div>
+  </div>
+  <div class="page-body">
+    <div class="cols tar-cols grow">
+      <section class="card" aria-label="Tariffs">
+        <p class="help" style="margin:0 0 6px">Patients with no tariff pay the <strong>hospital price</strong> set in Services. A tariff gives a company, insurer or scheme a % off that price, or fixed prices for some services.</p>
+        <label class="check" style="margin-bottom:6px"><input type="checkbox" id="l-inactive"> Show inactive tariffs</label>
+        <div class="doc-list-items col-scroll" id="list"></div>
+      </section>
+
+      <form class="card form-card" id="form" novalidate>
+        <section class="form-section">
+          <header><h2 id="form-title">New tariff</h2><p id="form-sub">Code is given on save.</p></header>
+          <div class="fields">
+            <div class="field w5"><label for="t-name">Tariff name <span class="req">*</span></label><input id="t-name" type="text" maxlength="150" placeholder="e.g. CGHS Jaipur rates 2026"><span class="err" role="alert"></span></div>
+            <div class="field w7"><span class="label">For</span>
+              <div class="seg" role="radiogroup">
+                <label><input type="radio" name="for" value="PAYER" checked><span>Company / insurer</span></label>
+                <label><input type="radio" name="for" value="SCHEME"><span>Government scheme</span></label>
+                <label><input type="radio" name="for" value="NONE"><span>Other (staff, camp…)</span></label>
+              </div></div>
+            <div class="field w5" id="f-payer"><label for="t-payerId">Company or insurer <span class="req">*</span></label><select id="t-payerId"></select><span class="err" role="alert"></span></div>
+            <div class="field w5" id="f-scheme" hidden><label for="t-schemeCode">Scheme <span class="req">*</span></label><select id="t-schemeCode"></select><span class="err" role="alert"></span></div>
+            <div class="field w2"><label for="t-defaultDiscountPercent">% off hospital price</label><input id="t-defaultDiscountPercent" type="number" min="0" max="100" step="0.5" class="num-in"><span class="err" role="alert"></span></div>
+            <div class="field w2"><label for="t-validFrom">Valid from</label><input id="t-validFrom" type="date"></div>
+            <div class="field w2"><label for="t-validTo">Valid to</label><input id="t-validTo" type="date"><span class="err" role="alert"></span></div>
+            <div class="field w1"><span class="label">&nbsp;</span><label class="check"><input type="checkbox" id="t-active" checked> Active</label></div>
+          </div>
+        </section>
+        <div class="items">
+          <div class="items-tools">
+            <strong>Fixed prices</strong><span class="help-inline">Services listed here use this price instead of the % off.</span>
+            <div class="pp"><div class="field" style="position:relative"><input id="add-q" type="search" autocomplete="off" placeholder="Add a service: type its name or code" aria-label="Add a service"><div class="pp-results" id="add-res" hidden></div></div></div>
+            <input id="items-q" type="search" placeholder="Filter the list" style="width:180px;height:var(--ctl-h);border:1px solid var(--line-strong);border-radius:var(--r-md);padding:0 8px" aria-label="Filter fixed prices">
+            <button type="button" class="btn btn-sm" id="add-bed" title="Add the bed, room and nursing charge services">+ Bed charges</button>
+            <label class="check" title="Different prices for general ward, private room, ICU … (in-patients)"><input type="checkbox" id="by-class"> Prices by ward class</label>
+          </div>
+          <p class="help" id="class-help" style="margin:0" hidden>For in-patients the bed type decides the ward class. A ward-class price left blank uses the tariff price of the row (shown in grey).</p>
+          <div class="items-tbl">
+            <table class="data">
+              <thead id="items-head"></thead>
+              <tbody id="items"></tbody>
+            </table>
+            <div class="empty" id="items-empty"><strong>No fixed prices</strong>Every service is billed at the hospital price less the % above.</div>
+          </div>
+        </div>
+        <div class="form-foot"><span class="status" id="status"></span><button class="btn" type="button" id="btn-discard">Discard changes</button><button class="btn btn-primary" type="submit" id="btn-save">Save tariff</button></div>
+      </form>
+    </div>
+  </div>
+</main>
+<script>
+(function () {
+  const H = HMIS, B = H.billing;
+  const { $, $$, esc, api, ui } = H;
+  if (!H.shell.render()) return;
+  const canEdit = H.auth.can('masters.billing');
+  let list = [], services = [], payers = [], current = null, items = [], dirty = false;
+  const wardClasses = () => (window.HMIS_LOOKUPS.lookups.WARD_CLASS || []).filter((w) => w.active !== false);
+  const byClass = () => $('#by-class').checked;
+  HMIS.shell.isDirty = () => dirty;   // Back and Close ask before leaving unsaved work
+  const status = (t) => { $('#status').textContent = t; };
+  const touch = () => { dirty = true; status('Unsaved changes'); };
+  const forType = () => $('input[name="for"]:checked').value;
+
+  async function loadList() {
+    try { list = await api.get('/api/billing/tariffs?all=1'); drawList(); } catch (e) { ui.toast(e.message, 'error'); }
+  }
+  function drawList() {
+    const inact = $('#l-inactive').checked;
+    const t = H.today();
+    const shown = list.filter((x) => inact || x.active);
+    $('#list').innerHTML = shown.length ? shown.map((x) => {
+      const expired = x.validTo && x.validTo < t;
+      return `<button type="button" class="doc-item ${current && current.id === x.id ? 'active' : ''} ${x.active ? '' : 'inactive'}" data-id="${x.id}">
+        <span class="n">${esc(x.name)} ${!x.active ? '<span class="tag muted">inactive</span>' : expired ? '<span class="tag warn">ended</span>' : ''}</span>
+        <span class="m">${esc(x.payerName || (x.schemeCode ? H.lookupName('GOV_SCHEME', x.schemeCode) : 'Other'))}</span>
+        <span class="m">${x.defaultDiscountPercent ? esc(x.defaultDiscountPercent) + '% off' : 'Hospital price'} · ${x.itemCount} fixed price${x.itemCount === 1 ? '' : 's'}${x.validTo ? ' · till ' + esc(H.fmtDate(x.validTo)) : ''}</span></button>`;
+    }).join('') : '<div class="empty" style="padding:12px"><strong>No tariff yet</strong>Everyone pays the hospital price.</div>';
+  }
+  $('#l-inactive').addEventListener('change', drawList);
+  $('#list').addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-id]'); if (!b) return;
+    if (dirty && !(await ui.confirm('Unsaved changes', 'Leave this tariff without saving?', 'Leave without saving'))) return;
+    open(Number(b.dataset.id));
+  });
+  async function open(id) { try { fill(await api.get('/api/billing/tariffs/one?id=' + id)); } catch (e) { ui.toast(e.message, 'error'); } }
+
+  function setFor(v) {
+    $(`input[name="for"][value="${v}"]`).checked = true;
+    $('#f-payer').hidden = v !== 'PAYER'; $('#f-scheme').hidden = v !== 'SCHEME';
+  }
+  $$('input[name="for"]').forEach((r) => r.addEventListener('change', () => { setFor(forType()); touch(); }));
+
+  function fill(t) {
+    current = t || null;
+    $$('#form .field.invalid').forEach((f) => f.classList.remove('invalid'));
+    $('#t-name').value = t ? t.name : '';
+    setFor(t ? (t.payerId ? 'PAYER' : t.schemeCode ? 'SCHEME' : 'NONE') : 'PAYER');
+    $('#t-payerId').value = t && t.payerId ? String(t.payerId) : '';
+    $('#t-schemeCode').value = t && t.schemeCode ? t.schemeCode : '';
+    $('#t-defaultDiscountPercent').value = t ? t.defaultDiscountPercent : 0;
+    $('#t-validFrom').value = t && t.validFrom ? t.validFrom : '';
+    $('#t-validTo').value = t && t.validTo ? t.validTo : '';
+    $('#t-active').checked = t ? t.active : true;
+    items = t && t.items ? t.items.map((x) => Object.assign({}, x, { rates: Object.assign({}, x.rates || {}) })) : [];
+    $('#by-class').checked = items.some((x) => Object.keys(x.rates).length > 0);
+    $('#form-title').textContent = t ? t.name : 'New tariff';
+    $('#form-sub').textContent = t ? t.code : 'Code is given on save.';
+    drawItems();
+    dirty = false; status('');
+    drawList();
+    if (!canEdit) $$('#form input, #form select, #form button').forEach((el) => { el.disabled = true; });
+  }
+
+  function drawItems() {
+    const wc = byClass() ? wardClasses() : [];
+    $('#class-help').hidden = !byClass();
+    $('.items-tbl').classList.toggle('by-class', byClass());
+    $('#items-head').innerHTML = `<tr><th style="width:110px">Code</th><th>Service</th><th class="n">Hospital price</th><th class="n" style="width:130px">Tariff price (₹)</th>
+      ${wc.map((w) => `<th class="wc" title="${esc(w.name)}">${esc(w.name)}</th>`).join('')}${wc.length ? '' : '<th class="n">Difference</th>'}<th style="width:40px"></th></tr>`;
+    const f = $('#items-q').value.trim().toLowerCase();
+    const shown = items.filter((x) => !f || x.serviceName.toLowerCase().includes(f) || x.serviceCode.toLowerCase().includes(f));
+    $('#items').innerHTML = shown.map((x) => {
+      const diff = x.basePrice ? Math.round((x.price - x.basePrice) * 1000 / x.basePrice) / 10 : 0;
+      return `<tr data-sid="${x.serviceId}" class="${x.groupCode === 'BED' ? 'bed' : ''}"><td>${esc(x.serviceCode)}</td><td>${esc(x.serviceName)}</td><td class="n">${esc(B.money(x.basePrice))}</td>
+        <td class="n"><input type="number" min="0" step="0.01" value="${x.price}" aria-label="Tariff price for ${esc(x.serviceName)}"></td>
+        ${wc.map((w) => `<td class="n wc"><input class="wc" type="number" min="0" step="0.01" data-wc="${esc(w.code)}" value="${x.rates[w.code] ?? ''}" placeholder="${esc(String(x.price))}" aria-label="${esc(w.name)} price for ${esc(x.serviceName)}"></td>`).join('')}
+        ${wc.length ? '' : `<td class="n dif ${diff > 0 ? 'diff-up' : diff < 0 ? 'diff-down' : ''}">${diff > 0 ? '+' : ''}${diff}%</td>`}
+        <td><button type="button" class="btn btn-ghost btn-sm" data-del title="Remove" aria-label="Remove">${H.icon('trash')}</button></td></tr>`;
+    }).join('');
+    $('#items-empty').hidden = items.length > 0;
+  }
+  $('#items-q').addEventListener('input', drawItems);
+  $('#by-class').addEventListener('change', drawItems);
+  // All bed, room and nursing charge services at once, priced by ward class.
+  $('#add-bed').addEventListener('click', () => {
+    const bed = services.filter((s) => s.groupCode === 'BED' && s.active && !s.isSystem && !items.some((x) => x.serviceId === s.id));
+    if (!bed.length) { ui.toast(services.some((s) => s.groupCode === 'BED') ? 'The bed charges are already listed' : 'No bed charge services yet (database change 023)'); return; }
+    bed.forEach((s) => items.unshift({ serviceId: s.id, serviceCode: s.code, serviceName: s.name, groupCode: s.groupCode, basePrice: s.price, price: s.price, rates: {} }));
+    $('#by-class').checked = true; touch(); drawItems();
+    ui.toast(`${bed.length} bed charge service(s) added: enter the price for each ward class`);
+  });
+  $('#items').addEventListener('input', (e) => {
+    const tr = e.target.closest('tr[data-sid]'); if (!tr) return;
+    const it = items.find((x) => x.serviceId === Number(tr.dataset.sid));
+    if (e.target.dataset.wc) { const v = e.target.value.trim(); if (v === '') delete it.rates[e.target.dataset.wc]; else it.rates[e.target.dataset.wc] = Number(v); }
+    else {
+      it.price = Number(e.target.value || 0);
+      // Update this row only (a full redraw would swallow the click into the next cell).
+      $$('input.wc', tr).forEach((x) => { x.placeholder = String(it.price); });
+      const dc = tr.querySelector('td.dif');
+      if (dc) { const diff = it.basePrice ? Math.round((it.price - it.basePrice) * 1000 / it.basePrice) / 10 : 0; dc.textContent = `${diff > 0 ? '+' : ''}${diff}%`; dc.className = `n dif ${diff > 0 ? 'diff-up' : diff < 0 ? 'diff-down' : ''}`; }
+    }
+    touch();
+  });
+  $('#items').addEventListener('click', (e) => {
+    if (!e.target.closest('[data-del]')) return;
+    const sid = Number(e.target.closest('tr').dataset.sid);
+    items = items.filter((x) => x.serviceId !== sid); touch(); drawItems();
+  });
+
+  // Add a service to the fixed prices.
+  let hits = [], act = 0;
+  const drawHits = () => {
+    const box = $('#add-res');
+    box.hidden = false;
+    box.innerHTML = hits.length ? hits.map((s, i) => `<button type="button" class="pp-hit ${i === act ? 'active' : ''}" data-i="${i}"><strong>${esc(s.name)}</strong> <span class="pp-meta">${esc(s.code)} · ${esc(B.money(s.price))}</span></button>`).join('')
+      : '<div class="pp-none">No service matches, or it is already listed.</div>';
+  };
+  $('#add-q').addEventListener('input', () => {
+    const q = $('#add-q').value.trim().toLowerCase();
+    if (!q) { $('#add-res').hidden = true; return; }
+    hits = services.filter((s) => !s.isSystem && s.active && !items.some((x) => x.serviceId === s.id) && (s.name.toLowerCase().includes(q) || s.code.toLowerCase().includes(q))).slice(0, 12);
+    act = 0; drawHits();
+  });
+  const addHit = (s) => {
+    items.unshift({ serviceId: s.id, serviceCode: s.code, serviceName: s.name, groupCode: s.groupCode, basePrice: s.price, price: s.price, rates: {} });
+    $('#add-q').value = ''; $('#add-res').hidden = true; touch(); drawItems();
+    const inp = $(`#items tr[data-sid="${s.id}"] input`); if (inp) { inp.focus(); inp.select(); }
+  };
+  $('#add-q').addEventListener('keydown', (e) => {
+    if ($('#add-res').hidden) return;
+    if (e.key === 'ArrowDown') { e.preventDefault(); act = Math.min(hits.length - 1, act + 1); drawHits(); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); act = Math.max(0, act - 1); drawHits(); }
+    else if (e.key === 'Enter' && hits[act]) { e.preventDefault(); addHit(hits[act]); }
+    else if (e.key === 'Escape') { $('#add-res').hidden = true; }
+  });
+  $('#add-res').addEventListener('mousedown', (e) => { const b = e.target.closest('[data-i]'); if (b) { e.preventDefault(); addHit(hits[Number(b.dataset.i)]); } });
+  $('#add-q').addEventListener('blur', () => setTimeout(() => { $('#add-res').hidden = true; }, 150));
+
+  $('#form').addEventListener('input', (e) => { if (e.target.id !== 'add-q' && e.target.id !== 'items-q') touch(); });
+  const fieldError = (k, m) => { const el = $('#t-' + k); if (!el) return false; const f = el.closest('.field'); f.classList.add('invalid'); const er = $('.err', f); if (er) er.textContent = m; return true; };
+
+  $('#form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (!canEdit) return;
+    $$('#form .field.invalid').forEach((f) => f.classList.remove('invalid'));
+    const kind = forType();
+    const body = {
+      name: $('#t-name').value.trim(), payerId: kind === 'PAYER' ? Number($('#t-payerId').value) || null : null,
+      schemeCode: kind === 'SCHEME' ? $('#t-schemeCode').value || null : null,
+      defaultDiscountPercent: Number($('#t-defaultDiscountPercent').value || 0),
+      validFrom: $('#t-validFrom').value || null, validTo: $('#t-validTo').value || null, active: $('#t-active').checked
+    };
+    let bad = false;
+    if (body.name.length < 2) bad = fieldError('name', 'Enter the tariff name') || bad;
+    if (kind === 'PAYER' && !body.payerId) bad = fieldError('payerId', 'Choose the company or insurer') || bad;
+    if (kind === 'SCHEME' && !body.schemeCode) bad = fieldError('schemeCode', 'Choose the scheme') || bad;
+    if (bad) return;
+    try {
+      let saved = current ? await api.put('/api/billing/tariffs?id=' + current.id, body) : await api.post('/api/billing/tariffs', body);
+      saved = await api.put('/api/billing/tariffs/items?id=' + saved.id, items.map((x) => ({ serviceId: x.serviceId, price: Number(x.price), rates: x.rates || {} })));
+      ui.toast(`${saved.name} saved`);
+      await loadList(); fill(saved);
+    } catch (ex) { if (ex.errors) Object.entries(ex.errors).forEach(([k, m]) => fieldError(k, m[0])); ui.toast(ex.message, 'error'); }
+  });
+  $('#btn-discard').addEventListener('click', () => { if (current) open(current.id); else fill(null); });
+  $('#btn-new').addEventListener('click', async () => {
+    if (dirty && !(await ui.confirm('Unsaved changes', 'Start a new tariff without saving?', 'Discard and start new'))) return;
+    fill(null); $('#t-name').focus();
+  });
+
+  (async () => {
+    if (!canEdit) { $('#btn-new').hidden = true; $('#btn-save').hidden = true; $('#btn-discard').hidden = true; }
+    try {
+      const l = await api.get('/api/lookups');
+      Object.keys(l).forEach((t) => { window.HMIS_LOOKUPS.lookups[t] = l[t]; });
+      ui.fillSelect($('#t-schemeCode'), l.GOV_SCHEME || [], {});
+      [payers, services] = await Promise.all([api.get('/api/billing/payers'), api.get('/api/billing/services?limit=5000')]);
+      $('#t-payerId').innerHTML = '<option value="">Select</option>' + payers.map((p) => `<option value="${p.id}">${esc(p.name)} (${p.type === 'CORP' ? 'company' : 'insurer'})</option>`).join('');
+    } catch (e) { ui.toast(e.message, 'error'); }
+    await loadList();
+    if (list.length) open(list[0].id); else fill(null);
+  })();
+  // Info and History buttons in the header.
+  H.tools.attach({
+    info: { what: 'Price lists for companies, insurers and government schemes: a default discount on the hospital price plus fixed prices for chosen services. With Prices by ward class, a service (e.g. bed charges) can have a different price for each ward class; in-patients pay the price of their bed type\'s ward class.', verify: 'Open History to see who changed the tariff. Use OP bill with a test patient on the tariff to see the price that will be charged.' },
+    history: () => (current && current.id ? { entity: 'Tariff', key: current.code, title: current.name } : null)
+  });
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Discount approvals · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/opd-offline.js"></script>
+<script src="../assets/billing-offline.js"></script>
+<script src="../assets/billing.js"></script>
+<style>
+  .tbl { flex: 1; min-height: 0; overflow: auto; padding: 0; }
+  .lines-mini { font-size: var(--fs-xs); color: var(--ink-2); }
+  .q-bar { display: flex; gap: 8px 16px; align-items: center; flex-wrap: wrap; }
+  .q-bar .updated { margin-left: auto; color: var(--ink-3); font-size: var(--fs-xs); }
+</style>
+</head>
+<body data-root="../" data-module="front-office" data-title="Discount approvals" class="fill-page">
+<main id="page">
+  <div class="page-head"><div><div class="crumbs"></div><h1 class="page-title">Discount approvals</h1></div></div>
+  <div class="page-body">
+    <div class="q-bar"><div class="chips" id="chips"></div><span class="updated" id="updated"></span></div>
+    <div class="card tbl">
+      <table class="data">
+        <thead><tr><th>Asked</th><th>Patient</th><th>Services</th><th class="n">Bill</th><th class="n">Discount</th><th>Reason</th><th>Asked by</th><th>Status</th><th style="text-align:right">Actions</th></tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+      <div class="empty" id="empty" hidden></div>
+    </div>
+  </div>
+</main>
+<script>
+(function () {
+  const H = HMIS, B = H.billing;
+  const { $, esc, api, ui } = H;
+  if (!H.shell.render()) return;
+  const canApprove = H.auth.can('bill.discount.approve');
+  let rows = [], show = 'PENDING';
+
+  async function load(quiet) {
+    try {
+      rows = await api.get('/api/billing/discount-requests');
+      draw();
+      $('#updated').textContent = 'Updated ' + new Date().toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' }) + ' · refreshes every 15 seconds';
+    } catch (e) { if (!quiet) ui.toast(e.message, 'error'); }
+  }
+  function draw() {
+    const counts = { PENDING: 0, APPROVED: 0, REJECTED: 0, ALL: rows.length };
+    rows.forEach((r) => { if (counts[r.status] != null) counts[r.status]++; });
+    const chip = (k, l) => `<button type="button" class="chip" data-show="${k}" aria-pressed="${show === k}">${l}<b>${counts[k]}</b></button>`;
+    $('#chips').innerHTML = chip('PENDING', 'Waiting') + chip('APPROVED', 'Approved') + chip('REJECTED', 'Not approved') + chip('ALL', 'All (7 days)');
+    const list = rows.filter((r) => show === 'ALL' || r.status === show);
+    $('#rows').innerHTML = list.map((r) => {
+      let lines = [];
+      try { lines = JSON.parse(r.linesJson || '[]'); } catch { /* ignore */ }
+      const st = { PENDING: ['warn', 'Waiting'], APPROVED: ['ok', 'Approved'], REJECTED: ['danger', 'Not approved'], USED: ['ok', 'Billed'], WITHDRAWN: ['muted', 'Withdrawn'] }[r.status] || ['', r.status];
+      return `<tr data-id="${r.id}"><td>${esc(H.fmtDateTime(r.requestedAt))}</td><td><strong>${esc(r.patientName)}</strong><div class="help-inline">${esc(r.uhid)}</div></td>
+        <td class="lines-mini">${lines.slice(0, 4).map((l) => esc(l.serviceName) + (l.qty > 1 ? ' ×' + l.qty : '')).join('<br>')}${lines.length > 4 ? '<br>+' + (lines.length - 4) + ' more' : ''}</td>
+        <td class="n">${esc(B.money(r.grossAmount))}</td><td class="n"><strong>${esc(B.money(r.discountAmount))}</strong><div class="help-inline">${esc(r.discountPercent)}%</div></td>
+        <td>${esc(r.reason)}</td><td>${esc(r.requestedBy)}</td>
+        <td><span class="tag ${st[0]}">${st[1]}</span>${r.decidedBy ? `<div class="help-inline">${esc(r.decidedBy)}${r.approvedAmount != null && r.approvedAmount !== r.discountAmount ? ' · ' + esc(B.money(r.approvedAmount)) : ''}${r.decisionNote ? ': ' + esc(r.decisionNote) : ''}</div>` : ''}</td>
+        <td class="acts">${r.status === 'PENDING' && canApprove ? '<button class="btn btn-primary btn-sm" type="button" data-act="ok">Approve</button><button class="btn btn-sm" type="button" data-act="no">Not approve</button>' : ''}</td></tr>`;
+    }).join('');
+    $('#empty').hidden = list.length > 0;
+    $('#empty').innerHTML = show === 'PENDING' ? '<strong>Nothing waiting</strong>Discount requests from the billing counters appear here.' : '<strong>Nothing here</strong>';
+  }
+  $('#chips').addEventListener('click', (e) => { const b = e.target.closest('[data-show]'); if (b) { show = b.dataset.show; draw(); } });
+  $('#rows').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-act]'); if (!b) return;
+    const r = rows.find((x) => x.id === Number(b.closest('tr').dataset.id));
+    const approve = b.dataset.act === 'ok';
+    const body = document.createElement('div');
+    body.innerHTML = `<p style="margin-top:0">${esc(r.patientName)} · bill ${esc(B.money(r.grossAmount))} · asked ${esc(B.money(r.discountAmount))} (${esc(r.discountPercent)}%) by ${esc(r.requestedBy)}<br><em>${esc(r.reason)}</em></p>
+      <div class="fields">${approve ? `<div class="field w6"><label for="a-amt">Approve up to (₹)</label><input id="a-amt" type="number" min="1" max="${r.discountAmount}" step="1" value="${r.discountAmount}"><span class="err" role="alert"></span></div>` : ''}
+      <div class="field ${approve ? 'w6' : 'w12'}"><label for="a-note">${approve ? 'Note (optional)' : 'Reason <span class="req">*</span>'}</label><input id="a-note" type="text" maxlength="200"><span class="err" role="alert"></span></div></div>`;
+    const d = ui.dialog({ title: approve ? 'Approve discount' : 'Do not approve', body, buttons: [{ label: 'Back', value: 'cancel' }, { label: approve ? 'Approve' : 'Do not approve', value: 'ok', primary: approve, danger: !approve }] });
+    d.classList.add('dlg-sm');
+    d.beforeClose = (v) => {
+      if (v !== 'ok') return true;
+      const note = $('#a-note', body).value.trim();
+      if (!approve && note.length < 3) { const f = $('#a-note', body).closest('.field'); f.classList.add('invalid'); $('.err', f).textContent = 'Say why'; return false; }
+      api.put('/api/billing/discount-requests/decide?id=' + r.id, { approve, approvedAmount: approve ? Number($('#a-amt', body).value) : null, note: note || null })
+        .then(() => { d.close('done'); ui.toast(approve ? 'Approved. The billing counter can now save the bill.' : 'Marked as not approved'); load(); })
+        .catch((ex) => ui.toast(ex.message, 'error'));
+      return false;
+    };
+  });
+
+  if (!canApprove) ui.toast('Your role can see requests but not approve them');
+  load();
+  setInterval(() => { if (!document.hidden && !document.querySelector('dialog[open]')) load(true); }, 15000);
+})();
+</script>
+</body>
+</html>

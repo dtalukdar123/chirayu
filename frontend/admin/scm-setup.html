@@ -1,0 +1,267 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Item groups, categories and PO approval · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<link rel="stylesheet" href="../assets/scm.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/tools.js"></script>
+<script src="../assets/staff-offline.js"></script>
+<script src="../assets/opd-offline.js"></script>
+<script src="../assets/emr-offline.js"></script>
+<script src="../assets/scm-offline.js"></script>
+<script src="../assets/opd.js"></script>
+<script src="../assets/scm.js"></script>
+<style>
+  .pane { display: flex; flex-direction: column; min-height: 0; flex: 1; }
+  .pane-tools { display: flex; gap: 8px; align-items: end; padding: 8px var(--pad-x); flex-wrap: wrap; }
+  .pane-tools .field { grid-column: auto; margin: 0; min-width: 240px; }
+  .pane-tools .sp { flex: 1; }
+  .lv-note { padding: 8px var(--pad-x); font-size: var(--fs-sm); color: var(--ink-2); }
+</style>
+</head>
+<body data-root="../" data-module="admin" data-title="Item groups, categories and PO approval" class="fill-page">
+<main id="page">
+  <div class="page-head">
+    <div><div class="crumbs"></div><h1 class="page-title">Item groups, categories and PO approval</h1></div>
+  </div>
+  <div class="page-body">
+    <div class="tabs" role="tablist">
+      <button type="button" data-tab="grp" aria-selected="true">Item groups</button>
+      <button type="button" data-tab="cat" aria-selected="false">Item categories</button>
+      <button type="button" data-tab="gen" aria-selected="false">Generics</button>
+      <button type="button" data-tab="mfr" aria-selected="false">Manufacturers</button>
+      <button type="button" data-tab="po" aria-selected="false">PO approval levels</button>
+    </div>
+    <div class="card tbl grow" style="display:flex;flex-direction:column">
+      <section class="pane" id="p-grp">
+        <div class="pane-tools"><span class="sub">Up to 4 levels, e.g. Pharmacy › Medicines › Antibiotics › Injectable antibiotics. Each item belongs to one group, at any level.</span>
+          <label class="check"><input type="checkbox" id="grp-all"> Show inactive</label><span class="sp"></span><button type="button" class="btn btn-primary btn-sm" id="grp-new">New top-level group</button></div>
+        <div class="tbl" style="flex:1"><table class="grid"><thead><tr><th>Group</th><th style="width:90px">Code</th><th style="width:70px">Level</th><th class="n" style="width:80px">Items</th><th style="width:90px">Status</th><th style="width:150px"></th></tr></thead><tbody id="grp-rows"></tbody></table></div>
+      </section>
+      <section class="pane" id="p-cat" hidden>
+        <div class="pane-tools"><span class="sub">New items take the batch, expiry and GST settings of their category; each item can still differ.</span><span class="sp"></span><button type="button" class="btn btn-primary btn-sm" id="cat-new">New category</button></div>
+        <div class="tbl" style="flex:1"><table class="grid"><thead><tr><th>Code</th><th>Category</th><th>Kind of items</th><th>Batch</th><th>Expiry</th><th class="n">GST %</th><th class="n">Items</th><th>Status</th></tr></thead><tbody id="cat-rows"></tbody></table></div>
+      </section>
+      <section class="pane" id="p-gen" hidden>
+        <div class="pane-tools"><div class="field"><label for="gen-q">Find</label><input id="gen-q" type="search" autocomplete="off" placeholder="Generic name, code or class"></div><label class="check"><input type="checkbox" id="gen-all"> Show inactive</label>
+          <span class="sub">Items take HSN, GST, schedule and antibiotic group from their generic.</span><span class="sp"></span><button type="button" class="btn btn-primary btn-sm" id="gen-new">New generic</button></div>
+        <div class="tbl" style="flex:1"><table class="grid"><thead><tr><th>Code</th><th>Generic / composition</th><th>Class</th><th>HSN</th><th class="n">GST %</th><th>Schedule</th><th>Antibiotic</th><th class="n">Items</th><th>Status</th></tr></thead><tbody id="gen-rows"></tbody></table></div>
+      </section>
+      <section class="pane" id="p-mfr" hidden>
+        <div class="pane-tools"><div class="field"><label for="mfr-q">Find</label><input id="mfr-q" type="search" autocomplete="off" placeholder="Manufacturer name"></div><label class="check"><input type="checkbox" id="mfr-all"> Show inactive</label><span class="sp"></span><button type="button" class="btn btn-primary btn-sm" id="mfr-new">New manufacturer</button></div>
+        <div class="tbl" style="flex:1"><table class="grid"><thead><tr><th>Code</th><th>Manufacturer</th><th class="n">Items</th><th>Status</th></tr></thead><tbody id="mfr-rows"></tbody></table></div>
+      </section>
+      <section class="pane" id="p-po" hidden>
+        <div class="lv-note">A purchase order goes to every level whose "from" value it reaches, one after the other. With the levels below, a PO of ₹40,000 needs only level 1; a PO of ₹2,00,000 needs level 1 and then level 2.</div>
+        <div style="padding:0 var(--pad-x)"><table class="grid"><thead><tr><th style="width:60px">Level</th><th>Name</th><th style="width:28%">Approved by (role)</th><th class="n" style="width:180px">For POs from ₹</th><th style="width:80px">Active</th><th style="width:40px"></th></tr></thead><tbody id="po-rows"></tbody></table></div>
+        <div class="pane-tools"><button type="button" class="btn btn-sm" id="po-add">Add a level</button><span class="sp"></span><span class="sub" id="po-status"></span><button type="button" class="btn btn-primary" id="po-save">Save approval levels</button></div>
+      </section>
+    </div>
+  </div>
+</main>
+<script>
+(function () {
+  const H = HMIS, S = H.scm;
+  const { $, $$, esc, api, ui } = H;
+  if (!H.shell.render()) return;
+  const canEdit = H.auth.can('scm.masters');
+  let cats = [], mfrs = [], levels = [], roles = [], tab = 'cat';
+
+  function showTab(t) {
+    tab = t;
+    $$('.tabs [data-tab]').forEach((b) => b.setAttribute('aria-selected', b.dataset.tab === t));
+    ['grp', 'cat', 'gen', 'mfr', 'po'].forEach((x) => { $('#p-' + x).hidden = x !== t; });
+    if (t === 'grp') loadGroups(); if (t === 'cat') loadCats(); if (t === 'gen') loadGens(); if (t === 'mfr') loadMfrs(); if (t === 'po') loadLevels();
+  }
+  $('.tabs').addEventListener('click', (e) => { const b = e.target.closest('[data-tab]'); if (b) showTab(b.dataset.tab); });
+
+  /* ---------------- categories */
+  async function loadCats() { try { cats = await api.get('/api/scm/categories?all=1'); drawCats(); } catch (e) { ui.toast(e.message, 'error'); } }
+  function drawCats() {
+    $('#cat-rows').innerHTML = cats.map((c) => `<tr class="clickable" data-id="${c.id}"><td>${esc(c.code)}</td><td><b>${esc(c.name)}</b></td><td>${esc(S.ITEM_TYPES[c.itemType] || c.itemType)}</td>
+      <td>${c.batchControl ? 'Yes' : 'No'}</td><td>${c.expiryControl ? 'Yes' : 'No'}</td><td class="n">${c.gstPercent != null ? Number(c.gstPercent) : '—'}</td><td class="n">${c.itemCount}</td>
+      <td>${c.active ? '<span class="tag ok">active</span>' : '<span class="tag muted">inactive</span>'}</td></tr>`).join('');
+  }
+  async function editCat(c) {
+    if (!canEdit) return;
+    const d = ui.dialog({ title: c ? 'Category ' + c.code : 'New item category', body: `
+      <div class="fields">
+        <div class="field w12"><label for="c-name">Name <span class="req">*</span></label><input id="c-name" maxlength="100" value="${esc(c ? c.name : '')}"><span class="err"></span></div>
+        <div class="field w6"><label for="c-type">Kind of items</label><select id="c-type">${Object.entries(S.ITEM_TYPES).map(([k, v]) => `<option value="${k}" ${c && c.itemType === k ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select></div>
+        <div class="field w6"><label for="c-gst">Usual GST %</label><select id="c-gst"><option value="">—</option>${S.GST_RATES.map((g) => `<option value="${g}" ${c && c.gstPercent != null && Number(c.gstPercent) === g ? 'selected' : ''}>${g}%</option>`).join('')}</select></div>
+        <div class="field w12"><label class="check"><input type="checkbox" id="c-batch" ${!c || c.batchControl ? 'checked' : ''}> Kept by batch</label>
+          <label class="check"><input type="checkbox" id="c-exp" ${!c || c.expiryControl ? 'checked' : ''}> Has expiry dates</label>
+          <label class="check"><input type="checkbox" id="c-active" ${!c || c.active ? 'checked' : ''}> Active</label></div>
+      </div>`, buttons: [{ label: 'Cancel', value: 'close' }, { label: c ? 'Save' : 'Add', value: 'ok', primary: true }] });
+    d.classList.add('dlg-sm');
+    d.beforeClose = async (v) => {
+      if (v !== 'ok') return true;
+      const body = { name: $('#c-name', d).value.trim(), itemType: $('#c-type', d).value, gstPercent: $('#c-gst', d).value === '' ? null : Number($('#c-gst', d).value),
+        batchControl: $('#c-batch', d).checked, expiryControl: $('#c-exp', d).checked, active: $('#c-active', d).checked };
+      try { await (c ? api.put('/api/scm/categories?id=' + c.id, body) : api.post('/api/scm/categories', body)); ui.toast('Saved'); await loadCats(); return true; }
+      catch (ex) { ui.toast(ex.message, 'error'); return false; }
+    };
+    await d.result;
+  }
+  $('#cat-rows').addEventListener('click', (e) => { const tr = e.target.closest('[data-id]'); if (tr) editCat(cats.find((x) => x.id === Number(tr.dataset.id))); });
+  $('#cat-new').addEventListener('click', () => editCat(null));
+
+  /* ---------------- item groups (tree) */
+  let groups = [];
+  async function loadGroups() { try { groups = await api.get('/api/scm/item-groups' + ($('#grp-all').checked ? '?all=1' : '')); drawGroups(); } catch (e) { ui.toast(e.message, 'error'); } }
+  function drawGroups() {
+    const rows = [];
+    const walk = (pid, depth) => groups.filter((g) => (g.parentId || null) === pid).sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name)).forEach((g) => {
+      rows.push(`<tr data-id="${g.id}" class="${g.active ? '' : 'inactive'}"><td style="padding-left:${8 + depth * 22}px">${depth ? '<span class="g">└ </span>' : ''}<b class="${depth ? '' : ''}">${esc(g.name)}</b>${g.childCount ? ` <span class="g">(${g.childCount})</span>` : ''}</td>
+        <td>${esc(g.code)}</td><td>${g.level}</td><td class="n">${g.itemCount}</td><td>${g.active ? '<span class="tag ok">active</span>' : '<span class="tag muted">inactive</span>'}</td>
+        <td>${canEdit ? `<button type="button" class="btn btn-sm btn-ghost" data-edit="${g.id}">Edit</button>${g.level < 4 && g.active ? `<button type="button" class="btn btn-sm btn-ghost" data-add="${g.id}">+ Sub-group</button>` : ''}` : ''}</td></tr>`);
+      walk(g.id, depth + 1);
+    });
+    walk(null, 0);
+    $('#grp-rows').innerHTML = rows.join('') || '<tr><td colspan="6" class="sub" style="padding:12px">No item group yet.</td></tr>';
+  }
+  async function editGroup(g, parent) {
+    if (!canEdit) return;
+    const where = g ? g.path : parent ? parent.path + ' › (new)' : 'Top level';
+    const d = ui.dialog({ title: g ? 'Item group ' + g.code : parent ? 'New group under ' + parent.name : 'New top-level group', body: `
+      <p class="help" style="margin:0 0 8px">${esc(where)} · level ${g ? g.level : parent ? parent.level + 1 : 1} of 4</p>
+      <div class="fields">
+        <div class="field w8"><label for="ig-name">Name <span class="req">*</span></label><input id="ig-name" maxlength="100" value="${esc(g ? g.name : '')}"></div>
+        <div class="field w4"><label for="ig-sort">Order</label><input id="ig-sort" type="number" step="1" value="${g ? g.sortOrder : 100}"></div>
+        <div class="field w12"><label class="check"><input type="checkbox" id="ig-active" ${!g || g.active ? 'checked' : ''}> Active</label></div>
+      </div>`, buttons: [{ label: 'Cancel', value: 'close' }, { label: g ? 'Save' : 'Add', value: 'ok', primary: true }] });
+    d.classList.add('dlg-sm');
+    d.beforeClose = async (v) => {
+      if (v !== 'ok') return true;
+      const body = { parentId: parent ? parent.id : null, name: $('#ig-name', d).value.trim(), sortOrder: Number($('#ig-sort', d).value) || 100, active: $('#ig-active', d).checked };
+      try { await (g ? api.put('/api/scm/item-groups?id=' + g.id, body) : api.post('/api/scm/item-groups', body)); ui.toast('Saved'); await loadGroups(); return true; }
+      catch (ex) { ui.toast(ex.message, 'error'); return false; }
+    };
+    setTimeout(() => $('#ig-name', d).focus(), 50);
+    await d.result;
+  }
+  $('#grp-rows').addEventListener('click', (e) => {
+    const ed = e.target.closest('[data-edit]'); if (ed) { editGroup(groups.find((x) => x.id === Number(ed.dataset.edit)), null); return; }
+    const ad = e.target.closest('[data-add]'); if (ad) editGroup(null, groups.find((x) => x.id === Number(ad.dataset.add)));
+  });
+  $('#grp-new').addEventListener('click', () => editGroup(null, null));
+  $('#grp-all').addEventListener('change', loadGroups);
+
+  /* ---------------- generics */
+  let gens = [];
+  const AW = { ACCESS: 'ok', WATCH: 'warn', RESERVE: 'danger' };
+  async function loadGens() {
+    const qs = new URLSearchParams({ limit: 1000 }); if ($('#gen-q').value.trim()) qs.set('q', $('#gen-q').value.trim()); if ($('#gen-all').checked) qs.set('all', '1');
+    try { gens = await api.get('/api/scm/generics?' + qs.toString()); drawGens(); } catch (e) { ui.toast(e.message, 'error'); }
+  }
+  function drawGens() {
+    $('#gen-rows').innerHTML = gens.length ? gens.map((g) => `<tr class="clickable" data-id="${g.id}"><td>${esc(g.code)}</td><td><b>${esc(g.name)}</b></td><td>${esc(g.therapeuticClass || '')}</td>
+      <td>${esc(g.hsnCode || '')}</td><td class="n">${g.gstPercent != null ? Number(g.gstPercent) : '—'}</td><td>${esc(g.scheduleCode ? H.lookupName('DRUG_SCHEDULE', g.scheduleCode) : '')}</td>
+      <td>${g.awareCategory ? `<span class="tag ${AW[g.awareCategory]}">${esc(g.awareCategory.toLowerCase())}</span>` : ''}${g.isRestrictedAntibiotic ? ' <span class="tag danger">restricted</span>' : ''}</td>
+      <td class="n">${g.itemCount}</td><td>${g.active ? '<span class="tag ok">active</span>' : '<span class="tag muted">inactive</span>'}</td></tr>`).join('')
+      : '<tr><td colspan="9" class="sub" style="padding:12px">No generic yet. They are also added when you type a new generic in the item master.</td></tr>';
+  }
+  async function editGen(g) {
+    if (!canEdit) return;
+    const sch = (window.HMIS_LOOKUPS.lookups.DRUG_SCHEDULE || []).filter((x) => x.active !== false);
+    const d = ui.dialog({ title: g ? 'Generic ' + g.code : 'New generic', body: `
+      <div class="fields">
+        <div class="field w12"><label for="g-name">Generic / composition <span class="req">*</span></label><input id="g-name" maxlength="250" value="${esc(g ? g.name : '')}" placeholder="e.g. Amoxicillin 500 mg + Clavulanic acid 125 mg"></div>
+        <div class="field w6"><label for="g-cls">Therapeutic class</label><input id="g-cls" maxlength="100" value="${esc(g && g.therapeuticClass ? g.therapeuticClass : '')}" placeholder="e.g. Antibiotic"></div>
+        <div class="field w3"><label for="g-hsn">HSN</label><input id="g-hsn" maxlength="8" value="${esc(g && g.hsnCode ? g.hsnCode : '3004')}"></div>
+        <div class="field w3"><label for="g-gst">GST %</label><select id="g-gst"><option value="">—</option>${S.GST_RATES.map((x) => `<option value="${x}" ${(g ? g.gstPercent != null && Number(g.gstPercent) === x : x === 5) ? 'selected' : ''}>${x}%</option>`).join('')}</select></div>
+        <div class="field w4"><label for="g-sch">Schedule</label><select id="g-sch"><option value="">—</option>${sch.map((x) => `<option value="${esc(x.code)}" ${g && g.scheduleCode === x.code ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></div>
+        <div class="field w4"><label for="g-aw">Antibiotic group (AWaRe)</label><select id="g-aw"><option value="">— (not an antibiotic)</option>${['ACCESS', 'WATCH', 'RESERVE'].map((x) => `<option value="${x}" ${g && g.awareCategory === x ? 'selected' : ''}>${x[0] + x.slice(1).toLowerCase()}</option>`).join('')}</select></div>
+        <div class="field w4"><span class="label">&nbsp;</span><label class="check"><input type="checkbox" id="g-restr" ${g && g.isRestrictedAntibiotic ? 'checked' : ''}> Restricted antibiotic</label></div>
+        <div class="field w12"><label class="check"><input type="checkbox" id="g-active" ${!g || g.active ? 'checked' : ''}> Active</label></div>
+      </div>`, buttons: [{ label: 'Cancel', value: 'close' }, { label: g ? 'Save' : 'Add', value: 'ok', primary: true }] });
+    d.beforeClose = async (v) => {
+      if (v !== 'ok') return true;
+      const body = { name: $('#g-name', d).value.trim(), therapeuticClass: $('#g-cls', d).value.trim() || null, hsnCode: $('#g-hsn', d).value.trim() || null,
+        gstPercent: $('#g-gst', d).value === '' ? null : Number($('#g-gst', d).value), scheduleCode: $('#g-sch', d).value || null, awareCategory: $('#g-aw', d).value || null,
+        isRestrictedAntibiotic: $('#g-restr', d).checked, active: $('#g-active', d).checked };
+      try { await (g ? api.put('/api/scm/generics?id=' + g.id, body) : api.post('/api/scm/generics', body)); ui.toast('Saved'); await loadGens(); return true; }
+      catch (ex) { ui.toast(ex.message, 'error'); return false; }
+    };
+    await d.result;
+  }
+  $('#gen-rows').addEventListener('click', (e) => { const tr = e.target.closest('[data-id]'); if (tr) editGen(gens.find((x) => x.id === Number(tr.dataset.id))); });
+  $('#gen-new').addEventListener('click', () => editGen(null));
+  $('#gen-q').addEventListener('input', H.debounce(loadGens, 200));
+  $('#gen-all').addEventListener('change', loadGens);
+
+  /* ---------------- manufacturers */
+  async function loadMfrs() {
+    const qs = new URLSearchParams(); if ($('#mfr-q').value.trim()) qs.set('q', $('#mfr-q').value.trim()); if ($('#mfr-all').checked) qs.set('all', '1');
+    try { mfrs = await api.get('/api/scm/manufacturers?' + qs.toString()); drawMfrs(); } catch (e) { ui.toast(e.message, 'error'); }
+  }
+  function drawMfrs() {
+    $('#mfr-rows').innerHTML = mfrs.length ? mfrs.map((m) => `<tr class="clickable" data-id="${m.id}"><td>${esc(m.code)}</td><td><b>${esc(m.name)}</b></td><td class="n">${m.itemCount}</td>
+      <td>${m.active ? '<span class="tag ok">active</span>' : '<span class="tag muted">inactive</span>'}</td></tr>`).join('')
+      : '<tr><td colspan="4" class="sub" style="padding:12px">No manufacturer yet. They are also added when you type a new name in the item master.</td></tr>';
+  }
+  async function editMfr(m) {
+    if (!canEdit) return;
+    const d = ui.dialog({ title: m ? 'Manufacturer ' + m.code : 'New manufacturer', body: `
+      <div class="field"><label for="m-name">Name <span class="req">*</span></label><input id="m-name" maxlength="150" value="${esc(m ? m.name : '')}"></div>
+      <label class="check" style="margin-top:8px"><input type="checkbox" id="m-active" ${!m || m.active ? 'checked' : ''}> Active</label>`,
+      buttons: [{ label: 'Cancel', value: 'close' }, { label: m ? 'Save' : 'Add', value: 'ok', primary: true }] });
+    d.classList.add('dlg-sm');
+    d.beforeClose = async (v) => {
+      if (v !== 'ok') return true;
+      const body = { name: $('#m-name', d).value.trim(), active: $('#m-active', d).checked };
+      try { await (m ? api.put('/api/scm/manufacturers?id=' + m.id, body) : api.post('/api/scm/manufacturers', body)); ui.toast('Saved'); await loadMfrs(); return true; }
+      catch (ex) { ui.toast(ex.message, 'error'); return false; }
+    };
+    await d.result;
+  }
+  $('#mfr-rows').addEventListener('click', (e) => { const tr = e.target.closest('[data-id]'); if (tr) editMfr(mfrs.find((x) => x.id === Number(tr.dataset.id))); });
+  $('#mfr-new').addEventListener('click', () => editMfr(null));
+  $('#mfr-q').addEventListener('input', H.debounce(loadMfrs, 200));
+  $('#mfr-all').addEventListener('change', loadMfrs);
+
+  /* ---------------- PO approval levels */
+  async function loadLevels() {
+    try {
+      [levels, roles] = await Promise.all([api.get('/api/scm/po-levels'), canEdit ? api.get('/api/scm/roles') : Promise.resolve([])]);
+      drawLevels(); $('#po-status').textContent = '';
+    } catch (e) { ui.toast(e.message, 'error'); }
+  }
+  function drawLevels() {
+    const roleOpts = (v) => roles.concat(roles.some((r) => r.code === v) || !v ? [] : [{ code: v, name: v }]).map((r) => `<option value="${esc(r.code)}" ${r.code === v ? 'selected' : ''}>${esc(r.name)}</option>`).join('');
+    $('#po-rows').innerHTML = levels.map((l, i) => `<tr><td>${i + 1}</td>
+      <td><input data-i="${i}" data-k="name" maxlength="60" value="${esc(l.name || '')}" ${canEdit ? '' : 'disabled'}></td>
+      <td>${canEdit ? `<select data-i="${i}" data-k="roleCode"><option value="">—</option>${roleOpts(l.roleCode)}</select>` : esc(l.roleName || l.roleCode)}</td>
+      <td><input class="n" type="number" min="0" step="1" data-i="${i}" data-k="fromAmount" value="${l.fromAmount ?? ''}" ${canEdit ? '' : 'disabled'}></td>
+      <td><input type="checkbox" data-i="${i}" data-k="active" ${l.active !== false ? 'checked' : ''} ${canEdit ? '' : 'disabled'} style="width:auto"></td>
+      <td>${canEdit ? `<button type="button" class="btn btn-sm btn-ghost" data-del="${i}" title="Remove this level">✕</button>` : ''}</td></tr>`).join('')
+      || '<tr><td colspan="6" class="sub" style="padding:12px">No approval level: purchase orders will not need approval.</td></tr>';
+  }
+  $('#po-rows').addEventListener('input', (e) => { const el = e.target; const l = levels[Number(el.dataset.i)]; if (!l) return; const k = el.dataset.k;
+    l[k] = k === 'active' ? el.checked : k === 'fromAmount' ? (el.value === '' ? null : Number(el.value)) : el.value; $('#po-status').textContent = 'Not saved yet'; });
+  $('#po-rows').addEventListener('change', (e) => { const el = e.target; if (el.dataset.k === 'roleCode' || el.dataset.k === 'active') el.dispatchEvent(new Event('input', { bubbles: true })); });
+  $('#po-rows').addEventListener('click', (e) => { const b = e.target.closest('[data-del]'); if (!b) return; levels.splice(Number(b.dataset.del), 1); drawLevels(); $('#po-status').textContent = 'Not saved yet'; });
+  $('#po-add').addEventListener('click', () => { const last = levels[levels.length - 1]; levels.push({ name: '', roleCode: '', fromAmount: last ? Number(last.fromAmount || 0) * 5 || 50000 : 0, active: true }); drawLevels(); });
+  $('#po-save').addEventListener('click', async () => {
+    try { levels = await api.put('/api/scm/po-levels', { levels: levels.map((l) => ({ name: (l.name || '').trim(), roleCode: l.roleCode, fromAmount: l.fromAmount, active: l.active !== false })) }); drawLevels(); $('#po-status').textContent = ''; ui.toast('Approval levels saved'); }
+    catch (ex) { ui.toast(ex.message, 'error'); }
+  });
+
+  $('#grp-new').hidden = !canEdit; $('#gen-new').hidden = !canEdit; $('#cat-new').hidden = !canEdit; $('#mfr-new').hidden = !canEdit; $('#po-add').hidden = !canEdit; $('#po-save').hidden = !canEdit;
+  const want = location.hash.replace('#', '');
+  if (['cat', 'gen', 'mfr', 'po'].includes(want)) showTab(want); else showTab('grp');
+  H.tools.attach({
+    info: { what: 'Item categories (with their usual batch, expiry and GST settings), manufacturers, and who approves purchase orders by value.',
+      verify: 'Open History on a category, a manufacturer or the approval levels to see who changed them.' },
+    history: () => (tab === 'po' ? { entity: 'PoApprovalLevels', key: String(((H.auth.session() || {}).user || {}).facilityId || 1), title: 'PO approval levels' } : null)
+  });
+})();
+</script>
+</body>
+</html>

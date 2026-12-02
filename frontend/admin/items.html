@@ -1,0 +1,511 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Item master · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<link rel="stylesheet" href="../assets/scm.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/tools.js"></script>
+<script src="../assets/staff-offline.js"></script>
+<script src="../assets/opd-offline.js"></script>
+<script src="../assets/emr-offline.js"></script>
+<script src="../assets/scm-offline.js"></script>
+<script src="../assets/opd.js"></script>
+<script src="../assets/emr.js"></script>
+<script src="../assets/scm.js"></script>
+<style>
+  .grp-pick { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; align-items: center; margin-top: 6px; }
+  .grp-pick select[hidden], .grp-pick[hidden] { display: none; }
+  .grp-row { display: grid; grid-template-columns: minmax(200px, 300px) minmax(0, 1fr) auto; gap: 8px; align-items: center; }
+  .grp-path { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; min-height: 28px; font-size: var(--fs-sm); }
+  .grp-path .lv { border: 1px solid var(--line); border-radius: 999px; padding: 2px 10px; background: var(--surface-2); }
+  .grp-path .lv.last { background: var(--primary-tint); border-color: var(--primary); font-weight: 600; color: var(--primary); }
+  .grp-path .sep, .grp-path .none { color: var(--ink-3); }
+  .pack-note { font-size: var(--fs-sm); color: var(--ink-2); align-self: end; padding-bottom: 6px; }
+  .lv-wrap { padding: 0 10px; }
+</style>
+</head>
+<body data-root="../" data-module="admin" data-title="Item master" data-side="collapsed" class="fill-page">
+<main id="page">
+  <div class="page-head">
+    <div><div class="crumbs"></div><h1 class="page-title">Item master</h1></div>
+    <div class="page-actions"><button class="btn" type="button" id="btn-find" title="Find an item to change (F3)">🔍 Find item</button><button class="btn btn-primary" type="button" id="btn-new" title="Clear the form for a new item">New item</button></div>
+  </div>
+  <div class="page-body">
+    <form class="it-form" id="form" novalidate>
+      <div class="it-bar"><span class="mode new" id="mode">New</span><div><h2 id="form-title">New item</h2><div class="sub" id="form-sub"></div></div><span class="sp"></span><span id="form-status"></span></div>
+      <div class="col-scroll" style="flex:1">
+        <div class="panels">
+          <!-- ---------------- item -->
+          <section class="panel s8"><h3>Item</h3>
+            <div class="fields">
+              <div class="field w6"><label for="i-name">Item name <span class="req">*</span></label>
+                <div class="pick name-pick"><input id="i-name" maxlength="200" placeholder="Brand or trade name with strength and form, e.g. Dolo 650 Tablet"><button type="button" class="btn find-btn" id="i-find" title="Find an existing item to change (F3)" aria-label="Find an existing item">🔍</button></div><span class="err" role="alert"></span></div>
+              <div class="field w3"><label for="i-categoryId">Category <span class="req">*</span></label><select id="i-categoryId"></select><span class="err" role="alert"></span></div>
+              <div class="field w3"><label for="i-itemStatus">Status</label><select id="i-itemStatus"><option value="ACTIVE">Active</option><option value="NO_PURCHASE">No more purchase</option><option value="QUARANTINE">Quarantine (do not issue)</option><option value="INACTIVE">Inactive</option></select><span class="err" role="alert"></span></div>
+              <div class="field w12"><label for="i-grp-q">Item group <span class="req">*</span> <span class="sub" style="font-weight:400">type any part of the group name and pick: the levels above fill in by themselves</span></label>
+                <div class="grp-row"><input id="i-grp-q" type="search" autocomplete="off" placeholder="e.g. laser printer, antibiotics, sutures">
+                  <div class="grp-path" id="grp-path"></div>
+                  <button type="button" class="btn btn-sm btn-ghost" id="i-grp-browse" title="Choose level by level">Browse levels ▾</button></div>
+                <div class="grp-pick" id="i-itemGroupId" hidden><select id="i-grp1" data-lv="1"></select><select id="i-grp2" data-lv="2"></select><select id="i-grp3" data-lv="3"></select><select id="i-grp4" data-lv="4"></select></div>
+                <span class="err" role="alert"></span></div>
+              <div class="field w6"><label for="i-genericName">Generic / composition</label><input id="i-genericName" maxlength="250" autocomplete="off" placeholder="Type to pick from the generic list, or a new one"><span class="help" id="gen-note"></span><span class="err" role="alert"></span></div>
+              <div class="field w3"><label for="i-formCode">Form / type</label><select id="i-formCode"></select><span class="err" role="alert"></span></div>
+              <div class="field w3"><label for="i-strength">Strength</label><input id="i-strength" maxlength="60" placeholder="e.g. 650 mg, 100 ml"></div>
+              <div class="field w4"><label for="i-manufacturerName">Manufacturer / marketed by</label><input id="i-manufacturerName" maxlength="150" list="mfr-list" autocomplete="off" placeholder="Type to pick, or a new name"><datalist id="mfr-list"></datalist><span class="err" role="alert"></span></div>
+              <div class="field w2"><label for="i-brandType">Brand type</label><select id="i-brandType"><option value="">—</option><option value="BRAND">Brand</option><option value="GENERIC">Generic</option><option value="MONOPOLY">Monopoly</option></select><span class="err" role="alert"></span></div>
+              <div class="field w2"><label for="i-manualCode">Old / manual code</label><input id="i-manualCode" maxlength="30" autocomplete="off"><span class="err" role="alert"></span></div>
+              <div class="field w4"><label for="i-drug">Prescription drug it dispenses</label><div class="pick"><input id="i-drug" type="search" autocomplete="off" placeholder="Type to search the drug list"><button type="button" class="btn btn-sm btn-ghost" id="i-drug-clear" title="Remove the link" hidden>✕</button></div><span class="help" id="i-drug-note"></span></div>
+              <div class="field w12"><label for="i-remarks">Remarks</label><input id="i-remarks" maxlength="300"></div>
+            </div>
+          </section>
+          <!-- ---------------- pack, units and GST -->
+          <section class="panel s4"><h3>Pack, units and GST</h3>
+            <div class="fields">
+              <div class="field w6"><label for="i-purchaseUom">Bought as (UOM) <span class="req">*</span></label><select id="i-purchaseUom"></select><span class="err" role="alert"></span></div>
+              <div class="field w6"><label for="i-packSize">Pack size <span class="req">*</span></label><input id="i-packSize" type="number" min="1" max="100000" step="1" value="1"><span class="err" role="alert"></span></div>
+              <div class="field w6"><label for="i-issueUom">Issued and counted as (UOI) <span class="req">*</span></label><select id="i-issueUom"></select><span class="err" role="alert"></span></div>
+              <div class="field w6 pack-note" id="pack-note"></div>
+              <div class="field w4"><label for="i-hsnCode">HSN code</label><input id="i-hsnCode" maxlength="8" inputmode="numeric" placeholder="3004"><span class="err" role="alert"></span></div>
+              <div class="field w4"><label for="i-gstPercent">GST % <span class="req">*</span></label><select id="i-gstPercent"></select><span class="err" role="alert"></span></div>
+              <div class="field w4"><label for="i-scheduleCode">Schedule</label><select id="i-scheduleCode"></select><span class="err" role="alert"></span></div>
+            </div>
+          </section>
+          <!-- ---------------- control -->
+          <section class="panel s4"><h3>Control</h3>
+            <div class="flags">
+              <label><input type="checkbox" id="i-batchControl" checked> Kept by batch</label>
+              <label><input type="checkbox" id="i-expiryControl" checked> Has expiry date</label>
+              <label><input type="checkbox" id="i-isSaleable" checked> Chargeable to patients</label>
+              <label><input type="checkbox" data-flag="LOOSE_SALE"> Loose sale allowed <small>(single tablets)</small></label>
+              <label><input type="checkbox" data-flag="DECIMAL_QTY"> Decimal quantity allowed</label>
+              <label><input type="checkbox" data-flag="CONSIGNMENT"> Consignment stock allowed</label>
+              <label><input type="checkbox" data-flag="RATE_CONTRACT"> On rate contract</label>
+              <label><input type="checkbox" data-flag="INFUSION"> Infusion</label>
+            </div>
+          </section>
+          <!-- ---------------- sale policy -->
+          <section class="panel s4"><h3>Sale policy</h3>
+            <div class="fields">
+              <div class="field w12"><label for="i-salePriceBasis">Sale price</label><select id="i-salePriceBasis"><option value="MRP">MRP printed on the pack</option><option value="MARGIN">Cost + margin (non-MRP items)</option></select><span class="err" role="alert"></span></div>
+              <div class="field w4"><label for="i-marginPercent">Margin on cost %</label><input id="i-marginPercent" type="number" min="0" max="1000" step="0.01"><span class="err" role="alert"></span></div>
+              <div class="field w4"><label for="i-opDiscountPercent">OP disc. on MRP %</label><input id="i-opDiscountPercent" type="number" min="0" max="100" step="0.01"><span class="err" role="alert"></span></div>
+              <div class="field w4"><label for="i-ipDiscountPercent">IP disc. on MRP %</label><input id="i-ipDiscountPercent" type="number" min="0" max="100" step="0.01"><span class="err" role="alert"></span></div>
+              <div class="field w12"><label for="i-billHeadCode">Billing head on the patient bill</label><select id="i-billHeadCode"></select><span class="err" role="alert"></span></div>
+            </div>
+          </section>
+          <!-- ---------------- clinical -->
+          <section class="panel s4"><h3>Clinical</h3>
+            <div class="fields">
+              <div class="field w6"><label for="i-routeCode">Route</label><select id="i-routeCode"></select><span class="err" role="alert"></span></div>
+              <div class="field w6"><label for="i-riskLevel">Drug risk</label><select id="i-riskLevel"><option value="">—</option><option value="HIGH">High risk</option><option value="MEDIUM">Medium risk</option><option value="LOW">Low risk</option></select><span class="err" role="alert"></span></div>
+              <div class="field w12"><label for="i-awareCategory">Antibiotic group (WHO AWaRe)</label><select id="i-awareCategory"><option value="">— (not an antibiotic)</option><option value="ACCESS">Access</option><option value="WATCH">Watch</option><option value="RESERVE">Reserve</option></select><span class="err" role="alert"></span></div>
+            </div>
+            <div class="flags">
+              <label><input type="checkbox" data-flag="RESTRICTED_ABX"> Restricted antibiotic</label>
+              <label><input type="checkbox" data-flag="HIGH_ALERT"> High-alert medicine</label>
+              <label><input type="checkbox" data-flag="LASA"> Look-alike / sound-alike</label>
+              <label><input type="checkbox" data-flag="FORMULARY"> In the formulary</label>
+              <label><input type="checkbox" data-flag="EMERGENCY"> Emergency / crash cart</label>
+            </div>
+          </section>
+          <!-- ---------------- purchase and storage -->
+          <section class="panel s4"><h3>Purchase and storage</h3>
+            <div class="fields">
+              <div class="field w6"><label for="i-storageType">Storage</label><select id="i-storageType"><option value="NORMAL">Normal (room temp.)</option><option value="COLD">Cold chain (2–8 °C)</option><option value="WARM">Warm / dry</option></select><span class="err" role="alert"></span></div>
+              <div class="field w6"><label for="i-orderMultiple">Order in multiples of (packs)</label><input id="i-orderMultiple" type="number" min="1" step="1" placeholder="e.g. 10"><span class="err" role="alert"></span></div>
+              <div class="field w6"><label for="i-minShelfLifeDays">Refuse at GRN if expiry within (days)</label><input id="i-minShelfLifeDays" type="number" min="0" max="3650" step="1" placeholder="e.g. 180"><span class="err" role="alert"></span></div>
+              <div class="field w6"><label for="i-saleBlockDays">Stop sale / issue before expiry (days)</label><input id="i-saleBlockDays" type="number" min="0" max="3650" step="1" placeholder="e.g. 30"><span class="err" role="alert"></span></div>
+            </div>
+            <div class="flags">
+              <label><input type="checkbox" id="i-isReturnable" checked> Returnable to the vendor</label>
+              <label><input type="checkbox" data-flag="AUTO_CONSUME"> Consumed on issue to a department</label>
+            </div>
+          </section>
+          <!-- ---------------- classification -->
+          <section class="panel s4"><h3>Classification</h3>
+            <div class="fields">
+              <div class="field w6"><label for="i-abcClass">ABC class (by value)</label><select id="i-abcClass"><option value="">—</option><option value="A">A: high value</option><option value="B">B: medium value</option><option value="C">C: low value</option></select><span class="err" role="alert"></span></div>
+              <div class="field w6"><label for="i-vedClass">VED class (by need)</label><select id="i-vedClass"><option value="">—</option><option value="V">Vital</option><option value="E">Essential</option><option value="D">Desirable</option></select><span class="err" role="alert"></span></div>
+            </div>
+            <div class="flags">
+              <label><input type="checkbox" data-flag="ASSET"> Asset</label>
+              <label><input type="checkbox" data-flag="CSSD"> CSSD item</label>
+              <label><input type="checkbox" data-flag="REUSABLE"> Reusable</label>
+              <label><input type="checkbox" data-flag="DISPOSABLE"> Disposable</label>
+              <label><input type="checkbox" data-flag="DIET"> Diet / kitchen item</label>
+              <label><input type="checkbox" data-flag="BLOOD_BANK"> Blood bank item</label>
+            </div>
+          </section>
+          <!-- ---------------- DPCO and accounts -->
+          <section class="panel s4"><h3>DPCO price control and accounts</h3>
+            <div class="flags"><label><input type="checkbox" id="i-isDpco"> Price-controlled under DPCO</label></div>
+            <div class="fields">
+              <div class="field w6"><label for="i-dpcoCeilingPrice">Ceiling price per pack ₹</label><input id="i-dpcoCeilingPrice" type="number" min="0" step="0.01"><span class="err" role="alert"></span></div>
+              <div class="field w6"><label for="i-dpcoNotificationDate">Notification date</label><input id="i-dpcoNotificationDate" type="date"></div>
+              <div class="field w6"><label for="i-dpcoNotificationNo">Notification no.</label><input id="i-dpcoNotificationNo" maxlength="60"></div>
+              <div class="field w6"><label for="i-glCode">GL code</label><input id="i-glCode" maxlength="30"></div>
+            </div>
+          </section>
+          <!-- ---------------- stock levels -->
+          <section class="panel s12"><h3>Stock levels (in issue units)</h3>
+            <div class="fields">
+              <div class="field w2"><label for="i-reorderLevel">Reorder level (all stores)</label><input id="i-reorderLevel" type="number" min="0" step="any"><span class="err" role="alert"></span></div>
+              <div class="field w2"><label for="i-minLevel">Minimum</label><input id="i-minLevel" type="number" min="0" step="any"><span class="err" role="alert"></span></div>
+              <div class="field w2"><label for="i-maxLevel">Maximum</label><input id="i-maxLevel" type="number" min="0" step="any"><span class="err" role="alert"></span></div>
+              <div class="field w6 pack-note">A store's own levels below replace the hospital levels for that store. Stock at or below the reorder level shows in "Low stock".</div>
+            </div>
+            <div class="lv-wrap">
+              <table class="grid"><thead><tr><th>Store</th><th class="n" style="width:140px">In stock</th><th style="width:110px">Reorder</th><th style="width:110px">Minimum</th><th style="width:110px">Maximum</th><th style="width:110px">Safety stock</th><th style="width:140px">Rack</th></tr></thead>
+                <tbody id="levels"></tbody></table>
+              <span class="err" id="levels-err" role="alert"></span>
+            </div>
+          </section>
+        </div>
+        <div class="info-strip" id="state"></div>
+      </div>
+      <div class="form-foot">
+        <span class="status" id="status"></span>
+        <button class="btn" type="button" id="btn-discard">Discard changes</button>
+        <button class="btn btn-primary" type="submit" id="btn-save">Add item</button>
+      </div>
+    </form>
+  </div>
+</main>
+<script>
+(function () {
+  const H = HMIS, S = H.scm;
+  const { $, $$, esc, api, ui } = H;
+  if (!H.shell.render()) return;
+  let cats = [], groups = [], current = null, drug = null, generic = null, dirty = false, levels = [];
+  H.shell.isDirty = () => dirty;
+  const canEdit = H.auth.can('scm.masters');
+  const status = (t) => { $('#status').textContent = t; };
+  const lk = (t) => (window.HMIS_LOOKUPS.lookups[t] || []).filter((x) => x.active !== false);
+  const T = ['name', 'strength', 'manualCode', 'hsnCode', 'remarks', 'dpcoNotificationNo', 'dpcoNotificationDate', 'glCode'];
+  const SEL = ['categoryId', 'itemStatus', 'formCode', 'brandType', 'purchaseUom', 'issueUom', 'scheduleCode', 'gstPercent', 'salePriceBasis', 'billHeadCode',
+    'routeCode', 'riskLevel', 'awareCategory', 'storageType', 'abcClass', 'vedClass'];
+  const NUM = ['packSize', 'reorderLevel', 'minLevel', 'maxLevel', 'marginPercent', 'opDiscountPercent', 'ipDiscountPercent', 'orderMultiple', 'minShelfLifeDays', 'saleBlockDays', 'dpcoCeilingPrice'];
+  const CHK = ['batchControl', 'expiryControl', 'isSaleable', 'isReturnable', 'isDpco'];
+  const STATUS = { ACTIVE: ['ok', 'active'], NO_PURCHASE: ['warn', 'no more purchase'], QUARANTINE: ['danger', 'quarantine'], INACTIVE: ['muted', 'inactive'] };
+  const numOrNull = (v) => (String(v).trim() === '' ? null : Number(v));
+
+  const statusTag = (st) => (st && st !== 'ACTIVE' ? `<span class="tag ${STATUS[st][0]}">${esc(STATUS[st][1])}</span>` : '');
+  /** After a refused save: scroll to the first field with an error. */
+  function markTabs() {
+    const f = $('#form .field.invalid') || ($('#levels-err').textContent ? $('#levels-err') : null);
+    if (f) f.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  }
+
+  /* ---------------- find an existing item (opens it for changes) */
+  async function openFind() {
+    const byPath = groups.filter((g) => g.active).sort((a, b) => a.path.localeCompare(b.path));
+    const d = ui.dialog({ title: 'Find an item to change', wide: true, body: `
+      <div class="find-tools">
+        <div class="field"><label for="f-q">Name, generic, code, old code or manufacturer</label><input id="f-q" type="search" autocomplete="off" value="${esc($('#i-name').value.trim() && !current ? $('#i-name').value.trim() : '')}"></div>
+        <div class="field"><label for="f-grp">Item group</label><select id="f-grp"><option value="">All groups</option>${byPath.map((g) => `<option value="${g.id}">${'  '.repeat(g.level - 1)}${esc(g.name)}</option>`).join('')}</select></div>
+        <label class="check"><input type="checkbox" id="f-all"> Show inactive</label>
+      </div>
+      <div class="find-list"><table class="grid"><thead><tr><th>Item</th><th>Code</th><th>Group</th><th>Pack</th><th class="n">GST</th><th class="n">Stock</th><th>Status</th></tr></thead><tbody id="f-rows"><tr><td colspan="7" class="sub">Type to search, or press Enter to list all.</td></tr></tbody></table></div>
+      <p class="help" style="margin:6px 0 0">↑ ↓ to move, Enter or double-click to open the item for changes.</p>`,
+      buttons: [{ label: 'Cancel', value: 'close' }, { label: 'Open for changes', value: 'ok', primary: true }] });
+    d.classList.add('find');
+    let rows = [], sel = 0;
+    const draw = () => {
+      $('#f-rows', d).innerHTML = rows.length ? rows.map((i, n) => `<tr class="clickable ${n === sel ? 'sel' : ''}" data-n="${n}"><td><b>${esc(i.name)}</b><span class="g" style="display:block">${esc([i.genericName, i.manufacturerName].filter(Boolean).join(' · '))}</span></td>
+        <td>${esc(i.code)}${i.manualCode ? `<span class="g" style="display:block">old ${esc(i.manualCode)}</span>` : ''}</td><td class="g">${esc(i.itemGroupPath || '')}</td>
+        <td>${esc(i.packSize > 1 ? `${S.uom(i.purchaseUom)} of ${i.packSize} ${S.uom(i.issueUom)}` : S.uom(i.issueUom))}</td><td class="n">${Number(i.gstPercent)}%</td>
+        <td class="n">${esc(S.qtyText(i.stockQty, i))}</td><td>${statusTag(i.itemStatus) || '<span class="tag ok">active</span>'}</td></tr>`).join('')
+        : '<tr><td colspan="7" class="sub">No item matches.</td></tr>';
+      const tr = $('#f-rows tr.sel', d); if (tr) tr.scrollIntoView({ block: 'nearest' });
+    };
+    const load = async () => {
+      const qs = new URLSearchParams({ limit: 300 });
+      if ($('#f-q', d).value.trim()) qs.set('q', $('#f-q', d).value.trim());
+      if ($('#f-grp', d).value) qs.set('groupId', $('#f-grp', d).value);
+      if ($('#f-all', d).checked) qs.set('all', '1');
+      try { rows = await api.get('/api/scm/items?' + qs.toString()); sel = 0; draw(); } catch (e) { ui.toast(e.message, 'error'); }
+    };
+    $('#f-q', d).addEventListener('input', H.debounce(load, 200));
+    $('#f-grp', d).addEventListener('change', load);
+    $('#f-all', d).addEventListener('change', load);
+    $('#f-rows', d).addEventListener('click', (e) => { const tr = e.target.closest('[data-n]'); if (tr) { sel = Number(tr.dataset.n); draw(); } });
+    $('#f-rows', d).addEventListener('dblclick', (e) => { const tr = e.target.closest('[data-n]'); if (tr) { sel = Number(tr.dataset.n); d.close('ok'); } });
+    d.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowDown') { e.preventDefault(); sel = Math.min(rows.length - 1, sel + 1); draw(); }
+      else if (e.key === 'ArrowUp') { e.preventDefault(); sel = Math.max(0, sel - 1); draw(); }
+      else if (e.key === 'Enter' && e.target.id === 'f-q') { e.preventDefault(); if (rows.length && $('#f-q', d).value.trim()) d.close('ok'); else load(); }
+    });
+    d.beforeClose = (v) => (v !== 'ok' || rows[sel] ? true : (ui.toast('Choose an item from the list', 'error'), false));
+    setTimeout(() => { $('#f-q', d).focus(); if ($('#f-q', d).value) load(); }, 30);
+    if (await d.result !== 'ok' || !rows[sel]) return;
+    if (dirty && !(await ui.confirm('Unsaved changes', 'Open another item without saving this one?', 'Open without saving'))) return;
+    try { await fill(await api.get('/api/scm/items/one?id=' + rows[sel].id)); ui.toast(`${rows[sel].name} opened for changes`); } catch (ex) { ui.toast(ex.message, 'error'); }
+  }
+  $('#i-find').addEventListener('click', openFind);
+  $('#btn-find').addEventListener('click', openFind);
+  document.addEventListener('keydown', (e) => { if (e.key === 'F3') { e.preventDefault(); if (!document.querySelector('dialog[open]')) openFind(); } });
+
+  /* ---------------- form */
+  function packNote() {
+    const n = Number($('#i-packSize').value) || 1, pu = $('#i-purchaseUom').value, iu = $('#i-issueUom').value;
+    $('#pack-note').textContent = pu && iu ? (n > 1 || pu !== iu ? `1 ${S.uom(pu)} = ${n} ${S.uom(iu)}` : `Bought and issued as ${S.uom(iu)}`) : '';
+  }
+  function showDrug() {
+    $('#i-drug').value = drug ? drug.name : '';
+    $('#i-drug-clear').hidden = !drug || !canEdit;
+    $('#i-drug-note').textContent = drug ? 'Linked: the pharmacy finds this item from prescriptions of this drug.' : 'Lets the pharmacy find this item from a prescription.';
+  }
+  function showGeneric() {
+    $('#gen-note').textContent = generic ? `${generic.code}${generic.therapeuticClass ? ' · ' + generic.therapeuticClass : ''}${generic.awareCategory ? ' · AWaRe ' + generic.awareCategory.toLowerCase() : ''}` : ($('#i-genericName').value.trim() ? 'New generic: it is added to the generic list when you save.' : '');
+  }
+  function drawLevels() {
+    $('#levels').innerHTML = levels.map((l, i) => `<tr><td>${esc(l.storeName)}</td><td class="n">${esc(current ? S.qtyText(l.stockQty, current) : '0')}</td>
+      ${['reorderLevel', 'minLevel', 'maxLevel', 'safetyStock'].map((k) => `<td><input class="n" type="number" min="0" step="any" data-l="${i}" data-k="${k}" value="${l[k] ?? ''}" ${canEdit ? '' : 'disabled'}></td>`).join('')}
+      <td><input data-l="${i}" data-k="rackNo" maxlength="30" value="${esc(l.rackNo || '')}" ${canEdit ? '' : 'disabled'}></td></tr>`).join('');
+  }
+  $('#levels').addEventListener('input', (e) => { const el = e.target; const l = levels[Number(el.dataset.l)]; if (!l) return; l[el.dataset.k] = el.dataset.k === 'rackNo' ? el.value : numOrNull(el.value); });
+  function saleBasis() { const m = $('#i-salePriceBasis').value === 'MARGIN'; $('#i-marginPercent').closest('.field').style.opacity = m ? '' : '.55'; }
+  $('#i-salePriceBasis').addEventListener('change', saleBasis);
+  function dpco() { const on = $('#i-isDpco').checked; ['dpcoCeilingPrice', 'dpcoNotificationNo', 'dpcoNotificationDate'].forEach((k) => { $('#i-' + k).disabled = !on || !canEdit; }); }
+  $('#i-isDpco').addEventListener('change', dpco);
+
+  /* ---------------- item group: four linked drop-downs */
+  const kids = (pid) => groups.filter((g) => g.active && (g.parentId || null) === (pid || null)).sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name));
+  function drawGroups(fromLevel) {
+    for (let lv = fromLevel; lv <= 4; lv++) {
+      const sel = $('#i-grp' + lv), parent = lv === 1 ? null : Number($('#i-grp' + (lv - 1)).value) || null;
+      const list = lv === 1 || parent ? kids(parent) : [];
+      sel.innerHTML = `<option value="">${lv === 1 ? 'Choose' : '—'}</option>` + list.map((g) => `<option value="${g.id}">${esc(g.name)}</option>`).join('');
+      sel.hidden = lv > 1 && !list.length;
+    }
+  }
+  function setGroup(id) {
+    const chain = []; let g = groups.find((x) => x.id === id), n = 0;
+    while (g && n++ < 6) { chain.unshift(g); g = groups.find((x) => x.id === g.parentId); }
+    drawGroups(1);
+    chain.forEach((x, i) => {
+      const sel = $('#i-grp' + (i + 1));
+      if (!$(`option[value="${x.id}"]`, sel)) sel.insertAdjacentHTML('beforeend', `<option value="${x.id}">${esc(x.name)} (inactive)</option>`);
+      sel.value = String(x.id); drawGroups(i + 2);
+    });
+  }
+  const pickedFromSelects = () => { for (let lv = 4; lv >= 1; lv--) { const v = Number($('#i-grp' + lv).value); if (v && !$('#i-grp' + lv).hidden) return v; } return null; };
+  let groupSel = null;
+  const groupId = () => groupSel;
+  const chainOf = (id) => { const out = []; let g = groups.find((x) => x.id === id), n = 0; while (g && n++ < 6) { out.unshift(g); g = groups.find((x) => x.id === g.parentId); } return out; };
+  function drawPath() {
+    const chain = chainOf(groupSel);
+    $('#grp-path').innerHTML = chain.length ? chain.map((g, i) => `<span class="lv ${i === chain.length - 1 ? 'last' : ''}" title="Level ${g.level}">${esc(g.name)}</span>`).join('<span class="sep">›</span>')
+      + (chain[chain.length - 1].childCount ? ` <span class="sub">(has groups under it: you can pick a deeper one)</span>` : '')
+      : '<span class="none">No group chosen</span>';
+  }
+  // Choosing a group sets the levels above it, the drop-downs and, for a new item, the category named like one of its groups.
+  function chooseGroup(id, fromSelects) {
+    groupSel = id || null;
+    if (!fromSelects) setGroup(groupSel);
+    drawPath();
+    $('#i-grp-q').value = '';
+    const f = $('#i-itemGroupId').closest('.field'); f.classList.remove('invalid');
+    dirty = true; status('Unsaved changes');
+    if (current) return;
+    const names = chainOf(groupSel).map((g) => g.name.toLowerCase());
+    const c = cats.find((k) => k.active && names.includes(k.name.toLowerCase()));
+    if (c && $('#i-categoryId').value !== String(c.id)) { $('#i-categoryId').value = String(c.id); applyCategory(true); }
+  }
+  $('#i-itemGroupId').addEventListener('change', (e) => {
+    const lv = Number(e.target.dataset.lv); if (lv < 4) drawGroups(lv + 1);
+    chooseGroup(pickedFromSelects(), true);
+  });
+  $('#i-grp-browse').addEventListener('click', () => { const p = $('#i-itemGroupId'); p.hidden = !p.hidden; });
+  // Search all levels; the deepest groups (with nothing under them) come first.
+  H.emr.typeahead($('#i-grp-q'), {
+    width: 560, minChars: 1,
+    fetch: async (q) => {
+      const t = q.toLowerCase();
+      return groups.filter((g) => g.active && (g.name.toLowerCase().includes(t) || (g.path || '').toLowerCase().includes(t)))
+        .sort((a, b) => ((a.name.toLowerCase().startsWith(t) ? 0 : 1) - (b.name.toLowerCase().startsWith(t) ? 0 : 1)) || ((a.childCount ? 1 : 0) - (b.childCount ? 1 : 0)) || b.level - a.level || a.path.localeCompare(b.path))
+        .slice(0, 25);
+    },
+    render: (g) => `<span style="display:block"><b>${esc(g.name)}</b> <span class="sub">level ${g.level}${g.childCount ? ' · has sub-groups' : ''}</span></span><span class="sub" style="display:block">${esc(g.path)}</span>`,
+    onPick: (g) => chooseGroup(g.id),
+    emptyText: 'No group matches. Add it in Item groups, categories and PO approval › Item groups.'
+  });
+
+  async function fill(it) {
+    current = it || null;
+    $$('#form .field.invalid').forEach((f) => f.classList.remove('invalid'));
+    $('#levels-err').textContent = '';
+    T.forEach((k) => { $('#i-' + k).value = it && it[k] != null ? it[k] : ''; });
+    SEL.forEach((k) => { $('#i-' + k).value = it && it[k] != null ? String(it[k]) : ''; });
+    NUM.forEach((k) => { $('#i-' + k).value = it && it[k] != null ? it[k] : (k === 'packSize' ? 1 : ''); });
+    CHK.forEach((k) => { $('#i-' + k).checked = it ? !!it[k] : !['isDpco'].includes(k); });
+    const fl = new Set(it && it.flags ? it.flags.split(',') : []);
+    $$('#form [data-flag]').forEach((cb) => { cb.checked = fl.has(cb.dataset.flag); });
+    $('#i-manufacturerName').value = it && it.manufacturerName ? it.manufacturerName : '';
+    $('#i-genericName').value = it && it.genericName ? it.genericName : '';
+    generic = it && it.genericId ? { id: it.genericId, name: it.genericName, code: '' } : null;
+    if (!it) {
+      $('#i-itemStatus').value = 'ACTIVE'; $('#i-salePriceBasis').value = 'MRP'; $('#i-storageType').value = 'NORMAL';
+      const c = cats.slice().sort((a, b) => a.code.localeCompare(b.code)).find((x) => x.active && x.itemType === 'DRUG') || cats.find((x) => x.active); if (c) { $('#i-categoryId').value = String(c.id); }
+      $('#i-purchaseUom').value = 'STRIP'; $('#i-issueUom').value = 'TAB'; $('#i-packSize').value = 10; $('#i-formCode').value = 'TAB';
+      $('#form [data-flag="LOOSE_SALE"]').checked = true;
+      applyCategory(true);
+    }
+    if (it && it.genericId) { try { const g = (await api.get('/api/scm/generics?all=1&limit=5&q=' + encodeURIComponent(it.genericName))).find((x) => x.id === it.genericId); if (g) generic = g; } catch { /* ignore */ } }
+    showGeneric();
+    drug = it && it.drugId ? { id: it.drugId, name: it.drugName } : null; showDrug();
+    groupSel = it ? it.itemGroupId : null; setGroup(groupSel); drawPath(); $('#i-grp-q').value = ''; $('#i-itemGroupId').hidden = true;
+    if (it) levels = (it.storeLevels || []).map((l) => Object.assign({}, l));
+    else { try { levels = (await api.get('/api/scm/stores')).map((s) => ({ storeId: s.id, storeName: s.name, stockQty: 0 })); } catch { levels = []; } }
+    drawLevels();
+    $('#form-title').textContent = it ? it.name : 'New item';
+    $('#form-sub').textContent = it ? `${it.code} · ${it.categoryName} · in stock ${S.qtyText(it.stockQty, it)}` : 'Medicines, consumables, implants, reagents and general items are kept in this one list. The code is made on save.';
+    $('#form-status').innerHTML = it ? statusTag(it.itemStatus) || '<span class="tag ok">active</span>' : '';
+    $('#mode').textContent = it ? 'Editing' : 'New'; $('#mode').className = 'mode ' + (it ? 'edit' : 'new');
+    $('#btn-save').textContent = it ? 'Save changes' : 'Add item';
+    $$('#form input, #form select').forEach((el) => { el.disabled = !canEdit; });
+    $('#btn-save').disabled = !canEdit;
+    $('#state').innerHTML = canEdit ? (it && it.stockQty > 0 ? '<span>Stock has moved for this item: its issue unit and pack size can no longer change.</span>' : '') : '<span>Read only: your role cannot change the item master.</span>';
+    packNote(); saleBasis(); dpco();
+    dirty = false; status('');
+  }
+  function applyCategory(isNew) {
+    const c = cats.find((x) => String(x.id) === $('#i-categoryId').value); if (!c || (current && !isNew)) return;
+    $('#i-batchControl').checked = c.batchControl; $('#i-expiryControl').checked = c.expiryControl;
+    if (c.gstPercent != null && !generic) $('#i-gstPercent').value = String(Number(c.gstPercent));
+    if (c.itemType !== 'DRUG') {
+      $('#i-scheduleCode').value = '';
+      if ($('#i-purchaseUom').value === 'STRIP') { $('#i-purchaseUom').value = 'NOS'; $('#i-issueUom').value = 'NOS'; $('#i-packSize').value = 1; }
+      $('#i-formCode').value = { CONSUMABLE: 'SURGICAL', IMPLANT: 'IMPLANT', REAGENT: 'REAGENT', GENERAL: 'GENERAL' }[c.itemType] || '';
+      $('#form [data-flag="LOOSE_SALE"]').checked = false;
+      $('#i-salePriceBasis').value = c.itemType === 'GENERAL' ? 'MARGIN' : 'MRP';
+      $('#i-billHeadCode').value = c.itemType === 'IMPLANT' ? 'IMPLANT' : 'CONSUM';
+    } else { if (!$('#i-scheduleCode').value) $('#i-scheduleCode').value = 'H'; $('#i-billHeadCode').value = 'PHARM'; }
+    packNote(); saleBasis();
+  }
+  $('#i-categoryId').addEventListener('change', () => applyCategory(!current));
+  ['#i-packSize', '#i-purchaseUom', '#i-issueUom'].forEach((s) => $(s).addEventListener('input', packNote));
+  ['#i-purchaseUom', '#i-issueUom'].forEach((s) => $(s).addEventListener('change', () => { if ($('#i-purchaseUom').value === $('#i-issueUom').value) $('#i-packSize').value = 1; packNote(); }));
+
+  // Generic: pick from the master (fills HSN, GST, schedule and antibiotic group), or keep a new name.
+  const genBox = H.emr.typeahead($('#i-genericName'), {
+    width: 480, minChars: 2,
+    fetch: (q) => api.get('/api/scm/generics?limit=20&q=' + encodeURIComponent(q)),
+    render: (g) => `<span style="display:block"><b>${esc(g.name)}</b></span><span class="sub" style="display:block">${esc([g.code, g.therapeuticClass, g.hsnCode ? 'HSN ' + g.hsnCode : '', g.gstPercent != null ? 'GST ' + Number(g.gstPercent) + '%' : '', g.awareCategory ? 'AWaRe ' + g.awareCategory.toLowerCase() : ''].filter(Boolean).join(' · '))}</span>`,
+    onPick: (g) => {
+      generic = g; $('#i-genericName').value = g.name;
+      if (g.hsnCode) $('#i-hsnCode').value = g.hsnCode;
+      if (g.gstPercent != null) $('#i-gstPercent').value = String(Number(g.gstPercent));
+      if (g.scheduleCode) $('#i-scheduleCode').value = g.scheduleCode;
+      if (g.awareCategory) $('#i-awareCategory').value = g.awareCategory;
+      $('#form [data-flag="RESTRICTED_ABX"]').checked = !!g.isRestrictedAntibiotic;
+      showGeneric(); dirty = true; status('Unsaved changes');
+    },
+    emptyText: 'Not in the generic list: it will be added when you save.'
+  });
+  // the typeahead clears the box after a pick; put the chosen name back when the user types a new one
+  $('#i-genericName').addEventListener('input', () => { if (generic && $('#i-genericName').value.trim() !== generic.name) generic = null; showGeneric(); });
+  void genBox;
+
+  H.emr.typeahead($('#i-drug'), {
+    width: 420, minChars: 2,
+    fetch: (q) => api.get('/api/emr/drugs?limit=20&q=' + encodeURIComponent(q)),
+    render: (d) => `<span style="display:block"><b>${esc(d.name)}</b></span><span class="sub" style="display:block">${esc([d.generic, d.strength].filter(Boolean).join(' · '))}</span>`,
+    onPick: (d) => {
+      drug = { id: d.id, name: d.name }; showDrug(); dirty = true; status('Unsaved changes');
+      if (!$('#i-genericName').value.trim() && d.generic) { $('#i-genericName').value = d.generic; showGeneric(); }
+      if (!$('#i-name').value.trim()) $('#i-name').value = d.name;
+      if (!$('#i-strength').value.trim() && d.strength) $('#i-strength').value = d.strength;
+      if (d.form && !$('#i-formCode').value) $('#i-formCode').value = d.form;
+      if (d.defaultRoute && !$('#i-routeCode').value) $('#i-routeCode').value = d.defaultRoute;
+    }
+  });
+  $('#i-drug').addEventListener('blur', () => setTimeout(showDrug, 200));
+  $('#i-drug-clear').addEventListener('click', () => { drug = null; showDrug(); dirty = true; status('Unsaved changes'); });
+
+  let mfrTimer = null;
+  $('#i-manufacturerName').addEventListener('input', () => {
+    clearTimeout(mfrTimer);
+    mfrTimer = setTimeout(async () => {
+      const t = $('#i-manufacturerName').value.trim(); if (t.length < 2) return;
+      try { const r = await api.get('/api/scm/manufacturers?q=' + encodeURIComponent(t)); $('#mfr-list').innerHTML = r.map((m) => `<option value="${esc(m.name)}">`).join(''); } catch { /* ignore */ }
+    }, 200);
+  });
+
+  $('#form').addEventListener('input', () => { dirty = true; status('Unsaved changes'); });
+  $('#form').addEventListener('change', (e) => { if (!e.target.matches('select, [type=checkbox], [type=date]')) return; dirty = true; status('Unsaved changes'); });
+  $('#form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    $$('#form .field.invalid').forEach((f) => f.classList.remove('invalid'));
+    $('#levels-err').textContent = '';
+    const body = {};
+    T.forEach((k) => { body[k] = $('#i-' + k).value.trim() || null; });
+    SEL.forEach((k) => { body[k] = $('#i-' + k).value || null; });
+    body.categoryId = Number(body.categoryId) || null;
+    body.gstPercent = body.gstPercent == null ? null : Number(body.gstPercent);
+    NUM.forEach((k) => { body[k] = numOrNull($('#i-' + k).value); });
+    CHK.forEach((k) => { body[k] = $('#i-' + k).checked; });
+    body.isColdChain = body.storageType === 'COLD';
+    body.active = body.itemStatus !== 'INACTIVE';
+    body.flags = $$('#form [data-flag]').filter((cb) => cb.checked).map((cb) => cb.dataset.flag);
+    body.manufacturerName = $('#i-manufacturerName').value.trim() || null;
+    body.genericId = generic ? generic.id : null;
+    body.genericName = $('#i-genericName').value.trim() || null;
+    body.drugId = drug ? drug.id : null;
+    body.itemGroupId = groupId();
+    body.storeLevels = levels.map((l) => ({ storeId: l.storeId, reorderLevel: l.reorderLevel ?? null, minLevel: l.minLevel ?? null, maxLevel: l.maxLevel ?? null, safetyStock: l.safetyStock ?? null, rackNo: (l.rackNo || '').trim() || null }));
+    if (!body.itemGroupId) { const f = $('#i-itemGroupId').closest('.field'); f.classList.add('invalid'); $('.err', f).textContent = 'Choose the item group'; markTabs(); $('#i-grp-q').focus(); return; }
+    if (!body.name) { const f = $('#i-name').closest('.field'); f.classList.add('invalid'); $('.err', f).textContent = 'Enter the item name'; markTabs(); $('#i-name').focus(); return; }
+    try {
+      const saved = current ? await api.put('/api/scm/items?id=' + current.id, body) : await api.post('/api/scm/items', body);
+      ui.toast(current ? 'Saved' : `Added (${saved.code})`);
+      dirty = false;
+      await fill(saved);
+    } catch (ex) {
+      if (ex.errors) Object.entries(ex.errors).forEach(([k, m]) => {
+        if (k === 'storeLevels') { $('#levels-err').textContent = m[0]; return; }
+        const el = $('#i-' + k); const f = el && el.closest('.field'); if (f) { f.classList.add('invalid'); const er = $('.err', f); if (er) er.textContent = m[0]; }
+      });
+      markTabs();
+      ui.toast(ex.message, 'error'); status('Not saved');
+    }
+  });
+  $('#btn-discard').addEventListener('click', () => fill(current));
+  $('#btn-new').addEventListener('click', async () => {
+    if (dirty && !(await ui.confirm('Unsaved changes', 'Start a new item without saving?', 'Discard and start new'))) return;
+    await fill(null); $('#i-name').focus();
+  });
+  document.addEventListener('keydown', (e) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); if (canEdit) $('#form').requestSubmit(); } });
+
+  (async () => {
+    try { [cats, groups] = await Promise.all([api.get('/api/scm/categories?all=1'), api.get('/api/scm/item-groups?all=1')]); } catch (e) { ui.toast(e.message, 'error'); }
+    $('#i-categoryId').innerHTML = '<option value="">—</option>' + cats.map((c) => `<option value="${c.id}" ${c.active ? '' : 'disabled'}>${esc(c.name)}</option>`).join('');
+    ui.fillSelect($('#i-purchaseUom'), lk('ITEM_UOM'), { placeholder: '—' });
+    ui.fillSelect($('#i-issueUom'), lk('ITEM_UOM'), { placeholder: '—' });
+    ui.fillSelect($('#i-scheduleCode'), lk('DRUG_SCHEDULE'), { placeholder: '—' });
+    ui.fillSelect($('#i-formCode'), lk('ITEM_FORM'), { placeholder: '—' });
+    ui.fillSelect($('#i-routeCode'), lk('MED_ROUTE'), { placeholder: '—' });
+    ui.fillSelect($('#i-billHeadCode'), lk('BILL_HEAD'), { placeholder: '—' });
+    $('#i-gstPercent').innerHTML = '<option value="">—</option>' + S.GST_RATES.map((g) => `<option value="${g}">${g}%</option>`).join('');
+    $('#btn-new').hidden = !canEdit;
+    // Opens empty for a new item. To change an item, find it first with 🔍 (F3).
+    await fill(null);
+    $('#i-name').focus();
+    const want = new URLSearchParams(location.search).get('id');
+    if (want) { try { await fill(await api.get('/api/scm/items/one?id=' + encodeURIComponent(want))); } catch (e) { ui.toast(e.message, 'error'); } }
+  })();
+  H.tools.attach({
+    info: { what: 'One list of everything the hospital buys and stocks: medicines, consumables, implants, reagents and general items, with how they are packed, taxed, priced, stored and controlled.',
+      verify: 'The screen opens for a new item. Press 🔍 next to the item name (or F3) to find an item and change it. Once stock has moved, the pack size and issue unit are locked. Ctrl+S saves.' },
+    history: () => (current ? { entity: 'Item', key: current.code, title: current.name } : null)
+  });
+})();
+</script>
+</body>
+</html>

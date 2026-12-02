@@ -1,0 +1,1027 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Consultation · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/tools.js"></script>
+<script src="../assets/staff-offline.js"></script>
+<script src="../assets/opd-offline.js"></script>
+<script src="../assets/billing-offline.js"></script>
+<script src="../assets/emr-offline.js"></script>
+<script src="../assets/lab-offline.js"></script>
+<script src="../assets/ipd-offline.js"></script>
+<script src="../assets/adt-offline.js"></script>
+<script src="../assets/opd.js"></script>
+<script src="../assets/emr.js"></script>
+<script src="../assets/lab.js"></script>
+<script src="../assets/er.js"></script>
+<style>
+  .cs-wrap { display: flex; flex-direction: column; gap: 8px; min-height: 0; flex: 1; }
+  /* patient banner */
+  .pt-banner { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 16px; padding: 8px 12px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); }
+  .pt-banner .nm { font-size: 17px; font-weight: 700; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .pt-banner .meta { color: var(--ink-2); font-size: var(--fs-sm); }
+  .pt-banner .right { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; font-size: var(--fs-sm); color: var(--ink-2); }
+  .pt-banner .alerts { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .alert-chip { border: 1px solid var(--danger-line); background: var(--danger-tint); color: var(--danger); border-radius: 999px; padding: 1px 10px; font-size: var(--fs-sm); cursor: pointer; font-weight: 600; }
+  .alert-chip.ok { border-color: var(--ok-line); background: var(--ok-tint); color: var(--ok); }
+  .alert-chip.soft { border-color: var(--line); background: var(--surface-2); color: var(--ink-2); font-weight: 500; }
+  .refin { grid-column: 1 / -1; font-size: var(--fs-sm); padding: 4px 8px; border-radius: var(--r-md); background: var(--primary-tint); border: 1px solid var(--info-line); color: var(--info-ink); }
+  /* body */
+  .cs-body { display: grid; grid-template-columns: 270px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); gap: 8px; flex: 1; min-height: 0; }
+  .cs-side { display: flex; flex-direction: column; min-height: 0; padding: 0; }
+  .cs-side .tabs { display: flex; border-bottom: 1px solid var(--line); }
+  .cs-side .tabs button { flex: 1; border: 0; background: none; padding: 7px 4px; font: inherit; font-size: var(--fs-sm); font-weight: 600; color: var(--ink-2); cursor: pointer; border-bottom: 2px solid transparent; }
+  .cs-side .tabs button[aria-selected="true"] { color: var(--primary); border-bottom-color: var(--primary); }
+  .cs-side .pane { flex: 1; overflow: auto; padding: 6px; display: flex; flex-direction: column; gap: 6px; }
+  .hx { border: 1px solid var(--line); border-radius: var(--r-md); padding: 6px 8px; font-size: var(--fs-sm); background: var(--surface); }
+  .hx .d { display: flex; justify-content: space-between; gap: 6px; font-weight: 600; }
+  .hx .s { color: var(--ink-2); font-size: var(--fs-xs); }
+  .hx ul { margin: 4px 0 0; padding-left: 16px; }
+  .hx .acts { display: flex; gap: 4px; margin-top: 4px; }
+  .cs-side .tabs button { padding: 7px 2px; font-size: var(--fs-xs); }
+  #rep-n { font-weight: 700; color: var(--ink-3); }
+  .rep-h { font-size: var(--fs-xs); font-weight: 700; color: var(--ink-2); text-transform: uppercase; letter-spacing: .04em; margin: 4px 2px 0; display: flex; justify-content: space-between; align-items: center; }
+  .doc { display: flex; gap: 6px; align-items: flex-start; border: 1px solid var(--line); border-radius: var(--r-md); padding: 5px 7px; font-size: var(--fs-sm); background: var(--surface); cursor: pointer; text-align: left; width: 100%; font: inherit; color: var(--ink); }
+  .doc:hover { border-color: var(--info-line); background: var(--primary-tint); }
+  .doc .ic { flex: 0 0 auto; font-size: 10px; font-weight: 700; border: 1px solid var(--line-strong); border-radius: 4px; padding: 1px 4px; margin-top: 2px; color: var(--ink-2); }
+  .doc .s { color: var(--ink-2); font-size: var(--fs-xs); display: block; }
+  .lab-item { display: flex; flex-direction: column; gap: 1px; width: 100%; text-align: left; border: 1px solid var(--line); border-radius: 6px; background: var(--surface, #fff); padding: 5px 7px; font: inherit; font-size: var(--fs-sm); cursor: pointer; color: inherit; }
+  .lab-item:hover { border-color: var(--primary); }
+  .lab-item.active { border-color: var(--primary); box-shadow: inset 3px 0 0 var(--primary); background: var(--primary-50, #eef7f5); }
+  .lab-item .s { color: var(--ink-2); font-size: var(--fs-xs); }
+  .lab-item .ab { font-size: var(--fs-xs); color: var(--danger, #b42318); }
+  .cs-body.viewing { grid-template-columns: 270px minmax(0, 1fr) minmax(380px, 46%); }
+  .cs-view { display: flex; flex-direction: column; min-height: 0; min-width: 0; padding: 0; overflow: hidden; }
+  .cs-view[hidden] { display: none; }
+  .vw-h { display: flex; align-items: center; gap: 6px; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+  .vw-h strong { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .vw-h .sp { flex: 1; }
+  #vw-frame { flex: 1; width: 100%; border: 0; min-height: 0; background: #f3f4f6; }
+  .ord-day { font-size: var(--fs-xs); color: var(--ink-2); margin: 4px 2px 0; }
+  .ord { display: flex; gap: 6px; align-items: baseline; font-size: var(--fs-sm); padding: 2px 4px; border-bottom: 1px dashed var(--line); }
+  .ord .n { flex: 1; } .ord .tag { font-size: 10px; }
+  .viewer { width: 100%; height: 72vh; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface-2); }
+  .viewer-img { max-width: 100%; max-height: 72vh; display: block; margin: 0 auto; }
+  .tpl { display: flex; align-items: center; gap: 4px; border: 1px solid var(--line); border-radius: var(--r-md); padding: 4px 6px; font-size: var(--fs-sm); }
+  .tpl .n { flex: 1; cursor: pointer; } .tpl .n:hover { color: var(--primary); }
+  .cs-main { overflow-y: auto; overflow-x: hidden; min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 8px; padding-bottom: 8px; }
+  .sec { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); }
+  .sec > header { display: flex; align-items: center; gap: 8px; padding: 5px 10px; border-bottom: 1px solid var(--line); background: var(--surface-2); border-radius: var(--r-lg) var(--r-lg) 0 0; }
+  .sec > header h2 { font-size: var(--fs-md, 14px); margin: 0; }
+  .sec > header .sp { flex: 1; }
+  .sec > header small { color: var(--ink-3); font-size: var(--fs-xs); }
+  .sec .in { padding: 6px 10px 8px; }
+  .two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
+  .two .sec textarea, .sec textarea.full { width: 100%; min-height: 78px; resize: vertical; border: 0; padding: 6px 10px; font: inherit; background: transparent; color: var(--ink); border-radius: 0 0 var(--r-lg) var(--r-lg); }
+  .sec textarea:focus { outline: 2px solid var(--focus); outline-offset: -2px; }
+  .vit-wrap { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: flex-start; }
+  .vit-wrap .vitals { flex: 0 1 820px; }
+  .vitals { display: grid; grid-template-columns: repeat(auto-fill, minmax(78px, 1fr)); gap: 6px 8px; }
+  /* readout of the vitals, next to them */
+  .vit-read { flex: 1 1 380px; min-width: 0; border-left: 3px solid var(--line); padding: 0 0 0 12px; font-size: var(--fs-sm); }
+  .vit-read .hd { display: flex; align-items: center; gap: 8px; color: var(--ink-2); font-size: var(--fs-xs); text-transform: uppercase; letter-spacing: .04em; margin-bottom: 4px; }
+  .vit-read .hd .sp { flex: 1; }
+  .vit-read .hd .btn { text-transform: none; letter-spacing: 0; }
+  .vit-read ul { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 4px 12px; }
+  .vit-read li { display: grid; grid-template-columns: 10px minmax(0, 1fr); gap: 0 6px; line-height: 1.35; }
+  .vit-read li::before { content: ''; width: 8px; height: 8px; border-radius: 50%; margin-top: 5px; background: var(--ok); }
+  .vit-read li.lv-watch::before { background: var(--warn); } .vit-read li.lv-alert::before { background: var(--danger); } .vit-read li.lv-info::before { background: var(--ink-3); }
+  .vit-read li b { font-weight: 600; } .vit-read li.lv-alert b { color: var(--danger); } .vit-read li.lv-watch b { color: var(--warn-ink); }
+  .vit-read li span { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; color: var(--ink-2); font-size: var(--fs-xs); cursor: help; }
+  .vit-read li span.open { -webkit-line-clamp: unset; }
+  .vit-read .vr-foot { color: var(--ink-3); font-size: 11px; margin-top: 4px; }
+  .vit-read .empty { color: var(--ink-3); }
+  .vitals .field { grid-column: auto; margin: 0; }
+  .vitals input { text-align: right; }
+  .vitals .bp { display: flex; align-items: center; gap: 2px; } .vitals .bp input { min-width: 0; }
+  .vitals .bmi { font-weight: 700; padding-top: 6px; }
+  .vitals .field.warn input { border-color: var(--warn); background: var(--warn-tint); }
+  .adder { display: flex; gap: 8px; align-items: center; padding: 6px 10px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+  .adder input[type=search] { flex: 1; min-width: 220px; }
+  .grid { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); table-layout: fixed; }
+  .grid td { overflow: hidden; text-overflow: ellipsis; }
+  .grid th { text-align: left; font-size: var(--fs-xs); color: var(--ink-2); font-weight: 600; padding: 4px 6px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  .grid td { padding: 3px 4px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+  .grid tr:last-child td { border-bottom: 0; }
+  .grid input, .grid select { width: 100%; min-width: 0; height: 28px; padding: 0 6px; font-size: var(--fs-sm); }
+  .grid .nm { font-weight: 600; } .grid .g { color: var(--ink-3); font-size: var(--fs-xs); }
+  /* drug allergy */
+  .grid tr.rx-bad td { background: var(--danger-tint); }
+  .rx-al { color: var(--danger); font-weight: 700; font-size: var(--fs-xs); margin-top: 2px; }
+  .rx-cr { color: var(--warn-ink); font-weight: 600; font-size: var(--fs-xs); margin-top: 2px; cursor: help; }
+  .grid input.rx-why { margin-top: 3px; width: 100%; border-color: var(--danger); font-size: var(--fs-xs); height: 24px; }
+  dialog.dlg-al { width: min(820px, calc(100vw - 32px)); }
+  .dlg-al .al-h { margin: 8px 0 4px; font-size: var(--fs-xs); text-transform: uppercase; letter-spacing: .05em; color: var(--ink-2); }
+  .dlg-al .al-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 2px 12px; }
+  .dlg-al .al-grid label { display: flex; gap: 6px; align-items: center; font-size: var(--fs-sm); padding: 2px 0; }
+  .al-stop { border-left: 4px solid var(--danger); background: var(--danger-tint); padding: 8px 12px; border-radius: 4px; }
+  .al-stop p { margin: 0 0 4px; }
+  dialog.dlg-subs { width: min(640px, calc(100vw - 32px)); }
+  .al-subs { margin-top: 10px; }
+  .al-subs h4 { margin: 0 0 6px; font-size: var(--fs-xs); text-transform: uppercase; letter-spacing: .05em; color: var(--ok-ink); }
+  .al-subs h4 span { text-transform: none; letter-spacing: 0; font-weight: 400; color: var(--ink-3); margin-left: 6px; }
+  .al-sub { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 10px; align-items: center; padding: 6px 8px; border: 1px solid var(--ok-line); background: var(--ok-tint); border-radius: 6px; margin-bottom: 5px; }
+  .al-sub .w b { display: block; } .al-sub .w span { display: block; font-size: var(--fs-xs); color: var(--ink-2); }
+  .al-sub .w .cr { color: var(--warn-ink); font-weight: 600; }
+  .al-sub .p { display: flex; flex-wrap: wrap; gap: 4px; justify-content: flex-end; }
+  .rx-subs { height: 20px; padding: 0 6px; font-size: 11px; color: var(--ok-ink); text-decoration: underline; vertical-align: 1px; }
+  .grid .n { text-align: right; }
+  .grid .rm { width: 30px; text-align: center; }
+  .grid-empty { padding: 8px 10px; color: var(--ink-3); font-size: var(--fs-sm); }
+  .ta-row strong { font-weight: 600; } .ta-row .pp-meta { display: block; }
+  .chips-sm { display: flex; gap: 4px; flex-wrap: wrap; }
+  .chips-sm .chip { padding: 1px 8px; font-size: var(--fs-xs); }
+  .fu { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; }
+  .fu .field { grid-column: auto; margin: 0; }
+  .ref-add { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px; align-items: end; padding: 6px 10px; border-bottom: 1px solid var(--line); }
+  .ref-add .field { grid-column: auto; margin: 0; }
+  .foot { display: flex; gap: 8px; align-items: center; padding: 8px 12px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); }
+  .foot .status { margin-right: auto; color: var(--ink-2); font-size: var(--fs-sm); }
+  .locked textarea, .locked .grid input, .locked .grid select, .locked .vitals input { background: var(--surface-2); }
+  @media (max-width: 1100px) { .cs-body, .cs-body.viewing { grid-template-columns: 1fr; } .cs-view { height: 75vh; } .cs-side { max-height: 260px; } .two { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body data-root="../" data-module="physician" data-title="Consultation" data-side="collapsed" class="fill-page">
+<main id="page">
+  <div class="page-head">
+    <div><div class="crumbs"></div><h1 class="page-title">Consultation</h1></div>
+    <div class="page-actions">
+      <a class="btn" href="worklist.html">Worklist</a>
+      <button class="btn" type="button" id="btn-next" title="Open the next waiting patient">Next patient →</button>
+    </div>
+  </div>
+  <div class="page-body cs-wrap" id="cs" hidden>
+    <section class="pt-banner" id="banner" aria-label="Patient"></section>
+    <div class="cs-body">
+      <aside class="card cs-side" aria-label="History and templates">
+        <div class="tabs" role="tablist">
+          <button type="button" role="tab" data-pane="hx" aria-selected="true">History</button>
+          <button type="button" role="tab" data-pane="rep" aria-selected="false">Reports <span id="rep-n"></span></button>
+          <button type="button" role="tab" data-pane="tpl" aria-selected="false">Templates</button>
+          <button type="button" role="tab" data-pane="cert" aria-selected="false">Certificates</button>
+        </div>
+        <div class="pane" id="p-hx"></div>
+        <div class="pane" id="p-rep" hidden></div>
+        <div class="pane" id="p-tpl" hidden></div>
+        <div class="pane" id="p-cert" hidden></div>
+      </aside>
+
+      <form class="cs-main" id="form" novalidate autocomplete="off">
+        <section class="sec"><header><h2>Vitals</h2><small id="vit-note"></small></header>
+          <div class="in vit-wrap"><div class="vitals">
+            <div class="field"><label for="v-tempF">Temp °F</label><input id="v-tempF" type="number" step="0.1" min="90" max="110" inputmode="decimal"><span class="err"></span></div>
+            <div class="field"><label for="v-pulse">Pulse /min</label><input id="v-pulse" type="number" min="20" max="250" inputmode="numeric"><span class="err"></span></div>
+            <div class="field" style="grid-column:span 2"><label for="v-bpSystolic">BP mmHg</label><div class="bp"><input id="v-bpSystolic" type="number" min="50" max="260" placeholder="sys" aria-label="Systolic">/<input id="v-bpDiastolic" type="number" min="30" max="160" placeholder="dia" aria-label="Diastolic"></div><span class="err"></span></div>
+            <div class="field"><label for="v-respRate">Resp /min</label><input id="v-respRate" type="number" min="4" max="80" inputmode="numeric"><span class="err"></span></div>
+            <div class="field"><label for="v-spO2">SpO2 %</label><input id="v-spO2" type="number" min="50" max="100" inputmode="numeric"><span class="err"></span></div>
+            <div class="field"><label for="v-weightKg">Weight kg</label><input id="v-weightKg" type="number" step="0.1" min="0.3" max="350" inputmode="decimal"><span class="err"></span></div>
+            <div class="field"><label for="v-heightCm">Height cm</label><input id="v-heightCm" type="number" step="0.5" min="25" max="250" inputmode="decimal"><span class="err"></span></div>
+            <div class="field"><span class="label">BMI</span><div class="bmi" id="v-bmi">–</div></div>
+          </div>
+          <aside class="vit-read" id="v-read" aria-live="polite"></aside></div>
+        </section>
+
+        <div class="two">
+          <section class="sec"><header><h2>Presenting complaints</h2><span class="sp"></span><small>with duration</small></header><textarea id="t-complaints" maxlength="2000" placeholder="e.g. Fever for 3 days, cough for 2 days"></textarea></section>
+          <section class="sec"><header><h2>History</h2><span class="sp"></span><small>present illness, past, family, personal</small></header><textarea id="t-history" maxlength="4000"></textarea></section>
+        </div>
+        <div class="two">
+          <section class="sec"><header><h2>Examination</h2><span class="sp"></span><small>general and systemic</small></header><textarea id="t-examination" maxlength="4000" placeholder="e.g. Conscious, oriented. Chest: bilateral clear. CVS: S1 S2 normal"></textarea></section>
+          <section class="sec"><header><h2>Clinical impression</h2></header><textarea id="t-impression" maxlength="2000"></textarea></section>
+        </div>
+
+        <section class="sec" id="sec-dx"><header><h2>Diagnosis</h2><small>ICD-10</small><span class="sp"></span><span class="chips-sm" id="dx-n"></span></header>
+          <div class="adder"><input id="dx-q" type="search" placeholder="Type an ICD code or a diagnosis (e.g. J06, fever, hypertension). Enter adds it as written." aria-label="Add diagnosis"></div>
+          <table class="grid"><thead><tr><th style="width:26px">#</th><th>Diagnosis</th><th style="width:80px">ICD</th><th style="width:120px">Type</th><th style="width:28%">Remarks</th><th class="rm"></th></tr></thead><tbody id="dx-rows"></tbody></table>
+          <div class="grid-empty" id="dx-empty">No diagnosis yet.</div>
+        </section>
+
+        <section class="sec" id="sec-rx"><header><h2>Prescription</h2><span class="sp"></span><button type="button" class="btn btn-sm btn-ghost" id="rx-repeat" title="Copy the medicines of the last consultation">Repeat last</button></header>
+          <div class="adder"><input id="rx-q" type="search" placeholder="Medicine name or generic (e.g. paracetamol, amox). Enter adds a medicine not in the list." aria-label="Add medicine"></div>
+          <table class="grid"><thead><tr><th style="width:26px">#</th><th>Medicine</th><th style="width:72px">Dose</th><th style="width:132px">How often</th><th style="width:92px">Route</th><th style="width:52px">Days</th><th style="width:58px">Qty</th><th style="width:122px">Instruction</th><th style="width:12%">Remarks</th><th class="rm"></th></tr></thead><tbody id="rx-rows"></tbody></table>
+          <div class="grid-empty" id="rx-empty">No medicine yet.</div>
+        </section>
+
+        <section class="sec" id="sec-or"><header><h2>Investigations and procedures</h2><small>billed at the OP bill counter</small><span class="sp"></span><span class="chips-sm" id="or-groups"></span></header>
+          <div class="adder"><input id="or-q" type="search" placeholder="Test or procedure (e.g. CBC, LFT, X-ray chest, ECG)" aria-label="Add investigation"></div>
+          <table class="grid"><thead><tr><th style="width:26px">#</th><th>Test / procedure</th><th style="width:64px">Qty</th><th style="width:110px">Priority</th><th style="width:30%">Remarks for the lab / department</th><th style="width:110px">Status</th><th class="rm"></th></tr></thead><tbody id="or-rows"></tbody></table>
+          <div class="grid-empty" id="or-empty">Nothing ordered.</div>
+        </section>
+
+        <div class="two">
+          <section class="sec"><header><h2>Advice</h2><span class="sp"></span><small>printed for the patient</small></header><textarea id="t-advice" maxlength="2000" placeholder="Diet, rest, warning signs to come back for"></textarea></section>
+          <section class="sec"><header><h2>Clinical notes</h2><span class="sp"></span><small>not printed</small></header><textarea id="t-clinicalNotes" maxlength="4000"></textarea></section>
+        </div>
+
+        <section class="sec" id="sec-ref"><header><h2>Referral / cross-consultation</h2></header>
+          <div class="ref-add" id="ref-add">
+            <div class="field"><label for="r-dep">Department</label><select id="r-dep"></select></div>
+            <div class="field"><label for="r-doc">Doctor</label><select id="r-doc"></select></div>
+            <div class="field"><label for="r-ext">Or outside (hospital / doctor)</label><input id="r-ext" type="text" maxlength="150"></div>
+            <div class="field"><label for="r-pri">Priority</label><select id="r-pri"><option value="ROUTINE">Routine</option><option value="URGENT">Urgent</option></select></div>
+            <div class="field" style="grid-column:span 2"><label for="r-reason">Reason</label><input id="r-reason" type="text" maxlength="500" placeholder="What the other doctor should look at"></div>
+            <div class="field"><button type="button" class="btn" id="r-add">Add referral</button></div>
+          </div>
+          <table class="grid"><tbody id="ref-rows"></tbody></table>
+          <div class="grid-empty" id="ref-empty">No referral.</div>
+        </section>
+
+        <section class="sec"><header><h2>Follow-up</h2></header>
+          <div class="in fu">
+            <div class="field"><label for="f-days">After (days)</label><input id="f-days" type="number" min="1" max="365" style="width:90px"></div>
+            <div class="chips-sm" id="f-quick" style="padding-bottom:6px"></div>
+            <div class="field"><label for="f-date">On</label><input id="f-date" type="date"></div>
+            <div class="field" style="flex:1;min-width:220px"><label for="f-note">Note</label><input id="f-note" type="text" maxlength="200" placeholder="e.g. with CBC report"></div>
+            <div class="field" style="padding-bottom:6px"><button type="button" class="btn btn-sm btn-ghost" id="f-clear">No follow-up</button></div>
+          </div>
+        </section>
+      </form>
+
+      <aside class="card cs-view" id="cs-view" hidden aria-label="Report">
+        <div class="vw-h"><strong id="vw-title"></strong><span class="tag" id="vw-tag" hidden></span><span class="sp"></span>
+          <button type="button" class="btn btn-sm" id="vw-print">Print</button>
+          <button type="button" class="btn btn-sm btn-ghost" id="vw-close" title="Close (Esc)" aria-label="Close the report">✕</button></div>
+        <iframe id="vw-frame" title="Report"></iframe>
+      </aside>
+    </div>
+    <div class="foot">
+      <span class="status" id="status"></span>
+      <button class="btn btn-ghost" type="button" id="btn-admit" title="Ask the admission desk to admit this patient">Advise admission</button>
+      <button class="btn btn-ghost" type="button" id="btn-cert">Medical certificate</button>
+      <button class="btn" type="button" id="btn-print" title="Print the prescription (F9)">Print <span class="kb">F9</span></button>
+      <button class="btn" type="button" id="btn-amend" hidden>Amend</button>
+      <button class="btn" type="button" id="btn-save" title="Save as draft (Ctrl+S)">Save draft <span class="kb">Ctrl+S</span></button>
+      <button class="btn btn-primary" type="button" id="btn-finish" title="Save and finish the consultation (Ctrl+Enter)">Finish consultation</button>
+    </div>
+  </div>
+  <div class="empty" id="none" hidden><strong>No visit chosen</strong>Open a patient from the <a href="worklist.html">OPD worklist</a>.</div>
+</main>
+<script>
+(function () {
+  const H = HMIS, O = H.opd, E = H.emr;
+  const { $, $$, esc, api, ui } = H;
+  if (!H.shell.render()) return;
+  const visitId = Number(new URLSearchParams(location.search).get('visitId'));
+  if (!visitId) { $('#none').hidden = false; return; }
+  $('#cs').hidden = false;
+  const canWrite = H.auth.can('emr.write'), canMasters = H.auth.can('emr.masters');
+  let enc = null, freqs = [], deps = [], docs = [], history = [], templates = [], certs = [], allergens = [], substitutes = [];
+  let dx = [], rx = [], orders = [], refs = [], dirty = false, saving = false, orderGroup = '';
+  H.shell.isDirty = () => dirty;
+  const locked = () => !canWrite || (enc && enc.status === 'FINAL');
+  const status = (t) => { $('#status').textContent = t; };
+  const touch = () => { if (locked()) return; dirty = true; status('Unsaved changes'); };
+  const lk = (type) => (window.HMIS_LOOKUPS.lookups[type] || []).filter((x) => x.active !== false);
+  const opts = (list, val, ph) => (ph != null ? `<option value="">${esc(ph)}</option>` : '') + list.map((x) => `<option value="${esc(x.code)}" ${x.code === val ? 'selected' : ''}>${esc(x.name)}</option>`).join('');
+  const freqOf = (c) => freqs.find((f) => f.code === c);
+  const num = (id) => { const v = $('#' + id).value.trim(); return v === '' ? null : Number(v); };
+  const TEXT = ['complaints', 'history', 'examination', 'impression', 'advice', 'clinicalNotes'];
+  const VIT = ['tempF', 'pulse', 'bpSystolic', 'bpDiastolic', 'respRate', 'spO2', 'weightKg', 'heightCm'];
+
+  /* ================================================================ banner */
+  function drawBanner() {
+    const e = enc;
+    const age = H.ageFrom(e.dob);
+    const names = patientClasses().map((c) => (allergens.find((a) => a.code === c) || { name: c }).name);
+    const note = e.allergies && !E.allergy.isNkda(e.allergies) ? e.allergies : '';
+    const allergy = E.allergy.isNkda(e.allergies) ? '<span class="alert-chip ok" id="al-edit" title="Change">No known drug allergy</span>'
+      : names.length || note ? `<span class="alert-chip" id="al-edit" title="Change">⚠ Allergy: ${esc([names.join(', '), note && !names.some((n) => n.toLowerCase() === note.toLowerCase()) ? note : ''].filter(Boolean).join(' · '))}</span>`
+      : '<span class="alert-chip soft" id="al-edit" title="Record allergies">Allergies not recorded</span>';
+    const chronic = `<span class="alert-chip soft" id="ch-edit" title="Long-term conditions">${e.chronicConditions ? 'Long-term: ' + esc(e.chronicConditions) : 'Add long-term conditions'}</span>`;
+    const st = e.status === 'FINAL' ? '<span class="tag ok">Finished</span>' : e.status === 'DRAFT' ? '<span class="tag warn">Draft</span>' : '<span class="tag muted">Not saved yet</span>';
+    $('#banner').innerHTML = `<div>
+        <div class="nm">${esc(e.patientName)} ${e.isVip ? '<span class="tag vip">VIP</span>' : ''}<span class="meta" style="font-size:var(--fs-sm);font-weight:500">${esc([age ? age.text : '', e.gender ? H.lookupName('GENDER', e.gender) : ''].filter(Boolean).join(' / '))}</span></div>
+        <div class="meta">${esc(e.uhid)}${e.mobile ? ' · ' + esc(e.mobile) : ''}${e.bloodGroup ? ' · Blood group ' + esc(H.lookupName('BLOOD_GROUP', e.bloodGroup)) : ''}${e.payerName ? ' · ' + esc(e.payerName) : ''}</div>
+        <div class="meta">Token <b>${esc(e.tokenNo)}</b> · ${esc(e.visitNo)} · ${esc(O.VT[e.visitType] || e.visitType)} · Dr ${esc(e.doctorName)}, ${esc(e.departmentName)} · ${esc(H.fmtDate(e.visitDate))}${e.billStatus === 'UNBILLED' ? ' · <span style="color:var(--warn)">fee not paid</span>' : ''}</div>
+      </div>
+      <div class="right">${st}<span>${e.updatedAt ? 'Saved ' + esc(H.fmtDateTime(e.updatedAt)) + ' by ' + esc(e.updatedBy) : e.createdAt ? 'Saved ' + esc(H.fmtDateTime(e.createdAt)) + ' by ' + esc(e.createdBy) : ''}</span>
+        ${e.finalisedAt ? `<span>Finished ${esc(H.fmtDateTime(e.finalisedAt))}${e.amendCount ? ' · amended ' + e.amendCount + '×' : ''}</span>` : ''}</div>
+      <div class="alerts">${allergy}${chronic}</div>
+      ${(e.referredIn || []).map((r) => `<div class="refin"><b>Referred by Dr ${esc(r.fromDoctorName)}</b> on ${esc(H.fmtDate(r.createdAt))}${r.priority === 'URGENT' ? ' · <b>urgent</b>' : ''}: ${esc(r.reason)}${r.status === 'SEEN' ? ' · seen' : ''}</div>`).join('')}`;
+    $('#al-edit').addEventListener('click', editAllergies);
+    $('#ch-edit').addEventListener('click', () => editAlert('chronicConditions', 'Long-term conditions', 'e.g. Diabetes since 2015, hypertension, asthma'));
+  }
+  /* ---------------- allergies: classes ticked (checked when prescribing) and a free-text note */
+  const patientClasses = () => (enc ? E.allergy.classes(enc.allergyCodes || [], enc.allergies, allergens) : []);
+  async function editAllergies() {
+    if (locked()) return;
+    const ticked = new Set(enc.allergyCodes || []);
+    E.allergy.fromNote(enc.allergies, allergens).forEach((c) => ticked.add(c));   // what the note already says
+    const group = (kind, title) => { const l = allergens.filter((a) => a.kind === kind); return l.length ? `<h4 class="al-h">${title}</h4><div class="al-grid">${l.map((a) =>
+      `<label><input type="checkbox" value="${esc(a.code)}" ${ticked.has(a.code) ? 'checked' : ''}> ${esc(a.name)}</label>`).join('')}</div>` : ''; };
+    const d = ui.dialog({ title: 'Allergies', wide: true, body: `
+      ${allergens.length ? group('DRUG', 'Drugs: checked when prescribing') + group('FOOD', 'Food') + group('OTHER', 'Other') : '<p class="help">The allergen list could not be loaded; only the note is kept.</p>'}
+      <div class="field" style="margin-top:8px"><label for="al-t">Note: what happened, other allergies</label><textarea id="al-t" maxlength="500" rows="2" style="width:100%">${esc(E.allergy.isNkda(enc.allergies) ? '' : enc.allergies || '')}</textarea>
+        <span class="help">e.g. "Sulpha drugs: skin rash 2019". A drug or class named here is also checked.</span></div>
+      <button type="button" class="btn btn-sm" id="al-nkda" style="margin-top:6px">No known drug allergy (NKDA)</button>`,
+      buttons: [{ label: 'Cancel', value: 'close' }, { label: 'Keep', value: 'ok', primary: true }] });
+    d.classList.add('dlg-al');
+    let nkda = false;
+    $('#al-nkda', d).addEventListener('click', () => { nkda = true; $$('.al-grid input', d).forEach((x) => { x.checked = false; }); $('#al-t', d).value = ''; ui.toast('Marked: no known drug allergy. Keep to confirm.'); });
+    d.addEventListener('change', (e) => { if (e.target.matches('.al-grid input') && e.target.checked) nkda = false; });
+    if (await d.result !== 'ok') return;
+    const codes = $$('.al-grid input:checked', d).map((x) => x.value), note = $('#al-t', d).value.trim();
+    enc.allergyCodes = nkda && !codes.length ? [] : codes;
+    enc.allergies = nkda && !codes.length && !note ? 'NKDA' : note || (codes.length ? null : enc.allergies && E.allergy.isNkda(enc.allergies) ? 'NKDA' : null);
+    touch(); drawBanner(); drawRx();
+    const hits = rx.filter((m) => allergyHits(m).some((h) => h.level === 'ALLERGY'));
+    ui.toast(hits.length ? `Saved with the note. ${hits.length} medicine${hits.length > 1 ? 's' : ''} on this prescription clash with the allergies.` : 'Saved with the note', hits.length ? 'error' : undefined);
+  }
+  async function editAlert(key, title, help) {
+    if (locked()) return;
+    const d = ui.dialog({ title, body: `<div class="field"><label for="al-t">${esc(title)}</label><textarea id="al-t" maxlength="500" rows="3" style="width:100%">${esc(enc[key] || '')}</textarea><span class="help">${esc(help)}</span></div>
+      ${key === 'allergies' ? '<button type="button" class="btn btn-sm" id="al-nkda" style="margin-top:6px">No known drug allergy (NKDA)</button>' : ''}`,
+      buttons: [{ label: 'Cancel', value: 'close' }, { label: 'Keep', value: 'ok', primary: true }] });
+    d.classList.add('dlg-sm');
+    const n = $('#al-nkda', d); if (n) n.addEventListener('click', () => { $('#al-t', d).value = 'NKDA'; });
+    if (await d.result !== 'ok') return;
+    enc[key] = $('#al-t', d).value.trim() || null;
+    touch(); drawBanner();
+    ui.toast('Saved with the note');
+  }
+
+  /* ================================================================ fill the form */
+  function fill(e) {
+    enc = e;
+    TEXT.forEach((k) => { $('#t-' + k).value = e[k] || ''; });
+    VIT.forEach((k) => { $('#v-' + k).value = e[k] ?? ''; });
+    dx = (e.diagnoses || []).map((x) => Object.assign({}, x));
+    rx = (e.medicines || []).map((x) => Object.assign({}, x));
+    orders = (e.orders || []).map((x) => Object.assign({}, x));
+    refs = (e.referrals || []).map((x) => Object.assign({}, x));
+    $('#f-days').value = e.followUpDays ?? ''; $('#f-date').value = e.followUpDate || ''; $('#f-note').value = e.followUpNote || '';
+    drawBanner(); drawDx(); drawRx(); drawOrders(); drawRefs(); drawBmi();
+    const lock = locked();
+    $('#form').classList.toggle('locked', lock);
+    $$('#form textarea, #form input, #form select').forEach((el) => { if (el.type === 'search' || el.tagName === 'SELECT' || el.type === 'button') el.disabled = lock; else el.readOnly = lock; });
+    $$('#form button').forEach((b) => { b.disabled = lock; });
+    $('#btn-save').hidden = lock; $('#btn-finish').hidden = lock;
+    $('#btn-amend').hidden = !(canWrite && e.status === 'FINAL');
+    $('#vit-note').textContent = e.status === 'NEW' ? 'Opening the note starts the consultation when you save' : '';
+    document.title = e.patientName + ' · Consultation · HMIS';
+    dirty = false; status(lock ? (canWrite ? 'Finished. Use Amend to correct it.' : 'Read only') : e.status === 'NEW' ? 'New note' : 'Draft');
+  }
+
+  /* ================================================================ vitals */
+  function drawBmi() {
+    const b = E.bmi(num('v-weightKg'), num('v-heightCm'));
+    $('#v-bmi').textContent = b ? b : '–';
+    const warn = (id, bad) => $('#v-' + id).closest('.field').classList.toggle('warn', !!bad);
+    const t = num('v-tempF'), p = num('v-pulse'), s = num('v-bpSystolic'), d = num('v-bpDiastolic'), o = num('v-spO2');
+    warn('tempF', t != null && (t >= 100.4 || t < 95)); warn('pulse', p != null && (p > 100 || p < 50));
+    warn('bpSystolic', (s != null && (s >= 140 || s < 90)) || (d != null && (d >= 90 || d < 60))); warn('spO2', o != null && o < 94);
+    drawReadout();
+  }
+  // What the vitals mean, worked out by fixed clinical rules (see HMIS.emr.vitalsReadout).
+  let readNote = '';
+  function drawReadout() {
+    const v = {}; VIT.forEach((k) => { v[k] = num('v-' + k); });
+    const a = enc && H.ageFrom(enc.dob);
+    const r = E.vitalsReadout(v, { age: a ? a.years : null, gender: enc && enc.gender });
+    readNote = r.note;
+    const rank = { alert: 0, watch: 1, info: 2, ok: 3 };
+    const items = r.items.sort((x, y) => rank[x.level] - rank[y.level]);
+    $('#v-read').innerHTML = `<div class="hd">Vitals readout<span class="sp"></span>${r.note && !locked() ? '<button type="button" class="btn btn-ghost btn-sm" id="v-read-add" title="Add this summary to Examination">+ Add to examination</button>' : ''}</div>
+      ${items.length ? `<ul>${items.map((x) => `<li class="lv-${x.level}"><div><b>${esc(x.title)}</b>${x.text ? `<span title="${esc(x.text)}">${esc(x.text)}</span>` : ''}</div></li>`).join('')}</ul>
+        <div class="vr-foot">Worked out by fixed clinical rules (Indian BMI cut-offs, ISH 2020, NEWS2). A guide for the doctor, not a diagnosis.</div>`
+      : '<div class="empty">Enter the vitals to see what they mean: BMI class and healthy weight, BP grade, fever, oxygen, early warning score.</div>'}`;
+  }
+  $('#v-read').addEventListener('click', (e) => {
+    const sp = e.target.closest('li span'); if (sp) { sp.classList.toggle('open'); return; }
+    if (!e.target.closest('#v-read-add') || !readNote) return;
+    const ex = $('#t-examination');
+    if (!ex) return;
+    ex.value = (ex.value.trim() ? ex.value.trim() + '\n' : '') + 'Vitals: ' + readNote + '.';
+    ex.dispatchEvent(new Event('input', { bubbles: true }));
+    ui.toast('Added to Examination');
+  });
+  VIT.forEach((k) => $('#v-' + k).addEventListener('input', () => { drawBmi(); touch(); }));
+
+  /* ================================================================ diagnosis */
+  function drawDx() {
+    $('#dx-rows').innerHTML = dx.map((d, i) => `<tr data-i="${i}"><td>${i + 1}</td>
+      <td><input data-k="description" maxlength="250" value="${esc(d.description || '')}" aria-label="Diagnosis"></td>
+      <td><span class="g">${esc(d.icdCode || '—')}</span></td>
+      <td><select data-k="kind"><option value="PROVISIONAL" ${d.kind !== 'FINAL' ? 'selected' : ''}>Provisional</option><option value="FINAL" ${d.kind === 'FINAL' ? 'selected' : ''}>Final</option></select></td>
+      <td><input data-k="remarks" maxlength="200" value="${esc(d.remarks || '')}" aria-label="Remarks"></td>
+      <td class="rm"><button type="button" class="btn btn-ghost btn-sm" data-del title="Remove">${H.icon('trash')}</button></td></tr>`).join('');
+    $('#dx-empty').hidden = dx.length > 0;
+  }
+  E.typeahead($('#dx-q'), {
+    fetch: (q) => api.get('/api/emr/icd?q=' + encodeURIComponent(q)),
+    render: (x) => `<span class="ta-row"><strong>${esc(x.code)}</strong> ${esc(x.description)}</span>`,
+    onPick: (x) => { if (dx.some((d) => d.icdCode === x.code)) { ui.toast(x.code + ' is already there'); return; } dx.push({ icdCode: x.code, description: x.description, kind: 'PROVISIONAL' }); drawDx(); touch(); },
+    onEnterText: (t) => { dx.push({ icdCode: null, description: t, kind: 'PROVISIONAL' }); drawDx(); touch(); },
+    emptyText: 'No ICD code matches.'
+  });
+  bindGrid('#dx-rows', () => dx, drawDx);
+
+  /* ================================================================ prescription */
+  const allergyHits = (m) => E.allergy.check(m.drugName, m.generic, patientClasses(), allergens);
+  function allergyCell(m) {
+    const hits = allergyHits(m), al = hits.find((h) => h.level === 'ALLERGY'), cr = hits.find((h) => h.level === 'CROSS');
+    if (al) return `<div class="rx-al">⚠ Allergic: ${esc(al.name)} <button type="button" class="btn btn-sm btn-ghost rx-subs" data-subs title="Medicines to use instead">Substitutes</button></div><input class="rx-why" data-k="allergyOverride" maxlength="200" value="${esc(m.allergyOverride || '')}" placeholder="Reason to give it anyway (required)" aria-label="Reason to prescribe despite the allergy">`;
+    if (cr) return `<div class="rx-cr" title="${esc(cr.note || '')}">Caution: may cross-react (${esc(cr.name)} allergy)</div>`;
+    if (!m.generic && !m.drugId && patientClasses().length) return '<div class="g">Not checked for allergy: generic name not known</div>';
+    return '';
+  }
+  function drawRx() {
+    const routes = lk('MED_ROUTE'), instr = lk('MED_INSTR');
+    $('#rx-rows').innerHTML = rx.map((m, i) => `<tr data-i="${i}" class="${allergyHits(m).some((h) => h.level === 'ALLERGY') ? 'rx-bad' : ''}"><td>${i + 1}</td>
+      <td><div class="nm">${esc(m.drugName)}</div>${m.generic && m.generic !== m.drugName ? `<div class="g">${esc(m.generic)}</div>` : ''}${m.drugId ? '' : '<div class="g">not in the drug list</div>'}${allergyCell(m)}</td>
+      <td><input data-k="dose" maxlength="40" value="${esc(m.dose || '')}" placeholder="1 tab" aria-label="Dose"></td>
+      <td><select data-k="frequency" aria-label="How often"><option value="">—</option>${freqs.map((f) => `<option value="${esc(f.code)}" ${f.code === m.frequency ? 'selected' : ''}>${esc(f.code + (f.pattern ? ' ' + f.pattern : '') + ' · ' + f.name)}</option>`).join('')}</select></td>
+      <td><select data-k="route" aria-label="Route">${opts(routes, m.route, '—')}</select></td>
+      <td><input data-k="days" type="number" min="1" max="365" value="${m.days ?? ''}" aria-label="Days"></td>
+      <td><input data-k="qty" type="number" min="0" max="9999" step="1" value="${m.qty ?? ''}" aria-label="Quantity"></td>
+      <td><select data-k="instruction" aria-label="Instruction">${opts(instr, m.instruction, '—')}</select></td>
+      <td><input data-k="remarks" maxlength="200" value="${esc(m.remarks || '')}" aria-label="Remarks"></td>
+      <td class="rm"><button type="button" class="btn btn-ghost btn-sm" data-del title="Remove">${H.icon('trash')}</button></td></tr>`).join('');
+    $('#rx-empty').hidden = rx.length > 0;
+  }
+  function autoQty(m) {
+    const f = freqOf(m.frequency);
+    const q = E.qty(m.dose, f ? f.perDay : null, m.days, m.form, m.frequency);
+    if (q != null) m.qty = q;
+  }
+  function addDrug(d) {
+    if (d.id && rx.some((m) => m.drugId === d.id)) { ui.toast(d.name + ' is already prescribed'); return; }
+    const m = { drugId: d.id || null, drugName: d.name, generic: d.generic || null, form: d.form || null, dose: d.defaultDose || '', frequency: d.defaultFrequency || '',
+      route: d.defaultRoute || '', days: d.defaultDays || null, instruction: d.defaultInstruction || '', remarks: '' };
+    autoQty(m);
+    const al = allergyHits(m).find((h) => h.level === 'ALLERGY');
+    if (al) { allergyStop(m, al); return; }
+    rx.push(m); drawRx(); touch();
+    setTimeout(() => { const el = $(`#rx-rows tr[data-i="${rx.length - 1}"] input[data-k="dose"]`); if (el) el.focus(); }, 0);
+  }
+  // A medicine of a class the patient is allergic to: not added unless the doctor gives a reason.
+  // replaceAt: the line of the prescription to swap (from its Substitutes link); otherwise the medicine is being added.
+  async function allergyStop(m, al, replaceAt) {
+    const swap = replaceAt != null;
+    const subs = E.allergy.substitutes(m.drugName, m.generic, al.code, substitutes, patientClasses(), allergens);
+    const d = ui.dialog({ title: '⚠ Drug allergy', body: `
+      <div class="al-stop"><p><b>${esc(enc.patientName)} is allergic to ${esc(al.name)}.</b></p>
+        <p>${esc(m.drugName)}${m.generic && m.generic !== m.drugName ? ' (' + esc(m.generic) + ')' : ''} belongs to this class.</p>
+        ${enc.allergies && !E.allergy.isNkda(enc.allergies) ? `<p class="help">Allergy note: ${esc(enc.allergies)}</p>` : ''}</div>
+      <div class="al-subs"><h4>Use instead <span>choose by the reason it is being given</span></h4>
+        ${subs.length ? `<div id="al-subs-list">${subs.map((s, i) => `<div class="al-sub" data-n="${i}"><div class="w"><b>${esc(s.generic)}</b>${s.note ? `<span>${esc(s.note)}</span>` : ''}
+            ${s.caution ? `<span class="cr">Caution: may cross-react (${esc(s.caution.name)})</span>` : ''}</div><div class="p" data-p="${i}"><span class="help">Looking in the drug list…</span></div></div>`).join('')}</div>`
+          : '<p class="help" style="margin:4px 0">No substitute is listed for this medicine. Choose another medicine from the prescription search, or ask the pharmacy to add substitutes.</p>'}
+        <p class="help" style="margin:6px 0 0">Suggestions from the hospital's list, left out if the patient is allergic to them. Check the indication, dose and the patient's other conditions.</p></div>
+      ${swap ? '' : `<div class="field" style="margin-top:8px"><label for="al-why">Or, to prescribe it anyway, write the reason</label><input id="al-why" maxlength="200" placeholder="e.g. Tolerated before; mild rash only; no alternative" style="width:100%"><span class="err" role="alert"></span></div>`}`,
+      buttons: swap ? [{ label: 'Close', value: 'close', primary: true }] : [{ label: 'Prescribe anyway', value: 'go', danger: true }, { label: 'Do not prescribe', value: 'close', primary: true }] });
+    d.classList.add('dlg-subs');
+    // The products of the drug list for each substitute (or the generic itself if the list has none).
+    let picked = null;
+    subs.forEach(async (s, i) => {
+      let list = [];
+      try { list = (await api.get('/api/emr/drugs?limit=4&q=' + encodeURIComponent(s.generic))).filter((x) => (x.generic || x.name).toLowerCase().includes(s.generic.toLowerCase())); } catch { /* the generic alone is offered */ }
+      const box = $(`[data-p="${i}"]`, d); if (!box) return;
+      box.innerHTML = (list.length ? list.map((x, j) => `<button type="button" class="btn btn-sm" data-pick="${i}:${j}" title="${esc([x.generic, x.defaultDose, x.defaultFrequency, x.defaultDays ? x.defaultDays + ' days' : ''].filter(Boolean).join(' · '))}">+ ${esc(x.name)}</button>`).join('')
+        : `<button type="button" class="btn btn-sm" data-pick="${i}:-1" title="Not in the drug list: added as written">+ ${esc(s.generic)}</button>`);
+      s.products = list;
+    });
+    d.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-pick]'); if (!b) return;
+      const [i, j] = b.dataset.pick.split(':').map(Number), s = subs[i];
+      picked = j >= 0 ? s.products[j] : { name: s.generic, generic: s.generic };
+      d.close('sub');
+    });
+    d.beforeClose = (v) => {
+      if (v !== 'go') return true;
+      const w = $('#al-why', d).value.trim();
+      if (w.length < 3) { const f = $('#al-why', d).closest('.field'); f.classList.add('invalid'); $('.err', f).textContent = 'Write the reason'; $('#al-why', d).focus(); return false; }
+      m.allergyOverride = w; return true;
+    };
+    setTimeout(() => { const b = $('[data-v="close"].btn-primary', d); if (b) b.focus(); }, 30);
+    const v = await d.result;
+    if (v === 'sub') {
+      if (swap) { rx.splice(replaceAt, 1); drawRx(); touch(); }
+      addDrug(picked);
+      ui.toast(`${picked.name} prescribed instead of ${m.drugName}`);
+      return;
+    }
+    if (swap) return;
+    if (v !== 'go') { ui.toast(m.drugName + ' not prescribed'); return; }
+    rx.push(m); drawRx(); touch();
+  }
+  $('#rx-rows').addEventListener('click', (e) => {
+    if (!e.target.closest('[data-subs]') || locked()) return;
+    const i = Number(e.target.closest('tr[data-i]').dataset.i), m = rx[i], al = allergyHits(m).find((h) => h.level === 'ALLERGY');
+    if (al) allergyStop(m, al, i);
+  });
+  E.typeahead($('#rx-q'), {
+    fetch: (q) => api.get('/api/emr/drugs?q=' + encodeURIComponent(q)),
+    render: (d) => `<span class="ta-row"><strong>${esc(d.name)}</strong><span class="pp-meta">${esc([d.generic, d.form ? H.lookupName('MED_FORM', d.form) : '', d.defaultDose, d.defaultFrequency, d.defaultDays ? d.defaultDays + ' days' : ''].filter(Boolean).join(' · '))}</span></span>`,
+    onPick: addDrug,
+    onEnterText: (t) => addDrug({ name: t }),
+    emptyText: 'No medicine in the drug list matches.', width: 460
+  });
+  bindGrid('#rx-rows', () => rx, drawRx, (m, k) => { if (['dose', 'frequency', 'days'].includes(k)) { autoQty(m); return true; } return false; });
+  $('#rx-repeat').addEventListener('click', () => {
+    const last = history.find((h) => h.medicines && h.medicines.length);
+    if (!last) { ui.toast('No earlier prescription for this patient'); return; }
+    repeatMeds(last);
+  });
+  function repeatMeds(h) {
+    let n = 0;
+    h.medicines.forEach((m) => { if (!rx.some((x) => (m.drugId && x.drugId === m.drugId) || x.drugName === m.drugName)) { rx.push(Object.assign({}, m)); n++; } });
+    drawRx(); if (n) touch();
+    ui.toast(n ? `${n} medicine${n > 1 ? 's' : ''} copied from ${H.fmtDate(h.visitDate)}` : 'Those medicines are already on the list');
+  }
+
+  /* ================================================================ orders */
+  const GROUPS = [['', 'All'], ['LAB', 'Lab'], ['RAD', 'Radiology'], ['CARD', 'Cardiology'], ['PROC', 'Procedures'], ['PHYSIO', 'Physio']];
+  $('#or-groups').innerHTML = GROUPS.map(([c, n]) => `<button type="button" class="chip" data-g="${c}" aria-pressed="${c === ''}">${esc(n)}</button>`).join('');
+  $('#or-groups').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-g]'); if (!b) return;
+    orderGroup = b.dataset.g; $$('#or-groups .chip').forEach((x) => x.setAttribute('aria-pressed', x === b)); $('#or-q').focus();
+  });
+  const OST = { ORDERED: ['', 'Ordered'], BILLED: ['ok', 'Billed'] };
+  function drawOrders() {
+    $('#or-rows').innerHTML = orders.map((o, i) => {
+      const billed = o.status === 'BILLED';
+      return `<tr data-i="${i}"><td>${i + 1}</td>
+      <td><div class="nm">${esc(o.serviceName)}</div><div class="g">${esc(o.serviceCode || '')}${o.groupName ? ' · ' + esc(o.groupName) : ''}</div></td>
+      <td><input data-k="qty" type="number" min="1" max="99" value="${o.qty || 1}" ${billed ? 'disabled' : ''} aria-label="Quantity"></td>
+      <td><select data-k="priority"><option value="ROUTINE" ${o.priority !== 'URGENT' ? 'selected' : ''}>Routine</option><option value="URGENT" ${o.priority === 'URGENT' ? 'selected' : ''}>Urgent</option></select></td>
+      <td><input data-k="remarks" maxlength="200" value="${esc(o.remarks || '')}" aria-label="Remarks"></td>
+      <td>${o.orderId ? `<span class="tag ${OST[o.status] ? OST[o.status][0] : ''}">${esc(OST[o.status] ? OST[o.status][1] : o.status)}</span>${o.billNo ? `<div class="g">${esc(o.billNo)}</div>` : ''}` : '<span class="tag muted">Not saved</span>'}</td>
+      <td class="rm">${billed ? '' : `<button type="button" class="btn btn-ghost btn-sm" data-del title="Remove">${H.icon('trash')}</button>`}</td></tr>`;
+    }).join('');
+    $('#or-empty').hidden = orders.length > 0;
+  }
+  E.typeahead($('#or-q'), {
+    fetch: (q) => api.get('/api/emr/orderables?q=' + encodeURIComponent(q) + (orderGroup ? '&group=' + orderGroup : '')),
+    render: (s) => `<span class="ta-row"><strong>${esc(s.name)}</strong><span class="pp-meta">${esc(s.code)} · ${esc(s.groupName || s.groupCode)}</span></span>`,
+    onPick: (s) => {
+      if (orders.some((o) => o.serviceId === s.id && o.status !== 'CANCELLED')) { ui.toast(s.name + ' is already ordered'); return; }
+      orders.push({ orderId: null, serviceId: s.id, serviceCode: s.code, serviceName: s.name, groupCode: s.groupCode, groupName: s.groupName, qty: 1, priority: 'ROUTINE', remarks: '', status: 'ORDERED' });
+      drawOrders(); touch();
+    },
+    emptyText: 'No test or procedure matches. It must be in the service master.', width: 420
+  });
+  bindGrid('#or-rows', () => orders, drawOrders, null, (o) => o.status !== 'BILLED');
+
+  /* ================================================================ referrals */
+  function fillRefDocs() {
+    const dep = Number($('#r-dep').value) || null;
+    ui.fillSelect($('#r-doc'), docs.filter((d) => d.id !== (enc && enc.doctorId) && (!dep || d.departmentId === dep)).map((d) => ({ id: d.id, name: 'Dr ' + d.name })), { placeholder: dep ? 'Any doctor in the department' : 'Choose', valueKey: 'id' });
+  }
+  $('#r-dep').addEventListener('change', fillRefDocs);
+  function drawRefs() {
+    $('#ref-rows').innerHTML = refs.map((r, i) => `<tr data-i="${i}"><td style="width:26px">${i + 1}</td>
+      <td><div class="nm">${esc(r.toDoctorName ? 'Dr ' + r.toDoctorName : r.toDepartmentName || r.externalTo || '')}</div><div class="g">${esc(r.toDoctorName && r.toDepartmentName ? r.toDepartmentName : r.externalTo && (r.toDoctorName || r.toDepartmentName) ? r.externalTo : r.externalTo ? 'outside' : 'department')}</div></td>
+      <td>${esc(r.reason)}</td><td style="width:90px">${r.priority === 'URGENT' ? '<span class="tag danger">Urgent</span>' : 'Routine'}</td>
+      <td style="width:100px">${r.referralId ? `<span class="tag ${r.status === 'SEEN' ? 'ok' : ''}">${r.status === 'SEEN' ? 'Seen' : 'Open'}</span>` : '<span class="tag muted">Not saved</span>'}</td>
+      <td class="rm">${r.status === 'SEEN' ? '' : `<button type="button" class="btn btn-ghost btn-sm" data-del title="Withdraw">${H.icon('trash')}</button>`}</td></tr>`).join('');
+    $('#ref-empty').hidden = refs.length > 0;
+  }
+  $('#r-add').addEventListener('click', () => {
+    const dep = Number($('#r-dep').value) || null, doc = Number($('#r-doc').value) || null, ext = $('#r-ext').value.trim(), reason = $('#r-reason').value.trim();
+    if (!dep && !doc && !ext) { ui.toast('Choose the department or doctor, or write where to refer', 'error'); $('#r-dep').focus(); return; }
+    if (reason.length < 3) { ui.toast('Write the reason for the referral', 'error'); $('#r-reason').focus(); return; }
+    const d = docs.find((x) => x.id === doc), dp = deps.find((x) => x.id === (dep || (d && d.departmentId)));
+    refs.push({ referralId: null, toDepartmentId: dep || (d ? d.departmentId : null), toDepartmentName: dp ? dp.name : null, toDoctorId: doc, toDoctorName: d ? d.name : null,
+      externalTo: ext || null, priority: $('#r-pri').value, reason, status: 'OPEN' });
+    $('#r-ext').value = ''; $('#r-reason').value = ''; $('#r-doc').value = ''; $('#r-pri').value = 'ROUTINE';
+    drawRefs(); touch();
+  });
+  bindGrid('#ref-rows', () => refs, drawRefs);
+
+  /* ================================================================ follow-up */
+  $('#f-quick').innerHTML = [3, 5, 7, 10, 15, 30, 90].map((d) => `<button type="button" class="chip" data-d="${d}">${d === 90 ? '3 months' : d === 30 ? '1 month' : d + ' days'}</button>`).join('');
+  const addDays = (iso, n) => { const d = new Date(iso + 'T00:00:00'); d.setDate(d.getDate() + n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+  const setFu = (days) => { $('#f-days').value = days || ''; $('#f-date').value = days ? addDays(enc.visitDate, days) : ''; touch(); };
+  $('#f-quick').addEventListener('click', (e) => { const b = e.target.closest('[data-d]'); if (b && !locked()) setFu(Number(b.dataset.d)); });
+  $('#f-days').addEventListener('input', () => { const n = Number($('#f-days').value); $('#f-date').value = n >= 1 && n <= 365 ? addDays(enc.visitDate, n) : ''; touch(); });
+  $('#f-date').addEventListener('change', () => { const v = $('#f-date').value; $('#f-days').value = v ? Math.round((new Date(v + 'T00:00:00') - new Date(enc.visitDate + 'T00:00:00')) / 86400000) : ''; touch(); });
+  $('#f-clear').addEventListener('click', () => { setFu(null); $('#f-note').value = ''; });
+
+  /* ================================================================ shared grid editing */
+  function bindGrid(sel, list, redraw, after, canDelete) {
+    const tb = $(sel);
+    const upd = (e) => {
+      const tr = e.target.closest('tr[data-i]'); const k = e.target.dataset.k; if (!tr || !k) return;
+      const row = list()[Number(tr.dataset.i)];
+      let v = e.target.value;
+      if (e.target.type === 'number') v = v === '' ? null : Number(v);
+      row[k] = v;
+      touch();
+      if (after && after(row, k) && e.type === 'change') {
+        const q = $(`${sel} tr[data-i="${tr.dataset.i}"] input[data-k="qty"]`); if (q) q.value = row.qty ?? '';
+      }
+    };
+    tb.addEventListener('input', upd);
+    tb.addEventListener('change', upd);
+    tb.addEventListener('click', (e) => {
+      if (!e.target.closest('[data-del]') || locked()) return;
+      const i = Number(e.target.closest('tr').dataset.i);
+      if (canDelete && !canDelete(list()[i])) return;
+      list().splice(i, 1); redraw(); touch();
+    });
+  }
+
+  /* ================================================================ text fields */
+  TEXT.forEach((k) => $('#t-' + k).addEventListener('input', touch));
+  $('#f-note').addEventListener('input', touch);
+
+  /* ================================================================ save */
+  function body() {
+    const b = { version: enc.version ?? null };
+    TEXT.forEach((k) => { b[k] = $('#t-' + k).value.trim() || null; });
+    VIT.forEach((k) => { b[k] = num('v-' + k); });
+    b.followUpDays = num('f-days'); b.followUpDate = $('#f-date').value || null; b.followUpNote = $('#f-note').value.trim() || null;
+    b.allergies = enc.allergies || null; b.allergyCodes = enc.allergyCodes || []; b.chronicConditions = enc.chronicConditions || null;
+    b.diagnoses = dx.map((d) => ({ icdCode: d.icdCode || null, description: (d.description || '').trim() || null, kind: d.kind || 'PROVISIONAL', remarks: (d.remarks || '').trim() || null }));
+    b.medicines = rx.map((m) => ({ drugId: m.drugId || null, drugName: m.drugName, generic: m.generic || null, dose: (m.dose || '').trim() || null, frequency: m.frequency || null,
+      route: m.route || null, days: m.days || null, qty: m.qty ?? null, instruction: m.instruction || null, remarks: (m.remarks || '').trim() || null,
+      allergyOverride: (m.allergyOverride || '').trim() || null }));
+    b.orders = orders.map((o) => ({ orderId: o.orderId || null, serviceId: o.serviceId, qty: o.qty || 1, priority: o.priority || 'ROUTINE', remarks: (o.remarks || '').trim() || null }));
+    b.referrals = refs.map((r) => ({ referralId: r.referralId || null, toDepartmentId: r.toDepartmentId || null, toDoctorId: r.toDoctorId || null, externalTo: r.externalTo || null, priority: r.priority, reason: r.reason }));
+    return b;
+  }
+  function showErrors(ex) {
+    $$('#form .field.invalid').forEach((f) => f.classList.remove('invalid'));
+    if (!ex.errors) return;
+    Object.entries(ex.errors).forEach(([k, m]) => {
+      const el = $('#v-' + k) || $('#t-' + k) || (k.startsWith('followUp') ? $('#f-' + (k === 'followUpDays' ? 'days' : 'date')) : null);
+      const f = el && el.closest('.field');
+      if (f) { f.classList.add('invalid'); const er = $('.err', f); if (er) er.textContent = m[0]; }
+      const sec = { diagnoses: '#sec-dx', medicines: '#sec-rx', orders: '#sec-or', referrals: '#sec-ref' }[k];
+      if (sec) $(sec).scrollIntoView({ block: 'center', behavior: 'smooth' });
+    });
+  }
+  async function save(finish, quiet) {
+    if (locked() || saving) return false;
+    if (finish) {
+      const noRx = !rx.length, noDx = !dx.length;
+      if ((noRx || noDx) && !(await ui.confirm('Finish consultation', `${noDx ? 'No diagnosis' : ''}${noDx && noRx ? ' and no' : noRx ? 'No' : ''}${noRx ? ' medicine' : ''} on this note. Finish anyway?`, 'Finish'))) return false;
+    }
+    saving = true; status(finish ? 'Finishing…' : 'Saving…');
+    try {
+      const r = finish ? await api.post('/api/emr/encounter/finish?visitId=' + visitId, body()) : await api.put('/api/emr/encounter?visitId=' + visitId, body());
+      fill(r);
+      status(finish ? 'Consultation finished' : 'Draft saved ' + new Date().toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' }));
+      if (!quiet) ui.toast(finish ? 'Consultation finished' : 'Saved');
+      return true;
+    } catch (ex) {
+      showErrors(ex);
+      if (!quiet || ex.status !== 0) ui.toast(ex.message, 'error');
+      status('Not saved');
+      return false;
+    } finally { saving = false; }
+  }
+  $('#btn-save').addEventListener('click', () => save(false));
+  $('#btn-finish').addEventListener('click', async () => {
+    if (await save(true)) {
+      const go = await ui.confirm('Consultation finished', 'Print the prescription now?', 'Print');
+      if (go) E.printPrescription(enc);
+    }
+  });
+  $('#btn-amend').addEventListener('click', async () => {
+    const why = await O.askReason('Amend the note', 'Why does the finished note need a change? This is kept in the history.', 'Re-open the note');
+    if (!why) return;
+    try { fill(await api.post('/api/emr/encounter/amend?visitId=' + visitId, { reason: why })); ui.toast('Note re-opened. Finish it again when done.'); } catch (ex) { ui.toast(ex.message, 'error'); }
+  });
+  $('#btn-print').addEventListener('click', async () => {
+    if (dirty && !locked() && !(await save(false, true))) return;
+    E.printPrescription(enc);
+  });
+  document.addEventListener('keydown', (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); save(false); }
+    else if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); $('#btn-finish').click(); }
+    else if (e.key === 'F9') { e.preventDefault(); $('#btn-print').click(); }
+  });
+  // A draft is saved by itself a minute after the last change.
+  let idle = null;
+  document.addEventListener('input', () => { clearTimeout(idle); idle = setTimeout(() => { if (dirty && !locked() && enc.status !== 'NEW') save(false, true); }, 60000); });
+
+  $('#btn-next').addEventListener('click', async () => {
+    if (dirty && !(await save(false, true))) return;
+    try {
+      const wl = await api.get('/api/emr/worklist?doctorId=' + enc.doctorId);
+      const v = wl.visits.filter((x) => x.visitId !== visitId && ['CALLED', 'WAITING'].includes(x.status)).sort((a, b) => (a.status === 'CALLED' ? -1 : 0) - (b.status === 'CALLED' ? -1 : 0) || a.tokenNo - b.tokenNo)[0];
+      if (!v) { ui.toast('Nobody else is waiting'); return; }
+      if (v.status === 'WAITING' && H.auth.can('opd.queue')) await api.put('/api/opd/visits/status?id=' + v.visitId, { status: 'CALLED' }).catch(() => null);
+      location.href = 'consult.html?visitId=' + v.visitId;
+    } catch (ex) { ui.toast(ex.message, 'error'); }
+  });
+
+  /* ================================================================ side: history */
+  function drawHistory() {
+    $('#p-hx').innerHTML = history.length ? history.map((h, i) => `<div class="hx"><div class="d"><span>${esc(H.fmtDate(h.visitDate))}</span><span class="s">${esc(h.status === 'FINAL' ? '' : 'draft')}</span></div>
+      <div class="s">Dr ${esc(h.doctorName)} · ${esc(h.departmentName)}</div>
+      ${h.diagnoses.length ? `<div><b>Dx:</b> ${esc(h.diagnoses.map((d) => d.description).join('; '))}</div>` : h.impression ? `<div><b>Imp:</b> ${esc(h.impression)}</div>` : ''}
+      ${h.complaints ? `<div class="s">${esc(h.complaints.slice(0, 160))}</div>` : ''}
+      ${E.vitalsText(h) ? `<div class="s">${esc(E.vitalsText(h))}</div>` : ''}
+      ${h.medicines.length ? `<ul>${h.medicines.map((m) => `<li>${esc(m.drugName)} ${esc([m.dose, m.frequency, m.days ? m.days + 'd' : ''].filter(Boolean).join(' '))}</li>`).join('')}</ul>` : ''}
+      ${h.orders.length ? `<div class="s">Tests: ${esc(h.orders.join(', '))}</div>` : ''}
+      <div class="acts">${h.medicines.length && !locked() ? `<button type="button" class="btn btn-sm" data-repeat="${i}">Repeat medicines</button>` : ''}<a class="btn btn-sm btn-ghost" href="consult.html?visitId=${h.visitId}" target="_blank" rel="noopener">Open ↗</a></div></div>`).join('')
+      : '<div class="grid-empty">No earlier consultation in this hospital.</div>';
+  }
+  $('#p-hx').addEventListener('click', (e) => { const b = e.target.closest('[data-repeat]'); if (b) repeatMeds(history[Number(b.dataset.repeat)]); });
+
+  /* ================================================================ side: reports (documents and tests ordered) */
+  // Clinical document types are listed first in the upload form.
+  const CLINICAL_DOCS = ['LABREPORT', 'RADREPORT', 'IMAGING', 'ECGREPORT', 'DISCHARGE', 'OLDRX', 'PREVREC', 'REFERRAL'];
+  let repDocs = [], pOrders = [], labRes = [];
+  const canUpload = canWrite || H.auth.can('patient.register') || H.auth.can('patient.edit');
+  async function loadReports() {
+    [repDocs, pOrders, labRes] = await Promise.all([
+      api.get('/api/patients/documents?uhid=' + encodeURIComponent(enc.uhid)).catch(() => []),
+      api.get('/api/emr/orders?uhid=' + encodeURIComponent(enc.uhid)).catch(() => []),
+      api.get('/api/lab/patient-results?uhid=' + encodeURIComponent(enc.uhid)).catch(() => [])
+    ]);
+    drawReports();
+  }
+  function drawReports() {
+    const clinical = (d) => CLINICAL_DOCS.includes(d.docType);
+    const dated = (d) => d.reportDate || String(d.uploadedAt).slice(0, 10);
+    const list = repDocs.slice().sort((a, b) => (clinical(b) - clinical(a)) || dated(b).localeCompare(dated(a)));
+    const nAll = repDocs.length + pOrders.length + labRes.length;
+    $('#rep-n').textContent = nAll ? `(${nAll})` : '';
+    const resFor = (o) => labRes.find((r) => r.encounterOrderId && r.encounterOrderId === o.orderId);
+    const byDay = {};
+    pOrders.forEach((o) => { (byDay[o.visitDate] = byDay[o.visitDate] || []).push(o); });
+    const st = { ORDERED: ['', 'Ordered'], BILLED: ['ok', 'Billed'] };
+    $('#p-rep').innerHTML = `
+      <div class="rep-h"><span>Lab results</span></div>
+      ${labRes.length ? labRes.map(labCard).join('') : '<div class="grid-empty">No lab result yet.</div>'}
+      <div class="rep-h" style="margin-top:8px"><span>Documents and outside reports</span>${canUpload ? '<button type="button" class="btn btn-sm" id="rep-add">Attach…</button>' : ''}</div>
+      ${list.length ? list.map((d) => `<button type="button" class="doc" data-doc="${d.id}" title="Open">
+          <span class="ic">${d.contentType === 'application/pdf' ? 'PDF' : 'IMG'}</span>
+          <span><strong>${esc(d.documentName)}</strong><span class="s">${esc(H.lookupName('DOC_TYPE', d.docType))} · ${esc(H.fmtDate(dated(d)))}${d.reportDate ? '' : ' (uploaded)'}</span></span></button>`).join('')
+        : '<div class="grid-empty">No document attached. Outside lab reports, scans, discharge summaries and old prescriptions can be attached here or at the front desk.</div>'}
+      <div class="rep-h" style="margin-top:8px"><span>Tests and procedures ordered here</span></div>
+      ${Object.keys(byDay).length ? Object.keys(byDay).sort().reverse().map((day) => `<div class="ord-day">${esc(H.fmtDate(day))}${day === enc.visitDate ? ' · this visit' : ''} · Dr ${esc(byDay[day][0].doctorName || '')}</div>
+          ${byDay[day].map((o) => `<div class="ord"><span class="n">${esc(o.serviceName)}${o.qty > 1 ? ' × ' + o.qty : ''}${o.priority === 'URGENT' ? ' <span class="tag danger">urgent</span>' : ''}</span>
+            ${resFor(o) ? `<button type="button" class="tag ${resFor(o).status === 'VERIFIED' ? 'ok' : 'warn'}" data-lab="${resFor(o).labOrderId}" title="Show the result">${resFor(o).status === 'VERIFIED' ? 'Result' : 'Result (not verified)'}</button>`
+              : `<span class="tag ${(st[o.status] || [''])[0]}" title="${esc(o.billNo || '')}">${esc((st[o.status] || ['', o.status])[1])}</span>`}</div>`).join('')}`).join('')
+        : '<div class="grid-empty">No test ordered for this patient yet.</div>'}
+      <div class="grid-empty" style="font-size:var(--fs-xs)">Radiology results will appear here once the Radiology module is live.</div>`;
+    const add = $('#rep-add'); if (add) add.addEventListener('click', attachReport);
+  }
+  let viewing = null;
+  function labCard(r) {
+    const abn = r.lines.filter((l) => l.flag);
+    return `<button type="button" class="lab-item ${viewing === r.labOrderId ? 'active' : ''}" data-lab="${r.labOrderId}" title="Open the report">
+      <span><strong>${esc(r.serviceName)}</strong>${r.status === 'VERIFIED' ? '' : ' <span class="tag warn">not verified</span>'}${abn.length ? ` <span class="tag danger">${abn.length} abnormal</span>` : ''}</span>
+      <span class="s">${esc(H.fmtDate(r.collectedAt))}${r.sampleNo ? ' · ' + esc(r.sampleNo) : ''}</span>
+      ${abn.length ? `<span class="ab">${abn.slice(0, 3).map((l) => `${esc(l.name)} ${esc(l.value)} ${esc(l.flag)}`).join(' · ')}${abn.length > 3 ? ' …' : ''}</span>` : ''}</button>`;
+  }
+  // The report opens beside the note, in its print format.
+  async function openReport(id) {
+    try {
+      const sh = await api.get('/api/lab/report?labOrderId=' + id);
+      const t = sh.tests[0]; if (!t) throw new Error('This report has no result yet');
+      viewing = id;
+      $('#vw-title').textContent = t.order.serviceName + ' · ' + H.fmtDate(sh.sample.collectedAt);
+      const tag = $('#vw-tag'); tag.hidden = t.order.status === 'VERIFIED'; tag.className = 'tag warn'; tag.textContent = 'not verified';
+      $('#vw-frame').srcdoc = H.lab.reportDocument(sh);
+      $('#cs-view').hidden = false; $('.cs-body').classList.add('viewing');
+      drawReports();
+    } catch (ex) { ui.toast(ex.message, 'error'); }
+  }
+  function closeReport() { viewing = null; $('#cs-view').hidden = true; $('.cs-body').classList.remove('viewing'); $('#vw-frame').srcdoc = ''; drawReports(); }
+  $('#vw-close').addEventListener('click', closeReport);
+  $('#vw-print').addEventListener('click', () => { const w = $('#vw-frame').contentWindow; try { w.focus(); w.print(); } catch (ex) { ui.toast('Could not print: ' + ex.message, 'error'); } });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && viewing && !document.querySelector('dialog[open]') && !document.querySelector('.emr-ta:not([hidden])')) closeReport(); });
+  $('#p-rep').addEventListener('click', async (e) => {
+    const lb = e.target.closest('[data-lab]');
+    if (lb) { const id = Number(lb.dataset.lab); if (viewing === id) closeReport(); else openReport(id); return; }
+    const b = e.target.closest('[data-doc]'); if (!b) return;
+    const d = repDocs.find((x) => String(x.id) === b.dataset.doc);
+    try {
+      const url = await api.fileUrl('/api/patients/documents/file?id=' + d.id);
+      const body = d.contentType === 'application/pdf' ? `<iframe class="viewer" src="${url}" title="${esc(d.documentName)}"></iframe>` : `<img class="viewer-img" src="${url}" alt="${esc(d.documentName)}">`;
+      const dlg = ui.dialog({ title: d.documentName + ' · ' + H.fmtDate(d.reportDate || d.uploadedAt), body: body + `<p class="help" style="margin:6px 0 0">${esc(H.lookupName('DOC_TYPE', d.docType))} · ${esc(d.fileName)} · uploaded ${esc(H.fmtDateTime(d.uploadedAt))} by ${esc(d.uploadedBy)}</p>`,
+        buttons: [{ label: 'Open in a new tab', value: 'tab' }, { label: 'Close', value: 'close', primary: true }], wide: true });
+      dlg.beforeClose = (v) => { if (v === 'tab') { window.open(url, '_blank', 'noopener'); return false; } return true; };
+      await dlg.result;
+    } catch (ex) { ui.toast(ex.message, 'error'); }
+  });
+  async function attachReport() {
+    const types = (window.HMIS_LOOKUPS.lookups.DOC_TYPE || []).filter((x) => x.active !== false)
+      .sort((a, b) => (CLINICAL_DOCS.includes(b.code) - CLINICAL_DOCS.includes(a.code)) || 0);
+    const d = ui.dialog({ title: 'Attach a report', body: `
+      <div class="field"><label for="rp-type">Kind of document</label><select id="rp-type">${types.map((t) => `<option value="${esc(t.code)}">${esc(t.name)}</option>`).join('')}</select></div>
+      <div class="field" style="margin-top:8px"><label for="rp-name">Name</label><input id="rp-name" maxlength="150" placeholder="e.g. CBC and LFT from City Lab"></div>
+      <div class="field" style="margin-top:8px"><label for="rp-date">Date on the report</label><input id="rp-date" type="date" max="${H.today()}"></div>
+      <div class="field" style="margin-top:8px"><label for="rp-file">File</label><input id="rp-file" type="file" accept="application/pdf,image/jpeg,image/png"><span class="help">PDF, JPG or PNG, up to 10 MB. A phone photo of the report works.</span></div>`,
+      buttons: [{ label: 'Cancel', value: 'close' }, { label: 'Attach', value: 'ok', primary: true }] });
+    d.classList.add('dlg-sm');
+    d.beforeClose = (v) => {
+      if (v !== 'ok') return true;
+      if (!$('#rp-file', d).files[0]) { ui.toast('Choose the file', 'error'); return false; }
+      return true;
+    };
+    if (await d.result !== 'ok') return;
+    const f = $('#rp-file', d).files[0];
+    try {
+      await api.upload('/api/patients/documents?uhid=' + encodeURIComponent(enc.uhid),
+        { docType: $('#rp-type', d).value, documentName: $('#rp-name', d).value.trim(), reportDate: $('#rp-date', d).value || '' }, f);
+      ui.toast('Report attached');
+      await loadReports();
+    } catch (ex) { ui.toast(ex.message, 'error'); }
+  }
+
+  /* ================================================================ side: templates */
+  function drawTemplates() {
+    $('#p-tpl').innerHTML = (canWrite ? '<button type="button" class="btn btn-sm" id="tpl-save">Save this note as a template…</button>' : '')
+      + (templates.length ? templates.map((t, i) => `<div class="tpl"><span class="n" data-use="${i}" title="Apply">${esc(t.name)}</span>${t.shared ? '<span class="tag muted">all doctors</span>' : ''}
+        ${t.shared && !canMasters ? '' : `<button type="button" class="btn btn-ghost btn-sm" data-tdel="${i}" title="Delete">${H.icon('trash')}</button>`}</div>`).join('')
+      : '<div class="grid-empty">No template yet. Write a typical note (complaints, examination, diagnosis, medicines, tests), then save it as a template to reuse it.</div>');
+    const s = $('#tpl-save'); if (s) s.addEventListener('click', saveTemplate);
+  }
+  function applyTemplate(t) {
+    if (locked()) return;
+    const c = t.content || {};
+    ['complaints', 'history', 'examination', 'impression', 'advice'].forEach((k) => {
+      if (!c[k]) return;
+      const el = $('#t-' + k); el.value = el.value.trim() ? el.value.trim() + '\n' + c[k] : c[k];
+    });
+    (c.diagnoses || []).forEach((d) => { if (!dx.some((x) => (d.icdCode && x.icdCode === d.icdCode) || x.description === d.description)) dx.push(Object.assign({ kind: 'PROVISIONAL' }, d)); });
+    (c.medicines || []).forEach((m) => { if (!rx.some((x) => (m.drugId && x.drugId === m.drugId) || x.drugName === m.drugName)) rx.push(Object.assign({}, m)); });
+    (c.orders || []).forEach((o) => { if (!orders.some((x) => x.serviceId === o.serviceId)) orders.push(Object.assign({ orderId: null, qty: 1, priority: 'ROUTINE', status: 'ORDERED' }, o, { orderId: null, status: 'ORDERED' })); });
+    if (c.followUpDays && !$('#f-days').value) setFu(c.followUpDays);
+    drawDx(); drawRx(); drawOrders(); touch();
+    ui.toast(`Template '${t.name}' applied. Check it and change what is different for this patient.`);
+  }
+  async function saveTemplate() {
+    const d = ui.dialog({ title: 'Save as template', body: `<div class="field"><label for="tp-n">Template name</label><input id="tp-n" maxlength="80" placeholder="e.g. Viral fever adult"></div>
+      ${canMasters ? '<label class="check" style="margin-top:8px"><input type="checkbox" id="tp-s"> For every doctor</label>' : ''}
+      <p class="help" style="margin-top:8px">Saves the complaints, history, examination, impression, advice, diagnoses, medicines, tests and follow-up days of this note. Vitals and patient details are not saved.</p>`,
+      buttons: [{ label: 'Cancel', value: 'close' }, { label: 'Save template', value: 'ok', primary: true }] });
+    d.classList.add('dlg-sm');
+    setTimeout(() => $('#tp-n', d).focus(), 50);
+    if (await d.result !== 'ok') return;
+    const b = body();
+    const content = { complaints: b.complaints, history: b.history, examination: b.examination, impression: b.impression, advice: b.advice, followUpDays: b.followUpDays,
+      diagnoses: dx.map((x) => ({ icdCode: x.icdCode || null, description: x.description, kind: x.kind })),
+      medicines: rx.map((m) => ({ drugId: m.drugId || null, drugName: m.drugName, generic: m.generic || null, form: m.form || null, dose: m.dose, frequency: m.frequency, route: m.route, days: m.days, qty: m.qty, instruction: m.instruction, remarks: m.remarks })),
+      orders: orders.map((o) => ({ serviceId: o.serviceId, serviceCode: o.serviceCode, serviceName: o.serviceName, groupCode: o.groupCode, qty: o.qty, priority: o.priority, remarks: o.remarks })) };
+    try {
+      await api.post('/api/emr/templates', { name: $('#tp-n', d).value.trim(), shared: !!($('#tp-s', d) && $('#tp-s', d).checked), content });
+      templates = await api.get('/api/emr/templates'); drawTemplates(); ui.toast('Template saved');
+    } catch (ex) { ui.toast(ex.message, 'error'); }
+  }
+  $('#p-tpl').addEventListener('click', async (e) => {
+    const u = e.target.closest('[data-use]'); if (u) { applyTemplate(templates[Number(u.dataset.use)]); return; }
+    const del = e.target.closest('[data-tdel]');
+    if (del) {
+      const t = templates[Number(del.dataset.tdel)];
+      if (!(await ui.confirm('Delete template', `Delete the template '${t.name}'?`, 'Delete'))) return;
+      try { await api.del('/api/emr/templates?id=' + t.id); templates = await api.get('/api/emr/templates'); drawTemplates(); } catch (ex) { ui.toast(ex.message, 'error'); }
+    }
+  });
+
+  /* ================================================================ advise admission (goes to the admission desk) */
+  let advice = null;
+  async function loadAdvice() {
+    try { advice = (await api.get('/api/ipd/advice?status=ALL&days=365&visitId=' + visitId)).find((x) => x.status !== 'CANCELLED') || null; } catch { advice = null; }
+    const b = $('#btn-admit');
+    b.textContent = advice ? (advice.status === 'ADMITTED' ? 'Admitted · ' + (advice.ipNo || '') : 'Admission advised ✓') : 'Advise admission';
+    b.hidden = !canWrite && !advice;
+  }
+  $('#btn-admit').addEventListener('click', async () => {
+    if (advice) {
+      const d = ui.dialog({ title: advice.status === 'ADMITTED' ? 'Admitted' : 'Admission advised', body: `<dl class="kv-tight" style="display:grid;grid-template-columns:auto 1fr;gap:4px 12px;margin:0">
+          <dt>Urgency</dt><dd>${advice.urgency === 'URGENT' ? '<span class="tag danger">Urgent</span>' : 'Routine'}</dd><dt>Reason</dt><dd>${esc(advice.diagnosis || '—')}</dd>
+          <dt>Class wanted</dt><dd>${esc(advice.wardClassName || 'Any')}</dd><dt>Expected stay</dt><dd>${advice.expectedDays != null ? esc(advice.expectedDays) + ' days' : '—'}</dd>
+          <dt>Status</dt><dd>${advice.status === 'ADMITTED' ? 'Admitted, ' + esc(advice.ipNo || '') : 'Waiting at the admission desk'}</dd></dl>`,
+        buttons: (advice.status === 'OPEN' && canWrite ? [{ label: 'Withdraw advice', value: 'cancel', danger: true }] : []).concat([{ label: 'Close', value: 'close', primary: true }]) });
+      if ((await d.result) === 'cancel') {
+        const why = await O.askReason('Withdraw admission advice', 'Why (patient declined, managed as OPD …)', 'Withdraw');
+        if (!why) return;
+        try { await api.post('/api/ipd/advice/cancel?id=' + advice.id, { reason: why }); ui.toast('Advice withdrawn'); } catch (ex) { ui.toast(ex.message, 'error'); }
+        loadAdvice();
+      }
+      return;
+    }
+    if (!canWrite || !enc) return;
+    const dxText = dx.map((x) => x.description || x.icdCode).filter(Boolean).join('; ');
+    const body = document.createElement('div');
+    body.innerHTML = `<div class="fields">
+        <div class="field w6"><label>Urgency</label><div class="seg" id="aa-urg"><label><input type="radio" name="aa-urg" value="ROUTINE" checked><span>Routine</span></label><label><input type="radio" name="aa-urg" value="URGENT"><span>Urgent</span></label></div></div>
+        <div class="field w6"><label for="aa-cls">Ward / unit wanted</label><select id="aa-cls"></select></div>
+        <div class="field w12"><label for="aa-dx">Reason for admission <span class="req">*</span></label><input id="aa-dx" type="text" maxlength="300" autocomplete="off"><span class="err" role="alert"></span></div>
+        <div class="field w4"><label for="aa-days">Expected stay (days)</label><input id="aa-days" type="number" min="0" max="365"><span class="err" role="alert"></span></div>
+        <div class="field w8"><label for="aa-notes">Notes for the admission desk</label><input id="aa-notes" type="text" maxlength="300" autocomplete="off" placeholder="e.g. surgery tomorrow, keep NBM"></div></div>`;
+    ui.fillSelect($('#aa-cls', body), (window.HMIS_LOOKUPS.lookups.WARD_CLASS || []).filter((x) => x.code !== 'ER'), { placeholder: 'Any (desk decides)' });
+    $('#aa-dx', body).value = dxText.slice(0, 300);
+    const d = ui.dialog({ title: 'Advise admission', body, buttons: [{ label: 'Cancel', value: 'close' }, { label: 'Send to admission desk', value: 'ok', primary: true }] });
+    setTimeout(() => $('#aa-dx', body).focus(), 30);
+    $('#aa-dx', body).addEventListener('input', (e) => { const f = e.target.closest('.field'); f.classList.remove('invalid'); $('.err', f).textContent = ''; });
+    d.beforeClose = async (v) => {
+      if (v !== 'ok') return true;
+      const reason = $('#aa-dx', body).value.trim();
+      const f = $('#aa-dx', body).closest('.field');
+      if (!reason) { f.classList.add('invalid'); $('.err', f).textContent = 'Say why the patient needs admission'; return false; }
+      try {
+        await api.post('/api/ipd/advice', { uhid: enc.uhid, visitId, doctorId: enc.doctorId, departmentId: enc.departmentId, urgency: $('input[name=aa-urg]:checked', body).value,
+          wardClassCode: $('#aa-cls', body).value || null, diagnosis: reason, expectedDays: $('#aa-days', body).value === '' ? null : Number($('#aa-days', body).value), notes: $('#aa-notes', body).value.trim() || null });
+        ui.toast('Sent to the admission desk'); await loadAdvice(); return true;
+      } catch (ex) { ui.toast(ex.message, 'error'); return false; }
+    };
+  });
+
+  /* ================================================================ side: certificates */
+  function drawCerts() {
+    $('#p-cert').innerHTML = (canWrite ? '<button type="button" class="btn btn-sm" id="cert-new">Issue a certificate…</button>' : '')
+      + (certs.length ? certs.map((c, i) => `<div class="hx"><div class="d"><span>${esc(c.certNo)}</span><span class="s">${esc(H.fmtDate(c.issuedAt))}</span></div>
+        <div class="s">${esc((E.CERT_KINDS.find((k) => k.code === c.kind) || {}).name || c.kind)}${c.fromDate ? ' · ' + esc(H.fmtDate(c.fromDate)) + (c.toDate ? ' – ' + esc(H.fmtDate(c.toDate)) : '') : ''}</div>
+        ${c.status === 'CANCELLED' ? `<div class="s" style="color:var(--danger)">Cancelled: ${esc(c.cancelReason || '')}</div>` : ''}
+        <div class="acts"><button type="button" class="btn btn-sm" data-cprint="${i}">Print</button>${c.status === 'ISSUED' && canWrite ? `<button type="button" class="btn btn-sm btn-ghost" data-ccancel="${i}">Cancel</button>` : ''}</div></div>`).join('')
+      : '<div class="grid-empty">No certificate for this visit.</div>');
+    const n = $('#cert-new'); if (n) n.addEventListener('click', newCert);
+  }
+  $('#btn-cert').addEventListener('click', () => { showPane('cert'); if (canWrite) newCert(); });
+  async function newCert() {
+    if (!enc.encounterId) { ui.toast('Save the note first, then issue the certificate', 'error'); return; }
+    const t = H.today();
+    const dxText = dx.map((d) => d.description).filter(Boolean).join('; ') || $('#t-impression').value.trim();
+    const d = ui.dialog({ title: 'Medical certificate', body: `
+      <div class="field"><span class="label">Kind</span><div class="seg" id="mc-kind">${E.CERT_KINDS.map((k, i) => `<label><input type="radio" name="mck" value="${k.code}" ${i === 0 ? 'checked' : ''}><span>${esc(k.name)}</span></label>`).join('')}</div></div>
+      <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-top:8px">
+        <div class="field" style="grid-column:auto"><label for="mc-from">From</label><input id="mc-from" type="date" value="${t}"></div>
+        <div class="field" style="grid-column:auto"><label for="mc-days">Days</label><input id="mc-days" type="number" min="1" max="365" value="3"></div>
+        <div class="field" style="grid-column:auto"><label for="mc-to">To</label><input id="mc-to" type="date"></div></div>
+      <div class="field" style="margin-top:8px"><label for="mc-dx">Diagnosis</label><input id="mc-dx" maxlength="300" value="${esc(dxText)}"></div>
+      <div class="field" style="margin-top:8px"><label for="mc-rem">Remarks</label><textarea id="mc-rem" maxlength="1000" rows="2" style="width:100%"></textarea></div>`,
+      buttons: [{ label: 'Cancel', value: 'close' }, { label: 'Issue and print', value: 'ok', primary: true }], wide: false });
+    d.classList.add('dlg-md');
+    const sync = () => { const f = $('#mc-from', d).value, n = Number($('#mc-days', d).value); $('#mc-to', d).value = f && n >= 1 ? addDays(f, n - 1) : ''; };
+    const kindSync = () => { const k = $('input[name=mck]:checked', d).value; const showTo = k === 'SICK' || k === 'ATTEND'; $('#mc-to', d).closest('.field').hidden = !showTo; $('#mc-days', d).closest('.field').hidden = !showTo; $('#mc-from', d).previousElementSibling.textContent = k === 'FITNESS' ? 'Fit from' : 'From'; };
+    $('#mc-from', d).addEventListener('change', sync); $('#mc-days', d).addEventListener('input', sync);
+    $('#mc-to', d).addEventListener('change', () => { const f = $('#mc-from', d).value, to = $('#mc-to', d).value; if (f && to) $('#mc-days', d).value = Math.round((new Date(to) - new Date(f)) / 86400000) + 1; });
+    $$('input[name=mck]', d).forEach((r) => r.addEventListener('change', kindSync));
+    sync(); kindSync();
+    if (await d.result !== 'ok') return;
+    const k = $('input[name=mck]:checked', d).value, withTo = k === 'SICK' || k === 'ATTEND';
+    try {
+      const c = await api.post('/api/emr/certificates', { visitId, kind: k, fromDate: $('#mc-from', d).value || null, toDate: withTo ? $('#mc-to', d).value || null : null,
+        diagnosis: $('#mc-dx', d).value.trim() || null, remarks: $('#mc-rem', d).value.trim() || null });
+      certs = await api.get('/api/emr/certificates?visitId=' + visitId); drawCerts();
+      E.printCertificate(c);
+    } catch (ex) { ui.toast(ex.message, 'error'); }
+  }
+  $('#p-cert').addEventListener('click', async (e) => {
+    const p = e.target.closest('[data-cprint]'); if (p) { E.printCertificate(certs[Number(p.dataset.cprint)]); return; }
+    const c = e.target.closest('[data-ccancel]');
+    if (c) {
+      const cert = certs[Number(c.dataset.ccancel)];
+      const why = await O.askReason('Cancel certificate', `Why is ${cert.certNo} being cancelled?`, 'Cancel certificate');
+      if (!why) return;
+      try { await api.put('/api/emr/certificates/cancel?id=' + cert.id, { reason: why }); certs = await api.get('/api/emr/certificates?visitId=' + visitId); drawCerts(); } catch (ex) { ui.toast(ex.message, 'error'); }
+    }
+  });
+
+  function showPane(p) {
+    $$('.cs-side .tabs button').forEach((b) => b.setAttribute('aria-selected', b.dataset.pane === p));
+    ['hx', 'rep', 'tpl', 'cert'].forEach((x) => { $('#p-' + x).hidden = x !== p; });
+  }
+  $('.cs-side .tabs').addEventListener('click', (e) => { const b = e.target.closest('[data-pane]'); if (b) showPane(b.dataset.pane); });
+
+  /* ================================================================ start */
+  (async () => {
+    if (!H.auth.can('emr.view') && !canWrite) { ui.toast('Your role cannot open consultation notes', 'error'); return; }
+    try {
+      await O.loadLookups();
+      const [e, f, dp, dc, al, sb] = await Promise.all([api.get('/api/emr/encounter?visitId=' + visitId), api.get('/api/emr/frequencies'), O.departments(), O.doctors(),
+        api.get('/api/emr/allergens').catch(() => []), api.get('/api/emr/substitutes').catch(() => [])]);
+      // An emergency visit is written on the emergency case sheet, not as an OPD consultation.
+      if (e.visitType === 'EMERGENCY') {
+        const r = await api.get('/api/er/by-visit?visitId=' + visitId).catch(() => null);
+        if (r && r.id) { location.replace('../er/note.html?id=' + r.id); return; }
+      }
+      freqs = f; deps = dp; docs = dc; allergens = al || []; substitutes = sb || [];
+      ui.fillSelect($('#r-dep'), deps.filter((x) => docs.some((y) => y.departmentId === x.id)), { placeholder: 'Choose', valueKey: 'id' });
+      fill(e);
+      fillRefDocs();
+      [history, templates, certs] = await Promise.all([
+        api.get('/api/emr/history?uhid=' + encodeURIComponent(e.uhid) + '&exceptVisitId=' + visitId).catch(() => []),
+        canWrite ? api.get('/api/emr/templates').catch(() => []) : Promise.resolve([]),
+        api.get('/api/emr/certificates?visitId=' + visitId).catch(() => [])
+      ]);
+      drawHistory(); drawTemplates(); drawCerts(); loadAdvice();
+      loadReports();
+      if (!locked()) $('#t-complaints').focus();
+    } catch (ex) { ui.toast(ex.message, 'error'); status(ex.message); }
+  })();
+  H.tools.attach({
+    info: { what: 'The OPD consultation note: vitals, complaints, history, examination, diagnosis (ICD-10), prescription, investigations, advice, referral and follow-up. Tests ordered here appear at the OP bill counter.',
+      verify: 'Save draft keeps your work; Finish consultation locks the note and completes the visit. Amend re-opens a finished note with a reason. History shows every save.' },
+    history: () => (enc && enc.encounterId ? { entity: 'Encounter', key: enc.visitNo, title: enc.visitNo } : null)
+  });
+})();
+</script>
+</body>
+</html>

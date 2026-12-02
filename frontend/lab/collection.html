@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sample collection · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/tools.js"></script>
+<script src="../assets/staff-offline.js"></script>
+<script src="../assets/opd-offline.js"></script>
+<script src="../assets/billing-offline.js"></script>
+<script src="../assets/emr-offline.js"></script>
+<script src="../assets/lab-offline.js"></script>
+<script src="../assets/opd.js"></script>
+<script src="../assets/lab.js"></script>
+<style>
+  .sc-cols { grid-template-columns: 340px minmax(0, 1fr); }
+  .sc-tools { display: grid; grid-template-columns: 150px 1fr; gap: 6px; margin-bottom: 6px; }
+  .sc-tools .field { grid-column: auto; margin: 0; }
+  .pt-item .n { display: flex; gap: 6px; align-items: baseline; }
+  .pt-item .cnt { margin-left: auto; font-size: var(--fs-xs); }
+  .banner { display: flex; justify-content: space-between; gap: 12px; align-items: flex-start; padding: 8px 12px; border-bottom: 1px solid var(--line); }
+  .banner .nm { font-size: 17px; font-weight: 700; } .banner .meta { color: var(--ink-2); font-size: var(--fs-sm); }
+  .tubes { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 8px; padding: 8px 12px; }
+  .tubebox { border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface); }
+  .tubebox > header { display: flex; gap: 8px; align-items: center; padding: 6px 10px; background: var(--surface-2); border-bottom: 1px solid var(--line); border-radius: var(--r-md) var(--r-md) 0 0; font-weight: 600; }
+  .tubebox > header .dot { width: 12px; height: 12px; border-radius: 50%; border: 1px solid rgba(0,0,0,.25); flex: 0 0 auto; }
+  .tubebox label { display: flex; gap: 8px; align-items: baseline; padding: 5px 10px; border-top: 1px solid var(--line); cursor: pointer; font-size: var(--fs-sm); }
+  .tubebox label:first-of-type { border-top: 0; }
+  .tubebox label .s { color: var(--ink-3); font-size: var(--fs-xs); margin-left: auto; }
+  .acts { display: flex; gap: 8px; align-items: center; padding: 8px 12px; border-top: 1px solid var(--line); background: var(--surface-2); }
+  .acts .sp { flex: 1; color: var(--ink-2); font-size: var(--fs-sm); }
+  .done { padding: 4px 12px 12px; }
+  .done table td { vertical-align: middle; }
+  .sub { color: var(--ink-2); font-size: var(--fs-xs); }
+  @media (max-width: 1100px) { .sc-cols { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body data-root="../" data-module="sample" data-title="Sample collection" class="fill-page">
+<main id="page">
+  <div class="page-head">
+    <div><div class="crumbs"></div><h1 class="page-title">Sample collection</h1></div>
+    <div class="page-actions"><a class="btn" href="worklist.html">Lab worklist</a></div>
+  </div>
+  <div class="page-body">
+    <div class="cols sc-cols grow">
+      <section class="card" aria-label="Patients">
+        <div class="sc-tools">
+          <div class="field"><label for="f-date">Date</label><input id="f-date" type="date"></div>
+          <div class="field"><label for="f-q">Find or scan</label><input id="f-q" type="search" autocomplete="off" placeholder="UHID, bill no., name or mobile"></div>
+        </div>
+        <div class="chips" id="chips" style="margin-bottom:6px"></div>
+        <div class="doc-list-items col-scroll" id="list" role="listbox" aria-label="Patients"></div>
+      </section>
+      <section class="card" style="padding:0;display:flex;flex-direction:column;min-height:0" id="detail">
+        <div class="empty" style="margin:auto"><strong>Choose a patient</strong>Patients whose lab tests are billed appear on the left.</div>
+      </section>
+    </div>
+  </div>
+</main>
+<script>
+(function () {
+  const H = HMIS, L = H.lab, O = H.opd;
+  const { $, $$, esc, api, ui, store } = H;
+  if (!H.shell.render()) return;
+  let rows = [], current = null, show = 'PENDING';
+  const DOT = { EDTA: '#9b59b6', SST: '#f1c40f', PLAIN: '#e74c3c', CITRATE: '#5dade2', FLUORIDE: '#95a5a6', HEPARIN: '#27ae60', STERILE: '#ecf0f1' };
+
+  async function load(quiet) {
+    const q = new URLSearchParams({ date: $('#f-date').value || H.today() });
+    if ($('#f-q').value.trim()) q.set('q', $('#f-q').value.trim());
+    try { rows = await api.get('/api/lab/collection?' + q.toString()); draw(); } catch (e) { if (!quiet) ui.toast(e.message, 'error'); }
+  }
+  function patients() {
+    const by = {};
+    rows.forEach((r) => {
+      const p = by[r.uhid] = by[r.uhid] || { uhid: r.uhid, name: r.patientName, gender: r.gender, dob: r.dob, mobile: r.mobile, isVip: r.isVip, pending: 0, done: 0, urgent: false, first: r.orderedAt, orders: [] };
+      p.orders.push(r);
+      if (r.status === 'ORDERED') { p.pending++; if (r.priority === 'URGENT') p.urgent = true; } else p.done++;
+      if (r.orderedAt < p.first) p.first = r.orderedAt;
+    });
+    return Object.values(by);
+  }
+  function draw() {
+    const all = patients();
+    const pend = all.filter((p) => p.pending), done = all.filter((p) => !p.pending);
+    $('#chips').innerHTML = `<button type="button" class="chip" data-show="PENDING" aria-pressed="${show === 'PENDING'}">To collect<b>${pend.length}</b></button>
+      <button type="button" class="chip" data-show="DONE" aria-pressed="${show === 'DONE'}">Collected<b>${done.length}</b></button>`;
+    const list = (show === 'PENDING' ? pend : done).sort((a, b) => (b.urgent - a.urgent) || String(a.first).localeCompare(String(b.first)));
+    $('#list').innerHTML = list.length ? list.map((p) => `<button type="button" class="doc-item pt-item ${current === p.uhid ? 'active' : ''}" data-uhid="${esc(p.uhid)}">
+        <span class="n">${esc(p.name)} ${p.isVip ? '<span class="tag vip">VIP</span>' : ''}${p.urgent ? '<span class="tag danger">urgent</span>' : ''}<span class="cnt">${p.pending ? p.pending + ' to collect' : p.done + ' collected'}</span></span>
+        <span class="m">${esc(p.uhid)} · ${esc(O.ageSex(p))}</span>
+        <span class="m">${esc([...new Set(p.orders.map((o) => o.serviceName))].join(', ').slice(0, 90))}</span></button>`).join('')
+      : `<div class="empty" style="padding:12px"><strong>${show === 'PENDING' ? 'Nothing to collect' : 'Nothing collected'}</strong>${show === 'PENDING' ? 'Lab tests appear here once they are billed.' : 'Collected samples for the day show here.'}</div>`;
+    if (current) drawDetail();
+  }
+  $('#chips').addEventListener('click', (e) => { const b = e.target.closest('[data-show]'); if (b) { show = b.dataset.show; draw(); } });
+  $('#list').addEventListener('click', (e) => { const b = e.target.closest('[data-uhid]'); if (b) { current = b.dataset.uhid; draw(); } });
+
+  function drawDetail() {
+    const p = patients().find((x) => x.uhid === current);
+    if (!p) { $('#detail').innerHTML = '<div class="empty" style="margin:auto"><strong>Choose a patient</strong></div>'; return; }
+    const pending = p.orders.filter((o) => o.status === 'ORDERED');
+    const groups = {};
+    pending.forEach((o) => { const k = (o.sampleTypeCode || '') + '|' + (o.containerCode || ''); (groups[k] = groups[k] || []).push(o); });
+    const samples = {};
+    p.orders.filter((o) => o.sampleId).forEach((o) => { (samples[o.sampleId] = samples[o.sampleId] || { id: o.sampleId, no: o.sampleNo, status: o.sampleStatus, at: o.collectedAt, by: o.collectedBy, st: o.sampleTypeCode, ct: o.containerCode, tests: [] }).tests.push(o); });
+    $('#detail').innerHTML = `
+      <div class="banner"><div><div class="nm">${esc(p.name)} ${p.isVip ? '<span class="tag vip">VIP</span>' : ''}</div>
+        <div class="meta">${esc(p.uhid)} · ${esc(O.ageSex(p))}${p.mobile ? ' · ' + esc(p.mobile) : ''}</div></div>
+        <div class="meta">${esc([...new Set(p.orders.map((o) => o.billNo))].join(', '))}</div></div>
+      <div class="col-scroll" style="flex:1">
+        ${pending.length ? `<div class="tubes">${Object.entries(groups).map(([k, list]) => {
+          const [st, ct] = k.split('|');
+          return `<div class="tubebox"><header><span class="dot" style="background:${DOT[ct] || '#fff'}"></span>${esc(L.tube(st, ct))}</header>
+            ${list.map((o) => `<label><input type="checkbox" data-id="${o.id}" checked> <span>${esc(o.serviceName)}${o.priority === 'URGENT' ? ' <span class="tag danger">urgent</span>' : ''}</span><span class="s">${esc(o.doctorName ? 'Dr ' + o.doctorName : '')}</span></label>`).join('')}</div>`;
+        }).join('')}</div>` : '<div class="empty" style="padding:16px"><strong>All samples collected</strong></div>'}
+        ${Object.keys(samples).length ? `<div class="done"><h3 style="margin:8px 0 4px;font-size:var(--fs-sm)">Samples</h3><table class="data"><thead><tr><th>Sample no.</th><th>Tube</th><th>Tests</th><th>Collected</th><th>Status</th><th></th></tr></thead><tbody>
+          ${Object.values(samples).map((s) => `<tr data-sample="${s.id}"><td><strong>${esc(s.no)}</strong></td><td>${esc(L.tube(s.st, s.ct))}</td><td>${esc(s.tests.map((t) => t.serviceName).join(', '))}</td>
+            <td>${esc(H.fmtDateTime(s.at))}<div class="sub">${esc(s.by || '')}</div></td><td>${L.statusTag(s.tests[0].status)}</td>
+            <td style="text-align:right;white-space:nowrap"><button type="button" class="btn btn-sm" data-label>Label</button>${s.status !== 'REJECTED' && s.tests.every((t) => ['COLLECTED', 'RECEIVED'].includes(t.status)) ? '<button type="button" class="btn btn-sm btn-ghost" data-reject>Reject</button>' : ''}</td></tr>`).join('')}</tbody></table></div>` : ''}
+      </div>
+      ${pending.length ? `<div class="acts"><span class="sp">Each tube gets its own sample number and label.</span>
+        <label class="check">Labels per tube <input id="copies" type="number" min="1" max="5" value="${store.get('hmis.lab.copies', 1)}" style="width:52px"></label>
+        <button type="button" class="btn btn-primary" id="collect" ${H.auth.can('lab.collect') ? '' : 'disabled title="Your role cannot collect samples"'}>Collect and print labels</button></div>` : ''}`;
+    const c = $('#collect');
+    if (c) c.addEventListener('click', collect);
+  }
+
+  async function collect() {
+    const ids = $$('#detail input[type=checkbox][data-id]:checked').map((x) => Number(x.dataset.id));
+    if (!ids.length) { ui.toast('Tick the tests to collect', 'error'); return; }
+    const copies = Math.max(1, Math.min(5, Number($('#copies').value) || 1)); store.set('hmis.lab.copies', copies);
+    const b = $('#collect'); b.disabled = true;
+    try {
+      const samples = await api.post('/api/lab/collect', { labOrderIds: ids });
+      L.printLabels(samples, copies);
+      ui.toast(`${samples.length} sample${samples.length > 1 ? 's' : ''} collected: ${samples.map((s) => s.sampleNo).join(', ')}`);
+      await load(true);
+    } catch (ex) { ui.toast(ex.message, 'error'); b.disabled = false; }
+  }
+  $('#detail').addEventListener('click', async (e) => {
+    const tr = e.target.closest('tr[data-sample]'); if (!tr) return;
+    const id = Number(tr.dataset.sample);
+    if (e.target.closest('[data-label]')) { try { L.printLabels([await api.get('/api/lab/samples/one?id=' + id)], Number(($('#copies') || {}).value) || 1); } catch (ex) { ui.toast(ex.message, 'error'); } }
+    if (e.target.closest('[data-reject]')) {
+      const why = await O.askReason('Reject sample', 'Why is the sample rejected (haemolysed, clotted, too little, wrong tube…)? Its tests go back to "to collect".', 'Reject sample');
+      if (!why) return;
+      try { await api.put('/api/lab/samples/reject?id=' + id, { reason: why }); ui.toast('Sample rejected. Collect a new one.'); show = 'PENDING'; await load(true); } catch (ex) { ui.toast(ex.message, 'error'); }
+    }
+  });
+  $('#f-date').addEventListener('change', () => load());
+  $('#f-q').addEventListener('input', H.debounce(() => load(), 300));
+  $('#f-q').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); load().then(() => { const p = patients(); if (p.length === 1) { current = p[0].uhid; draw(); } }); } });
+
+  (async () => {
+    if (!H.auth.can('lab.collect') && !H.auth.can('lab.result')) { ui.toast('Your role cannot use sample collection', 'error'); return; }
+    $('#f-date').value = H.today();
+    await O.loadLookups();
+    await load();
+    setInterval(() => { if (!document.hidden && !document.querySelector('dialog[open]')) load(true); }, 30000);
+  })();
+  H.tools.attach({ info: { what: 'Lab tests waiting for a sample, by patient. The tests are grouped by tube (sample type and container). Collecting gives each tube a sample number and prints its barcode label.', verify: 'A rejected sample puts its tests back in the list to collect again.' } });
+})();
+</script>
+</body>
+</html>

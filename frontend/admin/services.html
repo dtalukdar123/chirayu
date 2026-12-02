@@ -1,0 +1,433 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Services · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/opd-offline.js"></script>
+<script src="../assets/billing-offline.js"></script>
+<script src="../assets/billing.js"></script>
+<script src="../assets/tools.js"></script>
+<style>
+  .svc-cols { grid-template-columns: 330px minmax(0, 1fr); }
+  .list-tools { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 8px; margin-bottom: 6px; }
+  .list-tools .wide { grid-column: 1 / -1; }
+  .svc-list { flex: 1; }
+  .svc-list .doc-item .n { justify-content: space-between; }
+  .svc-list .doc-item .p { font-variant-numeric: tabular-nums; color: var(--ink-2); font-weight: 500; }
+  .count { color: var(--ink-3); font-size: var(--fs-xs); }
+  .svc-main { padding: 0; }
+  .svc-head { display: flex; align-items: center; gap: 8px; padding: 6px var(--pad-x); border-bottom: 1px solid var(--line); }
+  .svc-head strong { font-size: var(--fs-lg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .svc-head .code { color: var(--ink-3); font-size: var(--fs-sm); }
+  .svc-head .sp { flex: 1; }
+  .svc-body { flex: 1; display: grid; grid-template-columns: 170px minmax(0, 1fr); min-height: 0; }
+  .svc-tabs { border-right: 1px solid var(--line); background: var(--surface-2); padding: 6px; display: flex; flex-direction: column; gap: 2px; }
+  .svc-tabs button { text-align: left; border: 1px solid transparent; background: none; border-radius: var(--r-md); padding: 6px 8px; cursor: pointer; font: inherit; color: var(--ink); display: flex; justify-content: space-between; align-items: center; }
+  .svc-tabs button:hover { background: var(--surface); }
+  .svc-tabs button[aria-selected="true"] { background: var(--surface); border-color: var(--info-line); color: var(--primary); font-weight: 600; }
+  .svc-tabs button .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--danger); display: none; }
+  .svc-tabs button.has-err .dot { display: inline-block; }
+  .svc-tabs .note { margin-top: auto; font-size: var(--fs-xs); color: var(--ink-3); padding: 4px; }
+  .svc-pane { padding: 8px var(--pad-x); }
+  .svc-pane .fields { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: var(--gap-y) var(--gap-x); align-items: start; }
+  .svc-pane h3 { grid-column: 1 / -1; margin: 6px 0 0; font-size: var(--fs-sm); font-weight: 600; color: var(--ink-2); border-top: 1px solid var(--line); padding-top: 6px; }
+  .svc-pane h3:first-child { border-top: 0; margin-top: 0; padding-top: 0; }
+  .svc-pane .checks { min-height: 0; gap: 4px 16px; }
+  table.tat { width: auto; min-width: 420px; }
+  table.tat input { width: 90px; text-align: right; }
+  table.tat tfoot td { font-weight: 600; }
+  table.rates input { width: 120px; text-align: right; }
+  table.cons input[type=text] { width: 100%; }
+  table.cons input.qty { width: 80px; text-align: right; }
+  .form-foot { display: flex; gap: 8px; align-items: center; padding: 8px var(--pad-x); border-top: 1px solid var(--line); background: var(--surface-2); border-radius: 0 0 var(--r-lg) var(--r-lg); }
+  .form-foot .status { margin-right: auto; color: var(--ink-2); font-size: var(--fs-sm); }
+  .sys-note { margin: 0 0 8px; padding: 6px 10px; background: var(--primary-tint); border-radius: var(--r-md); font-size: var(--fs-sm); color: var(--info-ink); }
+  @media (max-width: 1100px) { .svc-cols { grid-template-columns: 1fr; } .svc-body { grid-template-columns: 1fr; } .svc-tabs { flex-direction: row; flex-wrap: wrap; } }
+</style>
+</head>
+<body data-root="../" data-module="admin" data-title="Services" class="fill-page">
+<main id="page">
+  <div class="page-head">
+    <div><div class="crumbs"></div><h1 class="page-title">Services and prices</h1></div>
+    <div class="page-actions"><button class="btn btn-primary" type="button" id="btn-new">New service</button></div>
+  </div>
+  <div class="page-body">
+    <div class="cols svc-cols grow">
+      <section class="card" aria-label="Services">
+        <div class="list-tools">
+          <div class="field"><label for="f-group">Group</label><select id="f-group"></select></div>
+          <div class="field"><label for="f-type">Type</label><select id="f-type"></select></div>
+          <div class="field wide"><label for="f-q">Find service</label><input id="f-q" type="search" autocomplete="off" placeholder="Name, code, display name or search words"></div>
+          <label class="check"><input type="checkbox" id="f-inactive"> Show inactive</label>
+          <span class="count" id="count" style="justify-self:end;align-self:center"></span>
+        </div>
+        <div class="svc-list col-scroll" id="list" role="listbox" aria-label="Services"></div>
+      </section>
+
+      <form class="card svc-main" id="form" novalidate>
+        <div class="svc-head"><strong id="form-title">New service</strong><span class="code" id="form-code"></span><span id="form-tag"></span><span class="sp"></span>
+          <label class="check"><input type="checkbox" id="s-active" checked> Active (can be billed)</label></div>
+        <div class="svc-body">
+          <nav class="svc-tabs" role="tablist" aria-label="Service sections">
+            <button type="button" role="tab" data-tab="details" aria-selected="true">Details<span class="dot"></span></button>
+            <button type="button" role="tab" data-tab="invest">Investigation<span class="dot"></span></button>
+            <button type="button" role="tab" data-tab="tat">Turnaround times<span class="dot"></span></button>
+            <button type="button" role="tab" data-tab="billing">Billing and share<span class="dot"></span></button>
+            <button type="button" role="tab" data-tab="rates">Ward-class rates<span class="dot"></span></button>
+            <button type="button" role="tab" data-tab="cons">Consumables<span class="dot"></span></button>
+            <span class="note">The code is given on save. Choices come from Lists and codes.</span>
+          </nav>
+          <div class="svc-pane col-scroll">
+            <p class="sys-note" id="sys-note" hidden>This is the consultation service. Its fee comes from each doctor's new-visit and follow-up fee in the doctor master. Only the name and SAC code can change here.</p>
+
+            <div class="fields" data-pane="details">
+              <h3>Service</h3>
+              <div class="field w7"><label for="s-name">Service name <span class="req">*</span></label><input id="s-name" type="text" maxlength="150"><span class="err" role="alert"></span></div>
+              <div class="field w5"><label for="s-displayName">Name on bills and reports</label><input id="s-displayName" type="text" maxlength="150" placeholder="Same as service name"><span class="err" role="alert"></span></div>
+              <div class="field w12"><label for="s-searchWords">Other names to search by</label><input id="s-searchWords" type="text" maxlength="300" placeholder="e.g. CBC, haemogram, blood count"><span class="help">Front office can find the service by any of these words.</span></div>
+              <div class="field w4"><label for="s-groupCode">Group <span class="req">*</span></label><select id="s-groupCode"></select><span class="err" role="alert"></span></div>
+              <div class="field w4"><label for="s-serviceTypeId">Type</label><select id="s-serviceTypeId"></select><span class="err" role="alert"></span></div>
+              <div class="field w4"><label for="s-departmentId">Department</label><select id="s-departmentId"></select><span class="err" role="alert"></span></div>
+              <h3>Who and how</h3>
+              <div class="field w5"><span class="label">Doctor needed</span><div class="seg" id="s-doctorRequirement"><label><input type="radio" name="docreq" value="NONE"><span>Not needed</span></label><label><input type="radio" name="docreq" value="OPTIONAL"><span>Optional</span></label><label><input type="radio" name="docreq" value="REQUIRED"><span>Required</span></label></div></div>
+              <div class="field w4"><span class="label">For patients</span><div class="seg" id="s-genderApplicable"><label><input type="radio" name="gender" value="A"><span>All</span></label><label><input type="radio" name="gender" value="M"><span>Male only</span></label><label><input type="radio" name="gender" value="F"><span>Female only</span></label></div></div>
+              <div class="field w3"><label for="s-ageMinYears">Age (years)</label><div class="inline"><input id="s-ageMinYears" type="text" inputmode="numeric" maxlength="3" placeholder="From"><span>to</span><input id="s-ageMaxYears" type="text" inputmode="numeric" maxlength="3" placeholder="To"></div><span class="err" role="alert"></span></div>
+              <div class="field w12"><div class="checks"><label class="check"><input type="checkbox" id="s-isPackage"> Package (several services billed as one)</label><label class="check"><input type="checkbox" id="s-isSurgery"> Surgery or procedure</label></div></div>
+              <div class="field w12"><label for="s-instructions">Instructions for staff</label><textarea id="s-instructions" rows="2" maxlength="1000"></textarea></div>
+            </div>
+
+            <div class="fields" data-pane="invest" hidden>
+              <h3>Report</h3>
+              <div class="field w4"><label for="s-reportFormatCode">Report format</label><select id="s-reportFormatCode"></select><span class="err" role="alert"></span></div>
+              <div class="field w4"><label for="s-approvalsRequired">Approvals before release</label><select id="s-approvalsRequired"><option value="0">None (auto release)</option><option value="1">1 approver</option><option value="2">2 approvers</option><option value="3">3 approvers</option></select><span class="err" role="alert"></span></div>
+              <div class="field w4"><label for="s-resultValidDays">Result valid for (days)</label><input id="s-resultValidDays" type="text" inputmode="numeric" maxlength="5" placeholder="Leave empty if not reused"><span class="err" role="alert"></span></div>
+              <div class="field w12"><div class="checks"><label class="check"><input type="checkbox" id="s-doubleEntry"> Two users enter the result</label><label class="check"><input type="checkbox" id="s-isConfidential"> Confidential result</label><label class="check"><input type="checkbox" id="s-needsConsent"> Consent form needed</label></div></div>
+              <h3>Sample</h3>
+              <div class="field w4"><label for="s-sampleTypeCode">Sample type</label><select id="s-sampleTypeCode"></select><span class="err" role="alert"></span></div>
+              <div class="field w4"><label for="s-containerCode">Container</label><select id="s-containerCode"></select><span class="err" role="alert"></span></div>
+              <div class="field w4"><label for="s-sampleVolume">Volume</label><input id="s-sampleVolume" type="text" maxlength="30" placeholder="e.g. 2 ml"></div>
+              <h3>Where it is done</h3>
+              <div class="field w4"><span class="label">Performed</span><div class="seg" id="s-performedAt"><label><input type="radio" name="perf" value="IN"><span>In-house</span></label><label><input type="radio" name="perf" value="OUT"><span>Sent out</span></label></div></div>
+              <div class="field w8" id="w-outsourceLab"><label for="s-outsourceLab">Lab it is sent to <span class="req">*</span></label><input id="s-outsourceLab" type="text" maxlength="150"><span class="err" role="alert"></span></div>
+              <div class="field w12"><label for="s-patientPreparation">Patient preparation</label><textarea id="s-patientPreparation" rows="2" maxlength="1000" placeholder="e.g. 10–12 hours fasting; morning sample"></textarea><span class="help">Printed on the appointment slip and the bill.</span></div>
+            </div>
+
+            <div class="fields" data-pane="tat" hidden>
+              <h3>Turnaround targets in minutes, from the bill</h3>
+              <div class="field w12"><table class="data edit tat"><thead><tr><th>Stage</th><th class="n">Routine</th><th class="n">Urgent (STAT)</th></tr></thead>
+                <tbody>
+                  <tr><td>Sample collected within</td><td class="n"><input id="s-tatCollectMin" inputmode="numeric" maxlength="5"></td><td class="n"><input id="s-statCollectMin" inputmode="numeric" maxlength="5"></td></tr>
+                  <tr><td>Received in the lab within</td><td class="n"><input id="s-tatReceiveMin" inputmode="numeric" maxlength="5"></td><td class="n"><input id="s-statReceiveMin" inputmode="numeric" maxlength="5"></td></tr>
+                  <tr><td>Result entered within</td><td class="n"><input id="s-tatReportMin" inputmode="numeric" maxlength="5"></td><td class="n"><input id="s-statReportMin" inputmode="numeric" maxlength="5"></td></tr>
+                  <tr><td>Approved within</td><td class="n"><input id="s-tatApproveMin" inputmode="numeric" maxlength="5"></td><td class="n"><input id="s-statApproveMin" inputmode="numeric" maxlength="5"></td></tr>
+                </tbody>
+                <tfoot><tr><td>Total turnaround</td><td class="n" id="tat-total">—</td><td class="n" id="stat-total">—</td></tr></tfoot></table>
+                <span class="err" role="alert" id="tat-err"></span>
+                <span class="help">Lab and radiology dashboards will flag samples that run past these targets.</span></div>
+            </div>
+
+            <div class="fields" data-pane="billing" hidden>
+              <h3>Price</h3>
+              <div class="field w3"><label for="s-price">Hospital price (₹) <span class="req">*</span></label><input id="s-price" type="text" inputmode="decimal" class="num-in"><span class="err" role="alert"></span></div>
+              <div class="field w3"><label for="s-gstPercent">GST</label><select id="s-gstPercent"><option value="0">0% (exempt)</option><option value="5">5%</option><option value="12">12%</option><option value="18">18%</option><option value="28">28%</option></select><span class="err" role="alert"></span></div>
+              <div class="field w3"><label for="s-sacCode">SAC / HSN code</label><input id="s-sacCode" type="text" inputmode="numeric" maxlength="8" placeholder="e.g. 999312"><span class="err" role="alert"></span></div>
+              <div class="field w3"><label for="s-billHeadCode">Billing head</label><select id="s-billHeadCode"></select><span class="err" role="alert"></span></div>
+              <div class="field w4"><label for="s-chargeUnit">Charged</label><select id="s-chargeUnit"><option value="EACH">Per service</option><option value="HOUR">Per hour</option><option value="DAY">Per day</option></select><span class="err" role="alert"></span></div>
+              <div class="field w3"><label for="s-durationMinutes">Takes (minutes)</label><input id="s-durationMinutes" type="text" inputmode="numeric" maxlength="4"><span class="err" role="alert"></span></div>
+              <div class="field w12"><div class="checks">
+                <label class="check"><input type="checkbox" id="s-allowPriceEdit"> Price entered at billing (open price)</label>
+                <label class="check"><input type="checkbox" id="s-allowZeroRate"> Can be billed at zero</label>
+                <label class="check"><input type="checkbox" id="s-isAdminCharge"> Administrative charge</label>
+                <label class="check"><input type="checkbox" id="s-autoPost"> Post automatically each day (in-patients)</label>
+                <label class="check"><input type="checkbox" id="s-showOnline"> Show in online booking</label></div></div>
+              <h3>Doctor and referral share</h3>
+              <div class="field w5"><span class="label">Doctor's share</span><div class="seg" id="s-doctorShareType"><label><input type="radio" name="share" value="NONE"><span>None</span></label><label><input type="radio" name="share" value="PERCENT"><span>% of price</span></label><label><input type="radio" name="share" value="AMOUNT"><span>Fixed ₹</span></label></div></div>
+              <div class="field w3" id="w-doctorShareValue"><label for="s-doctorShareValue">Share <span id="share-unit"></span></label><input id="s-doctorShareValue" type="text" inputmode="decimal"><span class="err" role="alert"></span></div>
+              <div class="field w4"><label for="s-referralSharePercent">Referral share (%)</label><input id="s-referralSharePercent" type="text" inputmode="decimal"><span class="err" role="alert"></span></div>
+            </div>
+
+            <div class="fields" data-pane="rates" hidden>
+              <h3>Price by ward class (in-patients)</h3>
+              <div class="field w12"><table class="data edit rates"><thead><tr><th>Ward class</th><th class="n">Price (₹)</th><th class="n" id="rate-share-head">Doctor share</th></tr></thead><tbody id="rates"></tbody></table>
+                <span class="err" role="alert" id="rates-err"></span>
+                <span class="help">Leave a price empty to charge the hospital price. Out-patients are charged the hospital price; payer tariffs apply on top.</span></div>
+            </div>
+
+            <div class="fields" data-pane="cons" hidden>
+              <h3>Items used up by one unit of this service</h3>
+              <div class="field w12"><table class="data edit cons"><thead><tr><th>Item</th><th class="n" style="width:100px">Quantity</th><th style="width:90px">Billed</th><th style="width:40px"></th></tr></thead><tbody id="cons"></tbody></table>
+                <button type="button" class="btn btn-sm" id="add-cons" style="margin-top:4px">Add item</button>
+                <span class="err" role="alert" id="cons-err"></span>
+                <span class="help">Stores deduct these from stock when the service is done. Items will link to the item master when stores are set up.</span></div>
+            </div>
+          </div>
+        </div>
+        <div class="form-foot"><span class="status" id="status"></span><button class="btn" type="button" id="btn-discard">Discard</button><button class="btn btn-primary" type="submit" id="btn-save">Save service</button></div>
+      </form>
+    </div>
+  </div>
+</main>
+<script>
+(function () {
+  const H = HMIS, B = H.billing;
+  const { $, $$, esc, api, ui } = H;
+  if (!H.shell.render()) return;
+  const canEdit = H.auth.can('masters.billing');
+  let rows = [], current = null, dirty = false, groups = [], types = [], lists = {}, deps = [];
+  HMIS.shell.isDirty = () => dirty;
+  const status = (t) => { $('#status').textContent = t; };
+  const PANE_OF = {};   // field key → tab, for showing errors on the right tab
+  $$('[data-pane]').forEach((p) => $$('[id^="s-"]', p).forEach((el) => { PANE_OF[el.id.slice(2)] = p.dataset.pane; }));
+  PANE_OF.rates = 'rates'; PANE_OF.consumables = 'cons';
+
+  /* ------------------------------------------------------------ tabs */
+  function tab(name) {
+    $$('.svc-tabs [data-tab]').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.tab === name)));
+    $$('[data-pane]').forEach((p) => { p.hidden = p.dataset.pane !== name; });
+  }
+  $('.svc-tabs').addEventListener('click', (e) => { const b = e.target.closest('[data-tab]'); if (b) tab(b.dataset.tab); });
+
+  /* ------------------------------------------------------------ list */
+  async function fetchRows() {
+    const qs = new URLSearchParams();
+    if ($('#f-group').value) qs.set('group', $('#f-group').value);
+    if ($('#f-type').value) qs.set('typeId', $('#f-type').value);
+    if ($('#f-q').value.trim()) qs.set('q', $('#f-q').value.trim());
+    if ($('#f-inactive').checked) qs.set('all', '1');
+    try { rows = await api.get('/api/billing/services?' + qs.toString()); draw(); } catch (e) { ui.toast(e.message, 'error'); }
+  }
+  const load = H.debounce(fetchRows, 200);
+  function draw() {
+    $('#list').innerHTML = rows.length ? rows.map((s) => `<button type="button" role="option" class="doc-item ${current && current.id === s.id ? 'active' : ''} ${s.active ? '' : 'inactive'}" data-id="${s.id}">
+        <span class="n"><span>${esc(s.name)}</span><span class="p">${s.isSystem ? 'doctor fee' : esc(B.money(s.price))}</span></span>
+        <span class="m">${esc(s.code)} · ${esc(s.groupName || s.groupCode)}${s.serviceTypeName ? ' › ' + esc(s.serviceTypeName) : ''}${s.performedAt === 'OUT' ? ' · sent out' : ''}${s.allowPriceEdit ? ' · open price' : ''}</span></button>`).join('')
+      : '<div class="empty"><strong>No service</strong>Change the filters, or add one with “New service”.</div>';
+    $('#count').textContent = `${rows.length} service${rows.length === 1 ? '' : 's'}`;
+  }
+  ['#f-type', '#f-inactive'].forEach((s) => $(s).addEventListener('change', load));
+  $('#f-group').addEventListener('change', () => { fillTypes($('#f-type'), $('#f-group').value, 'All types'); load(); });
+  $('#f-q').addEventListener('input', load);
+  function fillTypes(sel, group, placeholder, value) {
+    const list = types.filter((t) => t.groupCode === group && (t.active || String(t.id) === String(value)));
+    ui.fillSelect(sel, list, { placeholder, valueKey: 'id', value: value == null ? '' : String(value) });
+    sel.disabled = !group || (!list.length && sel.id === 's-serviceTypeId');
+  }
+  $('#s-groupCode').addEventListener('change', () => fillTypes($('#s-serviceTypeId'), $('#s-groupCode').value, 'None'));
+  $('#list').addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-id]'); if (!b) return;
+    if (dirty && !(await ui.confirm('Unsaved changes', 'Leave this service without saving?', 'Leave without saving'))) return;
+    try { fill(await api.get('/api/billing/services/one?id=' + b.dataset.id)); } catch (ex) { ui.toast(ex.message, 'error'); }
+  });
+
+  /* ------------------------------------------------------------ form */
+  const seg = (id) => $(`#${id} input:checked`) ? $(`#${id} input:checked`).value : null;
+  const setSeg = (id, v) => { $$(`#${id} input`).forEach((r) => { r.checked = r.value === v; }); };
+  const val = (id) => { const el = $('#s-' + id); return el ? el.value.trim() : ''; };
+  const num = (id) => { const t = val(id); return t === '' ? null : Number(t.replace(/,/g, '')); };
+  const TEXT = ['name', 'displayName', 'searchWords', 'instructions', 'sampleVolume', 'outsourceLab', 'patientPreparation', 'sacCode'];
+  const SELECTS = ['groupCode', 'reportFormatCode', 'sampleTypeCode', 'containerCode', 'billHeadCode', 'chargeUnit', 'gstPercent', 'approvalsRequired'];
+  const NUMS = ['ageMinYears', 'ageMaxYears', 'resultValidDays', 'tatCollectMin', 'tatReceiveMin', 'tatReportMin', 'tatApproveMin', 'statCollectMin', 'statReceiveMin', 'statReportMin', 'statApproveMin', 'price', 'durationMinutes', 'doctorShareValue', 'referralSharePercent'];
+  const CHECKS = ['isPackage', 'isSurgery', 'doubleEntry', 'isConfidential', 'needsConsent', 'allowPriceEdit', 'allowZeroRate', 'isAdminCharge', 'autoPost', 'showOnline', 'active'];
+
+  function drawRates(rates) {
+    const by = {}; (rates || []).forEach((r) => { by[r.wardClassCode] = r; });
+    $('#rates').innerHTML = (lists.WARD_CLASS || []).map((w) => {
+      const r = by[w.code] || {};
+      return `<tr data-w="${esc(w.code)}"><td>${esc(w.name)}</td><td class="n"><input data-k="price" inputmode="decimal" value="${r.price == null ? '' : esc(r.price)}" aria-label="${esc(w.name)} price"></td>
+        <td class="n"><input data-k="share" inputmode="decimal" value="${r.doctorShareValue == null ? '' : esc(r.doctorShareValue)}" aria-label="${esc(w.name)} doctor share"></td></tr>`;
+    }).join('');
+    ratePlaceholders();
+  }
+  function ratePlaceholders() {
+    const p = num('price'), t = seg('s-doctorShareType'), sv = num('doctorShareValue');
+    $$('#rates input[data-k="price"]').forEach((i) => { i.placeholder = p == null ? '' : String(p); });
+    $$('#rates input[data-k="share"]').forEach((i) => { i.disabled = t === 'NONE' || !canEdit; i.placeholder = t === 'NONE' ? '—' : sv == null ? '' : String(sv); });
+    $('#rate-share-head').textContent = t === 'PERCENT' ? 'Doctor share (%)' : t === 'AMOUNT' ? 'Doctor share (₹)' : 'Doctor share';
+  }
+  function readRates() {
+    return $$('#rates tr').map((tr) => {
+      const p = $('[data-k="price"]', tr).value.trim(), sh = $('[data-k="share"]', tr).value.trim();
+      return { wardClassCode: tr.dataset.w, price: p === '' ? null : Number(p.replace(/,/g, '')), doctorShareValue: sh === '' ? null : Number(sh) };
+    }).filter((r) => r.price != null || r.doctorShareValue != null);
+  }
+  function drawCons(list) {
+    $('#cons').innerHTML = (list || []).map((c) => `<tr><td><input type="text" data-k="itemName" maxlength="150" value="${esc(c.itemName)}" aria-label="Item"></td>
+      <td class="n"><input class="qty" data-k="qty" inputmode="decimal" value="${esc(c.qty)}" aria-label="Quantity"></td>
+      <td><input type="checkbox" data-k="isBillable" ${c.isBillable ? 'checked' : ''} aria-label="Billed separately" style="width:auto"></td>
+      <td><button type="button" class="btn btn-ghost btn-sm" data-del aria-label="Remove item">×</button></td></tr>`).join('');
+  }
+  const readCons = () => $$('#cons tr').map((tr) => ({ itemName: $('[data-k="itemName"]', tr).value.trim(), qty: Number($('[data-k="qty"]', tr).value || 0), isBillable: $('[data-k="isBillable"]', tr).checked })).filter((c) => c.itemName);
+  $('#add-cons').addEventListener('click', () => { const l = readCons(); l.push({ itemName: '', qty: 1, isBillable: false }); drawCons(l); $('#cons tr:last-child input').focus(); dirty = true; status('Unsaved changes'); });
+  $('#cons').addEventListener('click', (e) => { if (e.target.closest('[data-del]')) { e.target.closest('tr').remove(); dirty = true; status('Unsaved changes'); } });
+
+  function tatTotals() {
+    const sum = (keys) => { const v = keys.map((k) => num(k)); return v.every((x) => x == null) ? '—' : v.reduce((a, x) => a + (x || 0), 0) + ' min'; };
+    $('#tat-total').textContent = sum(['tatCollectMin', 'tatReceiveMin', 'tatReportMin', 'tatApproveMin']);
+    $('#stat-total').textContent = sum(['statCollectMin', 'statReceiveMin', 'statReportMin', 'statApproveMin']);
+  }
+  function dependents() {
+    const out = seg('s-performedAt') === 'OUT';
+    $('#w-outsourceLab').hidden = !out;
+    const t = seg('s-doctorShareType');
+    $('#w-doctorShareValue').hidden = t === 'NONE';
+    $('#share-unit').textContent = t === 'PERCENT' ? '(%)' : '(₹)';
+    tatTotals(); ratePlaceholders();
+  }
+
+  function clearErrors() {
+    $$('#form .field.invalid').forEach((f) => f.classList.remove('invalid'));
+    $$('.svc-tabs .has-err').forEach((b) => b.classList.remove('has-err'));
+    ['#tat-err', '#rates-err', '#cons-err'].forEach((x) => { $(x).textContent = ''; });
+  }
+  function fill(s) {
+    current = s || null;
+    clearErrors();
+    const d = s || {};
+    $('#form-title').textContent = s ? s.name : 'New service';
+    $('#form-code').textContent = s ? s.code : '';
+    $('#form-tag').innerHTML = s && s.updatedBy ? `<span class="tag muted" title="Last change">${esc(s.updatedBy)}, ${esc(H.fmtDateTime(s.updatedAt))}</span>` : '';
+    TEXT.forEach((k) => { $('#s-' + k).value = d[k] || ''; });
+    $('#s-groupCode').value = s ? s.groupCode : ($('#f-group').value || '');
+    fillTypes($('#s-serviceTypeId'), $('#s-groupCode').value, 'None', s ? s.serviceTypeId : null);
+    $('#s-departmentId').value = d.departmentId ? String(d.departmentId) : '';
+    ['reportFormatCode', 'sampleTypeCode', 'containerCode', 'billHeadCode'].forEach((k) => { $('#s-' + k).value = d[k] || ''; });
+    $('#s-chargeUnit').value = d.chargeUnit || 'EACH';
+    $('#s-gstPercent').value = String(Number(d.gstPercent || 0));
+    $('#s-approvalsRequired').value = String(d.approvalsRequired ?? 1);
+    NUMS.forEach((k) => { $('#s-' + k).value = d[k] == null ? '' : String(d[k]); });
+    if (!s) $('#s-price').value = '';
+    CHECKS.forEach((k) => { $('#s-' + k).checked = k === 'active' || k === 'showOnline' ? d[k] !== false : !!d[k]; });
+    setSeg('s-doctorRequirement', d.doctorRequirement || 'NONE');
+    setSeg('s-genderApplicable', d.genderApplicable || 'A');
+    setSeg('s-performedAt', d.performedAt || 'IN');
+    setSeg('s-doctorShareType', d.doctorShareType || 'NONE');
+    drawRates(d.rates); drawCons(d.consumables);
+    const sys = !!(s && s.isSystem);
+    $$('#form input, #form select, #form textarea').forEach((el) => { el.disabled = !canEdit || (sys && !['s-name', 's-sacCode'].includes(el.id)); });
+    $('#add-cons').disabled = !canEdit || sys;
+    $('#sys-note').hidden = !sys;
+    dependents();
+    dirty = false; status('');
+    draw();
+    if (tools) tools.refresh();
+  }
+  $('#form').addEventListener('input', (e) => { dirty = true; status('Unsaved changes'); if (e.target.closest('.tat, #s-price, #s-doctorShareValue') || ['s-price', 's-doctorShareValue'].includes(e.target.id)) dependents(); });
+  $('#form').addEventListener('change', (e) => { dirty = true; status('Unsaved changes'); if (e.target.type === 'radio') dependents(); });
+
+  const fieldError = (k, m) => {
+    const tabName = PANE_OF[k];
+    if (tabName) { const b = $(`.svc-tabs [data-tab="${tabName}"]`); if (b) b.classList.add('has-err'); }
+    if (k === 'rates') { $('#rates-err').textContent = m; return true; }
+    if (k === 'consumables') { $('#cons-err').textContent = m; return true; }
+    if (/^(tat|stat)/.test(k)) { $('#tat-err').textContent = m; $('#tat-err').style.display = 'block'; return true; }
+    const el = $('#s-' + k); if (!el) return false;
+    const f = el.closest('.field'); f.classList.add('invalid'); const er = $('.err', f); if (er) er.textContent = m; return true;
+  };
+  function body() {
+    const o = {};
+    TEXT.forEach((k) => { o[k] = val(k); });
+    SELECTS.forEach((k) => { o[k] = val(k); });
+    o.gstPercent = Number(o.gstPercent); o.approvalsRequired = Number(o.approvalsRequired);
+    NUMS.forEach((k) => { o[k] = num(k); });
+    CHECKS.forEach((k) => { o[k] = $('#s-' + k).checked; });
+    o.serviceTypeId = Number(val('serviceTypeId')) || 0;
+    o.departmentId = Number(val('departmentId')) || 0;
+    o.doctorRequirement = seg('s-doctorRequirement'); o.genderApplicable = seg('s-genderApplicable');
+    o.performedAt = seg('s-performedAt'); o.doctorShareType = seg('s-doctorShareType');
+    o.rates = readRates(); o.consumables = readCons();
+    return o;
+  }
+  $('#form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (!canEdit) return;
+    clearErrors();
+    const b = body();
+    let bad = false;
+    if (b.name.length < 2) bad = fieldError('name', 'Enter the service name') || bad;
+    if (!b.groupCode) bad = fieldError('groupCode', 'Choose the service group') || bad;
+    if (!(current && current.isSystem) && (b.price == null || !(b.price >= 0))) bad = fieldError('price', 'Enter the price (0 for open-priced services)') || bad;
+    if (b.performedAt === 'OUT' && !b.outsourceLab) bad = fieldError('outsourceLab', 'Enter the lab the test is sent to') || bad;
+    if (b.doctorShareType !== 'NONE' && b.doctorShareValue == null) bad = fieldError('doctorShareValue', "Enter the doctor's share") || bad;
+    if (bad) { const first = $('.svc-tabs .has-err'); if (first) tab(first.dataset.tab); return; }
+    $('#btn-save').disabled = true;
+    try {
+      const saved = current ? await api.put('/api/billing/services?id=' + current.id, b) : await api.post('/api/billing/services', b);
+      ui.toast(current ? `${saved.name} saved` : `${saved.name} added as ${saved.code}`);
+      await fetchRows(); fill(saved);
+    } catch (ex) {
+      if (ex.errors) Object.entries(ex.errors).forEach(([k, m]) => fieldError(k, m[0]));
+      const first = $('.svc-tabs .has-err'); if (first) tab(first.dataset.tab);
+      ui.toast(ex.message, 'error');
+    } finally { $('#btn-save').disabled = false; }
+  });
+  $('#btn-discard').addEventListener('click', () => fill(current));
+  $('#btn-new').addEventListener('click', async () => {
+    if (dirty && !(await ui.confirm('Unsaved changes', 'Start a new service without saving?', 'Discard and start new'))) return;
+    fill(null); tab('details'); $('#s-name').focus();
+  });
+  document.addEventListener('keydown', (e) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); $('#btn-save').click(); } });
+
+  /* ------------------------------------------------------------ Info, History, Excel */
+  const EXPORT_COLS = ['code', 'name', 'displayName', 'searchWords', 'groupCode', 'serviceType', 'department', 'price', 'gstPercent', 'sacCode', 'billHeadCode', 'chargeUnit',
+    'allowPriceEdit', 'doctorShareType', 'doctorShareValue', 'doctorRequirement', 'genderApplicable', 'ageMinYears', 'ageMaxYears', 'isPackage', 'isSurgery',
+    'reportFormatCode', 'sampleTypeCode', 'containerCode', 'sampleVolume', 'performedAt', 'outsourceLab', 'approvalsRequired',
+    'tatCollectMin', 'tatReceiveMin', 'tatReportMin', 'tatApproveMin', 'active'];
+  const yn = (v) => (v === true ? 'Y' : v === false ? 'N' : v);
+  const exportColumns = () => [
+    ...EXPORT_COLS.map((k) => ({ key: k, get: (r) => (k === 'serviceType' ? r.serviceTypeName : k === 'department' ? r.departmentName : yn(r[k])) })),
+    ...(lists.WARD_CLASS || []).map((w) => ({ key: 'rate_' + w.code, get: (r) => { const x = (r.rates || []).find((y) => y.wardClassCode === w.code); return x && x.price != null ? x.price : ''; } }))
+  ];
+  let tools = null;
+  tools = H.tools.attach({
+    info: {
+      what: 'Every chargeable service, with its hospital price, how it is billed, how a test is collected and reported, turnaround targets, ward-class prices for in-patients and the items it uses. Consultation fees come from the doctor master.',
+      verify: 'Open History to see who changed a service and what changed. Download to Excel to check prices in bulk; the sheet can be corrected and uploaded back. A payer tariff (Tariffs screen) overrides the hospital price for that payer.'
+    },
+    history: () => (current ? { entity: 'Service', key: current.code, title: current.name } : null),
+    exportCsv: async () => {
+      const qs = new URLSearchParams({ all: $('#f-inactive').checked ? '1' : '0', rates: '1' });
+      if ($('#f-group').value) qs.set('group', $('#f-group').value);
+      if ($('#f-type').value) qs.set('typeId', $('#f-type').value);
+      if ($('#f-q').value.trim()) qs.set('q', $('#f-q').value.trim());
+      const list = (await api.get('/api/billing/services?' + qs.toString())).filter((s) => !s.isSystem);
+      return { fileName: `services-${H.today()}.csv`, columns: exportColumns(), rows: list };
+    },
+    importCsv: canEdit ? {
+      title: 'Upload services from Excel',
+      help: 'Save the sheet from Excel as <strong>CSV</strong>. A row <strong>with a code</strong> updates that service, and only the columns that have a value change. A row <strong>without a code</strong> adds a new service (name, groupCode and price are needed). Use Y/N for yes/no columns and rate_GENERAL, rate_ICU, … for ward-class prices. Check the sheet first; nothing is saved until you press “Import now”.',
+      template: { fileName: 'services-template.csv', columns: exportColumns() },
+      run: (rows, dryRun) => api.post('/api/billing/services/import', { dryRun, rows }),
+      done: () => fetchRows()
+    } : null
+  });
+
+  (async () => {
+    if (!canEdit) { $('#btn-new').hidden = true; $('#btn-save').hidden = true; $('#btn-discard').hidden = true; }
+    try {
+      lists = await api.get('/api/lookups');
+      Object.keys(lists).forEach((t) => { window.HMIS_LOOKUPS.lookups[t] = lists[t]; });
+      groups = lists.SERVICE_GROUP || [];
+      types = await api.get('/api/billing/service-types?all=1');
+      deps = await api.get('/api/departments');
+    } catch (e) { ui.toast(e.message, 'error'); }
+    ui.fillSelect($('#s-departmentId'), deps, { placeholder: 'None', valueKey: 'id' });
+    ui.fillSelect($('#f-group'), groups, { placeholder: 'All groups' });
+    fillTypes($('#f-type'), '', 'All types');
+    ui.fillSelect($('#s-groupCode'), groups.filter((g) => g.code !== 'CONSULT'), {});
+    ui.fillSelect($('#s-reportFormatCode'), lists.REPORT_FORMAT || [], { placeholder: 'None' });
+    ui.fillSelect($('#s-sampleTypeCode'), lists.SAMPLE_TYPE || [], { placeholder: 'None' });
+    ui.fillSelect($('#s-containerCode'), lists.CONTAINER || [], { placeholder: 'None' });
+    ui.fillSelect($('#s-billHeadCode'), lists.BILL_HEAD || [], { placeholder: 'None' });
+    await fetchRows();
+    fill(null);
+  })();
+})();
+</script>
+</body>
+</html>

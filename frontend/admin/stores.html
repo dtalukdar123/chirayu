@@ -1,0 +1,197 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stores · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<link rel="stylesheet" href="../assets/scm.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/tools.js"></script>
+<script src="../assets/staff-offline.js"></script>
+<script src="../assets/opd-offline.js"></script>
+<script src="../assets/emr-offline.js"></script>
+<script src="../assets/scm-offline.js"></script>
+<script src="../assets/opd.js"></script>
+<script src="../assets/scm.js"></script>
+</head>
+<body data-root="../" data-module="admin" data-title="Stores" data-side="collapsed" class="fill-page">
+<main id="page">
+  <div class="page-head">
+    <div><div class="crumbs"></div><h1 class="page-title">Stores</h1></div>
+    <div class="page-actions"><button class="btn" type="button" id="btn-find" title="Find a store to change (F3)">🔍 Find store</button><button class="btn btn-primary" type="button" id="btn-new" title="Clear the form for a new store">New store</button></div>
+  </div>
+  <div class="page-body">
+    <form class="it-form" id="form" novalidate>
+      <div class="it-bar"><span class="mode new" id="mode">New</span><div><h2 id="form-title">New store</h2><div class="sub" id="form-sub"></div></div><span class="sp"></span><span id="form-status"></span></div>
+      <div class="col-scroll" style="flex:1">
+        <div class="panels">
+          <section class="panel s7"><h3>Store</h3>
+            <div class="fields">
+              <div class="field w8"><label for="s-name">Store name <span class="req">*</span></label>
+                <div class="pick name-pick"><input id="s-name" maxlength="100" placeholder="e.g. OT Store"><button type="button" class="btn find-btn" id="s-find" title="Find an existing store to change (F3)" aria-label="Find an existing store">🔍</button></div><span class="err" role="alert"></span></div>
+              <div class="field w4"><label for="s-storeType">Kind of store <span class="req">*</span></label><select id="s-storeType"></select><span class="err" role="alert"></span></div>
+              <div class="field w6"><label for="s-departmentId">Department</label><select id="s-departmentId"></select><span class="err" role="alert"></span><span class="help">Needed for a department / ward store.</span></div>
+              <div class="field w6"><label for="s-location">Location</label><input id="s-location" maxlength="100" placeholder="e.g. Ground floor, Block A"></div>
+            </div>
+          </section>
+          <section class="panel s5"><h3>What this store does</h3>
+            <div class="fields">
+              <div class="field w8"><label for="s-indentToStoreId">Usually indents from</label><select id="s-indentToStoreId"></select><span class="err" role="alert"></span></div>
+              <div class="field w4"><span class="label">Status</span><label class="check"><input type="checkbox" id="s-active" checked> Active</label></div>
+            </div>
+            <div class="flags">
+              <label><input type="checkbox" id="s-canReceivePurchase"> Receives goods from vendors (GRN)</label>
+              <label><input type="checkbox" id="s-isSaleCounter"> Sells to patients (pharmacy counter)</label>
+            </div>
+          </section>
+          <section class="panel s12" id="users-sec"><h3>Who works in this store <span class="sub">These users can enter stock, indents and issues for this store. The administrator and purchase staff can work in every store.</span></h3>
+            <div id="users-new" class="sub" style="padding:6px 10px">Add the store first; then choose the users who work in it.</div>
+            <div id="users-edit" hidden>
+              <div class="fields"><div class="field w4"><label for="u-q">Find user</label><input id="u-q" type="search" autocomplete="off" placeholder="Name or user name"></div>
+                <div class="w8" style="align-self:end;grid-column:span 8;display:flex;gap:10px;align-items:center;padding-bottom:4px"><button type="button" class="btn btn-sm" id="btn-users">Save the users of this store</button><span class="sub" id="u-status"></span></div></div>
+              <div class="checks" id="users"></div>
+            </div>
+          </section>
+        </div>
+        <div class="info-strip" id="state"></div>
+      </div>
+      <div class="form-foot">
+        <span class="status" id="status"></span>
+        <button class="btn" type="button" id="btn-discard">Discard changes</button>
+        <button class="btn btn-primary" type="submit" id="btn-save">Add store</button>
+      </div>
+    </form>
+  </div>
+</main>
+<script>
+(function () {
+  const H = HMIS, S = H.scm;
+  const { $, $$, esc, api, ui } = H;
+  if (!H.shell.render()) return;
+  let list = [], deps = [], users = [], current = null, dirty = false;
+  H.shell.isDirty = () => dirty;
+  const canEdit = H.auth.can('scm.masters');
+  const status = (t) => { $('#status').textContent = t; };
+  const F = ['name', 'storeType', 'location', 'departmentId', 'indentToStoreId'];
+  const B = ['canReceivePurchase', 'isSaleCounter'];
+
+  async function fetchList() {
+    try { list = await api.get('/api/scm/stores?all=1'); } catch (e) { ui.toast(e.message, 'error'); }
+  }
+  async function openFind() {
+    const r = await S.findRecord({ title: 'Find a store to change', what: 'store', label: 'Store name or code', placeholder: 'e.g. OT, pharmacy',
+      q: !current ? $('#s-name').value.trim() : '',
+      head: ['Store', 'Code', 'Kind', 'Department', 'Indents from', 'Users n', 'Status'],
+      row: (x) => `<td><b>${esc(x.name)}</b>${x.canReceivePurchase ? ' <span class="tag ok">GRN</span>' : ''}${x.isSaleCounter ? ' <span class="tag">sale</span>' : ''}${x.location ? `<span class="g" style="display:block">${esc(x.location)}</span>` : ''}</td>
+        <td>${esc(x.code)}</td><td>${esc(S.STORE_TYPES[x.storeType] || x.storeType)}</td><td>${esc(x.departmentName || '')}</td><td>${esc(x.indentToStoreName || '')}</td>
+        <td class="n">${x.userCount}</td><td>${x.active ? '<span class="tag ok">active</span>' : '<span class="tag muted">inactive</span>'}</td>`,
+      load: async ({ q, all }) => {
+        await fetchList();
+        const t = q.toLowerCase();
+        return list.filter((x) => (all || x.active) && (!t || x.name.toLowerCase().includes(t) || x.code.toLowerCase().includes(t) || (x.location || '').toLowerCase().includes(t)));
+      } });
+    if (!r) return;
+    if (dirty && !(await ui.confirm('Unsaved changes', 'Open another store without saving this one?', 'Open without saving'))) return;
+    fill(r); ui.toast(`${r.name} opened for changes`);
+  }
+  $('#s-find').addEventListener('click', openFind);
+  $('#btn-find').addEventListener('click', openFind);
+  document.addEventListener('keydown', (e) => { if (e.key === 'F3') { e.preventDefault(); if (!document.querySelector('dialog[open]')) openFind(); } });
+
+  function fillIndentTo() {
+    const others = list.filter((s) => s.active && (!current || s.id !== current.id));
+    $('#s-indentToStoreId').innerHTML = '<option value="">—</option>' + others.map((s) => `<option value="${s.id}">${esc(s.name)}</option>`).join('');
+  }
+  function fill(s) {
+    current = s || null;
+    $$('#form .field.invalid').forEach((f) => f.classList.remove('invalid'));
+    fillIndentTo();
+    F.forEach((k) => { $('#s-' + k).value = s && s[k] != null ? String(s[k]) : ''; });
+    if (!s) $('#s-storeType').value = 'SUB';
+    B.forEach((k) => { $('#s-' + k).checked = s ? !!s[k] : false; });
+    $('#s-active').checked = s ? s.active : true;
+    $('#form-title').textContent = s ? s.name : 'New store';
+    $('#form-sub').textContent = s ? `${s.code} · ${S.STORE_TYPES[s.storeType]}` : 'The main store, the pharmacy, sub-stores and the stores of wards and departments that keep stock. The code is made on save.';
+    $('#form-status').innerHTML = s ? (s.active ? '<span class="tag ok">active</span>' : '<span class="tag muted">inactive</span>') : '';
+    S.masterMode(s);
+    $('#btn-save').textContent = s ? 'Save changes' : 'Add store';
+    $$('#form input, #form select').forEach((el) => { el.disabled = !canEdit; });
+    $('#u-q').disabled = false;
+    $('#btn-save').disabled = !canEdit;
+    $('#state').innerHTML = canEdit ? '' : '<span>Read only: your role cannot change stores.</span>';
+    dirty = false; status('');
+    $('#users-new').hidden = !!s; $('#users-edit').hidden = !s;
+    if (s) loadUsers();
+  }
+  async function loadUsers() {
+    $('#users').innerHTML = '<span class="sub">Loading…</span>';
+    try { users = await api.get('/api/scm/stores/users?storeId=' + current.id); drawUsers(); } catch (e) { $('#users').innerHTML = `<span class="sub">${esc(e.message)}</span>`; }
+  }
+  function drawUsers() {
+    const t = $('#u-q').value.trim().toLowerCase();
+    $('#users').innerHTML = users.filter((u) => !t || u.displayName.toLowerCase().includes(t) || u.username.toLowerCase().includes(t)).map((u) => `<label title="${esc(u.username)}">
+      <input type="checkbox" data-u="${u.userId}" ${u.assigned ? 'checked' : ''} ${canEdit ? '' : 'disabled'}> ${esc(u.displayName)} <span class="sub">${esc(u.username)}${u.active ? '' : ' · inactive'}</span></label>`).join('') || '<span class="sub">No user found.</span>';
+    $('#u-status').textContent = `${users.filter((u) => u.assigned).length} assigned`;
+  }
+  $('#u-q').addEventListener('input', drawUsers);
+  $('#users').addEventListener('change', (e) => { const u = users.find((x) => x.userId === Number(e.target.dataset.u)); if (u) { u.assigned = e.target.checked; $('#u-status').textContent = 'Not saved yet'; } e.stopPropagation(); });
+  $('#btn-users').addEventListener('click', async () => {
+    try { users = await api.put('/api/scm/stores/users?storeId=' + current.id, { userIds: users.filter((u) => u.assigned).map((u) => u.userId) }); drawUsers(); ui.toast('Users saved'); }
+    catch (ex) { ui.toast(ex.message, 'error'); }
+  });
+
+  $('#s-storeType').addEventListener('change', () => {
+    if (current) return;
+    const t = $('#s-storeType').value;
+    $('#s-canReceivePurchase').checked = t === 'MAIN'; $('#s-isSaleCounter').checked = t === 'PHARMACY';
+    if (!$('#s-indentToStoreId').value && t !== 'MAIN') { const m = list.find((s) => s.storeType === 'MAIN' && s.active); if (m) $('#s-indentToStoreId').value = String(m.id); }
+  });
+  $('#form').addEventListener('input', (e) => { if (e.target.closest('#users-sec')) return; dirty = true; status('Unsaved changes'); });
+  $('#form').addEventListener('change', (e) => { if (e.target.closest('#users-sec') || !e.target.matches('select, [type=checkbox], [type=date]')) return; dirty = true; status('Unsaved changes'); });
+  document.addEventListener('keydown', (e) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); if (canEdit && !document.querySelector('dialog[open]')) $('#form').requestSubmit(); } });
+  $('#form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    $$('#form .field.invalid').forEach((f) => f.classList.remove('invalid'));
+    const body = { name: $('#s-name').value.trim(), storeType: $('#s-storeType').value, location: $('#s-location').value.trim() || null,
+      departmentId: Number($('#s-departmentId').value) || null, indentToStoreId: Number($('#s-indentToStoreId').value) || null, active: $('#s-active').checked };
+    B.forEach((k) => { body[k] = $('#s-' + k).checked; });
+    try {
+      const saved = current ? await api.put('/api/scm/stores?id=' + current.id, body) : await api.post('/api/scm/stores', body);
+      ui.toast(current ? 'Saved' : `Added (${saved.code})`);
+      await fetchList(); fill(list.find((x) => x.id === saved.id) || saved);
+    } catch (ex) {
+      if (ex.errors) Object.entries(ex.errors).forEach(([k, m]) => { const el = $('#s-' + k); const f = el && el.closest('.field'); if (f) { f.classList.add('invalid'); const er = $('.err', f); if (er) er.textContent = m[0]; } });
+      const bad = $('#form .field.invalid'); if (bad) bad.scrollIntoView({ block: 'center' });
+      ui.toast(ex.message, 'error'); status('Not saved');
+    }
+  });
+  $('#btn-discard').addEventListener('click', () => fill(current));
+  $('#btn-new').addEventListener('click', async () => {
+    if (dirty && !(await ui.confirm('Unsaved changes', 'Start a new store without saving?', 'Discard and start new'))) return;
+    fill(null); $('#s-name').focus();
+  });
+
+  (async () => {
+    $('#s-storeType').innerHTML = Object.entries(S.STORE_TYPES).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join('');
+    try { deps = await api.get('/api/departments'); } catch { deps = []; }
+    $('#s-departmentId').innerHTML = '<option value="">—</option>' + deps.filter((d) => d.active !== false).map((d) => `<option value="${d.id}">${esc(d.name)}</option>`).join('');
+    $('#btn-new').hidden = !canEdit;
+    await fetchList();
+    // Opens empty for a new store. To change a store, find it first with 🔍 (F3).
+    const id = Number(new URLSearchParams(location.search).get('id'));
+    fill(id ? list.find((x) => x.id === id) || null : null);
+    $('#s-name').focus();
+  })();
+  H.tools.attach({
+    info: { what: 'The places that keep stock: the main store, the pharmacy, sub-stores and the stores of wards, OTs and departments. Each store lists the users who work in it.',
+      verify: 'The screen opens for a new store. Press 🔍 next to the store name (or F3) to find a store and change it. A store with stock cannot be made inactive. Ctrl+S saves. Open History to see who changed a store.' },
+    history: () => (current ? { entity: 'Store', key: current.code, title: current.name } : null)
+  });
+})();
+</script>
+</body>
+</html>

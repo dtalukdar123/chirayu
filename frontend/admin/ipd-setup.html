@@ -1,0 +1,367 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bed types and nursing stations · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<link rel="stylesheet" href="../assets/scm.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/tools.js"></script>
+<script src="../assets/staff-offline.js"></script>
+<script src="../assets/opd-offline.js"></script>
+<script src="../assets/emr-offline.js"></script>
+<script src="../assets/billing-offline.js"></script>
+<script src="../assets/scm-offline.js"></script>
+<script src="../assets/ipd-offline.js"></script>
+<script src="../assets/opd.js"></script>
+<style>
+  .ip-wrap { display: flex; flex-direction: column; min-height: 0; flex: 1; }
+  .ip-tabs { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg) var(--r-lg) 0 0; padding: 0 8px; }
+  .ip-body { flex: 1; min-height: 0; overflow: auto; background: var(--surface); border: 1px solid var(--line); border-top: 0; border-radius: 0 0 var(--r-lg) var(--r-lg); }
+  .ip-tools { display: flex; gap: 10px; align-items: center; padding: 8px 12px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+  .ip-tools .sp { flex: 1; }
+  .ip-note { font-size: var(--fs-sm); color: var(--ink-2); padding: 8px 12px 0; margin: 0; }
+  .bt-grid td { padding: 6px 8px; vertical-align: top; }
+  .bt-grid tr.off td { opacity: .55; }
+  .bt-grid .nm b { font-family: var(--font-cond); font-size: 14.5px; }
+  .chg { display: flex; flex-wrap: wrap; gap: 4px; }
+  .chg span { border: 1px solid var(--line); border-radius: 999px; padding: 1px 8px; font-size: var(--fs-xs); background: var(--surface-2); white-space: nowrap; }
+  .chg span b { font-weight: 600; }
+  .chg .tot { background: var(--primary-tint); border-color: var(--info-line); color: var(--primary); font-weight: 600; }
+  .chg .tp { border-color: #6F4BB0; background: var(--vip-bg); color: var(--vip-ink); }
+  .ns-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 10px; padding: 12px; }
+  .ns-card { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; cursor: pointer; background: var(--surface); border-top: 3px solid var(--primary); display: grid; gap: 4px; text-align: left; font: inherit; color: var(--ink); }
+  .ns-card:hover { box-shadow: 0 6px 16px -8px var(--shadow); }
+  .ns-card.off { opacity: .6; }
+  .ns-card h3 { margin: 0; font-size: 15px; font-family: var(--font-cond); display: flex; gap: 6px; align-items: baseline; }
+  .ns-card h3 small { color: var(--ink-3); font-weight: 400; font-family: var(--font); font-size: var(--fs-xs); }
+  .ns-card .m { font-size: var(--fs-sm); color: var(--ink-2); }
+  .ns-card .wards { font-size: var(--fs-sm); }
+  .ns-add { border: 1.5px dashed var(--line-strong); border-radius: 10px; min-height: 110px; background: none; cursor: pointer; color: var(--ink-2); font: inherit; }
+  .ns-add:hover { border-color: var(--primary); color: var(--primary); }
+  dialog.bt-dlg, dialog.ns-dlg { width: min(900px, 96vw); }
+  .bt-dlg .fields, .ns-dlg .fields { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: var(--gap-y) var(--gap-x); }
+  .bt-dlg h4, .ns-dlg h4 { grid-column: span 12; margin: 8px 0 0; font-size: var(--fs-xs); color: var(--ink-2); text-transform: uppercase; letter-spacing: .05em; border-bottom: 1px solid var(--line); padding-bottom: 3px; }
+  .flagrow { grid-column: span 12; display: flex; gap: 18px; flex-wrap: wrap; }
+  .flagrow label { display: flex; gap: 6px; align-items: flex-start; font-size: var(--fs-sm); max-width: 270px; }
+  .flagrow small { display: block; color: var(--ink-3); }
+  .chg-table { grid-column: span 12; }
+  .chg-add { grid-column: span 12; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .chg-add select { min-width: 280px; }
+  .chg-add input { flex: 1; min-width: 200px; }
+  .staff { grid-column: span 12; display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 2px 12px; max-height: 240px; overflow: auto; border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; }
+  .staff label { display: flex; gap: 6px; align-items: center; font-size: var(--fs-sm); padding: 2px 0; }
+</style>
+</head>
+<body data-root="../" data-module="admin" data-title="Bed types and nursing stations" data-side="collapsed" class="fill-page">
+<main id="page">
+  <div class="page-head">
+    <div><div class="crumbs"></div><h1 class="page-title">Bed types and nursing stations</h1></div>
+    <div class="page-actions"><a class="btn" href="wards.html" id="to-wards">Wards, rooms and beds ›</a></div>
+  </div>
+  <div class="page-body">
+    <div class="ip-wrap">
+      <div class="tabs ip-tabs" role="tablist">
+        <button type="button" data-tab="bt" aria-selected="true">Bed types and charges</button>
+        <button type="button" data-tab="ns" aria-selected="false">Nursing stations</button>
+      </div>
+      <div class="ip-body">
+        <!-- ---------------- bed types -->
+        <section id="tab-bt">
+          <div class="ip-tools">
+            <button type="button" class="btn btn-primary" id="bt-new">New bed type</button>
+            <label class="check"><input type="checkbox" id="bt-all"> Show inactive</label>
+            <label style="display:flex;gap:6px;align-items:center;font-size:var(--fs-sm)">Prices for <select id="bt-tariff" style="min-width:240px"><option value="">Hospital price (no company)</option></select></label>
+            <span class="sp"></span>
+            <a class="btn btn-ghost btn-sm" href="services.html" id="to-services">Set the prices in Services and prices ›</a>
+          </div>
+          <p class="ip-note" id="tariff-note" hidden></p>
+          <p class="ip-note">A bed type is the billing class of a bed. Its <b>ward class</b> picks the ward-class price of every service the patient gets, and its <b>charges</b> are posted every bed-day (or once at admission). Prices are kept only in the service master, never on a bed.</p>
+          <div style="padding:8px 12px 16px"><table class="grid bt-grid"><thead><tr><th>Bed type</th><th>Ward class</th><th>Kind</th><th>Charged every day</th><th>Charged once</th><th class="n">Minimum advance</th><th class="n">Beds</th></tr></thead><tbody id="bt-rows"></tbody></table></div>
+        </section>
+        <!-- ---------------- nursing stations -->
+        <section id="tab-ns" hidden>
+          <div class="ip-tools">
+            <label class="check"><input type="checkbox" id="ns-all"> Show inactive</label>
+            <span class="sp"></span>
+            <span class="sub">Wards are given their nursing station on the Wards, rooms and beds screen.</span>
+          </div>
+          <div class="ns-grid" id="ns-cards"></div>
+        </section>
+      </div>
+    </div>
+  </div>
+</main>
+<script>
+(function () {
+  const H = HMIS;
+  const { $, $$, esc, api, ui } = H;
+  if (!H.shell.render()) return;
+  const canEdit = H.auth.can('ipd.masters');
+  const lk = (t) => (window.HMIS_LOOKUPS.lookups[t] || []).filter((x) => x.active !== false);
+  const money = (n) => '₹' + Number(n || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 });
+  const m = new URLSearchParams(location.search).get('m');
+  if (m) { $('#to-wards').href = 'wards.html?m=' + encodeURIComponent(m); }
+  let bedTypes = [], stations = [], buildings = [], users = [], stores = [];
+
+  /* ---------------- tabs */
+  function showTab(t) {
+    $$('.ip-tabs [data-tab]').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.tab === t)));
+    $('#tab-bt').hidden = t !== 'bt'; $('#tab-ns').hidden = t !== 'ns';
+    history.replaceState(null, '', location.pathname + location.search + (t === 'ns' ? '#ns' : ''));
+  }
+  $$('.ip-tabs [data-tab]').forEach((b) => b.addEventListener('click', () => showTab(b.dataset.tab)));
+
+  function showErrors(ex, scope) {
+    $$('.field.invalid', scope).forEach((f) => f.classList.remove('invalid'));
+    if (!ex.errors) return;
+    Object.entries(ex.errors).forEach(([k, msg]) => {
+      const el = $('#d-' + k, scope); const f = el && el.closest('.field');
+      if (f) { f.classList.add('invalid'); const er = $('.err', f); if (er) er.textContent = msg[0]; }
+    });
+  }
+
+  /* ================================================================ bed types */
+  async function loadBedTypes() {
+    const qs = new URLSearchParams();
+    if ($('#bt-all').checked) qs.set('all', '1');
+    if ($('#bt-tariff').value) qs.set('tariffId', $('#bt-tariff').value);
+    try { bedTypes = await api.get('/api/ipd/bed-types?' + qs.toString()); drawBedTypes(); } catch (e) { ui.toast(e.message, 'error'); }
+  }
+  $('#bt-all').addEventListener('change', loadBedTypes);
+  $('#bt-tariff').addEventListener('change', loadBedTypes);
+  const FROM = { TARIFF_CLASS: 'tariff price for this ward class', TARIFF: 'tariff price', HOSPITAL_CLASS: 'hospital price for this ward class', HOSPITAL: 'hospital price' };
+  const shortName = (n) => String(n || '').replace(/ charges$/i, '').replace(/^Resident doctor \(RMO\)$/i, 'RMO');
+  function drawBedTypes() {
+    $('#bt-rows').innerHTML = bedTypes.map((t) => {
+      const daily = t.charges.filter((c) => c.chargeWhen === 'DAILY'), once = t.charges.filter((c) => c.chargeWhen === 'ONCE');
+      const perDay = daily.reduce((s, c) => s + Number(c.price || 0), 0);
+      const kind = [t.countsInCensus ? '<span class="tag ok">in-patient (census)</span>' : '<span class="tag">not in census</span>',
+        t.isCritical ? '<span class="tag danger">critical care</span>' : '', t.isTransit ? '<span class="tag warn">only at admission</span>' : '', t.active ? '' : '<span class="tag muted">inactive</span>'].join(' ');
+      return `<tr class="clickable ${t.active ? '' : 'off'}" data-id="${t.id}">
+        <td class="nm"><b>${esc(t.name)}</b><span class="g" style="display:block">${esc(t.code)}${t.description ? ' · ' + esc(t.description) : ''}</span></td>
+        <td>${esc(t.wardClassName || t.wardClassCode)}</td><td>${kind}</td>
+        <td><div class="chg">${daily.map((c) => `<span class="${String(c.priceFrom).startsWith('TARIFF') ? 'tp' : ''}" title="${esc(c.serviceName)}: ${esc(FROM[c.priceFrom] || '')}${$('#bt-tariff').value && !String(c.priceFrom).startsWith('TARIFF') ? ' less the tariff % off' : ''}${c.serviceActive ? '' : ' (inactive service)'}">${esc(shortName(c.serviceName))} <b>${money(c.price)}</b></span>`).join('')}${daily.length > 1 ? `<span class="tot">${money(perDay)} / day</span>` : ''}${daily.length ? '' : '<span>none</span>'}</div></td>
+        <td><div class="chg">${once.map((c) => `<span class="${String(c.priceFrom).startsWith('TARIFF') ? 'tp' : ''}" title="${esc(FROM[c.priceFrom] || '')}">${esc(shortName(c.serviceName))} <b>${money(c.price)}</b></span>`).join('') || '<span class="g">—</span>'}</div></td>
+        <td class="n">${t.minimumAdvance != null ? money(t.minimumAdvance) : '—'}</td><td class="n">${t.bedCount}</td></tr>`;
+    }).join('') || '<tr><td colspan="7" class="sub">No bed type yet. Add one with New bed type.</td></tr>';
+  }
+  $('#bt-rows').addEventListener('click', (e) => { const tr = e.target.closest('[data-id]'); if (tr) openBedType(bedTypes.find((t) => t.id === Number(tr.dataset.id))); });
+  $('#bt-new').addEventListener('click', () => openBedType(null));
+
+  async function openBedType(t) {
+    let svcs = [];
+    try { svcs = await api.get('/api/ipd/charge-services'); } catch (ex) { ui.toast(ex.message, 'error'); }
+    let rows = t ? t.charges.map((c) => ({ serviceId: c.serviceId, serviceName: c.serviceName, chargeWhen: c.chargeWhen, price: c.price, rates: null })) : [];
+    const d = ui.dialog({
+      title: t ? 'Bed type: ' + t.name : 'New bed type', wide: true,
+      body: `<div class="fields">
+        <div class="field w6"><label for="d-name">Name <span class="req">*</span></label><input id="d-name" maxlength="80" placeholder="e.g. Private room"><span class="err" role="alert"></span></div>
+        <div class="field w3"><label for="d-wardClassCode">Ward class <span class="req">*</span></label><select id="d-wardClassCode"></select><span class="err" role="alert"></span><span class="help">Picks the price of every service.</span></div>
+        <div class="field w3"><label for="d-minimumAdvance">Minimum advance ₹</label><input id="d-minimumAdvance" type="number" min="0" step="100"><span class="err" role="alert"></span><span class="help">Deposit asked at admission.</span></div>
+        <div class="field w9"><label for="d-description">Description</label><input id="d-description" maxlength="300" placeholder="e.g. Single room with attached toilet, AC and attendant sofa"></div>
+        <div class="field w3"><label for="d-sortOrder">Order in lists</label><input id="d-sortOrder" type="number" min="0" max="10000"></div>
+        <div class="flagrow">
+          <label><input type="checkbox" id="d-countsInCensus"> <span>In-patient bed (census)<small>Counts in bed occupancy. Off for day care, dialysis chairs, trolleys.</small></span></label>
+          <label><input type="checkbox" id="d-isCritical"> <span>Critical care<small>ICU, HDU, NICU, PICU beds.</small></span></label>
+          <label><input type="checkbox" id="d-isTransit"> <span>Only at admission<small>E.g. emergency observation: given at admission, never a transfer target.</small></span></label>
+          <label><input type="checkbox" id="d-active"> <span>Active</span></label>
+        </div>
+        <h4>Charges</h4>
+        <div class="chg-table"><table class="grid"><thead><tr><th>Service</th><th style="width:170px">When</th><th class="n" style="width:140px">Price for this ward class</th><th style="width:40px"></th></tr></thead><tbody id="d-rows"></tbody></table><span class="err" id="d-charges-err" role="alert" style="color:var(--danger);font-size:var(--fs-xs)"></span></div>
+        <div class="chg-add"><select id="d-add"></select><button type="button" class="btn btn-sm" id="d-add-btn">Add charge</button>
+          <input id="d-find" type="search" autocomplete="off" placeholder="…or search any service by name"></div>
+        <p class="help" style="grid-column:span 12;margin:0">Prices shown are the hospital price for the chosen ward class, from Services and prices. Company and insurance tariffs apply on the bill.</p>
+      </div>`,
+      buttons: canEdit ? [{ label: 'Cancel', value: 'close' }, { label: t ? 'Save changes' : 'Add bed type', value: 'ok', primary: true }] : [{ label: 'Close', value: 'close' }]
+    });
+    d.classList.add('bt-dlg');
+    ui.fillSelect($('#d-wardClassCode', d), lk('WARD_CLASS'), { placeholder: '—' });
+    $('#d-name', d).value = t ? t.name : '';
+    $('#d-wardClassCode', d).value = t ? t.wardClassCode : '';
+    $('#d-minimumAdvance', d).value = t && t.minimumAdvance != null ? t.minimumAdvance : '';
+    $('#d-description', d).value = t ? t.description || '' : '';
+    $('#d-sortOrder', d).value = t ? t.sortOrder : (Math.max(0, ...bedTypes.map((x) => x.sortOrder)) + 10);
+    $('#d-countsInCensus', d).checked = t ? t.countsInCensus : true;
+    $('#d-isCritical', d).checked = t ? t.isCritical : false;
+    $('#d-isTransit', d).checked = t ? t.isTransit : false;
+    $('#d-active', d).checked = t ? t.active : true;
+    const priceOf = (r) => {
+      const wc = $('#d-wardClassCode', d).value;
+      const s = svcs.find((x) => x.id === r.serviceId) || (r.rates ? r : null);
+      if (s && s.rates) return s.rates[wc] != null ? s.rates[wc] : s.price;
+      return r.price;
+    };
+    const drawRows = () => {
+      $('#d-rows', d).innerHTML = rows.map((r, i) => `<tr><td>${esc(r.serviceName)}</td>
+        <td><select data-i="${i}" ${canEdit ? '' : 'disabled'}><option value="DAILY" ${r.chargeWhen === 'DAILY' ? 'selected' : ''}>Every bed-day</option><option value="ONCE" ${r.chargeWhen === 'ONCE' ? 'selected' : ''}>Once, at admission</option></select></td>
+        <td class="n">${r.price == null && !svcs.find((x) => x.id === r.serviceId) ? '—' : money(priceOf(r))}</td>
+        <td>${canEdit ? `<button type="button" class="btn btn-sm btn-ghost" data-rm="${i}" title="Remove">✕</button>` : ''}</td></tr>`).join('')
+        || '<tr><td colspan="4" class="sub">No charges: the bed is free. Add bed charges below.</td></tr>';
+      $('#d-add', d).innerHTML = '<option value="">Choose a bed, room or nursing charge…</option>' + svcs.filter((s) => !rows.some((r) => r.serviceId === s.id))
+        .map((s) => `<option value="${s.id}">${esc(s.name)}${s.chargeUnit === 'DAY' ? ' (per day)' : ''}</option>`).join('');
+    };
+    drawRows();
+    $('#d-wardClassCode', d).addEventListener('change', drawRows);
+    $('#d-rows', d).addEventListener('change', (e) => { const i = Number(e.target.dataset.i); if (!Number.isNaN(i)) rows[i].chargeWhen = e.target.value; });
+    $('#d-rows', d).addEventListener('click', (e) => { const b = e.target.closest('[data-rm]'); if (b) { rows.splice(Number(b.dataset.rm), 1); drawRows(); } });
+    const addSvc = (s) => {
+      if (!s || rows.some((r) => r.serviceId === s.id)) return;
+      if (!svcs.some((x) => x.id === s.id)) svcs.push(s);
+      rows.push({ serviceId: s.id, serviceName: s.name, chargeWhen: s.chargeUnit === 'DAY' ? 'DAILY' : 'ONCE', price: null, rates: s.rates });
+      drawRows();
+    };
+    $('#d-add-btn', d).addEventListener('click', () => addSvc(svcs.find((s) => s.id === Number($('#d-add', d).value))));
+    $('#d-add', d).addEventListener('change', () => addSvc(svcs.find((s) => s.id === Number($('#d-add', d).value))));
+    let seq = 0;
+    $('#d-find', d).addEventListener('keydown', async (e) => {
+      if (e.key !== 'Enter') return;
+      e.preventDefault();
+      const term = $('#d-find', d).value.trim(); if (term.length < 2) return;
+      const my = ++seq;
+      try {
+        const found = await api.get('/api/ipd/charge-services?q=' + encodeURIComponent(term));
+        if (my !== seq) return;
+        if (!found.length) { ui.toast('No service matches'); return; }
+        found.forEach((s) => { if (!svcs.some((x) => x.id === s.id)) svcs.push(s); });
+        $('#d-add', d).innerHTML = '<option value="">Choose a service…</option>' + found.filter((s) => !rows.some((r) => r.serviceId === s.id))
+          .map((s) => `<option value="${s.id}">${esc(s.name)} · ${esc(s.code)}</option>`).join('');
+        $('#d-add', d).focus();
+        ui.toast(`${found.length} service(s) found: choose one in the list`);
+      } catch (ex) { ui.toast(ex.message, 'error'); }
+    });
+    if (!canEdit) $$('input, select', d).forEach((el) => { el.disabled = true; });
+    setTimeout(() => $('#d-name', d).focus(), 30);
+    d.beforeClose = async (v) => {
+      if (v !== 'ok') return true;
+      $('#d-charges-err', d).textContent = '';
+      const adv = $('#d-minimumAdvance', d).value.trim();
+      const body = { name: $('#d-name', d).value.trim(), wardClassCode: $('#d-wardClassCode', d).value, minimumAdvance: adv === '' ? null : Number(adv),
+        description: $('#d-description', d).value.trim() || null, sortOrder: Number($('#d-sortOrder', d).value) || 100,
+        countsInCensus: $('#d-countsInCensus', d).checked, isCritical: $('#d-isCritical', d).checked, isTransit: $('#d-isTransit', d).checked, active: $('#d-active', d).checked,
+        charges: rows.map((r) => ({ serviceId: r.serviceId, chargeWhen: r.chargeWhen })) };
+      try {
+        const saved = t ? await api.put('/api/ipd/bed-types?id=' + t.id, body) : await api.post('/api/ipd/bed-types', body);
+        ui.toast(t ? 'Saved' : `Added (${saved.code})`);
+        await loadBedTypes();
+        return true;
+      } catch (ex) {
+        showErrors(ex, d);
+        if (ex.errors && ex.errors.charges) $('#d-charges-err', d).textContent = ex.errors.charges[0];
+        ui.toast(ex.message, 'error');
+        return false;
+      }
+    };
+    await d.result;
+  }
+
+  /* ================================================================ nursing stations */
+  async function loadStations() {
+    try { stations = await api.get('/api/ipd/nursing-stations' + ($('#ns-all').checked ? '?all=1' : '')); drawStations(); } catch (e) { ui.toast(e.message, 'error'); }
+  }
+  $('#ns-all').addEventListener('change', loadStations);
+  function drawStations() {
+    $('#ns-cards').innerHTML = stations.map((n) => `<button type="button" class="ns-card ${n.active ? '' : 'off'}" data-id="${n.id}">
+        <h3>${esc(n.name)} <small>${esc(n.code)}</small>${n.active ? '' : ' <span class="tag muted">inactive</span>'}</h3>
+        <span class="m">${esc([n.buildingName, n.floorName].filter(Boolean).join(' · ') || 'No floor set')}${n.phone ? ' · ☎ ' + esc(n.phone) : ''}</span>
+        <span class="m">In-charge: <b>${esc(n.inchargeName || '—')}</b> · ${n.userCount} staff${n.storeName ? ' · ward store ' + esc(n.storeName) : ''}</span>
+        <span class="wards">${n.wardNames ? `Wards: <b>${esc(n.wardNames)}</b> · ${n.bedCount} beds` : '<span class="sub">No ward yet</span>'}</span></button>`).join('')
+      + (canEdit ? '<button type="button" class="ns-add" id="ns-new"><b>+ New nursing station</b></button>' : '');
+  }
+  $('#ns-cards').addEventListener('click', (e) => {
+    if (e.target.closest('#ns-new')) return openStation(null);
+    const c = e.target.closest('[data-id]'); if (c) openStation(stations.find((n) => n.id === Number(c.dataset.id)));
+  });
+
+  function floorOptions() {
+    return buildings.map((b) => `<optgroup label="${esc(b.name)}">${b.floors.map((f) => `<option value="${f.id}">${esc(f.name)}</option>`).join('')}</optgroup>`).join('');
+  }
+  async function openStation(n) {
+    let staff = [];
+    const d = ui.dialog({
+      title: n ? 'Nursing station: ' + n.name : 'New nursing station', wide: true,
+      body: `<div class="fields">
+        <div class="field w6"><label for="d-name">Name <span class="req">*</span></label><input id="d-name" maxlength="80" placeholder="e.g. 3rd floor east nursing station"><span class="err" role="alert"></span></div>
+        <div class="field w3"><label for="d-floorId">Floor</label><select id="d-floorId"><option value="">—</option>${floorOptions()}</select><span class="err" role="alert"></span></div>
+        <div class="field w3"><label for="d-phone">Phone / extension</label><input id="d-phone" maxlength="20"></div>
+        <div class="field w6"><label for="d-inchargeUserId">In-charge (sister in-charge)</label><select id="d-inchargeUserId"><option value="">—</option>${users.map((u) => `<option value="${u.id}">${esc(u.name)} · ${esc(u.sub || '')}</option>`).join('')}</select><span class="err" role="alert"></span></div>
+        <div class="field w4"><label for="d-storeId">Ward store</label><select id="d-storeId"><option value="">—</option>${stores.map((s) => `<option value="${s.id}">${esc(s.name)}</option>`).join('')}</select><span class="err" role="alert"></span><span class="help">The store its indents and stock go to.</span></div>
+        <div class="field w2"><span class="label">Status</span><label class="check"><input type="checkbox" id="d-active"> Active</label></div>
+        ${n ? `<h4>Staff who work here <span id="d-staff-n" class="sub" style="text-transform:none;letter-spacing:0"></span></h4>
+          <div class="field w4" style="grid-column:span 4"><input id="d-staff-q" type="search" placeholder="Find a user"></div>
+          <div class="staff" id="d-staff"><span class="sub">Loading…</span></div>`
+        : '<p class="help" style="grid-column:span 12;margin:6px 0 0">Add the staff who work here after saving.</p>'}
+      </div>`,
+      buttons: canEdit ? [{ label: 'Cancel', value: 'close' }, { label: n ? 'Save changes' : 'Add nursing station', value: 'ok', primary: true }] : [{ label: 'Close', value: 'close' }]
+    });
+    d.classList.add('ns-dlg');
+    $('#d-name', d).value = n ? n.name : '';
+    $('#d-floorId', d).value = n && n.floorId ? String(n.floorId) : '';
+    $('#d-phone', d).value = n ? n.phone || '' : '';
+    $('#d-inchargeUserId', d).value = n && n.inchargeUserId ? String(n.inchargeUserId) : '';
+    $('#d-storeId', d).value = n && n.storeId ? String(n.storeId) : '';
+    $('#d-active', d).checked = n ? n.active : true;
+    const drawStaff = () => {
+      const q = ($('#d-staff-q', d).value || '').trim().toLowerCase();
+      $('#d-staff', d).innerHTML = staff.filter((u) => !q || u.displayName.toLowerCase().includes(q) || u.username.toLowerCase().includes(q))
+        .map((u) => (u.allStations && !u.assigned
+          ? `<label title="Set on Users: works in every nursing station"><input type="checkbox" checked disabled> ${esc(u.displayName)} <span class="sub">all stations</span></label>`
+          : `<label><input type="checkbox" data-u="${u.userId}" ${u.assigned ? 'checked' : ''} ${canEdit ? '' : 'disabled'}> ${esc(u.displayName)} <span class="sub">${esc(u.username)}${u.active ? '' : ' · inactive'}</span></label>`)).join('') || '<span class="sub">No user found.</span>';
+      $('#d-staff-n', d).textContent = `(${staff.filter((u) => u.assigned).length} ticked)`;
+    };
+    if (n) {
+      try { staff = await api.get('/api/ipd/nursing-stations/users?id=' + n.id); drawStaff(); } catch (ex) { $('#d-staff', d).innerHTML = `<span class="sub">${esc(ex.message)}</span>`; }
+      $('#d-staff-q', d).addEventListener('input', drawStaff);
+      $('#d-staff', d).addEventListener('change', (e) => { const u = staff.find((x) => x.userId === Number(e.target.dataset.u)); if (u) { u.assigned = e.target.checked; drawStaff(); } });
+    }
+    if (!canEdit) $$('input, select', d).forEach((el) => { el.disabled = true; });
+    setTimeout(() => $('#d-name', d).focus(), 30);
+    d.beforeClose = async (v) => {
+      if (v !== 'ok') return true;
+      const body = { name: $('#d-name', d).value.trim(), floorId: Number($('#d-floorId', d).value) || null, phone: $('#d-phone', d).value.trim() || null,
+        inchargeUserId: Number($('#d-inchargeUserId', d).value) || null, storeId: Number($('#d-storeId', d).value) || null, active: $('#d-active', d).checked };
+      try {
+        const saved = n ? await api.put('/api/ipd/nursing-stations?id=' + n.id, body) : await api.post('/api/ipd/nursing-stations', body);
+        if (n) {
+          if (body.inchargeUserId) { const u = staff.find((x) => x.userId === body.inchargeUserId); if (u) u.assigned = true; }
+          await api.put('/api/ipd/nursing-stations/users?id=' + n.id, { userIds: staff.filter((u) => u.assigned).map((u) => u.userId) });
+        }
+        ui.toast(n ? 'Saved' : `Added (${saved.code})`);
+        await loadStations();
+        return true;
+      } catch (ex) { showErrors(ex, d); ui.toast(ex.message, 'error'); return false; }
+    };
+    await d.result;
+  }
+
+  /* ---------------- start */
+  (async () => {
+    $('#bt-new').hidden = !canEdit;
+    try {
+      const tariffs = await api.get('/api/ipd/tariffs');
+      $('#bt-tariff').insertAdjacentHTML('beforeend', tariffs.map((t) => `<option value="${t.id}">${esc(t.name)}${t.sub ? ' · ' + esc(t.sub) : ''}</option>`).join(''));
+    } catch { /* tariffs come with the billing changes */ }
+    $('#bt-tariff').addEventListener('change', () => {
+      const on = !!$('#bt-tariff').value;
+      $('#tariff-note').hidden = !on;
+      $('#tariff-note').innerHTML = on ? `Showing what <b>${esc($('#bt-tariff').selectedOptions[0].textContent)}</b> pays. Purple prices come from the tariff; the others are the hospital price less the tariff's % off. Set company prices by ward class on <a href="tariffs.html">Tariffs</a> (Prices by ward class, + Bed charges).` : '';
+    });
+    showTab(location.hash === '#ns' ? 'ns' : 'bt');
+    try {
+      [buildings, users, stores] = await Promise.all([api.get('/api/ipd/buildings'), api.get('/api/ipd/users').catch(() => []), api.get('/api/ipd/stores').catch(() => [])]);
+    } catch (e) { ui.toast(e.message, 'error'); }
+    await Promise.all([loadBedTypes(), loadStations()]);
+  })();
+  H.tools.attach({
+    info: { what: 'Bed types are the billing classes of beds: each has a ward class (which picks the price of every service) and the services charged every bed-day or once at admission. Nursing stations look after one or more wards, with their in-charge, staff and ward store.',
+      verify: 'Prices are not entered here: set them per ward class in Services and prices (group: Bed, room and nursing charges). A bed type with beds cannot be made inactive; neither can a nursing station that still looks after an active ward.' },
+    history: () => null
+  });
+})();
+</script>
+</body>
+</html>

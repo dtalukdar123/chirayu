@@ -1,0 +1,256 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lab tests and parameters · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/tools.js"></script>
+<script src="../assets/staff-offline.js"></script>
+<script src="../assets/opd-offline.js"></script>
+<script src="../assets/billing-offline.js"></script>
+<script src="../assets/emr-offline.js"></script>
+<script src="../assets/lab-offline.js"></script>
+<script src="../assets/opd.js"></script>
+<script src="../assets/lab.js"></script>
+<style>
+  .lt-cols { grid-template-columns: 330px minmax(0, 1fr); }
+  .tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--line); }
+  .tabs button { border: 0; background: none; padding: 8px 14px; font: inherit; font-weight: 600; color: var(--ink-2); cursor: pointer; border-bottom: 2px solid transparent; }
+  .tabs button[aria-selected="true"] { color: var(--primary); border-bottom-color: var(--primary); }
+  .form-card { padding: 0; display: flex; flex-direction: column; min-height: 0; }
+  .form-card .form-section { border: 0; border-radius: 0; margin: 0; border-bottom: 1px solid var(--line); }
+  .form-foot { display: flex; gap: 8px; align-items: center; padding: 8px var(--pad-x); border-top: 1px solid var(--line); background: var(--surface-2); border-radius: 0 0 var(--r-lg) var(--r-lg); }
+  .form-foot .status { margin-right: auto; color: var(--ink-2); font-size: var(--fs-sm); }
+  .grid { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); }
+  .grid th { text-align: left; font-size: var(--fs-xs); color: var(--ink-2); font-weight: 600; padding: 4px 6px; border-bottom: 1px solid var(--line); }
+  .grid td { padding: 3px 4px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+  .grid input, .grid select { width: 100%; height: 28px; padding: 0 6px; font-size: var(--fs-sm); }
+  .grid .g { color: var(--ink-3); font-size: var(--fs-xs); }
+  .adder { display: flex; gap: 8px; padding: 6px var(--pad-x); align-items: center; flex-wrap: wrap; }
+  .adder input[type=search] { flex: 1; min-width: 240px; }
+  .mv { white-space: nowrap; text-align: right; }
+  @media (max-width: 1100px) { .lt-cols { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body data-root="../" data-module="lab" data-title="Lab tests and parameters" class="fill-page">
+<main id="page">
+  <div class="page-head">
+    <div><div class="crumbs"></div><h1 class="page-title">Lab tests and parameters</h1></div>
+    <div class="page-actions"><button class="btn btn-primary" type="button" id="btn-new" hidden>New parameter</button></div>
+  </div>
+  <div class="page-body">
+    <div class="tabs" role="tablist"><button type="button" id="t-tests" aria-selected="true">Tests</button><button type="button" id="t-params" aria-selected="false">Parameters and normal ranges</button></div>
+    <div class="cols lt-cols grow">
+      <section class="card" aria-label="List">
+        <div class="field" style="margin-bottom:6px"><label for="l-q">Find</label><input id="l-q" type="search" autocomplete="off" placeholder="Name or code"></div>
+        <div class="doc-list-items col-scroll" id="list" role="listbox"></div>
+      </section>
+      <form class="card form-card" id="form" novalidate><div class="empty" style="margin:auto"><strong>Choose from the list</strong></div></form>
+    </div>
+  </div>
+</main>
+<script>
+(function () {
+  const H = HMIS, L = H.lab;
+  const { $, $$, esc, api, ui } = H;
+  if (!H.shell.render()) return;
+  const canEdit = H.auth.can('lab.masters');
+  let tab = 'tests', tests = [], params = [], panels = [], test = null, param = null, dirty = false;
+  H.shell.isDirty = () => dirty;
+  const lk = (t) => (window.HMIS_LOOKUPS.lookups[t] || []).filter((x) => x.active !== false);
+  const opts = (list, val, ph) => `<option value="">${esc(ph || '—')}</option>` + list.map((x) => `<option value="${esc(x.code)}" ${x.code === val ? 'selected' : ''}>${esc(x.name)}</option>`).join('');
+  const touch = () => { dirty = true; const s = $('#status'); if (s) s.textContent = 'Unsaved changes'; };
+  const years = (d) => Math.round((d / 365.25) * 10) / 10;
+
+  async function loadLists() {
+    [tests, params, panels] = await Promise.all([api.get('/api/lab/tests'), api.get('/api/lab/parameters?all=1'), api.get('/api/lab/panels').catch(() => [])]);
+  }
+  function drawList() {
+    const t = $('#l-q').value.trim().toLowerCase();
+    $('#t-tests').setAttribute('aria-selected', tab === 'tests'); $('#t-params').setAttribute('aria-selected', tab === 'params');
+    $('#btn-new').hidden = !(tab === 'params' && canEdit);
+    if (tab === 'tests') {
+      const list = tests.filter((x) => !t || x.name.toLowerCase().includes(t) || x.code.toLowerCase().includes(t));
+      $('#list').innerHTML = list.length ? list.map((x) => `<button type="button" class="doc-item ${test && test.serviceId === x.serviceId ? 'active' : ''} ${x.active ? '' : 'inactive'}" data-id="${x.serviceId}">
+        <span class="n">${esc(x.name)}${x.parameterCount ? '' : '<span class="tag warn">not set up</span>'}</span>
+        <span class="m">${esc(x.code)}${x.sectionName ? ' · ' + esc(x.sectionName) : ''} · ${x.parameterCount} parameter${x.parameterCount === 1 ? '' : 's'}</span>
+        <span class="m">${esc(L.tube(x.sampleTypeCode, x.containerCode))}</span></button>`).join('')
+        : '<div class="empty" style="padding:12px"><strong>No lab test</strong>Lab tests are services in the Laboratory group of the service master.</div>';
+    } else {
+      const list = params.filter((x) => !t || x.name.toLowerCase().includes(t) || x.code.toLowerCase().includes(t) || String(x.shortName || '').toLowerCase().includes(t));
+      $('#list').innerHTML = list.map((x) => `<button type="button" class="doc-item ${param && param.id === x.id ? 'active' : ''} ${x.active ? '' : 'inactive'}" data-id="${x.id}">
+        <span class="n">${esc(x.name)}</span><span class="m">${esc(x.code)}${x.unit ? ' · ' + esc(x.unit) : ''} · ${esc(x.resultType.toLowerCase())} · in ${x.testCount} test${x.testCount === 1 ? '' : 's'}</span></button>`).join('');
+    }
+  }
+  $('#list').addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-id]'); if (!b) return;
+    if (dirty && !(await ui.confirm('Unsaved changes', 'Leave without saving?', 'Leave without saving'))) return;
+    if (tab === 'tests') openTest(Number(b.dataset.id)); else fillParam(params.find((x) => x.id === Number(b.dataset.id)));
+  });
+  $('#l-q').addEventListener('input', drawList);
+  const setTab = async (t) => { if (dirty && !(await ui.confirm('Unsaved changes', 'Leave without saving?', 'Leave without saving'))) return; tab = t; dirty = false; test = param = null; $('#form').innerHTML = '<div class="empty" style="margin:auto"><strong>Choose from the list</strong></div>'; drawList(); };
+  $('#t-tests').addEventListener('click', () => setTab('tests'));
+  $('#t-params').addEventListener('click', () => setTab('params'));
+
+  /* ================================================================ a test */
+  let rows = [];
+  async function openTest(id) { try { test = await api.get('/api/lab/tests/one?serviceId=' + id); rows = test.parameters.map((p) => Object.assign({}, p)); drawTest(); dirty = false; drawList(); } catch (ex) { ui.toast(ex.message, 'error'); } }
+  function drawTest() {
+    $('#form').innerHTML = `<div class="col-scroll" style="flex:1">
+      <section class="form-section"><header><h2>${esc(test.name)}</h2><p>${esc(test.code)}${test.sectionName ? ' · ' + esc(test.sectionName) : ''} · price and section are set in Services and prices</p></header>
+        <div class="fields">
+          <div class="field w4"><label for="x-st">Sample type</label><select id="x-st" ${canEdit ? '' : 'disabled'}>${opts(lk('SAMPLE_TYPE'), test.sampleTypeCode)}</select></div>
+          <div class="field w4"><label for="x-ct">Container (tube)</label><select id="x-ct" ${canEdit ? '' : 'disabled'}>${opts(lk('CONTAINER'), test.containerCode)}</select><span class="help">Tests with the same sample and tube share one sample number.</span></div>
+        </div></section>
+      <section class="form-section"><header><h2>Parameters</h2><p>In the order they print. A heading prints above its parameter.</p></header>
+        ${canEdit ? `<div class="adder"><input id="x-add" type="search" placeholder="Add a parameter: type its name or code" list="x-params">
+          <datalist id="x-params">${params.filter((p) => p.active).map((p) => `<option value="${esc(p.name)} · ${esc(p.code)}">`).join('')}</datalist>
+          <select id="x-panel"><option value="">Load a standard set…</option>${panels.map((p) => `<option value="${esc(p.code)}">${esc(p.name)} (${p.items.length})</option>`).join('')}</select></div>` : ''}
+        <table class="grid"><thead><tr><th style="width:26px">#</th><th>Parameter</th><th style="width:28%">Heading above it</th><th style="width:80px">Required</th><th style="width:110px"></th></tr></thead><tbody id="x-rows"></tbody></table>
+        <div class="empty" id="x-empty" style="padding:10px" ${rows.length ? 'hidden' : ''}><strong>No parameter yet</strong>Add parameters, or load a standard set.</div>
+      </section></div>
+      <div class="form-foot"><span class="status" id="status"></span>${canEdit ? '<button class="btn" type="button" id="x-discard">Discard changes</button><button class="btn btn-primary" type="button" id="x-save">Save test</button>' : '<span class="help">Read only</span>'}</div>`;
+    drawRows();
+    if (!canEdit) return;
+    $('#x-st').addEventListener('change', touch); $('#x-ct').addEventListener('change', touch);
+    $('#x-add').addEventListener('change', () => {
+      const v = $('#x-add').value; const code = v.split(' · ').pop();
+      const p = params.find((x) => x.code === code || x.name.toLowerCase() === v.toLowerCase());
+      if (!p) return;
+      if (rows.some((r) => r.parameterId === p.id)) { ui.toast(p.name + ' is already on the test'); $('#x-add').value = ''; return; }
+      rows.push({ parameterId: p.id, code: p.code, name: p.name, unit: p.unit, resultType: p.resultType, heading: '', isMandatory: true });
+      $('#x-add').value = ''; drawRows(); touch();
+    });
+    $('#x-panel').addEventListener('change', async () => {
+      const p = panels.find((x) => x.code === $('#x-panel').value); $('#x-panel').value = '';
+      if (!p) return;
+      if (rows.length && !(await ui.confirm('Load standard set', `Replace the ${rows.length} parameter(s) with the standard ${p.name}?`, 'Replace'))) return;
+      rows = p.items.map((i) => Object.assign({}, i));
+      if (!$('#x-st').value && p.sampleTypeCode) $('#x-st').value = p.sampleTypeCode;
+      if (!$('#x-ct').value && p.containerCode) $('#x-ct').value = p.containerCode;
+      drawRows(); touch();
+    });
+    $('#x-discard').addEventListener('click', () => openTest(test.serviceId));
+    $('#x-save').addEventListener('click', async () => {
+      try {
+        test = await api.put('/api/lab/tests?serviceId=' + test.serviceId, { sampleTypeCode: $('#x-st').value || null, containerCode: $('#x-ct').value || null,
+          parameters: rows.map((r) => ({ parameterId: r.parameterId, heading: (r.heading || '').trim() || null, isMandatory: r.isMandatory !== false })) });
+        rows = test.parameters.map((p) => Object.assign({}, p));
+        dirty = false; ui.toast('Test saved');
+        tests = await api.get('/api/lab/tests'); drawTest(); drawList();
+      } catch (ex) { ui.toast(ex.message, 'error'); }
+    });
+  }
+  function drawRows() {
+    $('#x-rows').innerHTML = rows.map((r, i) => `<tr data-i="${i}"><td>${i + 1}</td><td><strong>${esc(r.name)}</strong> <span class="g">${esc(r.code)}${r.unit ? ' · ' + esc(r.unit) : ''}</span></td>
+      <td><input data-k="heading" value="${esc(r.heading || '')}" maxlength="80" ${canEdit ? '' : 'readonly'}></td>
+      <td><input type="checkbox" data-k="isMandatory" ${r.isMandatory !== false ? 'checked' : ''} ${canEdit ? '' : 'disabled'} style="width:auto;height:auto"></td>
+      <td class="mv">${canEdit ? `<button type="button" class="btn btn-ghost btn-sm" data-up title="Up">↑</button><button type="button" class="btn btn-ghost btn-sm" data-down title="Down">↓</button><button type="button" class="btn btn-ghost btn-sm" data-del title="Remove">${H.icon('trash')}</button>` : ''}</td></tr>`).join('');
+    const em = $('#x-empty'); if (em) em.hidden = rows.length > 0;
+  }
+  $('#form').addEventListener('input', (e) => {
+    const tr = e.target.closest('#x-rows tr'); if (!tr) return;
+    const r = rows[Number(tr.dataset.i)], k = e.target.dataset.k;
+    if (k === 'heading') r.heading = e.target.value; if (k === 'isMandatory') r.isMandatory = e.target.checked;
+    touch();
+  });
+  $('#form').addEventListener('click', (e) => {
+    const tr = e.target.closest('#x-rows tr'); if (!tr) return;
+    const i = Number(tr.dataset.i);
+    if (e.target.closest('[data-del]')) rows.splice(i, 1);
+    else if (e.target.closest('[data-up]') && i > 0) [rows[i - 1], rows[i]] = [rows[i], rows[i - 1]];
+    else if (e.target.closest('[data-down]') && i < rows.length - 1) [rows[i + 1], rows[i]] = [rows[i], rows[i + 1]];
+    else return;
+    drawRows(); touch();
+  });
+
+  /* ================================================================ a parameter */
+  let ranges = [];
+  function fillParam(p) {
+    param = p || null;
+    ranges = p ? p.ranges.map((r) => Object.assign({}, r)) : [];
+    const ro = canEdit ? '' : 'disabled';
+    $('#form').innerHTML = `<div class="col-scroll" style="flex:1">
+      <section class="form-section"><header><h2>${p ? esc(p.name) : 'New parameter'}</h2><p>${p ? esc(p.code) + ' · used in ' + p.testCount + ' test(s)' : 'The code is made on save.'}</p></header>
+        <div class="fields">
+          <div class="field w6"><label for="p-name">Name <span class="req">*</span></label><input id="p-name" maxlength="120" value="${esc(p ? p.name : '')}" ${ro}><span class="err"></span></div>
+          <div class="field w3"><label for="p-short">Short name</label><input id="p-short" maxlength="30" value="${esc(p && p.shortName || '')}" ${ro}></div>
+          <div class="field w3"><label for="p-unit">Unit</label><input id="p-unit" maxlength="30" value="${esc(p && p.unit || '')}" placeholder="e.g. mg/dL" ${ro}></div>
+          <div class="field w3"><label for="p-type">Kind of result</label><select id="p-type" ${ro}>${[['NUMERIC', 'Number'], ['OPTION', 'Pick from a list'], ['TEXT', 'Short text'], ['MEMO', 'Long text']].map(([c, n]) => `<option value="${c}" ${p && p.resultType === c ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
+          <div class="field w2"><label for="p-dec">Decimals</label><input id="p-dec" type="number" min="0" max="4" value="${p ? p.decimals : 0}" ${ro}></div>
+          <div class="field w4"><label for="p-method">Method</label><input id="p-method" maxlength="100" value="${esc(p && p.method || '')}" ${ro}></div>
+          <div class="field w3"><span class="label">Status</span><label class="check"><input type="checkbox" id="p-active" ${!p || p.active ? 'checked' : ''} ${ro}> Active</label></div>
+          <div class="field w8" id="w-options"><label for="p-options">Choices (separated by |)</label><input id="p-options" maxlength="400" value="${esc(p && p.options || '')}" placeholder="Nil|Trace|+|++|+++" ${ro}><span class="err"></span></div>
+          <div class="field w4" id="w-normal"><label for="p-normal">Normal answer</label><input id="p-normal" maxlength="100" value="${esc(p && p.normalText || '')}" placeholder="e.g. Nil" ${ro}><span class="help">Other answers are flagged *</span></div>
+        </div></section>
+      <section class="form-section" id="w-ranges"><header><h2>Normal ranges</h2><p>The range that fits the patient's sex and age is used; a male or female range wins over "all". Critical values are flagged HH / LL.</p></header>
+        <table class="grid"><thead><tr><th style="width:90px">Sex</th><th style="width:80px">Age from (yrs)</th><th style="width:80px">Age to (yrs)</th><th>Low</th><th>High</th><th>Critical low</th><th>Critical high</th><th style="width:24%">Print as (optional)</th><th style="width:30px"></th></tr></thead><tbody id="r-rows"></tbody></table>
+        ${canEdit ? '<div class="adder"><button type="button" class="btn btn-sm" id="r-add">Add a range</button></div>' : ''}</section></div>
+      <div class="form-foot"><span class="status" id="status"></span>${canEdit ? `<button class="btn btn-primary" type="button" id="p-save">${p ? 'Save parameter' : 'Add parameter'}</button>` : '<span class="help">Read only</span>'}</div>`;
+    const sync = () => { const t = $('#p-type').value; $('#w-options').hidden = t !== 'OPTION'; $('#w-normal').hidden = !['OPTION', 'TEXT'].includes(t); $('#w-ranges').hidden = t !== 'NUMERIC'; };
+    $('#p-type').addEventListener('change', () => { sync(); touch(); }); sync();
+    drawRanges();
+    dirty = false; drawList();
+    if (!canEdit) return;
+    $('#form').oninput = (e) => { if (!e.target.closest('#r-rows')) touch(); };
+    $('#r-add').addEventListener('click', () => { ranges.push({ sex: 'A', ageFromDays: 0, ageToDays: 54750 }); drawRanges(); touch(); });
+    $('#p-save').addEventListener('click', saveParam);
+  }
+  function drawRanges() {
+    const ro = canEdit ? '' : 'disabled';
+    const n = (v) => (v == null ? '' : v);
+    $('#r-rows').innerHTML = ranges.map((r, i) => `<tr data-i="${i}">
+      <td><select data-k="sex" ${ro}>${[['A', 'All'], ['M', 'Male'], ['F', 'Female']].map(([c, t]) => `<option value="${c}" ${r.sex === c ? 'selected' : ''}>${t}</option>`).join('')}</select></td>
+      <td><input data-k="ageFrom" type="number" min="0" max="150" step="0.1" value="${years(r.ageFromDays)}" ${ro}></td>
+      <td><input data-k="ageTo" type="number" min="0" max="150" step="0.1" value="${years(r.ageToDays)}" ${ro}></td>
+      ${['low', 'high', 'criticalLow', 'criticalHigh'].map((k) => `<td><input data-k="${k}" type="number" step="any" value="${n(r[k])}" ${ro}></td>`).join('')}
+      <td><input data-k="rangeText" maxlength="120" value="${esc(r.rangeText || '')}" ${ro}></td>
+      <td>${canEdit ? `<button type="button" class="btn btn-ghost btn-sm" data-rdel title="Remove">${H.icon('trash')}</button>` : ''}</td></tr>`).join('');
+  }
+  $('#form').addEventListener('input', (e) => {
+    const tr = e.target.closest('#r-rows tr'); if (!tr) return;
+    const r = ranges[Number(tr.dataset.i)], k = e.target.dataset.k, v = e.target.value;
+    if (k === 'sex' || k === 'rangeText') r[k] = v;
+    else if (k === 'ageFrom') r.ageFromDays = Math.round(Number(v || 0) * 365.25);
+    else if (k === 'ageTo') r.ageToDays = Math.round(Number(v || 150) * 365.25);
+    else r[k] = v === '' ? null : Number(v);
+    touch();
+  });
+  $('#form').addEventListener('change', (e) => { if (e.target.closest('#r-rows') && e.target.tagName === 'SELECT') e.target.dispatchEvent(new Event('input', { bubbles: true })); });
+  $('#form').addEventListener('click', (e) => { const b = e.target.closest('[data-rdel]'); if (!b) return; ranges.splice(Number(b.closest('tr').dataset.i), 1); drawRanges(); touch(); });
+  async function saveParam() {
+    const type = $('#p-type').value;
+    const body = { name: $('#p-name').value.trim(), shortName: $('#p-short').value.trim() || null, unit: $('#p-unit').value.trim() || null, resultType: type,
+      decimals: Number($('#p-dec').value) || 0, options: type === 'OPTION' ? $('#p-options').value.trim() || null : null,
+      normalText: ['OPTION', 'TEXT'].includes(type) ? $('#p-normal').value.trim() || null : null, method: $('#p-method').value.trim() || null,
+      active: $('#p-active').checked, ranges: type === 'NUMERIC' ? ranges.map((r) => ({ sex: r.sex, ageFromDays: r.ageFromDays || 0, ageToDays: r.ageToDays ?? 54750, low: r.low ?? null, high: r.high ?? null,
+        criticalLow: r.criticalLow ?? null, criticalHigh: r.criticalHigh ?? null, rangeText: (r.rangeText || '').trim() || null })) : [] };
+    if (!body.name) { ui.toast('Enter the parameter name', 'error'); $('#p-name').focus(); return; }
+    try {
+      const saved = param ? await api.put('/api/lab/parameters?id=' + param.id, body) : await api.post('/api/lab/parameters', body);
+      ui.toast(param ? 'Parameter saved' : `Parameter added (${saved.code})`);
+      params = await api.get('/api/lab/parameters?all=1');
+      fillParam(params.find((x) => x.id === saved.id));
+    } catch (ex) { ui.toast(ex.message, 'error'); }
+  }
+  $('#btn-new').addEventListener('click', async () => { if (dirty && !(await ui.confirm('Unsaved changes', 'Start a new parameter without saving?', 'Discard'))) return; fillParam(null); $('#p-name').focus(); });
+
+  (async () => {
+    try { await H.opd.loadLookups(); await loadLists(); } catch (ex) { ui.toast(ex.message, 'error'); }
+    drawList();
+    const want = Number(new URLSearchParams(location.search).get('serviceId'));
+    if (want) openTest(want); else if (tests.length) openTest((tests.find((t) => !t.parameterCount) || tests[0]).serviceId);
+  })();
+  H.tools.attach({
+    info: { what: 'What each lab test measures (its parameters, in print order) and, for each parameter, its unit and normal ranges by sex and age. Prices are set in Services and prices.', verify: 'Changes apply to results entered from now on; reports already verified keep the range printed on them.' },
+    history: () => (tab === 'tests' && test ? { entity: 'LabTest', key: test.code, title: test.name } : tab === 'params' && param ? { entity: 'LabParameter', key: param.code, title: param.name } : null)
+  });
+})();
+</script>
+</body>
+</html>

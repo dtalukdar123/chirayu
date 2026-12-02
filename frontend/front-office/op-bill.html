@@ -1,0 +1,722 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OP bill · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/opd-offline.js"></script>
+<script src="../assets/billing-offline.js"></script>
+<script src="../assets/emr-offline.js"></script>
+<script src="../assets/lab-offline.js"></script>
+<script src="../assets/opd.js"></script>
+<script src="../assets/billing.js"></script>
+<style>
+  /* ---------- layout: patient strip on top, items on the left, money on the right */
+  .ob { display: grid; grid-template-rows: auto minmax(0, 1fr); gap: var(--section-gap); min-height: 0; flex: 1; }
+  .ob-top { display: grid; grid-template-columns: minmax(300px, 1.25fr) minmax(280px, 1fr) minmax(260px, .9fr); gap: 0; padding: 0; }
+  .ob-top > div { padding: 8px 12px; min-width: 0; }
+  .ob-top > div + div { border-left: 1px solid var(--line); }
+  .ob-top h4 { margin: 0 0 4px; font-size: var(--fs-xs); font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: var(--ink-3); display: flex; gap: 6px; align-items: center; }
+  .ob-top h4 kbd, .kb { font: 600 10px/1 var(--font-cond, inherit); border: 1px solid var(--line-strong); border-radius: 3px; padding: 2px 4px; color: var(--ink-3); background: var(--surface-2); }
+  .ob-body { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: var(--section-gap); min-height: 0; }
+  @media (max-width: 1200px) { .ob-top { grid-template-columns: 1fr 1fr; } .ob-top > div:last-child { grid-column: 1 / -1; border-left: 0; border-top: 1px solid var(--line); } .ob-body { grid-template-columns: 1fr; } }
+
+  /* ---------- patient */
+  .pt { display: flex; gap: 10px; align-items: flex-start; }
+  .pt .av { width: 40px; height: 40px; border-radius: 50%; background: var(--primary-tint); color: var(--primary); display: grid; place-items: center; font-weight: 700; flex: none; }
+  .pt .nm { font-size: var(--fs-lg); font-weight: 600; line-height: 1.2; }
+  .pt .meta { color: var(--ink-2); font-size: var(--fs-sm); }
+  .pt .sp { flex: 1; }
+  .chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+  .chip { display: inline-flex; align-items: center; gap: 4px; font-size: var(--fs-xs); padding: 2px 8px; border-radius: 999px; background: var(--surface-2); border: 1px solid var(--line); color: var(--ink-2); white-space: nowrap; }
+  .chip b { color: var(--ink); font-weight: 600; }
+  .chip.warn { background: var(--warn-tint, #fff6e0); border-color: var(--warn-line, #f0d28c); color: var(--warn-ink, #7a5300); }
+  .chip.warn b { color: inherit; }
+  .ip-alert { margin-top: 8px; padding: 8px 10px; border-radius: var(--r-md); background: var(--danger-tint, #fdecea); border: 1px solid var(--danger-line, #f3b7ae); color: var(--danger, #b42318); font-size: var(--fs-sm); display: flex; gap: 8px; align-items: flex-start; }
+  .ip-alert b { color: inherit; } .ip-alert .sp { flex: 1; }
+  a.chip { text-decoration: none; }
+
+  /* ---------- payer */
+  .payer { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 4px 8px; }
+  .payer > .field { margin: 0; grid-column: auto; }
+  .payer > .wide { grid-column: 1 / -1; }
+  .btype { display: flex; align-items: center; gap: 8px; padding: 5px 8px; border-radius: var(--r-md); border: 1px solid var(--line); background: var(--surface-2); font-size: var(--fs-sm); grid-column: 1 / -1; }
+  .btype .k { font-weight: 700; letter-spacing: .04em; font-size: var(--fs-xs); text-transform: uppercase; padding: 2px 6px; border-radius: 4px; background: var(--ink-2); color: var(--surface); }
+  .btype.credit { background: var(--primary-tint); border-color: var(--info-line); color: var(--info-ink); }
+  .btype.credit .k { background: var(--primary); }
+  .btype.free { background: var(--ok-tint, #e8f6ee); border-color: var(--ok-line, #9fd3b4); color: var(--ok-ink, #1d6b3f); }
+  .btype.free .k { background: var(--ok-ink, #1d6b3f); }
+  .btype .note { font-size: var(--fs-xs); color: var(--ink-2); display: block; }
+  .ref .seg { width: 100%; }
+  .ref .seg label { flex: 1; }
+
+  /* ---------- items */
+  .items { display: flex; flex-direction: column; min-height: 0; padding: 0; }
+  .pending { display: flex; flex-wrap: wrap; gap: 6px; padding: 6px 10px; border-bottom: 1px solid var(--line); background: var(--surface-2); font-size: var(--fs-sm); align-items: center; }
+  .cons-bar select { width: 300px; max-width: 100%; height: 28px; }
+  .cons-bar .cons-help { color: var(--ink-3); font-size: var(--fs-xs); }
+  .pending .lbl { color: var(--ink-2); font-size: var(--fs-xs); font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
+  .visit-chip { display: inline-flex; gap: 6px; align-items: center; border: 1px solid var(--line-strong); background: var(--surface); border-radius: var(--r-md); padding: 3px 8px; cursor: pointer; }
+  .visit-chip:has(input:checked) { background: var(--primary-tint); border-color: var(--info-line); }
+  .adder { display: grid; grid-template-columns: minmax(0, 1fr) 220px 70px auto; gap: 6px; padding: 8px 10px; border-bottom: 1px solid var(--line); align-items: end; }
+  .adder > .field, .adder > .btn { margin: 0; position: relative; grid-column: auto; }
+  .grid-wrap { flex: 1; min-height: 0; overflow: auto; }
+  table.lines { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); }
+  table.lines th { position: sticky; top: 0; z-index: 1; background: var(--surface-2); text-align: left; font-family: var(--font-cond); font-weight: 600; color: var(--ink-2); padding: 5px 6px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  table.lines td { padding: 3px 6px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+  table.lines .n { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  table.lines tr.err td { background: var(--invalid-bg, #fdecec); }
+  table.lines input, table.lines select { height: 26px; border: 1px solid var(--line-strong); border-radius: var(--r-sm); padding: 0 5px; font: inherit; background: var(--surface); color: var(--ink); min-width: 0; }
+  table.lines input.num { width: 64px; text-align: right; }
+  table.lines input.qty { width: 52px; text-align: right; }
+  table.lines input.rate { width: 84px; text-align: right; }
+  table.lines select { width: 100%; max-width: 190px; }
+  table.lines input.rmk { width: 100%; border-color: transparent; background: transparent; font-size: var(--fs-xs); color: var(--ink-2); height: 20px; padding: 0 2px; }
+  table.lines input.rmk:focus, table.lines input.rmk:hover { border-color: var(--line-strong); background: var(--surface); }
+  table.lines .svc { font-weight: 500; }
+  table.lines .code { color: var(--ink-3); font-size: var(--fs-xs); }
+  table.lines .was { color: var(--ink-3); font-size: var(--fs-xs); text-decoration: line-through; margin-right: 4px; }
+  .grid-foot { display: flex; gap: 12px; align-items: center; padding: 6px 10px; border-top: 1px solid var(--line); background: var(--surface-2); font-size: var(--fs-sm); flex-wrap: wrap; }
+  .grid-foot .sp { flex: 1; }
+  .grid-foot input { width: 70px; height: 26px; text-align: right; border: 1px solid var(--line-strong); border-radius: var(--r-sm); padding: 0 5px; font: inherit; background: var(--surface); color: var(--ink); }
+
+  /* ---------- money */
+  .money { display: flex; flex-direction: column; gap: var(--section-gap); min-height: 0; overflow: auto; }
+  .money .card { padding: 10px 12px; }
+  .tot { display: grid; grid-template-columns: 1fr auto; gap: 3px 10px; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+  .tot .v { text-align: right; }
+  .tot .muted { color: var(--ink-3); font-size: var(--fs-xs); }
+  .tot .net { font-size: 20px; font-weight: 700; }
+  .tot .sep { grid-column: 1 / -1; border-top: 1px dashed var(--line-strong); margin: 3px 0; }
+  .split { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; font-size: var(--fs-sm); margin-top: 6px; padding: 6px 8px; border-radius: var(--r-md); background: var(--primary-tint); color: var(--info-ink); }
+  .split.free { background: var(--ok-tint, #e8f6ee); color: var(--ok-ink, #1d6b3f); }
+  .split .v { text-align: right; font-weight: 600; }
+  .payable { display: flex; justify-content: space-between; align-items: baseline; margin: 2px 0 6px; }
+  .payable span { font-size: var(--fs-xs); font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: var(--ink-2); }
+  .payable strong { font-size: 24px; }
+  .disc { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 8px; }
+  .disc > .field { margin: 0; grid-column: auto; }
+  .appr { margin-top: 6px; } .appr .alert { margin: 0; }
+  .bal { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; font-size: var(--fs-sm); margin-top: 6px; font-variant-numeric: tabular-nums; }
+  .bal .v { text-align: right; font-weight: 600; }
+  .bal .due { color: var(--danger); }
+  .tender { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; align-items: end; margin-top: 6px; }
+  .tender > .field { margin: 0; grid-column: auto; }
+  .tender .ret { font-size: var(--fs-sm); text-align: right; padding-bottom: 6px; }
+  .tender .ret strong { font-size: var(--fs-lg); }
+  .acts { display: grid; grid-template-columns: 1fr auto; gap: 6px; margin-top: 8px; }
+  .acts .btn { height: 40px; }
+  .hint { font-size: var(--fs-xs); color: var(--ink-3); margin-top: 4px; }
+</style>
+</head>
+<body data-root="../" data-module="front-office" data-title="OP bill" class="fill-page">
+<main id="page">
+  <div class="page-head">
+    <div><div class="crumbs"></div><h1 class="page-title">OP bill</h1></div>
+    <div class="page-actions">
+      <a class="btn" href="bills.html">Bills and receipts</a>
+      <a class="btn" href="bills.html?due=1">Collect dues</a>
+      <button class="btn" type="button" id="btn-reset" title="Alt+N">New bill</button>
+    </div>
+  </div>
+  <div class="page-body">
+    <div class="ob grow">
+      <!-- ================= patient, payer, referral -->
+      <section class="card ob-top" aria-label="Patient">
+        <div>
+          <h4>Patient <span class="kb">F2</span></h4>
+          <div id="pt-pick"></div>
+          <div id="pt-card" hidden></div>
+        </div>
+        <div>
+          <h4>Payer and tariff</h4>
+          <div class="payer">
+            <div class="btype" id="btype"><span class="k">—</span><span>Choose the patient</span></div>
+            <div class="field wide"><label for="tariff">Tariff</label><select id="tariff" disabled></select></div>
+            <div class="field" id="w-emp" hidden><label for="emp">Employee no</label><input id="emp" type="text" maxlength="30" autocomplete="off"></div>
+            <div class="field" id="w-claim" hidden><label for="claim">Claim / auth. no</label><input id="claim" type="text" maxlength="50" autocomplete="off"></div>
+            <div class="field" id="w-policy" hidden><label for="policy">Policy / card no</label><input id="policy" type="text" maxlength="50" autocomplete="off"></div>
+          </div>
+        </div>
+        <div class="ref">
+          <h4>Referred by</h4>
+          <div class="field" style="margin:0"><div class="seg" id="ref-type"><label><input type="radio" name="reft" value="SELF" checked><span>Self</span></label><label><input type="radio" name="reft" value="INSIDE"><span>Our doctor</span></label><label><input type="radio" name="reft" value="OUTSIDE"><span>Outside</span></label></div></div>
+          <div class="field" id="w-refdoc" hidden style="margin:6px 0 0"><label for="refdoc">Referring doctor</label><select id="refdoc"></select><span class="err" role="alert"></span></div>
+          <div class="field" id="w-refby" hidden style="margin:6px 0 0"><label for="refby">Outside doctor / clinic</label><input id="refby" type="text" maxlength="100" autocomplete="off" placeholder="Dr name, clinic, city"><span class="err" role="alert"></span></div>
+        </div>
+      </section>
+
+      <div class="ob-body">
+        <!-- ================= items -->
+        <section class="card items" aria-label="Services">
+          <div class="pending cons-bar" id="cons-bar">
+            <span class="lbl">Consultation</span>
+            <select id="cons-doc" aria-label="Doctor for the consultation" disabled></select>
+            <button class="btn btn-sm" type="button" id="cons-add" disabled title="Bill a consultation without an appointment or token. The token is issued when the bill is saved.">Add consultation</button>
+            <span class="cons-help">No appointment needed: the token is issued with the bill.</span>
+          </div>
+          <div class="pending" id="pending" hidden></div>
+          <div class="adder">
+            <div class="field"><label for="add-q">Add service <span class="kb">F3</span></label>
+              <input id="add-q" type="search" autocomplete="off" placeholder="Name or code, e.g. CBC, LFT, X-ray chest" disabled>
+              <div class="pp-results" id="add-res" hidden></div></div>
+            <div class="field"><label for="add-doc">Doctor (for services that need one)</label><select id="add-doc" disabled></select></div>
+            <div class="field"><label for="add-qty">Qty</label><input id="add-qty" type="number" min="1" max="999" value="1" disabled></div>
+            <button class="btn" type="button" id="add-btn" disabled>Add</button>
+          </div>
+          <div class="grid-wrap">
+            <table class="lines">
+              <thead><tr><th style="width:28px">#</th><th>Service</th><th style="width:180px">Doctor</th><th class="n" style="width:60px">Qty</th><th class="n" style="width:96px">Rate</th><th class="n">Amount</th><th class="n" style="width:72px">Disc %</th><th class="n" style="width:80px">Disc ₹</th><th class="n">GST</th><th class="n">Net</th><th style="width:30px"></th></tr></thead>
+              <tbody id="lines"></tbody>
+            </table>
+            <div class="empty" id="lines-empty"><strong>No services yet</strong>Choose the patient, tick a pending consultation or add services.</div>
+          </div>
+          <div class="grid-foot">
+            <span id="count">0 items</span>
+            <label>Discount % on all services <input id="all-pct" type="number" min="0" max="100" step="0.5" disabled></label>
+            <span class="sp"></span>
+            <span id="saving"></span>
+          </div>
+        </section>
+
+        <!-- ================= money -->
+        <aside class="money">
+          <section class="card">
+            <div class="tot" id="totals"></div>
+            <div id="split"></div>
+          </section>
+          <section class="card" id="disc-card">
+            <div class="disc">
+              <div class="field"><label for="d-code">Discount reason</label><select id="d-code" disabled></select><span class="err" role="alert"></span></div>
+              <div class="field"><label for="d-reason">Remark</label><input id="d-reason" type="text" maxlength="200" autocomplete="off" placeholder="Optional" disabled></div>
+            </div>
+            <div class="hint" id="d-limit"></div>
+            <div class="appr" id="appr"></div>
+          </section>
+          <section class="card" id="pay-card">
+            <div class="payable"><span>Patient pays</span><strong id="payable">₹0.00</strong></div>
+            <div id="pay"></div>
+            <div class="tender" id="tender"><div class="field"><label for="cash-in">Cash handed over</label><input id="cash-in" type="number" min="0" step="1" placeholder="₹"></div><div class="ret" id="ret"></div></div>
+            <div class="bal"><span>Received</span><span class="v" id="b-paid">₹0.00</span><span>Balance</span><span class="v" id="b-bal">₹0.00</span></div>
+            <label class="check" id="due-ok-wrap" hidden style="margin-top:4px"><input type="checkbox" id="due-ok"> Leave the balance as due</label>
+            <div class="field" id="remarks-wrap" hidden style="margin-top:4px"><label for="remarks">Why is it left due? <span class="req">*</span></label><input id="remarks" type="text" maxlength="250"></div>
+          </section>
+          <section class="card">
+            <div class="acts"><button class="btn btn-primary" type="button" id="btn-save" disabled>Save and print <span class="kb" style="background:transparent;color:inherit;border-color:currentColor">F9</span></button>
+              <button class="btn" type="button" id="btn-save-only" disabled title="Save without printing">Save</button></div>
+            <div class="hint" id="save-why"></div>
+          </section>
+        </aside>
+      </div>
+    </div>
+  </div>
+</main>
+<script>
+(function () {
+  const H = HMIS, O = H.opd, B = H.billing;
+  const { $, $$, esc, api, ui } = H;
+  if (!H.shell.render()) return;
+  const params = new URLSearchParams(location.search);
+  if (!H.auth.can('bill.create')) ui.toast('Your role cannot make bills', 'error');
+
+  let patient = null, ctx = null, tariffs = [], services = [], doctors = [], limit = 0;
+  let lines = [];               // { serviceId | visitId, qty, rate, doctorId, disc (₹ or null), remarks }
+  let quote = null, seq = 0, quoteError = '';
+  let request = null, pollTimer = null;   // discount approval
+  let payTouched = false;
+  H.shell.isDirty = () => !!(patient && lines.length);
+
+  const BT = { CASH: 'Cash', CREDIT: 'Credit', FREE: 'Free' };
+  const r2 = (n) => Math.round(Number(n || 0) * 100) / 100;
+  const pay = B.paymentEditor($('#pay'), { onChange: () => { payTouched = true; balance(); } });
+  const svcOf = (l) => (l.visitId || l.consultDoctorId ? null : services.find((s) => s.id === l.serviceId));
+  const needsDoc = (s) => !!s && (s.doctorRequirement === 'REQUIRED' || s.doctorRequirement === 'OPTIONAL');
+  const docOptions = (sel, placeholder) => `<option value="">${esc(placeholder)}</option>` + doctors.map((d) => `<option value="${d.id}" ${String(d.id) === String(sel ?? '') ? 'selected' : ''}>${esc(d.name)}${d.departmentName ? ' · ' + esc(d.departmentName) : ''}</option>`).join('');
+
+  /* ================================================================ patient */
+  const picker = O.patientPicker($('#pt-pick'), { label: 'UHID, mobile or name', onChange: (p) => { if (p) choosePatient(p.uhid); } });
+  async function choosePatient(uhid, visitId) {
+    try { ctx = await api.get('/api/billing/context?uhid=' + encodeURIComponent(uhid)); }
+    catch (e) { ui.toast(e.message, 'error'); return; }
+    let p;
+    try { p = (await api.get('/api/patients/search?limit=1&uhid=' + encodeURIComponent(uhid))).items[0]; } catch { p = null; }
+    patient = p || { uhid: ctx.uhid, firstName: ctx.patientName };
+    ipReason = '';
+    if (ctx.admission && !(await askInpatient())) { ctx = null; patient = null; picker.clear(); return; }
+    drawPatient();
+    $('#tariff').disabled = false;
+    ['#add-q', '#add-doc', '#add-qty', '#add-btn', '#all-pct', '#d-code', '#d-reason', '#cons-doc', '#cons-add'].forEach((s) => { $(s).disabled = false; });
+    fillTariffs();
+    $('#tariff').value = ctx.suggestedTariffId ? String(ctx.suggestedTariffId) : '';
+    const org = ctx.payerType && ctx.payerType !== 'CASH' && ctx.payerType !== 'FREE';
+    ['#w-emp', '#w-claim', '#w-policy'].forEach((s) => { $(s).hidden = !org; });
+    $('#emp').value = ctx.employeeNo || ''; $('#policy').value = ctx.policyNo || ctx.memberId || ''; $('#claim').value = '';
+    drawPending(visitId);
+    billType();
+    requote();
+    $('#add-q').focus();
+  }
+  /* An admitted patient's charges belong on the IP bill (change 040). Until IP Billing is live an OP bill is allowed, with a reason. */
+  let ipReason = '';
+  const ipText = (a) => `${a.ipNo}${a.wardName ? ' · ' + a.wardName : ''}${a.bedCode ? ' · bed ' + a.bedCode : ''}${a.doctorName ? ' · Dr ' + a.doctorName : ''} · since ${H.fmtDateTime(a.admittedAt)}`;
+  async function askInpatient() {
+    const a = ctx.admission;
+    const body = document.createElement('div');
+    body.innerHTML = `<div class="ip-alert" style="margin:0 0 12px"><span>⚠</span><div><b>${esc(ctx.patientName)} is admitted in the hospital now.</b><br>${esc(ipText(a))}<br>
+        Charges for an in-patient normally go on the IP bill.</div></div>
+      <div class="field"><label for="ip-reason">Why is an OP bill being made?<span class="req">*</span></label>
+        <select id="ip-pick" style="margin-bottom:6px"><option value="">Choose a reason, or type below</option><option>Service taken before admission</option><option>Patient asked for a separate cash bill</option>
+          <option>Service not covered by the in-patient package</option><option>Pharmacy / OPD service taken by attendant</option><option>IP Billing not live yet</option></select>
+        <input id="ip-reason" type="text" maxlength="200" value="${esc(ipReason)}"><span class="err">Give the reason</span></div>`;
+    $('#ip-pick', body).addEventListener('change', (e) => { if (e.target.value) $('#ip-reason', body).value = e.target.value; });
+    const d = ui.dialog({ title: 'Patient is admitted', body, buttons: [{ label: 'Choose another patient', value: 'cancel' }, { label: 'Continue with OP bill', value: 'ok', primary: true }] });
+    d.beforeClose = (v) => {
+      if (v !== 'ok') return true;
+      const r = $('#ip-reason', body).value.trim();
+      $('#ip-reason', body).closest('.field').classList.toggle('invalid', !r);
+      if (!r) { $('#ip-reason', body).focus(); return false; }
+      ipReason = r; return true;
+    };
+    return (await d.result) === 'ok';
+  }
+  function drawPatient() {
+    const age = O.ageSex(patient);
+    const initials = (ctx.patientName || '?').split(/\s+/).map((x) => x[0]).slice(0, 2).join('').toUpperCase();
+    const chips = [];
+    if (ctx.lastDoctorName) chips.push(`<span class="chip" title="Last consultation">Last: <b>Dr ${esc(ctx.lastDoctorName)}</b> · ${esc(H.fmtDate(ctx.lastVisitDate))}${ctx.lastVisitFee != null ? ' · ' + esc(B.money(ctx.lastVisitFee)) : ''}</span>`);
+    else chips.push('<span class="chip">First visit</span>');
+    if (ctx.visitCount) chips.push(`<span class="chip">Visits: <b>${ctx.visitCount}</b></span>`);
+    if (ctx.totalDue > 0) chips.push(`<a class="chip warn" href="bills.html?uhid=${encodeURIComponent(ctx.uhid)}&due=1" title="${esc(ctx.dueBills.map((b) => b.billNo).join(', '))}">Dues: <b>${esc(B.money(ctx.totalDue))}</b> (${ctx.dueBills.length} bill${ctx.dueBills.length === 1 ? '' : 's'})</a>`);
+    if (ctx.payerValidTill && ctx.payerValidTill < H.today()) chips.push(`<span class="chip warn">Payer card expired ${esc(H.fmtDate(ctx.payerValidTill))}</span>`);
+    if (ctx.mouEnd) chips.push(`<span class="chip ${ctx.mouEnd < H.today() ? 'warn' : ''}">MOU till <b>${esc(H.fmtDate(ctx.mouEnd))}</b></span>`);
+    $('#pt-pick').hidden = true; $('#pt-card').hidden = false;
+    $('#pt-card').innerHTML = `<div class="pt"><div class="av">${esc(initials)}</div>
+      <div><div class="nm">${esc(ctx.patientName)} ${patient.isVip ? '<span class="tag vip">VIP</span>' : ''}</div>
+        <div class="meta">${esc(ctx.uhid)}${age ? ' · ' + esc(age) : ''}${patient.mobile ? ' · ' + esc(patient.mobile) : ''}</div></div>
+      <span class="sp"></span><button type="button" class="btn btn-ghost btn-sm" id="pt-change">Change</button></div>
+      <div class="chips">${chips.join('')}</div>
+      ${ctx.admission ? `<div class="ip-alert" id="ip-banner"><span>⚠</span><div><b>Admitted now:</b> ${esc(ipText(ctx.admission))}<br>OP bill reason: <b>${esc(ipReason)}</b></div><span class="sp"></span><button type="button" class="btn btn-ghost btn-sm" id="ip-change">Change reason</button></div>` : ''}`;
+    $('#pt-change').addEventListener('click', () => reset());
+    if (ctx.admission) $('#ip-change').addEventListener('click', async () => { if (await askInpatient()) drawPatient(); });
+  }
+  function drawPending(preselect) {
+    const v = ctx ? ctx.unbilledVisits : [];
+    const o = (ctx && ctx.pendingOrders) || [];
+    $('#pending').hidden = !v.length && !o.length;
+    $('#pending').innerHTML = (v.length ? '<span class="lbl">Consultations to bill</span>' + v.map((x) => `<label class="visit-chip"><input type="checkbox" data-visit="${x.visitId}" ${String(x.visitId) === String(preselect) ? 'checked' : ''}>
+      Dr ${esc(x.doctorName)} · ${esc(x.visitDate === H.today() ? 'today' : H.fmtDate(x.visitDate))} · token ${esc(x.tokenNo)} · ${esc(O.VT[x.visitType] || x.visitType)} · ${esc(B.money(x.fee))}</label>`).join('') : '')
+      + (o.length ? `<span class="lbl">Doctor's orders to bill</span><button type="button" class="btn btn-ghost btn-sm" id="orders-all">Tick all</button>` + o.map((x) => `<label class="visit-chip" title="${esc(x.remarks || '')}"><input type="checkbox" data-order="${x.orderId}">
+      ${esc(x.serviceName)}${x.qty > 1 ? ' × ' + x.qty : ''}${x.priority === 'URGENT' ? ' <span class="tag danger">urgent</span>' : ''} · Dr ${esc(x.doctorName)}</label>`).join('') : '');
+    const pre = v.find((x) => String(x.visitId) === String(preselect)) || (v.length === 1 && !preselect ? null : null);
+    if (pre) { lines.unshift({ visitId: pre.visitId, qty: 1 }); $('#add-doc').value = String(pre.doctorId); }
+  }
+  function tickOrder(cb) {
+    const id = Number(cb.dataset.order);
+    const o = ((ctx && ctx.pendingOrders) || []).find((x) => x.orderId === id);
+    if (!o) return;
+    if (cb.checked) {
+      if (lines.some((l) => l.orderId === id)) return;
+      const svc = services.find((x) => x.id === o.serviceId);
+      lines.push({ orderId: id, serviceId: o.serviceId, qty: o.qty || 1, rate: svc && svc.allowPriceEdit ? null : undefined,
+        doctorId: svc && svc.doctorRequirement && svc.doctorRequirement !== 'NONE' ? o.doctorId : null, remarks: o.remarks || '' });
+    } else lines = lines.filter((l) => l.orderId !== id);
+  }
+  $('#pending').addEventListener('click', (e) => {
+    if (e.target.id !== 'orders-all') return;
+    $$('#pending input[data-order]').forEach((cb) => { if (!cb.checked) { cb.checked = true; tickOrder(cb); } });
+    requote();
+  });
+  $('#pending').addEventListener('change', (e) => {
+    if (e.target.dataset.order) { tickOrder(e.target); requote(); return; }
+    const id = Number(e.target.dataset.visit); if (!id) return;
+    if (e.target.checked) {
+      lines.unshift({ visitId: id, qty: 1 });
+      const v = ctx.unbilledVisits.find((x) => x.visitId === id);
+      if (v && !$('#add-doc').value) $('#add-doc').value = String(v.doctorId);   // later services default to this doctor
+    } else lines = lines.filter((l) => l.visitId !== id);
+    requote();
+  });
+
+  /* ================================================================ consultation without an appointment */
+  function fillConsDoctors() {
+    const byDep = {};
+    doctors.forEach((d) => { (byDep[d.departmentName || 'Other'] = byDep[d.departmentName || 'Other'] || []).push(d); });
+    $('#cons-doc').innerHTML = '<option value="">Choose the doctor</option>' + Object.keys(byDep).sort().map((dep) => `<optgroup label="${esc(dep)}">${byDep[dep]
+      .sort((a, b) => a.name.localeCompare(b.name)).map((d) => `<option value="${d.id}">Dr ${esc(d.name)}${d.newVisitFee != null ? ' · ' + esc(B.money(d.newVisitFee)) : ''}</option>`).join('')}</optgroup>`).join('');
+  }
+  function addConsultation() {
+    const id = Number($('#cons-doc').value);
+    if (!patient) { ui.toast('Choose the patient first', 'error'); return; }
+    if (!id) { ui.toast('Choose the doctor', 'error'); $('#cons-doc').focus(); return; }
+    // A token already issued today with this doctor is billed from that visit instead.
+    const v = ctx && ctx.unbilledVisits.find((x) => x.doctorId === id && x.visitDate === H.today());
+    if (v) {
+      const cb = $(`#pending input[data-visit="${v.visitId}"]`);
+      if (cb && !cb.checked) { cb.checked = true; lines.unshift({ visitId: v.visitId, qty: 1 }); }
+      ui.toast(`Token ${v.tokenNo} with Dr ${v.doctorName} is already issued today; it is on the bill.`);
+    } else if (lines.some((l) => l.consultDoctorId === id)) { ui.toast('That consultation is already on the bill'); return; }
+    else lines.unshift({ consultDoctorId: id, qty: 1 });
+    if (!$('#add-doc').value) $('#add-doc').value = String(id);
+    $('#cons-doc').value = '';
+    requote();
+  }
+  $('#cons-add').addEventListener('click', addConsultation);
+  $('#cons-doc').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); addConsultation(); } });
+
+  /* ================================================================ payer, tariff, referral */
+  function fillTariffs() {
+    const t = H.today();
+    const mine = (x) => (!x.payerId && !x.schemeCode) || (ctx && ((x.payerId && x.payerId === ctx.payerId) || (x.schemeCode && x.schemeCode === ctx.schemeCode)));
+    $('#tariff').innerHTML = '<option value="">Hospital price</option>' + tariffs.filter((x) => (!x.validFrom || x.validFrom <= t) && (!x.validTo || x.validTo >= t) && mine(x))
+      .map((x) => `<option value="${x.id}">${esc(x.name)}${x.defaultDiscountPercent ? ' · ' + x.defaultDiscountPercent + '% off' : ''}</option>`).join('');
+  }
+  $('#tariff').addEventListener('change', () => requote());
+  function billType() {
+    const box = $('#btype');
+    if (!ctx) { box.className = 'btype'; box.innerHTML = '<span class="k">—</span><span>Choose the patient</span>'; return; }
+    const q = quote && lines.length ? quote : null;
+    const type = q ? q.billType : ctx.billType, note = q ? q.billTypeNote : ctx.billTypeNote;
+    const who = (q && q.payerName) || (ctx.payerType === 'GOV' ? H.lookupName('GOV_SCHEME', ctx.schemeCode) : ctx.payerName);
+    const copay = q ? q.copayPercent : ctx.copayPercent;
+    box.className = 'btype ' + (type === 'CREDIT' ? 'credit' : type === 'FREE' ? 'free' : '');
+    box.innerHTML = `<span class="k">${BT[type] || type} bill</span><span>${type === 'CASH' ? (who ? esc(who) + ' · the patient pays' : 'Self pay') : type === 'CREDIT' ? esc(who || '') + ' pays' + (copay > 0 ? ` · patient co-pay ${copay}%` : '') : esc(who || '') + ' · nothing collected'}
+      ${note ? `<span class="note">${esc(note)}</span>` : ''}</span>`;
+    const free = type === 'FREE';
+    $('#pay-card').hidden = free;
+    $('#disc-card').hidden = free;
+  }
+  const refType = () => ($('#ref-type input:checked') || {}).value || 'SELF';
+  $('#ref-type').addEventListener('change', () => { $('#w-refdoc').hidden = refType() !== 'INSIDE'; $('#w-refby').hidden = refType() !== 'OUTSIDE'; balance(); });
+
+  /* ================================================================ adding services */
+  let hits = [], act = 0, picked = null;
+  const drawHits = () => {
+    const box = $('#add-res'); box.hidden = false;
+    box.innerHTML = hits.length ? hits.map((s, i) => `<button type="button" class="pp-hit ${i === act ? 'active' : ''}" data-i="${i}"><strong>${esc(s.name)}</strong>
+        <span class="pp-meta">${esc(s.code)} · ${esc(s.serviceTypeName || s.groupName || '')}${needsDoc(s) ? ' · doctor ' + (s.doctorRequirement === 'REQUIRED' ? 'needed' : 'optional') : ''} · ${s.allowPriceEdit ? 'price at billing' : esc(B.money(s.price))}</span></button>`).join('')
+      : '<div class="pp-none">No service matches.</div>';
+  };
+  $('#add-q').addEventListener('input', () => {
+    picked = null;
+    const q = $('#add-q').value.trim().toLowerCase();
+    if (!q) { $('#add-res').hidden = true; return; }
+    const words = q.split(/\s+/);
+    const score = (s) => (s.code.toLowerCase() === q ? 0 : s.name.toLowerCase().startsWith(q) ? 1 : 2);
+    hits = services.filter((s) => !s.isSystem && words.every((w) => s.name.toLowerCase().includes(w) || s.code.toLowerCase().includes(w) || String(s.searchWords || '').toLowerCase().includes(w) || String(s.serviceTypeName || '').toLowerCase().includes(w)))
+      .sort((a, b) => score(a) - score(b) || a.name.localeCompare(b.name)).slice(0, 14);
+    act = 0; drawHits();
+  });
+  function pick(s) {
+    picked = s;
+    $('#add-q').value = s.name; $('#add-res').hidden = true;
+    if (needsDoc(s)) { $('#add-doc').focus(); if (!$('#add-doc').value && s.doctorRequirement === 'REQUIRED') ui.toast(`${s.name} needs a doctor`); else addPicked(); }
+    else addPicked();
+  }
+  function addPicked() {
+    const s = picked; if (!s) { $('#add-q').focus(); return; }
+    const qty = Math.max(1, Math.min(999, Number($('#add-qty').value) || 1));
+    const doc = needsDoc(s) ? (Number($('#add-doc').value) || null) : null;
+    if (s.doctorRequirement === 'REQUIRED' && !doc) { ui.toast(`Choose the doctor for ${s.name}`, 'error'); $('#add-doc').focus(); return; }
+    const same = lines.find((l) => l.serviceId === s.id && !s.allowPriceEdit && (l.doctorId || null) === doc && l.disc == null);
+    if (same) same.qty = Math.min(999, (same.qty || 1) + qty);
+    else lines.push({ serviceId: s.id, qty, rate: s.allowPriceEdit ? null : undefined, doctorId: doc, disc: allPct() != null ? null : null, remarks: '' });
+    picked = null; $('#add-q').value = ''; $('#add-qty').value = 1;
+    if (allPct() != null) applyAllPct();
+    requote();
+    const t = lines.find((l) => l.serviceId === s.id && s.allowPriceEdit && l.rate == null);
+    if (t) setTimeout(() => { const i = lines.indexOf(t); const el = $(`#lines tr[data-i="${i}"] input[data-k="rate"]`); if (el) el.focus(); }, 300);
+    else $('#add-q').focus();
+  }
+  $('#add-q').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && $('#add-res').hidden && picked) { e.preventDefault(); addPicked(); return; }
+    if ($('#add-res').hidden) return;
+    if (e.key === 'ArrowDown') { e.preventDefault(); act = Math.min(hits.length - 1, act + 1); drawHits(); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); act = Math.max(0, act - 1); drawHits(); }
+    else if (e.key === 'Enter' && hits[act]) { e.preventDefault(); pick(hits[act]); }
+    else if (e.key === 'Escape') $('#add-res').hidden = true;
+  });
+  $('#add-res').addEventListener('mousedown', (e) => { const b = e.target.closest('[data-i]'); if (b) { e.preventDefault(); pick(hits[Number(b.dataset.i)]); } });
+  $('#add-q').addEventListener('blur', () => setTimeout(() => { $('#add-res').hidden = true; }, 150));
+  $('#add-doc').addEventListener('keydown', (e) => { if (e.key === 'Enter' && picked) { e.preventDefault(); addPicked(); } });
+  $('#add-qty').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); addPicked(); } });
+  $('#add-btn').addEventListener('click', addPicked);
+
+  /* ================================================================ grid */
+  function drawLines() {
+    const ql = quote && quote.lines && quote.lines.length === lines.length ? quote.lines : [];
+    $('#lines').innerHTML = lines.map((l, i) => {
+      const q = ql[i] || {};
+      const isVisit = !!l.visitId || !!l.consultDoctorId;
+      const svc = svcOf(l);
+      const v = l.visitId && ctx ? ctx.unbilledVisits.find((x) => x.visitId === l.visitId) : null;
+      const cd = l.consultDoctorId ? doctors.find((x) => x.id === l.consultDoctorId) : null;
+      const name = q.serviceName || (svc ? svc.name : v ? `Consultation, Dr ${v.doctorName}` : cd ? `Consultation, Dr ${cd.name}` : 'Consultation');
+      const code = q.serviceCode || (svc ? svc.code : 'CONSULT');
+      const gross = q.grossAmount ?? null;
+      const dpct = gross && l.disc != null ? Math.round(Number(l.disc) * 10000 / gross) / 100 : '';
+      const docCell = isVisit ? esc(v ? 'Dr ' + v.doctorName : cd ? 'Dr ' + cd.name : (q.doctorName ? 'Dr ' + q.doctorName : ''))
+        : needsDoc(svc) ? `<select data-k="doctorId" aria-label="Doctor for ${esc(name)}">${docOptions(l.doctorId, svc.doctorRequirement === 'REQUIRED' ? 'Choose doctor *' : 'No doctor')}</select>` : '<span class="code">—</span>';
+      return `<tr data-i="${i}" class="${svc && svc.doctorRequirement === 'REQUIRED' && !l.doctorId ? 'err' : ''}">
+        <td>${i + 1}</td>
+        <td><div class="svc">${esc(name)} <span class="code">${esc(code)}</span>${l.orderId ? ' <span class="tag info" title="Ordered by the doctor">order</span>' : ''}${l.consultDoctorId ? ' <span class="tag info" title="The token is issued when the bill is saved">new token</span>' : ''}</div><input class="rmk" data-k="remarks" maxlength="200" value="${esc(l.remarks || '')}" placeholder="Add a remark" aria-label="Remark for ${esc(name)}"></td>
+        <td>${docCell}</td>
+        <td class="n">${isVisit ? '1' : `<input class="qty" type="number" min="1" max="999" data-k="qty" value="${l.qty || 1}" aria-label="Quantity">`}</td>
+        <td class="n">${svc && svc.allowPriceEdit ? `<input class="rate" type="number" min="0" step="0.01" data-k="rate" value="${l.rate ?? ''}" placeholder="Rate" aria-label="Rate">`
+          : `${q.basePrice != null && q.unitPrice != null && q.basePrice > q.unitPrice ? `<span class="was" title="Hospital price">${Number(q.basePrice).toFixed(2)}</span>` : ''}${q.unitPrice != null ? Number(q.unitPrice).toFixed(2) : '…'}`}</td>
+        <td class="n">${gross != null ? Number(gross).toFixed(2) : ''}</td>
+        <td class="n"><input class="num" type="number" min="0" max="100" step="0.5" data-k="pct" value="${dpct}" aria-label="Discount percent"></td>
+        <td class="n"><input class="num" type="number" min="0" step="1" data-k="disc" value="${l.disc ?? ''}" aria-label="Discount amount"></td>
+        <td class="n">${q.taxAmount ? Number(q.taxAmount).toFixed(2) : ''}</td>
+        <td class="n"><strong>${q.netAmount != null ? Number(q.netAmount).toFixed(2) : ''}</strong></td>
+        <td><button type="button" class="btn btn-ghost btn-sm" data-del aria-label="Remove" title="Remove">${H.icon('trash')}</button></td></tr>`;
+    }).join('');
+    $('#lines-empty').hidden = lines.length > 0;
+    $('#count').textContent = `${lines.length} item${lines.length === 1 ? '' : 's'}`;
+    $('#saving').innerHTML = quote && quote.tariffSaving > 0 && lines.length ? `Tariff saving <b>${esc(B.money(quote.tariffSaving))}</b>` : '';
+  }
+  $('#lines').addEventListener('change', (e) => {
+    const tr = e.target.closest('tr[data-i]'); if (!tr) return;
+    const l = lines[Number(tr.dataset.i)], k = e.target.dataset.k, val = e.target.value;
+    if (k === 'qty') l.qty = Math.max(1, Math.min(999, Number(val) || 1));
+    if (k === 'rate') l.rate = val === '' ? null : Number(val);
+    if (k === 'doctorId') l.doctorId = Number(val) || null;
+    if (k === 'remarks') { l.remarks = val.trim(); return; }
+    if (k === 'disc') l.disc = val === '' ? null : Math.max(0, Number(val));
+    if (k === 'pct') { const q = quote && quote.lines[Number(tr.dataset.i)]; l.disc = val === '' ? null : r2((q ? q.grossAmount : 0) * Math.min(100, Number(val)) / 100); }
+    if (k === 'disc' || k === 'pct') $('#all-pct').value = '';
+    requote();
+  });
+  $('#lines').addEventListener('click', (e) => {
+    if (!e.target.closest('[data-del]')) return;
+    const i = Number(e.target.closest('tr').dataset.i);
+    const l = lines[i];
+    if (l.visitId) { const cb = $(`#pending input[data-visit="${l.visitId}"]`); if (cb) cb.checked = false; }
+    if (l.orderId) { const cb = $(`#pending input[data-order="${l.orderId}"]`); if (cb) cb.checked = false; }
+    lines.splice(i, 1);
+    requote();
+  });
+  const allPct = () => ($('#all-pct').value === '' ? null : Math.min(100, Math.max(0, Number($('#all-pct').value))));
+  function applyAllPct() {
+    const p = allPct();
+    const ql = quote ? quote.lines : [];
+    lines.forEach((l, i) => { l.disc = p == null ? null : (ql[i] ? r2(ql[i].grossAmount * p / 100) : null); });
+  }
+  $('#all-pct').addEventListener('change', () => { applyAllPct(); requote(); });
+
+  /* ================================================================ price from the server */
+  const payload = () => {
+    const anyDisc = lines.some((l) => l.disc != null && Number(l.disc) > 0);
+    return lines.map((l) => {
+      const base = l.visitId ? { visitId: l.visitId, qty: 1 } : l.consultDoctorId ? { consultDoctorId: l.consultDoctorId, qty: 1 }
+        : { serviceId: l.serviceId, qty: l.qty || 1, rate: l.rate ?? null, doctorId: l.doctorId || null };
+      if (l.orderId) base.orderId = l.orderId;
+      if (anyDisc) base.discountAmount = Number(l.disc || 0);
+      if (l.remarks) base.remarks = l.remarks;
+      return base;
+    });
+  };
+  const requote = H.debounce(async () => {
+    drawLines();
+    if (!patient || !lines.length || lines.some((l) => l.rate === null)) { if (!lines.length) quote = null; drawTotals(); return; }
+    const my = ++seq;
+    try {
+      const qt = await api.post('/api/billing/quote', { uhid: patient.uhid, tariffId: Number($('#tariff').value) || null, lines: payload(), discountAmount: null });
+      if (my !== seq) return;
+      quote = qt; quoteError = '';
+      if (allPct() != null && lines.some((l, i) => l.disc == null && qt.lines[i])) { applyAllPct(); requote(); return; }
+    } catch (e) {
+      if (my !== seq) return;
+      quoteError = e.message;
+      ui.toast(e.message, 'error');
+      if (e.status === 409) { await choosePatient(patient.uhid); return; }
+    }
+    drawLines(); drawTotals();
+  }, 200);
+
+  const patientShare = () => (quote && lines.length ? (quote.patientAmount ?? quote.netAmount) : 0);
+  function drawTotals() {
+    const q = quote && lines.length ? quote : { grossAmount: 0, discountAmount: 0, discountPercent: 0, taxAmount: 0, roundOff: 0, netAmount: 0, tariffSaving: 0 };
+    $('#totals').innerHTML = `<span>Gross amount</span><span class="v">${B.money(q.grossAmount)}</span>
+      ${q.tariffSaving > 0 ? `<span class="muted">Already includes tariff saving</span><span class="v muted">${B.money(q.tariffSaving)}</span>` : ''}
+      <span>Discount${q.discountPercent ? ' (' + q.discountPercent + '%)' : ''}</span><span class="v">−${B.money(q.discountAmount)}</span>
+      <span>GST</span><span class="v">${B.money(q.taxAmount)}</span>
+      ${q.roundOff ? `<span>Round off</span><span class="v">${B.money(q.roundOff)}</span>` : ''}
+      <span class="sep"></span><span><strong>Net amount</strong></span><span class="v net">${B.money(q.netAmount)}</span>`;
+    const who = q.payerName || (ctx && ctx.payerName) || 'Organisation';
+    $('#split').innerHTML = quote && lines.length && q.billType === 'CREDIT' ? `<div class="split"><span>${esc(who)} pays</span><span class="v">${B.money(q.creditAmount)}</span><span>Patient pays${q.copayPercent > 0 ? ` (co-pay ${q.copayPercent}%)` : ''}</span><span class="v">${B.money(q.patientAmount)}</span></div>`
+      : quote && lines.length && q.billType === 'FREE' ? `<div class="split free"><span>Free · ${esc(who)}</span><span class="v">${B.money(q.freeAmount)}</span><span>Collected</span><span class="v">₹0.00</span></div>` : '';
+    $('#payable').textContent = B.money(patientShare());
+    if (!payTouched) pay.reset(Math.max(0, patientShare()));
+    billType();
+    drawApproval();
+    balance();
+  }
+
+  /* ================================================================ discount approval (above the role limit) */
+  const discountReason = () => $('#d-reason').value.trim() || ($('#d-code').value ? H.lookupName('DISC_REASON', $('#d-code').value) : '');
+  function needsApproval() { return !!(quote && quote.discountPercent > limit); }
+  function approvalValid() {
+    return request && request.status === 'APPROVED' && Math.abs(request.grossAmount - quote.grossAmount) < 0.01 && quote.discountAmount <= request.approvedAmount
+      && (request.tariffId || null) === (quote.tariffId || null);
+  }
+  function drawApproval() {
+    const box = $('#appr');
+    $('#d-limit').textContent = `You can give up to ${limit}% without approval.`;
+    if (!needsApproval()) { box.innerHTML = ''; return; }
+    if (request && request.status === 'PENDING') {
+      box.innerHTML = `<div class="alert alert-info"><div><p><strong>Waiting for approval</strong> of ${esc(B.money(request.discountAmount))} (${request.discountPercent}%). This updates on its own.</p>
+        <button class="btn btn-sm" type="button" id="appr-withdraw">Withdraw request</button></div></div>`;
+    } else if (approvalValid()) {
+      box.innerHTML = `<div class="alert alert-ok"><div><p><strong>Approved</strong> up to ${esc(B.money(request.approvedAmount))} by ${esc(request.decidedBy)}${request.decisionNote ? ': ' + esc(request.decisionNote) : ''}.</p></div></div>`;
+    } else if (request && request.status === 'REJECTED') {
+      box.innerHTML = `<div class="alert alert-danger"><div><p><strong>Not approved</strong> by ${esc(request.decidedBy)}: ${esc(request.decisionNote || '')}. Lower the discount or send again.</p>
+        <button class="btn btn-sm" type="button" id="appr-send">Send again</button></div></div>`;
+    } else {
+      box.innerHTML = `<div class="alert alert-warn"><div><p><strong>${quote.discountPercent}% is above your limit.</strong> ${request && request.status === 'APPROVED' ? 'The bill changed after approval, so it needs approval again.' : 'A supervisor must approve it before the bill can be saved.'}</p>
+        <button class="btn btn-sm btn-primary" type="button" id="appr-send">Send for approval</button></div></div>`;
+    }
+  }
+  $('#appr').addEventListener('click', async (e) => {
+    if (e.target.id === 'appr-send') {
+      const reason = discountReason();
+      if (reason.length < 3) { ui.toast('Choose the discount reason first'); $('#d-code').focus(); return; }
+      try {
+        request = await api.post('/api/billing/discount-requests', { uhid: patient.uhid, tariffId: Number($('#tariff').value) || null, lines: payload(), discountAmount: null, reason });
+        ui.toast('Sent for approval'); poll(); drawApproval(); balance();
+      } catch (ex) { ui.toast(ex.message, 'error'); }
+    }
+    if (e.target.id === 'appr-withdraw') { try { await api.put('/api/billing/discount-requests/withdraw?id=' + request.id); } catch { /* ignore */ } request = null; clearInterval(pollTimer); drawApproval(); balance(); }
+  });
+  function poll() {
+    clearInterval(pollTimer);
+    pollTimer = setInterval(async () => {
+      if (!request || request.status !== 'PENDING') { clearInterval(pollTimer); return; }
+      try {
+        const r = await api.get('/api/billing/discount-requests/one?id=' + request.id);
+        if (r.status !== request.status) { request = r; if (r.status === 'APPROVED') ui.toast(`Discount approved by ${r.decidedBy}`); else if (r.status === 'REJECTED') ui.toast('Discount not approved', 'error'); drawApproval(); balance(); }
+      } catch { /* try again */ }
+    }, 6000);
+  }
+  ['#d-code', '#d-reason'].forEach((s) => $(s).addEventListener('input', balance));
+
+  /* ================================================================ balance and save */
+  $('#cash-in').addEventListener('input', balance);
+  function balance() {
+    const share = patientShare();
+    const free = !!(quote && quote.billType === 'FREE');
+    const paid = free ? 0 : pay.sum;
+    const bal = r2(share - paid);
+    $('#b-paid').textContent = B.money(paid);
+    $('#b-bal').textContent = B.money(bal);
+    $('#b-bal').classList.toggle('due', bal > 0);
+    $('#due-ok-wrap').hidden = !(bal > 0);
+    $('#remarks-wrap').hidden = !(bal > 0 && $('#due-ok').checked);
+    const cash = pay.list.filter((p) => p.mode === 'CASH').reduce((a, p) => a + p.amount, 0);
+    const handed = Number($('#cash-in').value || 0);
+    $('#tender').hidden = !(cash > 0);
+    $('#ret').innerHTML = handed > 0 ? (handed >= cash ? `Return <strong>${esc(B.money(handed - cash))}</strong>` : `<span style="color:var(--danger)">${esc(B.money(cash - handed))} short</span>`) : '';
+    const hasDisc = !!(quote && quote.discountAmount > 0);
+    $('#d-code').closest('.field').classList.toggle('invalid', false);
+    const why = !patient ? 'Choose the patient' : !lines.length ? 'Add services' : lines.some((l) => l.rate === null) ? 'Enter the rate for open-priced services'
+      : lines.some((l) => { const s = svcOf(l); return s && s.doctorRequirement === 'REQUIRED' && !l.doctorId; }) ? 'Choose the doctor for the highlighted service'
+      : quoteError ? quoteError : !quote ? 'Working out the price…'
+      : hasDisc && !discountReason() ? 'Choose the discount reason'
+      : needsApproval() && !approvalValid() ? 'The discount needs approval'
+      : refType() === 'INSIDE' && !$('#refdoc').value ? 'Choose the referring doctor'
+      : refType() === 'OUTSIDE' && !$('#refby').value.trim() ? 'Enter the outside doctor or clinic'
+      : bal < 0 ? 'The payments are more than the patient pays'
+      : bal > 0 && !$('#due-ok').checked ? 'Collect the full amount, or leave it as due'
+      : bal > 0 && !$('#remarks').value.trim() ? 'Say why the balance is left due' : '';
+    $('#btn-save').disabled = $('#btn-save-only').disabled = !!why;
+    $('#save-why').textContent = why;
+  }
+  ['#due-ok', '#remarks', '#refdoc', '#refby'].forEach((s) => $(s).addEventListener('input', balance));
+  $('#due-ok').addEventListener('change', balance);
+
+  async function save(print) {
+    if ($('#btn-save').disabled) return;
+    const btn = print ? $('#btn-save') : $('#btn-save-only'); const label = btn.innerHTML;
+    $('#btn-save').disabled = $('#btn-save-only').disabled = true; btn.textContent = 'Saving…';
+    try {
+      const free = quote && quote.billType === 'FREE';
+      const bill = await api.post('/api/billing/bills', {
+        uhid: patient.uhid, tariffId: Number($('#tariff').value) || null, lines: payload(), discountAmount: null,
+        discountReason: $('#d-reason').value.trim() || null, discountReasonCode: $('#d-code').value || null, discountRequestId: approvalValid() ? request.id : null,
+        payments: free ? [] : pay.list, allowDue: $('#due-ok').checked, remarks: $('#remarks').value.trim() || null,
+        referralType: refType(), referringDoctorId: Number($('#refdoc').value) || null, referredBy: $('#refby').value.trim() || null,
+        employeeNo: $('#emp').value.trim() || null, claimNo: $('#claim').value.trim() || null, policyNo: $('#policy').value.trim() || null,
+        inpatientReason: ctx.admission ? ipReason : null
+      });
+      if (print) B.printBill(bill);
+      const handed = Number($('#cash-in').value || 0), cash = (bill.payments || []).filter((p) => p.mode === 'CASH').reduce((a, p) => a + p.amount, 0);
+      const tokens = (bill.lines || []).filter((l) => l.visitId && l.tokenNo).map((l) => `Token <strong>${esc(l.tokenNo)}</strong> · Dr ${esc(l.doctorName || '')}`);
+      const d = ui.dialog({ title: `${BT[bill.billType] || ''} bill ${bill.billNo} saved`, body: `${tokens.length ? `<p style="margin:0 0 6px;font-size:var(--fs-lg)">${tokens.join('<br>')}</p>` : ''}<p style="margin:0">${esc(bill.patientName)} · Net ${esc(B.money(bill.netAmount))}${bill.creditAmount > 0 ? ' · ' + esc(bill.payerName || 'Organisation') + ' ' + esc(B.money(bill.creditAmount)) : ''}${bill.freeAmount > 0 ? ' · Free ' + esc(B.money(bill.freeAmount)) : ''} · Paid ${esc(B.money(bill.paidAmount))}${bill.dueAmount > 0 ? ' · <strong>Due ' + esc(B.money(bill.dueAmount)) + '</strong>' : ''}</p>
+          ${handed > cash ? `<p style="margin:6px 0 0;font-size:var(--fs-lg)">Return to patient: <strong>${esc(B.money(handed - cash))}</strong></p>` : ''}`,
+        buttons: [{ label: print ? 'Print again' : 'Print', value: 'print' }, { label: 'New bill', value: 'new', primary: true }] });
+      d.beforeClose = (v) => { if (v === 'print') { B.printBill(bill); return false; } return true; };
+      await d.result;
+      reset();
+    } catch (ex) {
+      ui.toast(ex.message, 'error');
+      if (ex.errors && ex.errors.referringDoctorId) $('#refdoc').focus();
+      if (ex.status === 409 && /approval|changed/.test(ex.message)) drawApproval();
+    } finally { btn.innerHTML = label; balance(); }
+  }
+  $('#btn-save').addEventListener('click', () => save(true));
+  $('#btn-save-only').addEventListener('click', () => save(false));
+
+  function reset() {
+    if (location.search) history.replaceState(null, '', location.pathname);
+    patient = null; ctx = null; lines = []; quote = null; quoteError = ''; request = null; clearInterval(pollTimer); payTouched = false; picked = null;
+    picker.clear(); $('#pt-pick').hidden = false; $('#pt-card').hidden = true; $('#pending').hidden = true;
+    $('#tariff').value = ''; $('#tariff').disabled = true;
+    ['#add-q', '#add-doc', '#add-qty', '#add-btn', '#all-pct', '#d-code', '#d-reason', '#cons-doc', '#cons-add'].forEach((s) => { $(s).disabled = true; });
+    ['#add-q', '#all-pct', '#d-reason', '#remarks', '#cash-in', '#emp', '#claim', '#policy', '#refby'].forEach((s) => { $(s).value = ''; });
+    $('#add-qty').value = 1; $('#d-code').value = ''; $('#add-doc').value = ''; $('#refdoc').value = '';
+    $('#ref-type input[value="SELF"]').checked = true; $('#w-refdoc').hidden = true; $('#w-refby').hidden = true;
+    ['#w-emp', '#w-claim', '#w-policy'].forEach((s) => { $(s).hidden = true; });
+    $('#due-ok').checked = false;
+    billType(); drawLines(); drawTotals();
+    setTimeout(() => picker.focus(), 30);
+  }
+  $('#btn-reset').addEventListener('click', async () => { if (H.shell.isDirty() && !(await ui.confirm('Start a new bill', 'Clear this bill without saving?', 'Clear'))) return; reset(); });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'F2') { e.preventDefault(); if (!patient) picker.focus(); else $('#pt-change').click(); }
+    else if (e.key === 'F3') { e.preventDefault(); if (!$('#add-q').disabled) $('#add-q').focus(); }
+    else if (e.key === 'F9') { e.preventDefault(); save(true); }
+    else if (e.altKey && e.key.toLowerCase() === 'n') { e.preventDefault(); $('#btn-reset').click(); }
+  });
+
+  (async () => {
+    try {
+      await O.loadLookups();
+      [tariffs, services, limit] = await Promise.all([
+        api.get('/api/billing/tariffs'), api.get('/api/billing/services?limit=5000'),
+        api.get('/api/billing/my-discount-limit').then((r) => r.maxPercent)
+      ]);
+    } catch (e) { ui.toast(e.message, 'error'); }
+    try { doctors = (await api.get('/api/opd/doctors')).filter((d) => d.active !== false).map((d) => ({ id: d.id, name: d.name, departmentName: d.departmentName, newVisitFee: d.newVisitFee })); } catch { doctors = []; }
+    fillConsDoctors();
+    try { const lk = await api.get('/api/lookups'); if (lk.DISC_REASON) window.HMIS_LOOKUPS.lookups.DISC_REASON = lk.DISC_REASON; } catch { /* the built-in list is used */ }
+    ui.fillSelect($('#d-code'), (window.HMIS_LOOKUPS.lookups.DISC_REASON || []), { placeholder: 'No discount' });
+    $('#add-doc').innerHTML = docOptions(null, 'Choose doctor');
+    $('#refdoc').innerHTML = docOptions(null, 'Choose doctor');
+    fillTariffs();
+    billType(); drawLines(); drawTotals();
+    const uhid = params.get('uhid');
+    if (uhid) {
+      await choosePatient(uhid, params.get('visitId'));
+      // From "Orders to bill": tick all the doctor's orders.
+      if (params.get('orders') === 'all' && $('#orders-all')) $('#orders-all').click();
+    }
+    else picker.focus();
+  })();
+})();
+</script>
+</body>
+</html>

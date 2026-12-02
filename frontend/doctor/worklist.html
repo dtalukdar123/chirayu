@@ -1,0 +1,212 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OPD worklist · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/staff-offline.js"></script>
+<script src="../assets/opd-offline.js"></script>
+<script src="../assets/billing-offline.js"></script>
+<script src="../assets/emr-offline.js"></script>
+<script src="../assets/opd.js"></script>
+<script src="../assets/emr.js"></script>
+<script src="../assets/tools.js"></script>
+<style>
+  .wl-top { display: grid; grid-template-columns: 150px 280px minmax(180px, 1fr) auto auto; gap: var(--gap-x); align-items: end; }
+  .wl-top .field { grid-column: auto; margin: 0; }
+  .wl-me { font-size: var(--fs-sm); color: var(--ink-2); }
+  .wl-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+  .wl-bar .updated { margin-left: auto; color: var(--ink-3); font-size: var(--fs-xs); }
+  .tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--line); }
+  .tabs button { border: 0; background: none; padding: 8px 14px; font: inherit; font-weight: 600; color: var(--ink-2); cursor: pointer; border-bottom: 2px solid transparent; }
+  .tabs button[aria-selected="true"] { color: var(--primary); border-bottom-color: var(--primary); }
+  .tabs b { margin-left: 6px; font-weight: 700; background: var(--surface-2); border-radius: 999px; padding: 0 7px; font-size: var(--fs-xs); }
+  .wl-table { flex: 1; min-height: 0; overflow: auto; }
+  .wl-table td { vertical-align: middle; }
+  .wl-table tr[data-id] { cursor: pointer; }
+  .wl-table tr[data-id]:hover td { background: var(--surface-2); }
+  .wl-table .sub { color: var(--ink-2); font-size: var(--fs-xs); }
+  .wl-table tr.st-IN_CONSULT td:first-child { box-shadow: inset 3px 0 0 var(--primary); }
+  .wl-table tr.st-COMPLETED { opacity: .75; }
+  .wait-long { color: var(--danger); font-weight: 600; }
+  .allergy { color: var(--danger); font-weight: 600; }
+  .acts { text-align: right; white-space: nowrap; }
+  @media (max-width: 1100px) { .wl-top { grid-template-columns: 1fr 1fr; } }
+</style>
+</head>
+<body data-root="../" data-module="physician" data-title="OPD worklist" class="fill-page">
+<main id="page">
+  <div class="page-head">
+    <div><div class="crumbs"></div><h1 class="page-title">OPD worklist</h1></div>
+    <div class="page-actions">
+      <a class="btn" href="../queue/display.html" target="_blank" rel="noopener">Token display ↗</a>
+      <button class="btn btn-primary" type="button" id="call-next" title="Call the next waiting token (F6)">Call next patient <span class="kb">F6</span></button>
+    </div>
+  </div>
+  <div class="page-body">
+    <div class="card">
+      <div class="wl-top">
+        <div class="field"><label for="f-date">Date</label><input id="f-date" type="date"></div>
+        <div class="field"><label for="f-doc">Doctor</label><select id="f-doc"></select><span class="help wl-me" id="me-help"></span></div>
+        <div class="field"><label for="f-q">Find in the list</label><input id="f-q" type="search" placeholder="Token, name, UHID or mobile" autocomplete="off"></div>
+        <div class="field"><button class="btn" type="button" id="refresh">Refresh</button></div>
+        <div class="field"><a class="btn btn-ghost" href="../front-office/patient-search.html">Find any patient</a></div>
+      </div>
+    </div>
+    <div class="tabs" role="tablist">
+      <button type="button" role="tab" id="t-opd" aria-selected="true">Today's OPD<b id="n-opd">0</b></button>
+      <button type="button" role="tab" id="t-ref" aria-selected="false">Referred to me<b id="n-ref">0</b></button>
+    </div>
+    <div class="wl-bar" id="bar">
+      <div class="chips" id="chips" role="group" aria-label="Show"></div>
+      <span class="updated" id="updated" aria-live="polite"></span>
+    </div>
+    <div class="card wl-table" style="padding:0">
+      <table class="data">
+        <thead id="head"></thead>
+        <tbody id="rows"></tbody>
+      </table>
+      <div class="empty" id="empty" hidden></div>
+    </div>
+  </div>
+</main>
+<script>
+(function () {
+  const H = HMIS, O = H.opd;
+  const { $, $$, esc, api, ui, store } = H;
+  if (!H.shell.render()) return;
+  const canQueue = H.auth.can('opd.queue'), canWrite = H.auth.can('emr.write');
+  const prefs = store.get('hmis.worklist.prefs', {});
+  let wl = null, docs = [], tab = new URLSearchParams(location.search).get('tab') === 'ref' ? 'ref' : 'opd', show = prefs.show || 'OPEN', timer = null, busy = false;
+  const OPEN = ['WAITING', 'CALLED', 'IN_CONSULT'];
+  const isToday = () => ($('#f-date').value || H.today()) === H.today();
+  const hm = (iso) => (iso ? new Date(iso).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' }) : '');
+
+  async function load(quiet) {
+    if (busy) return;
+    busy = true;
+    const q = new URLSearchParams({ date: $('#f-date').value || H.today() });
+    if ($('#f-doc').value) q.set('doctorId', $('#f-doc').value);
+    try {
+      wl = await api.get('/api/emr/worklist?' + q.toString());
+      $('#updated').textContent = 'Updated ' + hm(new Date().toISOString()) + (isToday() ? ' · refreshes every 20 seconds' : '');
+      draw();
+    } catch (e) { if (!quiet) ui.toast(e.message, 'error'); }
+    finally { busy = false; }
+  }
+
+  function draw() {
+    const visits = (wl && wl.visits) || [], refs = (wl && wl.referrals) || [];
+    $('#n-opd').textContent = visits.filter((v) => OPEN.includes(v.status)).length + ' / ' + visits.length;
+    $('#n-ref').textContent = refs.length;
+    $('#t-opd').setAttribute('aria-selected', tab === 'opd'); $('#t-ref').setAttribute('aria-selected', tab === 'ref');
+    $('#bar').hidden = tab !== 'opd';
+    if (!wl || !wl.doctorId) {
+      $('#head').innerHTML = ''; $('#rows').innerHTML = '';
+      $('#empty').hidden = false;
+      $('#empty').innerHTML = '<strong>Choose the doctor</strong>Your login is not linked to a doctor. Pick a doctor above, or ask IT to link your login in Doctors and OPD schedules.';
+      return;
+    }
+    if (tab === 'ref') return drawRefs(refs);
+    const counts = { OPEN: 0, ALL: visits.length, WAITING: 0, CALLED: 0, IN_CONSULT: 0, COMPLETED: 0, NEW: 0, FU: 0 };
+    visits.forEach((v) => { counts[v.status] = (counts[v.status] || 0) + 1; if (OPEN.includes(v.status)) counts.OPEN++; if (v.visitType === 'NEW') counts.NEW++; else counts.FU++; });
+    const chip = (k, label) => `<button type="button" class="chip" data-show="${k}" aria-pressed="${show === k}">${esc(label)}<b>${counts[k]}</b></button>`;
+    $('#chips').innerHTML = chip('OPEN', 'Still to see') + chip('WAITING', 'Waiting') + chip('CALLED', 'Called') + chip('IN_CONSULT', 'With me') + chip('COMPLETED', 'Done') + chip('ALL', 'All')
+      + `<span class="sub" style="color:var(--ink-2);font-size:var(--fs-xs)">New ${counts.NEW} · Follow-up ${counts.FU}</span>`;
+    const term = $('#f-q').value.trim().toLowerCase();
+    const list = visits.filter((v) => (show === 'ALL' || (show === 'OPEN' ? OPEN.includes(v.status) : v.status === show)) &&
+      (!term || String(v.tokenNo) === term || v.patientName.toLowerCase().includes(term) || v.uhid.toLowerCase().includes(term) || String(v.mobile || '').includes(term)));
+    $('#head').innerHTML = '<tr><th>Token</th><th>Patient</th><th>Visit</th><th>Arrived</th><th>Status</th><th>Note</th><th class="acts">Actions</th></tr>';
+    const today = isToday();
+    $('#rows').innerHTML = list.map((v) => {
+      const waited = v.status === 'WAITING' || v.status === 'CALLED' ? O.minutesSince(v.arrivedAt) : null;
+      const note = v.noteStatus === 'FINAL' ? '<span class="tag ok">Finished</span>' : v.noteStatus === 'DRAFT' ? '<span class="tag warn">Draft</span>' : '<span class="tag muted">Not started</span>';
+      return `<tr class="st-${v.status}" data-id="${v.visitId}">
+        <td><span class="token">${esc(v.tokenNo)}</span></td>
+        <td><strong>${esc(v.patientName)}</strong> ${v.isVip ? '<span class="tag vip">VIP</span>' : ''}${v.referred ? '<span class="tag info">referred</span>' : ''}
+          <div class="sub">${esc(v.uhid)} · ${esc(O.ageSex(v))}${v.mobile ? ' · ' + esc(v.mobile) : ''}</div>
+          ${v.allergies && !/^nkda$/i.test(v.allergies) ? `<div class="sub allergy">Allergy: ${esc(v.allergies)}</div>` : ''}</td>
+        <td>${esc(O.VT[v.visitType] || v.visitType)}<div class="sub">${v.appointmentTime ? 'appt ' + esc(O.time(v.appointmentTime)) : 'walk-in'} · ${v.billStatus === 'UNBILLED' ? 'fee not paid' : v.billStatus === 'FREE' ? 'no fee' : 'paid'}</div></td>
+        <td>${esc(hm(v.arrivedAt))}${waited != null ? `<div class="sub ${waited >= 45 ? 'wait-long' : ''}">waiting ${waited} min</div>` : v.completedAt ? `<div class="sub">done ${esc(hm(v.completedAt))}</div>` : ''}</td>
+        <td><span class="tag ${v.status === 'COMPLETED' ? 'ok' : v.status === 'CALLED' ? 'warn' : v.status === 'IN_CONSULT' ? 'info' : ''}">${esc(v.status === 'IN_CONSULT' ? 'With doctor' : O.VISIT_STATUS[v.status])}</span></td>
+        <td>${note}${v.diagnosis ? `<div class="sub">${esc(v.diagnosis)}</div>` : ''}</td>
+        <td class="acts">${canQueue && today && v.status === 'WAITING' ? '<button type="button" class="btn btn-sm" data-call>Call</button>' : ''}
+          ${canQueue && today && v.status === 'CALLED' ? '<button type="button" class="btn btn-sm btn-ghost" data-call>Call again</button><button type="button" class="btn btn-sm btn-ghost" data-back>Not here</button>' : ''}
+          <a class="btn btn-sm ${OPEN.includes(v.status) ? 'btn-primary' : ''}" href="consult.html?visitId=${v.visitId}">${v.noteStatus ? 'Open' : canWrite ? 'Consult' : 'View'}</a></td></tr>`;
+    }).join('');
+    $('#empty').hidden = list.length > 0;
+    $('#empty').innerHTML = visits.length ? '<strong>Nothing here</strong>No patient matches this view.' : `<strong>No OPD patients ${today ? 'yet today' : 'on this day'}</strong>Patients appear here when the front desk issues a token for this doctor.`;
+  }
+
+  function drawRefs(refs) {
+    $('#head').innerHTML = '<tr><th>Patient</th><th>Referred by</th><th>Reason</th><th>Priority</th><th>On</th></tr>';
+    $('#rows').innerHTML = refs.map((r) => `<tr>
+      <td><strong>${esc(r.patientName)}</strong><div class="sub">${esc(r.uhid)} · ${esc(O.ageSex(r))}${r.mobile ? ' · ' + esc(r.mobile) : ''}</div></td>
+      <td>Dr ${esc(r.fromDoctorName)}<div class="sub">to ${esc(r.toDoctorName ? 'Dr ' + r.toDoctorName : r.toDepartmentName || '')}</div></td>
+      <td>${esc(r.reason)}</td>
+      <td>${r.priority === 'URGENT' ? '<span class="tag danger">Urgent</span>' : 'Routine'}</td>
+      <td>${esc(H.fmtDateTime(r.createdAt))}</td></tr>`).join('');
+    $('#empty').hidden = refs.length > 0;
+    $('#empty').innerHTML = '<strong>No open referral</strong>When another doctor refers a patient to you or your department, it shows here. The front desk issues the token; the referral closes when you finish that consultation.';
+  }
+
+  async function setStatus(v, to) {
+    try {
+      await api.put('/api/opd/visits/status?id=' + v.visitId, { status: to });
+      if (to === 'CALLED') ui.toast(`Token ${v.tokenNo} called`);
+    } catch (ex) { ui.toast(ex.message, 'error'); }
+    load(true);
+  }
+  $('#rows').addEventListener('click', (e) => {
+    const tr = e.target.closest('tr[data-id]'); if (!tr) return;
+    const v = wl.visits.find((x) => x.visitId === Number(tr.dataset.id));
+    if (e.target.closest('[data-call]')) { setStatus(v, 'CALLED'); return; }
+    if (e.target.closest('[data-back]')) { setStatus(v, 'WAITING'); return; }
+    if (e.target.closest('a')) return;
+    location.href = 'consult.html?visitId=' + v.visitId;
+  });
+  async function callNext() {
+    if (!wl || !isToday()) return;
+    const v = wl.visits.filter((x) => x.status === 'WAITING').sort((a, b) => a.tokenNo - b.tokenNo)[0];
+    if (!v) { ui.toast('Nobody is waiting'); return; }
+    await setStatus(v, 'CALLED');
+  }
+  $('#call-next').addEventListener('click', callNext);
+  document.addEventListener('keydown', (e) => { if (e.key === 'F6') { e.preventDefault(); callNext(); } });
+  $('#chips').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-show]'); if (!b) return;
+    show = b.dataset.show; prefs.show = show; store.set('hmis.worklist.prefs', prefs); draw();
+  });
+  $('#t-opd').addEventListener('click', () => { tab = 'opd'; draw(); });
+  $('#t-ref').addEventListener('click', () => { tab = 'ref'; draw(); });
+  $('#f-date').addEventListener('change', () => load());
+  $('#f-doc').addEventListener('change', () => { prefs.doc = $('#f-doc').value; store.set('hmis.worklist.prefs', prefs); load(); });
+  $('#f-q').addEventListener('input', draw);
+  $('#refresh').addEventListener('click', () => load());
+
+  (async () => {
+    if (!H.auth.can('emr.view') && !canWrite) { ui.toast('Your role cannot open the doctor workbench', 'error'); return; }
+    $('#f-date').value = H.today();
+    let me = null;
+    try {
+      await O.loadLookups();
+      [docs, me] = await Promise.all([O.doctors(), api.get('/api/emr/me').then((r) => r.doctor)]);
+    } catch (e) { ui.toast(e.message, 'error'); }
+    ui.fillSelect($('#f-doc'), docs.map((x) => ({ id: x.id, name: 'Dr ' + x.name + ' · ' + (x.departmentName || '') })), { placeholder: me ? 'My patients' : 'Choose the doctor', valueKey: 'id' });
+    $('#me-help').textContent = me ? `Signed in as Dr ${me.name}, ${me.departmentName}` : 'Your login is not linked to a doctor';
+    if (!me && prefs.doc) $('#f-doc').value = prefs.doc;
+    await load();
+    timer = setInterval(() => { if (isToday() && !document.hidden && !document.querySelector('dialog[open]')) load(true); }, 20000);
+  })();
+  H.tools && H.tools.attach && H.tools.attach({
+    info: { what: "The doctor's OPD list for the day: tokens issued for this doctor, who is waiting, and the state of each consultation note. Referred to me lists open referrals from other doctors.", verify: 'Call next marks the next waiting token as called; the waiting-hall display shows it.' }
+  });
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,368 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Messages · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/opd-offline.js"></script>
+<script src="../assets/billing-offline.js"></script>
+<script src="../assets/fx.js"></script>
+<script src="../assets/fx-offline.js"></script>
+<script src="../assets/report-offline.js"></script>
+<style>
+  .ms-tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--line); margin-bottom: 12px; }
+  .ms-tabs button { border: 0; background: none; padding: 8px 14px; cursor: pointer; font-weight: 600; color: var(--ink-2); border-bottom: 2px solid transparent; }
+  .ms-tabs button[aria-selected="true"] { color: var(--primary); border-bottom-color: var(--primary); }
+  .ms-bar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 10px; }
+  .ms-bar .sp { flex: 1; }
+  .ms-bar select, .ms-bar input { height: 32px; border: 1px solid var(--line-strong); border-radius: var(--r-sm); padding: 0 8px; background: var(--surface); }
+  .ms-note { color: var(--ink-2); font-size: var(--fs-sm); margin: 0 0 10px; max-width: 90ch; }
+  .ch { display: inline-flex; align-items: center; gap: 4px; font-weight: 600; font-size: var(--fs-xs); border: 1px solid var(--line-strong); border-radius: 999px; padding: 0 8px; height: 22px; }
+  td .sub { display: block; color: var(--ink-3); font-size: var(--fs-xs); }
+  td.body { max-width: 380px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--ink-2); }
+  .prev { white-space: pre-wrap; background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--r-md); padding: 8px 10px; font-size: var(--fs-sm); min-height: 60px; }
+  .ins-row { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+  .ins-row button { height: 22px; padding: 0 7px; border: 1px dashed var(--line-strong); border-radius: 999px; background: var(--surface); font-size: var(--fs-xs); cursor: pointer; }
+  .ins-row button:hover { border-color: var(--primary); color: var(--primary); }
+  .chan-card { border: 1px solid var(--line); border-radius: var(--r-lg); padding: 12px 14px; background: var(--surface); margin-bottom: 10px; max-width: 900px; }
+  .chan-card h3 { margin: 0 0 4px; font-size: var(--fs-md, 14px); display: flex; gap: 8px; align-items: center; }
+  .chan-card pre { background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--r-sm); padding: 8px; font-size: 12px; overflow: auto; margin: 6px 0 0; }
+</style>
+</head>
+<body data-root="../" data-module="studio" data-title="Messages">
+<main id="page">
+  <div class="page-head"><div><div class="crumbs"></div><h1 class="page-title">Messages</h1></div></div>
+  <div class="page-body">
+    <div class="ms-tabs" role="tablist">
+      <button type="button" data-tab="rules" aria-selected="true">When to send</button>
+      <button type="button" data-tab="templates" aria-selected="false">Messages</button>
+      <button type="button" data-tab="outbox" aria-selected="false">Outbox</button>
+      <button type="button" data-tab="setup" aria-selected="false">Channels</button>
+    </div>
+    <section id="tab-rules">
+      <p class="ms-note">Rules send a message when something happens (registration, appointment, bill, lab report, admission, or a reminder before an appointment),
+        or e-mail a saved report on a schedule. Patients only get messages on the channels they ticked at registration. A new rule starts from now: nothing that happened before it is sent.</p>
+      <div class="ms-bar"><span class="sp"></span><button class="btn btn-primary btn-sm" type="button" id="add-rule">Add rule</button></div>
+      <div class="table-wrap"><table class="data"><thead><tr><th>Rule</th><th>When</th><th>Message</th><th>To</th><th>Last run</th><th class="num">Sent (7 days)</th><th>Status</th><th></th></tr></thead><tbody id="rules"></tbody></table>
+        <div class="empty" id="rules-empty" hidden><strong>No rules yet</strong>Write a message first (Messages tab), then add a rule that sends it.</div></div>
+    </section>
+    <section id="tab-templates" hidden>
+      <p class="ms-note">The words of each message, for one channel. Use <b>{{field}}</b> for the patient's name, the date and so on. SMS in India must match a template registered on DLT;
+        WhatsApp must use a template approved in your WhatsApp Business account — the fields are sent in the order they appear, as {{1}}, {{2}} … of that template.</p>
+      <div class="ms-bar"><span class="sp"></span><button class="btn btn-primary btn-sm" type="button" id="add-tpl">New message</button></div>
+      <div class="table-wrap"><table class="data"><thead><tr><th>Message</th><th>Channel</th><th>For</th><th>Text</th><th class="num">Rules</th><th>Status</th><th></th></tr></thead><tbody id="tpls"></tbody></table>
+        <div class="empty" id="tpls-empty" hidden><strong>No messages yet</strong>Start with “New message”.</div></div>
+    </section>
+    <section id="tab-outbox" hidden>
+      <div class="ms-bar">
+        <select id="o-status" aria-label="Status"><option value="">All statuses</option><option>QUEUED</option><option>SENT</option><option>SIMULATED</option><option>FAILED</option><option>CANCELLED</option></select>
+        <select id="o-channel" aria-label="Channel"><option value="">All channels</option><option value="EMAIL">E-mail</option><option value="SMS">SMS</option><option value="WHATSAPP">WhatsApp</option></select>
+        <select id="o-days" aria-label="Days"><option value="1">Today</option><option value="7" selected>Last 7 days</option><option value="30">Last 30 days</option><option value="90">Last 90 days</option></select>
+        <input id="o-q" type="search" placeholder="Mobile, e-mail or UHID" aria-label="Search">
+        <span class="sp"></span><button class="btn btn-sm" type="button" id="o-refresh">Refresh</button>
+      </div>
+      <div class="table-wrap"><table class="data"><thead><tr><th>Made</th><th>Channel</th><th>To</th><th>Rule</th><th>Message</th><th>Status</th><th></th></tr></thead><tbody id="outbox"></tbody></table>
+        <div class="empty" id="outbox-empty" hidden><strong>Nothing here</strong>Messages appear here as rules make them.</div></div>
+    </section>
+    <section id="tab-setup" hidden><div id="setup"></div></section>
+  </div>
+</main>
+<script>
+(function () {
+  const H = HMIS;
+  const { $, $$, esc, ui } = H;
+  if (!H.shell.render()) return;
+  const CH = { EMAIL: 'E-mail', SMS: 'SMS', WHATSAPP: 'WhatsApp' };
+  const RANGES = [['yesterday', 'Yesterday'], ['today', 'Today so far'], ['last7', 'Last 7 days'], ['last30', 'Last 30 days'], ['mtd', 'This month so far'], ['lastMonth', 'Last month'], ['ytd', 'This financial year'], ['lastYear', 'Last financial year']];
+  const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+  const STATUS = { QUEUED: 'info', SENDING: 'info', SENT: 'ok', SIMULATED: 'muted', FAILED: 'danger', CANCELLED: 'muted', SKIPPED: 'muted' };
+  let cat = null, tpls = [], rules = [], library = [];
+
+  /* ---------------- data (offline test mode keeps it in this browser) */
+  const OFF = 'hmis.mock.messages';
+  const off = () => H.store.get(OFF, { templates: [], rules: [], outbox: [], seq: 0 });
+  const offSave = (d) => H.store.set(OFF, d);
+  const OFF_CAT = { events: [
+      { code: 'PATIENT_REGISTERED', name: 'Patient registered', fields: [['patientName', 'Patient name'], ['firstName', 'First name'], ['uhid', 'UHID'], ['registeredOn', 'Registered on'], ['hospitalName', 'Hospital / unit']] },
+      { code: 'APPOINTMENT_BOOKED', name: 'Appointment booked', fields: [['patientName', 'Patient name'], ['doctorName', 'Doctor'], ['department', 'Department'], ['apptDate', 'Date'], ['apptTime', 'Time'], ['hospitalName', 'Hospital / unit']] },
+      { code: 'APPOINTMENT_REMINDER', name: 'Appointment reminder', reminder: true, fields: [['patientName', 'Patient name'], ['doctorName', 'Doctor'], ['apptDate', 'Date'], ['apptTime', 'Time'], ['hospitalName', 'Hospital / unit']] },
+      { code: 'BILL_CREATED', name: 'OP bill made', fields: [['patientName', 'Patient name'], ['billNo', 'Bill no.'], ['netAmount', 'Net amount'], ['paidAmount', 'Paid'], ['dueAmount', 'Due'], ['hospitalName', 'Hospital / unit']] },
+      { code: 'LAB_REPORT_READY', name: 'Lab report ready', fields: [['patientName', 'Patient name'], ['uhid', 'UHID'], ['sampleNo', 'Sample no.'], ['tests', 'Tests'], ['hospitalName', 'Hospital / unit']] },
+      { code: 'ADMITTED', name: 'Patient admitted', fields: [['patientName', 'Patient name'], ['ipNo', 'IP number'], ['doctorName', 'Consultant'], ['hospitalName', 'Hospital / unit']] }],
+    scheduleFields: [['reportName', 'Report name'], ['from', 'From'], ['to', 'To'], ['rows', 'Number of rows'], ['hospitalName', 'Hospital / unit']],
+    channels: { EMAIL: 'simulated', SMS: 'simulated', WHATSAPP: 'simulated' }, worker: true };
+  const api = {
+    get(p) {
+      if (!H.config.offline) return H.api.get('/api/fx/messages/' + p);
+      const d = off();
+      if (p === 'catalog') return Promise.resolve(OFF_CAT);
+      if (p === 'templates') return Promise.resolve(d.templates.map((t) => Object.assign({}, t, { rules: d.rules.filter((r) => r.templateId === t.id).length })));
+      if (p === 'rules') return Promise.resolve(d.rules.map((r) => { const t = d.templates.find((x) => x.id === r.templateId) || {}; return Object.assign({}, r, { templateName: t.name, channel: t.channel, sent7: 0 }); }));
+      if (p.startsWith('outbox')) return Promise.resolve(d.outbox.slice().reverse());
+      return Promise.resolve([]);
+    },
+    save(kind, id, body) {
+      if (!H.config.offline) return id ? H.api.put(`/api/fx/messages/${kind}?id=${id}`, body) : H.api.post('/api/fx/messages/' + kind, body);
+      const d = off(), list = d[kind];
+      if (list.some((x) => x.name === body.name && x.id !== id)) return Promise.reject(new Error('That name is already used'));
+      let row = id ? list.find((x) => x.id === id) : null;
+      if (!row) { row = { id: ++d.seq, code: 'M' + String(d.seq).padStart(4, '0'), owner: (H.auth.session() || { user: {} }).user.username }; list.push(row); }
+      Object.assign(row, body); offSave(d); return Promise.resolve(row);
+    },
+    post(p, body) {
+      if (!H.config.offline) return H.api.post('/api/fx/messages/' + p, body || {});
+      const d = off();
+      if (p === 'test') {
+        const t = d.templates.find((x) => x.id === body.templateId);
+        const ev = OFF_CAT.events.find((e) => e.code === t.eventCode);
+        const sample = { patientName: 'Mr Sample Patient', firstName: 'Sample', uhid: 'JM2611000123', doctorName: 'Dr Sample Doctor', apptDate: '24-11-2026', apptTime: '10:30 AM', hospitalName: H.config.hospitalShort, reportName: 'Sample report' };
+        d.outbox.push({ id: ++d.seq, channel: t.channel, toAddress: body.to, subject: t.subject, body: fill(t.body, sample), status: 'SIMULATED', attempts: 1, createdAt: new Date().toISOString(), createdBy: 'you', ruleName: 'Test' + (ev ? '' : '') });
+        offSave(d); return Promise.resolve({ queued: true, simulated: true });
+      }
+      return Promise.resolve({ result: 'Offline test mode: nothing is sent' });
+    }
+  };
+  const fill = (t, f) => String(t || '').replace(/\{\{\s*([A-Za-z0-9_]+)\s*\}\}/g, (_, k) => (f[k] == null ? '' : f[k]));
+  const evName = (c) => (c ? ((cat.events.find((e) => e.code === c) || {}).name || c) : 'Scheduled report');
+  const fieldsFor = (ev) => (ev ? ((cat.events.find((e) => e.code === ev) || { fields: [] }).fields) : cat.scheduleFields);
+  const when = (iso) => (iso ? H.fmtDateTime(iso) : '');
+
+  /* ---------------- tabs */
+  $$('.ms-tabs button').forEach((b) => b.addEventListener('click', () => {
+    $$('.ms-tabs button').forEach((x) => x.setAttribute('aria-selected', String(x === b)));
+    ['rules', 'templates', 'outbox', 'setup'].forEach((t) => { $('#tab-' + t).hidden = t !== b.dataset.tab; });
+    if (b.dataset.tab === 'outbox') loadOutbox();
+  }));
+
+  async function loadAll() {
+    try { [tpls, rules] = await Promise.all([api.get('templates'), api.get('rules')]); } catch (e) { ui.toast(e.message, 'error'); }
+    drawTemplates(); drawRules();
+  }
+
+  /* ---------------- templates */
+  function drawTemplates() {
+    $('#tpls').innerHTML = tpls.map((t) => `<tr class="${t.active === false ? 'inactive' : ''}"><td><b>${esc(t.name)}</b><span class="sub">${esc(t.code || '')}</span></td>
+      <td><span class="ch">${esc(CH[t.channel])}</span></td><td>${esc(evName(t.eventCode))}</td>
+      <td class="body" title="${esc(t.body)}">${t.subject ? '<b>' + esc(t.subject) + '</b> · ' : ''}${esc(t.body)}</td><td class="num">${t.rules || 0}</td>
+      <td>${t.active === false ? '<span class="tag">Off</span>' : '<span class="tag ok">In use</span>'}</td>
+      <td style="white-space:nowrap"><button class="btn btn-ghost btn-sm" type="button" data-tpl="${t.id}">Edit</button></td></tr>`).join('');
+    $('#tpls-empty').hidden = tpls.length > 0;
+  }
+  function tplEditor(t) {
+    const isNew = !t;
+    t = t || { name: '', channel: 'SMS', eventCode: 'APPOINTMENT_REMINDER', subject: '', body: '', active: true };
+    const body = document.createElement('div');
+    body.innerHTML = `<div class="fields" style="display:grid;grid-template-columns:repeat(12,1fr);gap:12px">
+      <div class="field w7"><label for="m-name">Name<span class="req">*</span></label><input id="m-name" type="text" maxlength="100" placeholder="e.g. Appointment reminder – SMS"><span class="err">Enter a name</span></div>
+      <div class="field w5"><span class="label">Channel</span><div class="seg" id="m-ch">${Object.entries(CH).map(([k, v]) => `<label><input type="radio" name="m-ch" value="${k}"><span>${v}</span></label>`).join('')}</div></div>
+      <div class="field w12"><label for="m-ev">Used for</label><select id="m-ev">${cat.events.map((e) => `<option value="${e.code}">${esc(e.name)}</option>`).join('')}<option value="">A scheduled report (e-mail)</option></select></div>
+      <div class="field w12 m-email"><label for="m-subj">Subject<span class="req">*</span></label><input id="m-subj" type="text" maxlength="200"><span class="err">Enter the subject</span></div>
+      <div class="field w12"><label for="m-body">Message<span class="req">*</span></label><textarea id="m-body" rows="5" maxlength="2000"></textarea>
+        <div class="ins-row" id="m-ins"></div><span class="help" id="m-count"></span><span class="err" id="m-body-err">Write the message</span></div>
+      <div class="field w6 m-sms"><label for="m-dlt">DLT template ID</label><input id="m-dlt" type="text" maxlength="40" placeholder="From your DLT portal"></div>
+      <div class="field w6 m-wa"><label for="m-wat">WhatsApp template name</label><input id="m-wat" type="text" maxlength="100" placeholder="e.g. appointment_reminder"></div>
+      <div class="field w3 m-wa"><label for="m-wal">Language</label><input id="m-wal" type="text" maxlength="10" placeholder="en"></div>
+      <div class="field w12"><span class="label">Preview with sample values</span><div class="prev" id="m-prev"></div></div>
+      <div class="field w6"><span class="label">Status</span><label class="check"><input type="checkbox" id="m-act"> In use</label></div>
+      <div class="field w6" ${isNew ? 'hidden' : ''}><label for="m-test">Send a test to</label><div style="display:flex;gap:6px"><input id="m-test" type="text" placeholder="Mobile or e-mail"><button class="btn btn-sm" type="button" id="m-test-go">Send</button></div></div>
+    </div>`;
+    $('#m-name', body).value = t.name; $('#m-ev', body).value = t.eventCode || ''; $('#m-subj', body).value = t.subject || ''; $('#m-body', body).value = t.body || '';
+    $('#m-dlt', body).value = t.dltTemplateId || ''; $('#m-wat', body).value = t.waTemplate || ''; $('#m-wal', body).value = t.waLanguage || ''; $('#m-act', body).checked = t.active !== false;
+    $$('input[name=m-ch]', body).forEach((r) => { r.checked = r.value === t.channel; });
+    const ch = () => (body.querySelector('input[name=m-ch]:checked') || {}).value || 'SMS';
+    const SAMPLE = { patientName: 'Mr Sample Patient', firstName: 'Sample', uhid: 'JM2611000123', mobile: '9876543210', hospitalName: H.config.hospitalShort, registeredOn: '23-11-2026',
+      doctorName: 'Dr Sample Doctor', department: 'General Medicine', apptDate: '24-11-2026', apptTime: '10:30 AM', billNo: 'OPB/26-27/000123', billDate: '23-11-2026', netAmount: '1,100.00',
+      paidAmount: '1,100.00', dueAmount: '0.00', sampleNo: 'S2611230045', tests: 'Complete blood count', reportedAt: '23-11-2026 13:05', ipNo: 'IP000123', admittedAt: '23-11-2026 11:40',
+      reportName: 'Collections by month', from: '01-11-2026', to: '23-11-2026', rows: '12' };
+    const refresh = () => {
+      const c = ch(), ev = $('#m-ev', body).value;
+      $$('.m-email', body).forEach((f) => { f.hidden = c !== 'EMAIL'; });
+      $$('.m-sms', body).forEach((f) => { f.hidden = c !== 'SMS'; });
+      $$('.m-wa', body).forEach((f) => { f.hidden = c !== 'WHATSAPP'; });
+      if ($('#m-ins', body).dataset.ev !== ev) {   // rebuilt only when the event changes, so a click on a field button is not lost
+        $('#m-ins', body).dataset.ev = ev;
+        $('#m-ins', body).innerHTML = fieldsFor(ev).map(([k, l]) => `<button type="button" data-f="${k}" title="{{${k}}}">${esc(l)}</button>`).join('');
+      }
+      const txt = fill($('#m-body', body).value, SAMPLE);
+      $('#m-prev', body).textContent = (c === 'EMAIL' ? 'Subject: ' + fill($('#m-subj', body).value, SAMPLE) + '\n\n' : '') + txt;
+      const order = [...$('#m-body', body).value.matchAll(/\{\{\s*([A-Za-z0-9_]+)\s*\}\}/g)].map((m) => m[1]);
+      $('#m-count', body).textContent = c === 'SMS' ? `About ${txt.length} characters · ${Math.max(1, Math.ceil(txt.length / (/[^\x00-\x7F]/.test(txt) ? 67 : 153)))} SMS part(s)`
+        : c === 'WHATSAPP' && order.length ? 'Sent as template values: ' + order.map((k, i) => `{{${i + 1}}} = ${k}`).join(', ') : '';
+    };
+    body.addEventListener('input', refresh); body.addEventListener('change', refresh);
+    $('#m-ins', body).addEventListener('click', (e) => {
+      const b = e.target.closest('[data-f]'); if (!b) return;
+      const ta = $('#m-body', body), s = ta.selectionStart ?? ta.value.length;
+      ta.value = ta.value.slice(0, s) + '{{' + b.dataset.f + '}}' + ta.value.slice(ta.selectionEnd ?? s); ta.focus(); refresh();
+    });
+    $('#m-test-go', body).addEventListener('click', async () => {
+      try { const r = await api.post('test', { templateId: t.id, to: $('#m-test', body).value.trim() }); ui.toast(r.simulated ? 'Queued. This channel is simulated, so nothing leaves the hospital: see the Outbox.' : 'Queued. It goes out within a minute.'); }
+      catch (e) { ui.toast(e.message, 'error'); }
+    });
+    refresh();
+    const d = ui.dialog({ title: isNew ? 'New message' : 'Edit ' + t.name, body, wide: true, buttons: [{ label: 'Cancel', value: 'cancel' }, { label: 'Save', value: 'save', primary: true }] });
+    d.beforeClose = (v) => {
+      if (v !== 'save') return true;
+      const p = { name: $('#m-name', body).value.trim(), channel: ch(), eventCode: $('#m-ev', body).value || null, subject: $('#m-subj', body).value.trim() || null,
+        body: $('#m-body', body).value.trim(), dltTemplateId: $('#m-dlt', body).value.trim() || null, waTemplate: $('#m-wat', body).value.trim() || null,
+        waLanguage: $('#m-wal', body).value.trim() || null, active: $('#m-act', body).checked };
+      const mark = (id, ok) => { $(id, body).closest('.field').classList.toggle('invalid', !ok); return ok; };
+      if (![mark('#m-name', p.name.length >= 2), mark('#m-body', p.body.length >= 2), p.channel !== 'EMAIL' || mark('#m-subj', !!p.subject)].every(Boolean)) return false;
+      return api.save('templates', t.id, p).then(() => { ui.toast('Saved ' + p.name); loadAll(); return true; }).catch((e) => {
+        const er = e.errors || {}; if (er.body) { $('#m-body-err', body).textContent = er.body[0]; mark('#m-body', false); }
+        ui.toast(e.message, 'error'); return false;
+      });
+    };
+  }
+  $('#add-tpl').addEventListener('click', () => tplEditor(null));
+  $('#tpls').addEventListener('click', (e) => { const b = e.target.closest('[data-tpl]'); if (b) tplEditor(tpls.find((t) => t.id === Number(b.dataset.tpl))); });
+
+  /* ---------------- rules */
+  const lead = (m) => (m % 1440 === 0 ? `${m / 1440} day${m === 1440 ? '' : 's'}` : m % 60 === 0 ? `${m / 60} hour${m === 60 ? '' : 's'}` : `${m} minutes`);
+  function whenText(r) {
+    if (r.kind === 'EVENT') return evName(r.eventCode) + (r.leadMinutes ? ` · ${lead(r.leadMinutes)} before` : '');
+    const rep = (library.find((x) => x.code === r.reportCode) || {}).name || r.reportCode;
+    const f = r.frequency === 'DAILY' ? 'Every day' : r.frequency === 'WEEKLY' ? 'Every ' + DAYS[(r.weekDay || 1) - 1] : `Monthly on day ${r.monthDay}`;
+    return `${esc(rep)} · ${f} at ${esc(r.atTime || '')} · ${esc((RANGES.find((x) => x[0] === r.rangeKey) || [0, r.rangeKey])[1])}`;
+  }
+  function drawRules() {
+    $('#rules').innerHTML = rules.map((r) => `<tr class="${r.active ? '' : 'inactive'}"><td><b>${esc(r.name)}</b>${r.owner ? `<span class="sub">by ${esc(r.owner)}</span>` : ''}</td>
+      <td>${r.kind === 'EVENT' ? esc(whenText(r)) : whenText(r)}${r.nextRunAt ? `<span class="sub">Next ${esc(when(r.nextRunAt))}</span>` : ''}</td>
+      <td>${esc(r.templateName || '')}<span class="sub">${esc(CH[r.channel] || '')}</span></td>
+      <td>${r.recipient === 'PATIENT' ? 'The patient' : esc(r.fixedTo || '')}</td>
+      <td>${r.lastRunAt ? esc(when(r.lastRunAt)) : '—'}${r.lastResult ? `<span class="sub">${esc(r.lastResult)}</span>` : ''}</td>
+      <td class="num"><a href="#" data-out="${r.id}">${r.sent7 || 0}</a></td>
+      <td>${r.active ? '<span class="tag ok">On</span>' : '<span class="tag">Off</span>'}</td>
+      <td style="white-space:nowrap">${r.kind === 'SCHEDULE' ? `<button class="btn btn-ghost btn-sm" type="button" data-run="${r.id}">Send now</button>` : ''}<button class="btn btn-ghost btn-sm" type="button" data-rule="${r.id}">Edit</button></td></tr>`).join('');
+    $('#rules-empty').hidden = rules.length > 0;
+  }
+  function ruleEditor(r) {
+    const isNew = !r;
+    if (isNew && !tpls.length) { ui.toast('Write a message first (Messages tab)', 'error'); return; }
+    r = r || { name: '', kind: 'EVENT', eventCode: 'APPOINTMENT_REMINDER', leadMinutes: 1440, recipient: 'PATIENT', active: true, frequency: 'DAILY', atTime: '08:00', rangeKey: 'yesterday', weekDay: 1, monthDay: 1 };
+    const body = document.createElement('div');
+    body.innerHTML = `<div class="fields" style="display:grid;grid-template-columns:repeat(12,1fr);gap:12px">
+      <div class="field w12"><label for="r-name">Name<span class="req">*</span></label><input id="r-name" type="text" maxlength="100" placeholder="e.g. Reminder a day before the appointment"><span class="err">Enter a name</span></div>
+      <div class="field w12"><span class="label">Sends</span><div class="seg"><label><input type="radio" name="r-kind" value="EVENT"><span>When something happens</span></label><label><input type="radio" name="r-kind" value="SCHEDULE"><span>A report on a schedule</span></label></div></div>
+      <div class="field w8 k-ev"><label for="r-ev">When</label><select id="r-ev">${cat.events.map((e) => `<option value="${e.code}">${esc(e.name)}</option>`).join('')}</select></div>
+      <div class="field w4 k-lead"><label for="r-lead">How long before</label><select id="r-lead">${[[30, '30 minutes'], [60, '1 hour'], [120, '2 hours'], [180, '3 hours'], [360, '6 hours'], [720, '12 hours'], [1440, '1 day'], [2880, '2 days']].map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select></div>
+      <div class="field w8 k-sc"><label for="r-rep">Report</label><select id="r-rep"><option value="">Choose a report</option>${library.map((x) => `<option value="${esc(x.code)}">${esc(x.name)}</option>`).join('')}</select><span class="err" id="r-rep-err">Choose the report</span></div>
+      <div class="field w4 k-sc"><label for="r-rg">Dates</label><select id="r-rg">${RANGES.map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select></div>
+      <div class="field w4 k-sc"><label for="r-fq">How often</label><select id="r-fq"><option value="DAILY">Every day</option><option value="WEEKLY">Every week</option><option value="MONTHLY">Every month</option></select></div>
+      <div class="field w4 k-sc"><label for="r-at">At (hospital time)</label><input id="r-at" type="time"></div>
+      <div class="field w4 k-wd"><label for="r-wd">Day</label><select id="r-wd">${DAYS.map((d, i) => `<option value="${i + 1}">${d}</option>`).join('')}</select></div>
+      <div class="field w4 k-md"><label for="r-md">Day of the month</label><input id="r-md" type="number" min="1" max="28"></div>
+      <div class="field w12"><label for="r-tpl">Message</label><select id="r-tpl"></select><span class="err" id="r-tpl-err">Choose the message</span></div>
+      <div class="field w12 k-ev"><span class="label">To</span><div class="seg"><label><input type="radio" name="r-to" value="PATIENT"><span>The patient</span></label><label><input type="radio" name="r-to" value="FIXED"><span>These people</span></label></div></div>
+      <div class="field w12 k-fixed"><label for="r-fixed">Recipients</label><textarea id="r-fixed" rows="2" placeholder="E-mail addresses or mobile numbers, separated by commas"></textarea><span class="err" id="r-fixed-err">Enter at least one recipient</span></div>
+      <div class="field w12"><span class="label">Status</span><label class="check"><input type="checkbox" id="r-act"> On</label></div>
+      <div class="field w12"><p class="help" id="r-help" style="margin:0"></p></div>
+    </div>`;
+    $('#r-name', body).value = r.name; $('#r-ev', body).value = r.eventCode || 'PATIENT_REGISTERED'; $('#r-lead', body).value = String(r.leadMinutes || 1440);
+    $('#r-rep', body).value = r.reportCode || ''; $('#r-rg', body).value = r.rangeKey || 'yesterday'; $('#r-fq', body).value = r.frequency || 'DAILY'; $('#r-at', body).value = r.atTime || '08:00';
+    $('#r-wd', body).value = String(r.weekDay || 1); $('#r-md', body).value = r.monthDay || 1; $('#r-fixed', body).value = r.fixedTo || ''; $('#r-act', body).checked = r.active !== false;
+    $$('input[name=r-kind]', body).forEach((x) => { x.checked = x.value === r.kind; });
+    $$('input[name=r-to]', body).forEach((x) => { x.checked = x.value === (r.recipient || 'PATIENT'); });
+    const kind = () => body.querySelector('input[name=r-kind]:checked').value;
+    const draw = () => {
+      const k = kind(), ev = $('#r-ev', body).value, fq = $('#r-fq', body).value, to = (body.querySelector('input[name=r-to]:checked') || {}).value;
+      const show = (cls, on) => $$('.' + cls, body).forEach((f) => { f.hidden = !on; });
+      show('k-ev', k === 'EVENT'); show('k-sc', k === 'SCHEDULE'); show('k-lead', k === 'EVENT' && ev === 'APPOINTMENT_REMINDER');
+      show('k-wd', k === 'SCHEDULE' && fq === 'WEEKLY'); show('k-md', k === 'SCHEDULE' && fq === 'MONTHLY'); show('k-fixed', k === 'SCHEDULE' || to === 'FIXED');
+      const keep = $('#r-tpl', body).value || String(r.templateId || '');
+      const ok = tpls.filter((t) => t.active !== false && (k === 'SCHEDULE' ? (!t.eventCode && t.channel === 'EMAIL') : t.eventCode === ev));
+      $('#r-tpl', body).innerHTML = ok.length ? ok.map((t) => `<option value="${t.id}">${esc(t.name)} · ${esc(CH[t.channel])}</option>`).join('')
+        : `<option value="">No message written for this yet</option>`;
+      if (ok.some((t) => String(t.id) === keep)) $('#r-tpl', body).value = keep;
+      $('#r-help', body).textContent = k === 'SCHEDULE' ? 'The report runs with your rights and is e-mailed as a table, with every row in an attached CSV file. Anyone who later saves this rule becomes its owner.'
+        : to === 'FIXED' ? 'Use “These people” for staff alerts, e.g. tell the ward when a patient is admitted.' : 'Only patients who ticked this channel at registration get it.';
+    };
+    body.addEventListener('change', draw); draw();
+    const d = ui.dialog({ title: isNew ? 'Add rule' : 'Edit ' + r.name, body, wide: true, buttons: [{ label: 'Cancel', value: 'cancel' }, { label: 'Save', value: 'save', primary: true }] });
+    d.beforeClose = (v) => {
+      if (v !== 'save') return true;
+      const k = kind();
+      const p = { name: $('#r-name', body).value.trim(), kind: k, eventCode: k === 'EVENT' ? $('#r-ev', body).value : null,
+        leadMinutes: k === 'EVENT' && $('#r-ev', body).value === 'APPOINTMENT_REMINDER' ? Number($('#r-lead', body).value) : null,
+        templateId: Number($('#r-tpl', body).value) || 0, recipient: k === 'SCHEDULE' ? 'FIXED' : body.querySelector('input[name=r-to]:checked').value,
+        fixedTo: $('#r-fixed', body).value.trim() || null, reportCode: k === 'SCHEDULE' ? $('#r-rep', body).value || null : null, rangeKey: k === 'SCHEDULE' ? $('#r-rg', body).value : null,
+        frequency: k === 'SCHEDULE' ? $('#r-fq', body).value : null, atTime: k === 'SCHEDULE' ? $('#r-at', body).value : null,
+        weekDay: Number($('#r-wd', body).value), monthDay: Number($('#r-md', body).value) || null, active: $('#r-act', body).checked };
+      const mark = (id, ok) => { $(id, body).closest('.field').classList.toggle('invalid', !ok); return ok; };
+      if (![mark('#r-name', p.name.length >= 2), mark('#r-tpl', !!p.templateId), k !== 'SCHEDULE' || mark('#r-rep', !!p.reportCode),
+        p.recipient !== 'FIXED' || mark('#r-fixed', !!p.fixedTo)].every(Boolean)) return false;
+      return api.save('rules', r.id, p).then(() => { ui.toast('Saved ' + p.name); loadAll(); return true; }).catch((e) => {
+        const er = e.errors || {};
+        if (er.fixedTo) { $('#r-fixed-err', body).textContent = er.fixedTo[0]; mark('#r-fixed', false); }
+        if (er.reportCode) { $('#r-rep-err', body).textContent = er.reportCode[0]; mark('#r-rep', false); }
+        if (er.templateId) { $('#r-tpl-err', body).textContent = er.templateId[0]; mark('#r-tpl', false); }
+        ui.toast(e.message, 'error'); return false;
+      });
+    };
+  }
+  $('#add-rule').addEventListener('click', () => ruleEditor(null));
+  $('#rules').addEventListener('click', async (e) => {
+    const ed = e.target.closest('[data-rule]'); if (ed) { ruleEditor(rules.find((r) => r.id === Number(ed.dataset.rule))); return; }
+    const run = e.target.closest('[data-run]');
+    if (run) { run.disabled = true; try { const r = await api.post('rules/run?id=' + run.dataset.run); ui.toast(r.result); loadAll(); } catch (ex) { ui.toast(ex.message, 'error'); } run.disabled = false; return; }
+    const out = e.target.closest('[data-out]');
+    if (out) { e.preventDefault(); $$('.ms-tabs button')[2].click(); loadOutbox(Number(out.dataset.out)); }
+  });
+
+  /* ---------------- outbox */
+  async function loadOutbox(ruleId) {
+    const q = new URLSearchParams({ days: $('#o-days').value });
+    if ($('#o-status').value) q.set('status', $('#o-status').value);
+    if ($('#o-channel').value) q.set('channel', $('#o-channel').value);
+    if ($('#o-q').value.trim()) q.set('q', $('#o-q').value.trim());
+    if (ruleId) q.set('ruleId', ruleId);
+    let list = [];
+    try { list = await api.get('outbox?' + q); } catch (e) { ui.toast(e.message, 'error'); }
+    $('#outbox').innerHTML = list.map((m) => `<tr><td>${esc(when(m.createdAt))}${m.sentAt ? `<span class="sub">sent ${esc(when(m.sentAt))}</span>` : ''}</td>
+      <td><span class="ch">${esc(CH[m.channel] || m.channel)}</span></td><td>${esc(m.toAddress)}${m.uhid ? `<span class="sub">${esc(m.uhid)}</span>` : ''}</td>
+      <td>${esc(m.ruleName || (m.createdBy === 'system' ? '' : 'Test by ' + m.createdBy))}</td>
+      <td class="body" title="${esc(m.body)}">${m.subject ? '<b>' + esc(m.subject) + '</b> · ' : ''}${esc(m.body)}${m.attachmentName ? ' · 📎 ' + esc(m.attachmentName) : ''}</td>
+      <td><span class="tag ${STATUS[m.status] || ''}">${esc(m.status === 'SIMULATED' ? 'Simulated' : m.status.charAt(0) + m.status.slice(1).toLowerCase())}</span>${m.lastError ? `<span class="sub" title="${esc(m.lastError)}">${esc(m.lastError.slice(0, 60))}</span>` : ''}${m.attempts > 1 ? `<span class="sub">${m.attempts} tries</span>` : ''}</td>
+      <td style="white-space:nowrap">${m.status === 'FAILED' || m.status === 'CANCELLED' ? `<button class="btn btn-ghost btn-sm" type="button" data-retry="${m.id}">Send again</button>` : ''}${m.status === 'QUEUED' ? `<button class="btn btn-ghost btn-sm" type="button" data-cancel="${m.id}">Cancel</button>` : ''}</td></tr>`).join('');
+    $('#outbox-empty').hidden = list.length > 0;
+  }
+  ['#o-status', '#o-channel', '#o-days'].forEach((s) => $(s).addEventListener('change', () => loadOutbox()));
+  $('#o-q').addEventListener('input', H.debounce(() => loadOutbox(), 300));
+  $('#o-refresh').addEventListener('click', () => loadOutbox());
+  $('#outbox').addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-retry],[data-cancel]'); if (!b) return;
+    try { await api.post(b.dataset.retry ? 'outbox/retry?id=' + b.dataset.retry : 'outbox/cancel?id=' + b.dataset.cancel); loadOutbox(); } catch (ex) { ui.toast(ex.message, 'error'); }
+  });
+
+  /* ---------------- channels */
+  function drawSetup() {
+    const st = (k) => (cat.channels[k] === 'live' ? '<span class="tag ok">Live</span>' : '<span class="tag warn">Simulated</span>');
+    $('#setup').innerHTML = `<p class="ms-note">A channel is <b>Live</b> when its provider is set up in <code>C:\\HMIS\\config\\appsettings.Production.json</code> on the server, section <code>Messaging</code>.
+      Until then it is <b>Simulated</b>: messages are made and kept in the Outbox, so you can check them, but nothing leaves the hospital. Passwords and keys are kept only in that file, never here.
+      After changing the file, restart the HMIS site in IIS.${cat.worker ? '' : ' <b>The background sender is off on this server (Messaging:Worker = false).</b>'}</p>
+      <div class="chan-card"><h3>E-mail ${st('EMAIL')}</h3>Any SMTP server (your mail provider, Microsoft 365, Google Workspace).
+<pre>"Email": { "Host": "smtp.office365.com", "Port": 587, "Ssl": true, "User": "hmis@jmchrc.in", "Password": "…", "From": "hmis@jmchrc.in", "FromName": "JMCHRC" }</pre></div>
+      <div class="chan-card"><h3>SMS ${st('SMS')}</h3>Any Indian SMS gateway with an HTTP API (MSG91, Kaleyra, Gupshup, Textlocal …). The text must match a DLT-registered template; put its ID on the message.
+        Placeholders: {to} (91XXXXXXXXXX), {to10}, {text}, {templateId}, {sender}.
+<pre>"Sms": { "Url": "https://gateway.example/api/send", "Method": "POST", "ContentType": "application/json",
+         "Body": "{\\"to\\":\\"{to}\\",\\"sender\\":\\"{sender}\\",\\"template_id\\":\\"{templateId}\\",\\"message\\":\\"{text}\\"}",
+         "Headers": { "authkey": "…" }, "Sender": "JMCHRC", "SuccessContains": "" }</pre></div>
+      <div class="chan-card"><h3>WhatsApp ${st('WHATSAPP')}</h3>WhatsApp Cloud API (Meta) with approved templates, or a WhatsApp provider's HTTP API (set "Provider": "http" and the same Url / Body / Headers as SMS; {params} gives the values as a JSON array).
+<pre>"WhatsApp": { "Provider": "meta", "ApiVersion": "v20.0", "PhoneNumberId": "…", "Token": "…" }</pre></div>`;
+  }
+
+  (async () => {
+    if (!H.auth.can('fx.messages.manage')) { $('#page .page-body').innerHTML = '<div class="empty"><strong>Not allowed</strong>Ask IT for the “Manage messages and schedules” permission.</div>'; return; }
+    try { cat = await api.get('catalog'); } catch (e) { ui.toast(e.message, 'error'); return; }
+    try { library = await H.api.get('/api/fx/reports/library'); } catch { library = []; }
+    drawSetup(); loadAll();
+  })();
+})();
+</script>
+</body>
+</html>

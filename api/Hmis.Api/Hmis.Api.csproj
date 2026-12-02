@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>Hmis.Api</RootNamespace>
+    <InvariantGlobalization>false</InvariantGlobalization>
+    <UserSecretsId>hmis-api-7c1f2e1a</UserSecretsId>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Dapper" Version="2.1.35" />
+    <PackageReference Include="Microsoft.Data.SqlClient" Version="6.*" />
+    <!-- Floating patch versions: picks the latest 10.0 / 8.x security fixes on restore -->
+    <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="10.0.*" />
+    <PackageReference Include="System.IdentityModel.Tokens.Jwt" Version="8.*" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Nursing e-forms (change 044): one definition file for the screens and the server -->
+    <EmbeddedResource Include="..\..\frontend\assets\nursing-forms.json" LogicalName="nursing-forms.json" Link="Nursing\nursing-forms.json" />
+  </ItemGroup>
+
+</Project>

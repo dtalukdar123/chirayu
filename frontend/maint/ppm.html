@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Preventive maintenance · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<link rel="stylesheet" href="../assets/asset.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/opd-offline.js"></script>
+<script src="../assets/staff-offline.js"></script>
+<script src="../assets/emr-offline.js"></script>
+<script src="../assets/scm-offline.js"></script>
+<script src="../assets/asset.js"></script>
+</head>
+<body data-root="../" data-module="maint" data-title="Preventive maintenance">
+<main id="page">
+  <div class="page-head"><div><div class="crumbs"></div><h1 class="page-title">Preventive maintenance</h1></div></div>
+  <div class="page-body">
+    <p style="margin:0 0 14px;color:var(--ink-2);max-width:85ch">Each asset with a maintenance interval (set on its category, or on the asset) falls due a full interval after its last maintenance.
+      A job is made automatically 7 days before it is due and goes to the team's work queue. When the job is marked fixed, the next due date moves on from that day.</p>
+    <div class="am-tabs" role="tablist">
+      <button type="button" data-tab="jobs" aria-selected="true">Maintenance jobs</button>
+      <button type="button" data-tab="due" aria-selected="false">Assets due in 30 days</button>
+    </div>
+    <section id="tab-jobs">
+      <div class="am-bar">
+        <select id="j-status" aria-label="Status"><option value="OPEN_ALL">Open</option><option value="RESOLVED">Done, waiting to be closed</option><option value="CLOSED">Closed</option><option value="">Everything (180 days)</option></select>
+        <select id="j-vertical" aria-label="Team"><option value="">Every team</option></select>
+        <span class="spacer"></span>
+        <span id="gen-wrap" hidden><label for="gen-days" class="help" style="display:inline">Make jobs now for assets due within</label>
+          <select id="gen-days" style="min-width:90px"><option value="7">7 days</option><option value="15">15 days</option><option value="30" selected>30 days</option><option value="60">60 days</option></select>
+          <button class="btn btn-primary" type="button" id="gen">Make jobs</button></span>
+      </div>
+      <div class="table-wrap"><table class="data">
+        <thead><tr><th style="width:150px">Job</th><th>Asset</th><th>Where</th><th style="width:110px">Due</th><th style="width:110px">Status</th><th>Being done by</th></tr></thead>
+        <tbody id="jobs"></tbody></table>
+        <div class="empty" id="jobs-empty" hidden><strong>No maintenance jobs</strong>Jobs are made 7 days before assets fall due.</div></div>
+    </section>
+    <section id="tab-due" hidden>
+      <div class="table-wrap"><table class="data">
+        <thead><tr><th style="width:150px">Asset</th><th>Name</th><th>Team</th><th>Where</th><th class="num" style="width:90px">Every</th><th style="width:110px">Last done</th><th style="width:110px">Due</th></tr></thead>
+        <tbody id="due"></tbody></table>
+        <div class="empty" id="due-empty" hidden><strong>Nothing due</strong>No asset falls due in the next 30 days.</div></div>
+    </section>
+  </div>
+</main>
+<script>
+(function () {
+  const H = HMIS;
+  const { $, $$, esc, api, ui } = H;
+  if (!H.shell.render()) return;
+  const A = H.assets;
+  if (H.auth.can('mnt.manage')) $('#gen-wrap').hidden = false;
+  $$('.am-tabs button').forEach((b) => b.addEventListener('click', () => {
+    $$('.am-tabs button').forEach((x) => x.setAttribute('aria-selected', String(x === b)));
+    $('#tab-jobs').hidden = b.dataset.tab !== 'jobs'; $('#tab-due').hidden = b.dataset.tab !== 'due';
+    if (b.dataset.tab === 'due') loadDue();
+  }));
+  const overdue = (d) => d && d < H.today();
+  async function loadJobs() {
+    try {
+      const rows = await api.get(`/api/mnt/tickets?scope=team&kind=PPM&status=${$('#j-status').value}&vertical=${$('#j-vertical').value}&days=180`);
+      $('#jobs').innerHTML = rows.map((r) => `<tr class="clickable" data-id="${r.id}">
+        <td><strong>${esc(r.ticketNo)}</strong> ${A.priTag(r.priority)}<span class="sub">${esc(r.verticalName)}</span></td>
+        <td>${esc(r.assetNo || '')}<span class="sub">${esc(r.assetName || '')}</span></td>
+        <td>${esc([r.departmentName, r.location].filter(Boolean).join(', '))}</td>
+        <td class="${overdue(r.ppmDue) && A.OPEN.includes(r.status) ? 'late' : ''}">${esc(H.fmtDate(r.ppmDue))}</td>
+        <td>${A.ticketTag(r.status)}</td><td>${esc(r.assignedName || '—')}</td></tr>`).join('');
+      $('#jobs-empty').hidden = rows.length > 0;
+    } catch (e) { ui.toast(e.message, 'error'); }
+  }
+  async function loadDue() {
+    try {
+      const rows = (await api.get('/api/assets?due=ppm')).sort((a, b) => String(a.nextPpmDue).localeCompare(String(b.nextPpmDue)));
+      $('#due').innerHTML = rows.map((a) => `<tr class="clickable" data-asset="${a.id}">
+        <td><strong>${esc(a.assetNo)}</strong></td><td>${esc(a.name)}<span class="sub">${esc(a.categoryName)}</span></td><td>${esc(a.verticalName)}</td>
+        <td>${esc([a.departmentName, a.location].filter(Boolean).join(', '))}</td><td class="num">${a.ppmMonths ? esc(a.ppmMonths) + ' mo' : ''}</td>
+        <td>${esc(H.fmtDate(a.lastPpmDate))}</td><td class="${overdue(a.nextPpmDue) ? 'late' : ''}">${esc(H.fmtDate(a.nextPpmDue))}</td></tr>`).join('');
+      $('#due-empty').hidden = rows.length > 0;
+    } catch (e) { ui.toast(e.message, 'error'); }
+  }
+  $('#jobs').addEventListener('click', (e) => { const tr = e.target.closest('tr[data-id]'); if (tr) A.openTicket(Number(tr.dataset.id), loadJobs); });
+  $('#due').addEventListener('click', (e) => { const tr = e.target.closest('tr[data-asset]'); if (tr) location.href = '../asset/register.html?id=' + tr.dataset.asset; });
+  ['#j-status', '#j-vertical'].forEach((s) => $(s).addEventListener('change', loadJobs));
+  $('#gen').addEventListener('click', async () => {
+    $('#gen').disabled = true;
+    try { const r = await api.post('/api/mnt/ppm/generate?days=' + $('#gen-days').value, {}); ui.toast(r.made ? `Made ${r.made} maintenance job${r.made === 1 ? '' : 's'}` : 'No new jobs: every asset due already has one'); loadJobs(); }
+    catch (e) { ui.toast(e.message, 'error'); }
+    $('#gen').disabled = false;
+  });
+  A.setup().then((s) => { s.verticals.filter((v) => v.active).forEach((v) => $('#j-vertical').insertAdjacentHTML('beforeend', `<option value="${esc(v.code)}">${esc(v.name)}</option>`)); }).catch(() => {});
+  loadJobs();
+})();
+</script>
+</body>
+</html>

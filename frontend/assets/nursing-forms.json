@@ -1,0 +1,438 @@
+{
+  "about": "Nursing e-forms (change 044). One file for the server (embedded in Hmis.Api: it validates and scores entries) and the screens (they draw the forms from it). Field types: text, textarea, number, choice, multi, yesno, score (one choice with points), multiscore (ticks with points), datetime, time, grid (repeating rows), info. showIf: {field, eq | in | truthy}. due: admission (within hours of admission), every (every N hours), event (when needed). mode: single (signed once) or episode (stays open; rows are added until it is closed). countersign: who signs after the author (perm, withinHours, notSameUser).",
+  "builtins": [
+    { "code": "VITALS", "name": "Vitals and NEWS2 early warning score", "group": "Monitoring charts", "nabh": "AAC.5.e", "tab": "vitals" },
+    { "code": "IO", "name": "Intake and output", "group": "Monitoring charts", "nabh": "COP.6.d", "tab": "io" },
+    { "code": "MAR", "name": "Medicine administration record (MAR)", "group": "Medication", "nabh": "MOM.7", "tab": "mar" },
+    { "code": "MORSE", "name": "Fall risk (Morse fall scale)", "group": "Risk screening", "nabh": "COP.16.b", "tab": "assess", "due": "admission", "hours": 4 },
+    { "code": "BRADEN", "name": "Pressure ulcer risk (Braden scale)", "group": "Risk screening", "nabh": "COP.16.c", "tab": "assess", "due": "admission", "hours": 4 },
+    { "code": "NOTES", "name": "Nursing notes", "group": "Communication and continuity", "nabh": "COP.6.d", "tab": "notes" },
+    { "code": "HANDOVER", "name": "Shift handover (SBAR)", "group": "Communication and continuity", "nabh": "AAC.10.d", "tab": "notes" }
+  ],
+  "forms": [
+    {
+      "code": "NUR_INIT", "name": "Nursing initial assessment", "group": "Admission and assessment", "nabh": "AAC.4.a-d", "due": "admission", "hours": 1, "mode": "single", "default": true,
+      "columns": ["arrivedFrom", "mode", "adl", "dischargeNeeds"],
+      "sections": [
+        { "title": "Admission", "fields": [
+          { "key": "arrivedFrom", "label": "Came from", "type": "choice", "options": ["Emergency", "OPD", "OT", "Another ward", "Another hospital", "Direct"], "required": true },
+          { "key": "mode", "label": "Came by", "type": "choice", "options": ["Walking", "Wheelchair", "Trolley", "Ambulance"], "required": true },
+          { "key": "informant", "label": "Information from", "type": "choice", "options": ["Patient", "Relative", "Attendant", "Records"], "required": true },
+          { "key": "idChecked", "label": "ID band on and two identifiers checked (name + UHID)", "type": "yesno", "required": true }
+        ] },
+        { "title": "History", "fields": [
+          { "key": "complaint", "label": "Reason for admission (patient's words)", "type": "textarea", "required": true },
+          { "key": "pastIllness", "label": "Past illnesses", "type": "multi", "options": ["Diabetes", "Hypertension", "Heart disease", "Asthma / COPD", "Kidney disease", "Thyroid", "Epilepsy", "TB", "Cancer", "Stroke", "None"] },
+          { "key": "pastSurgery", "label": "Past surgery", "type": "text" },
+          { "key": "homeMeds", "label": "Medicines taken at home", "type": "grid", "columns": [
+            { "key": "drug", "label": "Medicine", "type": "text" }, { "key": "dose", "label": "Dose and how often", "type": "text" },
+            { "key": "last", "label": "Last taken", "type": "text" }, { "key": "brought", "label": "Brought in", "type": "yesno" } ] },
+          { "key": "habits", "label": "Habits", "type": "multi", "options": ["Tobacco smoking", "Tobacco chewing", "Alcohol", "Other substances", "None"] },
+          { "key": "pregnant", "label": "Women 12 to 50: pregnant or LMP", "type": "text" }
+        ] },
+        { "title": "Systems", "fields": [
+          { "key": "orientation", "label": "Orientation", "type": "choice", "options": ["Oriented", "Confused", "Drowsy", "Unconscious"], "required": true },
+          { "key": "breathing", "label": "Breathing", "type": "choice", "options": ["Normal", "Breathless", "On oxygen", "On ventilator"], "required": true },
+          { "key": "cardiac", "label": "Heart and circulation", "type": "multi", "options": ["Normal", "Irregular pulse", "Oedema", "Cold peripheries", "Chest pain"] },
+          { "key": "diet", "label": "Diet", "type": "choice", "options": ["Normal", "Diabetic", "Soft", "Liquid", "Nil by mouth", "Ryles tube feed"] },
+          { "key": "lastBowel", "label": "Last bowel movement", "type": "text" },
+          { "key": "urine", "label": "Urine", "type": "choice", "options": ["Normal", "Catheter", "Incontinent", "Retention", "Anuric / dialysis"] },
+          { "key": "skin", "label": "Skin", "type": "multi", "options": ["Intact", "Wound", "Pressure sore", "Rash", "Bruises", "Burns"] },
+          { "key": "skinNote", "label": "Wounds and pressure areas: where, size", "type": "text", "showIf": { "field": "skin", "in": ["Wound", "Pressure sore", "Rash", "Bruises", "Burns"] } }
+        ] },
+        { "title": "Lines and devices", "fields": [
+          { "key": "devices", "label": "On admission", "type": "multi", "options": ["IV cannula", "Central line", "Urinary catheter", "Ryles tube", "Drain", "Tracheostomy", "Stoma", "None"] },
+          { "key": "devicesNote", "label": "Site and date put in", "type": "text", "showIf": { "field": "devices", "in": ["IV cannula", "Central line", "Urinary catheter", "Ryles tube", "Drain", "Tracheostomy", "Stoma"] } }
+        ] },
+        { "title": "Function, senses and mind", "fields": [
+          { "key": "adl", "label": "Daily activities (eating, bathing, toilet, walking)", "type": "choice", "options": ["Independent", "Needs some help", "Fully dependent"], "required": true },
+          { "key": "aids", "label": "Aids", "type": "multi", "options": ["Spectacles", "Hearing aid", "Dentures", "Walker / stick", "Wheelchair", "None"] },
+          { "key": "language", "label": "Language spoken", "type": "choice", "options": ["Hindi", "English", "Rajasthani", "Other"], "required": true },
+          { "key": "interpreter", "label": "Needs an interpreter", "type": "yesno" },
+          { "key": "mood", "label": "Mood", "type": "choice", "options": ["Calm", "Anxious", "Low", "Agitated"] },
+          { "key": "spiritual", "label": "Cultural, religious or diet needs", "type": "text" },
+          { "key": "valuables", "label": "Valuables and belongings: what, handed to whom", "type": "text" }
+        ] },
+        { "title": "Education and discharge planning", "fields": [
+          { "key": "barriers", "label": "Barriers to learning", "type": "multi", "options": ["None", "Language", "Cannot read", "Poor vision or hearing", "Confused", "Emotional"] },
+          { "key": "livesWith", "label": "Lives with", "type": "choice", "options": ["Family", "Alone", "Care home", "Other"] },
+          { "key": "dischargeNeeds", "label": "Needs after discharge", "type": "multi", "options": ["None expected", "Home nursing", "Physiotherapy", "Oxygen at home", "Wound care", "Equipment", "Social support"], "required": true }
+        ] }
+      ]
+    },
+    {
+      "code": "CARE_PLAN", "name": "Nursing care plan", "group": "Admission and assessment", "nabh": "AAC.4.e-g, AAC.5.c", "due": "admission", "hours": 4, "mode": "episode", "default": true,
+      "countersign": { "perm": "emr.write", "withinHours": 24, "label": "Treating doctor's countersign" },
+      "columns": ["problems"],
+      "sections": [ { "title": "Problems, goals and care", "fields": [
+        { "key": "problems", "label": "Nursing problems", "type": "grid", "required": true, "columns": [
+          { "key": "problem", "label": "Problem", "type": "choice", "options": ["Risk of fall", "Risk of pressure injury", "Pain", "Impaired breathing", "Fluid imbalance", "Risk of infection", "Impaired mobility", "Poor nutrition", "Anxiety", "Impaired skin integrity", "Altered consciousness", "High blood sugar", "Self-care deficit", "Knowledge deficit", "Other"] },
+          { "key": "detail", "label": "Detail", "type": "text" },
+          { "key": "goal", "label": "Goal", "type": "text" },
+          { "key": "care", "label": "Nursing care", "type": "text" },
+          { "key": "status", "label": "Status", "type": "choice", "options": ["Active", "Partly met", "Met", "Changed"] } ] }
+      ] } ]
+    },
+    {
+      "code": "REASSESS", "name": "Nursing reassessment (each shift)", "group": "Admission and assessment", "nabh": "AAC.5.a, AAC.5.d", "due": "every", "hours": 8, "mode": "single", "default": true,
+      "columns": ["condition", "consciousness", "pain", "devicesOk", "carePlan"],
+      "sections": [ { "title": "This shift", "fields": [
+        { "key": "condition", "label": "General condition", "type": "choice", "options": ["Better", "Same", "Worse"], "required": true },
+        { "key": "consciousness", "label": "Consciousness", "type": "choice", "options": ["Alert", "Confused", "Drowsy", "Unconscious"], "required": true },
+        { "key": "pain", "label": "Pain score 0-10", "type": "number", "min": 0, "max": 10 },
+        { "key": "devicesOk", "label": "Lines and devices checked, no problem", "type": "yesno", "required": true },
+        { "key": "skinOk", "label": "Skin and pressure areas intact", "type": "yesno", "required": true },
+        { "key": "mobility", "label": "Mobility", "type": "choice", "options": ["Walking", "With help", "Bed-bound"] },
+        { "key": "diet", "label": "Diet taken", "type": "choice", "options": ["Full", "Half", "Little", "Nil by mouth"] },
+        { "key": "carePlan", "label": "Care plan goals", "type": "choice", "options": ["On track", "Partly met", "Not met: plan changed"], "required": true },
+        { "key": "newProblems", "label": "New problems or concerns", "type": "textarea" }
+      ] } ]
+    },
+    {
+      "code": "WOUND", "name": "Wound and pressure injury chart", "group": "Risk screening", "nabh": "COP.16.c", "due": "event", "mode": "single", "default": true,
+      "columns": ["site", "kind", "stage", "size", "acquired", "dressing"],
+      "sections": [ { "title": "Wound", "fields": [
+        { "key": "site", "label": "Site", "type": "choice", "options": ["Sacrum", "Heel left", "Heel right", "Hip left", "Hip right", "Elbow", "Back of head", "Ear", "Surgical site", "Leg", "Foot", "Other"], "required": true },
+        { "key": "kind", "label": "Kind", "type": "choice", "options": ["Pressure injury", "Surgical", "Diabetic foot", "Traumatic", "Burn", "Venous / arterial ulcer", "Other"], "required": true },
+        { "key": "stage", "label": "Pressure injury stage", "type": "choice", "options": ["Stage 1", "Stage 2", "Stage 3", "Stage 4", "Unstageable", "Deep tissue injury"], "showIf": { "field": "kind", "eq": "Pressure injury" } },
+        { "key": "acquired", "label": "Started in this hospital", "type": "yesno", "required": true },
+        { "key": "size", "label": "Size (length x width x depth, cm)", "type": "text", "required": true },
+        { "key": "bed", "label": "Wound bed", "type": "multi", "options": ["Granulation", "Slough", "Necrotic", "Epithelialising", "Bone or tendon seen"] },
+        { "key": "exudate", "label": "Exudate", "type": "choice", "options": ["None", "Little", "Moderate", "Heavy"] },
+        { "key": "infection", "label": "Signs of infection", "type": "multi", "options": ["None", "Redness", "Swelling", "Pus", "Smell", "Fever"] },
+        { "key": "dressing", "label": "Dressing done", "type": "text" },
+        { "key": "next", "label": "Next dressing due", "type": "datetime" }
+      ] } ]
+    },
+    {
+      "code": "PAIN", "name": "Pain assessment", "group": "Risk screening", "nabh": "COP.17.a-d", "due": "admission", "hours": 2, "mode": "single", "default": true,
+      "columns": ["tool", "site", "action", "reassess"],
+      "score": { "bands": [[0, "NONE", "No pain", "Reassess with vitals"], [1, "LOW", "Mild", "Non-drug measures; reassess with vitals"], [4, "MODERATE", "Moderate", "Inform the doctor; give analgesia as ordered; reassess in 30-60 min"], [7, "HIGH", "Severe", "Inform the doctor now; reassess 30 min after analgesia"]] },
+      "sections": [
+        { "title": "Tool", "fields": [
+          { "key": "tool", "label": "Pain scale", "type": "choice", "options": ["NRS 0-10 (adults)", "Wong-Baker faces (children 3+)", "FLACC (2 months to 7 years, or cannot speak)"], "required": true }
+        ] },
+        { "title": "Score", "fields": [
+          { "key": "nrs", "label": "Pain 0 to 10", "type": "score", "options": [[0, "0"], [1, "1"], [2, "2"], [3, "3"], [4, "4"], [5, "5"], [6, "6"], [7, "7"], [8, "8"], [9, "9"], [10, "10"]], "showIf": { "field": "tool", "eq": "NRS 0-10 (adults)" } },
+          { "key": "faces", "label": "Face chosen", "type": "score", "options": [[0, "No hurt"], [2, "Hurts a little"], [4, "Hurts a little more"], [6, "Hurts even more"], [8, "Hurts a whole lot"], [10, "Hurts worst"]], "showIf": { "field": "tool", "eq": "Wong-Baker faces (children 3+)" } },
+          { "key": "face", "label": "F · Face", "type": "score", "options": [[0, "No particular expression or smile"], [1, "Occasional grimace or frown"], [2, "Frequent frown, clenched jaw"]], "showIf": { "field": "tool", "in": ["FLACC (2 months to 7 years, or cannot speak)"] } },
+          { "key": "legs", "label": "L · Legs", "type": "score", "options": [[0, "Normal or relaxed"], [1, "Uneasy, restless, tense"], [2, "Kicking or legs drawn up"]], "showIf": { "field": "tool", "in": ["FLACC (2 months to 7 years, or cannot speak)"] } },
+          { "key": "activity", "label": "A · Activity", "type": "score", "options": [[0, "Lying quietly, moves easily"], [1, "Squirming, shifting"], [2, "Arched, rigid or jerking"]], "showIf": { "field": "tool", "in": ["FLACC (2 months to 7 years, or cannot speak)"] } },
+          { "key": "cry", "label": "C · Cry", "type": "score", "options": [[0, "No cry"], [1, "Moans or whimpers"], [2, "Crying steadily, screams"]], "showIf": { "field": "tool", "in": ["FLACC (2 months to 7 years, or cannot speak)"] } },
+          { "key": "consol", "label": "C · Consolability", "type": "score", "options": [[0, "Content, relaxed"], [1, "Reassured by touch or talking"], [2, "Difficult to console"]], "showIf": { "field": "tool", "in": ["FLACC (2 months to 7 years, or cannot speak)"] } }
+        ] },
+        { "title": "Details and action", "fields": [
+          { "key": "site", "label": "Where", "type": "text" },
+          { "key": "character", "label": "Kind of pain", "type": "choice", "options": ["Dull", "Sharp", "Burning", "Throbbing", "Cramping", "Other"] },
+          { "key": "action", "label": "Action taken", "type": "multi", "options": ["None needed", "Position changed", "Cold or warm pack", "Analgesia given as ordered", "Doctor informed"] },
+          { "key": "reassess", "label": "Reassess at", "type": "time" }
+        ] }
+      ]
+    },
+    {
+      "code": "MUST", "name": "Nutrition screening (MUST)", "group": "Risk screening", "nabh": "COP.19.a", "due": "admission", "hours": 24, "mode": "single", "default": true,
+      "columns": ["bmi", "loss", "acute", "referred"],
+      "score": { "bands": [[0, "LOW", "Low risk", "Routine care; repeat weekly"], [1, "MODERATE", "Medium risk", "Record food intake for 3 days; repeat weekly"], [2, "HIGH", "High risk", "Refer to the dietitian within 24 hours"]] },
+      "sections": [ { "title": "Malnutrition Universal Screening Tool", "fields": [
+        { "key": "bmi", "label": "BMI (kg/m²)", "type": "score", "options": [[0, "Over 20"], [1, "18.5 to 20"], [2, "Under 18.5"]], "required": true },
+        { "key": "loss", "label": "Weight lost without trying in the last 3 to 6 months", "type": "score", "options": [[0, "Under 5%"], [1, "5 to 10%"], [2, "Over 10%"]], "required": true },
+        { "key": "acute", "label": "Acutely ill and no food for over 5 days (or likely)", "type": "score", "options": [[0, "No"], [2, "Yes"]], "required": true },
+        { "key": "referred", "label": "Referred to the dietitian", "type": "yesno" }
+      ] } ]
+    },
+    {
+      "code": "DVT", "name": "Blood clot (DVT) risk, Padua", "group": "Risk screening", "nabh": "COP.16.d", "due": "admission", "hours": 24, "mode": "single", "default": true,
+      "columns": ["factors", "prophylaxis"],
+      "score": { "bands": [[0, "LOW", "Low risk", "Early walking, fluids"], [4, "HIGH", "High risk", "Ask the doctor about prophylaxis (stockings, heparin); check bleeding risk"]] },
+      "sections": [ { "title": "Padua prediction score", "fields": [
+        { "key": "factors", "label": "Risk factors present", "type": "multiscore", "options": [[3, "Active cancer"], [3, "Previous DVT or embolism"], [3, "Bed rest for 3 days or more"], [3, "Known clotting disorder"], [2, "Trauma or surgery in the last month"], [1, "Age 70 or more"], [1, "Heart or lung failure"], [1, "Heart attack or stroke"], [1, "Acute infection or rheumatic disease"], [1, "Obesity (BMI 30+)"], [1, "Hormone treatment"]] },
+        { "key": "bleeding", "label": "Bleeding risk (active bleeding, low platelets, recent bleed)", "type": "yesno" },
+        { "key": "prophylaxis", "label": "Prophylaxis ordered", "type": "choice", "options": ["Not needed", "Stockings / compression", "Heparin / LMWH", "Both", "Awaiting doctor"] }
+      ] } ]
+    },
+    {
+      "code": "VULNERABLE", "name": "Vulnerable patient checklist", "group": "Risk screening", "nabh": "COP.16.a", "due": "admission", "hours": 1, "mode": "single", "default": true,
+      "columns": ["kinds", "measures"],
+      "score": { "bands": [[0, "NONE", "Not vulnerable", "Standard care"], [1, "HIGH", "Vulnerable", "Special care: attendant, closer watch, identify on the board"]] },
+      "sections": [ { "title": "Is the patient", "fields": [
+        { "key": "kinds", "label": "Tick all that apply", "type": "multiscore", "options": [[1, "Under 12 years"], [1, "Over 65 years"], [1, "Pregnant"], [1, "Physically or mentally disabled"], [1, "Unconscious or sedated"], [1, "Mentally ill"], [1, "Without an attendant"], [1, "Medico-legal case or abuse suspected"], [1, "Immunocompromised"], [1, "Terminally ill"]] },
+        { "key": "measures", "label": "Measures taken", "type": "multi", "options": ["Attendant stays", "Bed near the station", "Bed rails", "Hourly rounding", "Social worker informed", "Security informed", "Protective isolation"] }
+      ] } ]
+    },
+    {
+      "code": "RESTRAINT", "name": "Physical restraint order and monitoring", "group": "Risk screening", "nabh": "COP.16.e", "due": "event", "mode": "episode", "default": true,
+      "countersign": { "perm": "emr.write", "withinHours": 1, "label": "Doctor's order" },
+      "columns": ["reason", "kind", "until", "checks"],
+      "sections": [
+        { "title": "Order", "fields": [
+          { "key": "reason", "label": "Why", "type": "choice", "options": ["Pulling at lines or tubes", "Danger to self", "Danger to others", "Agitation / delirium", "Other"], "required": true },
+          { "key": "tried", "label": "Tried first", "type": "multi", "options": ["Talking and reassurance", "Attendant at bedside", "Bed rails", "Distraction", "Medicine as ordered"], "required": true },
+          { "key": "kind", "label": "Restraint", "type": "multi", "options": ["Wrist", "Ankle", "Vest", "Mittens"], "required": true },
+          { "key": "until", "label": "Order valid until (at most 4 hours, then renew)", "type": "datetime", "required": true },
+          { "key": "family", "label": "Family informed", "type": "yesno", "required": true }
+        ] },
+        { "title": "Checks (every 15 min for the first hour, then every 2 hours)", "fields": [
+          { "key": "checks", "label": "Checks", "type": "grid", "columns": [
+            { "key": "time", "label": "Time", "type": "time" }, { "key": "circulation", "label": "Circulation and skin OK", "type": "yesno" },
+            { "key": "released", "label": "Released and moved", "type": "yesno" }, { "key": "fluids", "label": "Fluids and toilet", "type": "yesno" },
+            { "key": "note", "label": "Note", "type": "text" } ] },
+          { "key": "removedAt", "label": "Removed at", "type": "datetime" },
+          { "key": "removedWhy", "label": "Why removed", "type": "text" }
+        ] }
+      ]
+    },
+    {
+      "code": "NEURO", "name": "Neuro observation (GCS, pupils)", "group": "Monitoring charts", "nabh": "COP.6.d", "due": "event", "mode": "single", "default": true,
+      "columns": ["eye", "verbal", "motor", "pupilL", "pupilR"],
+      "score": { "bands": [[3, "HIGH", "Severe (GCS 3-8)", "Protect the airway; inform the doctor now"], [9, "MODERATE", "Moderate (GCS 9-12)", "Inform the doctor; hourly checks"], [13, "LOW", "Mild (GCS 13-15)", "Continue as ordered"]] },
+      "sections": [ { "title": "Glasgow coma scale", "fields": [
+        { "key": "eye", "label": "Eyes open", "type": "score", "options": [[4, "Spontaneously"], [3, "To voice"], [2, "To pain"], [1, "None"]], "required": true },
+        { "key": "verbal", "label": "Best verbal", "type": "score", "options": [[5, "Oriented"], [4, "Confused"], [3, "Words"], [2, "Sounds"], [1, "None (or intubated)"]], "required": true },
+        { "key": "motor", "label": "Best motor", "type": "score", "options": [[6, "Obeys"], [5, "Localises pain"], [4, "Withdraws"], [3, "Flexes abnormally"], [2, "Extends"], [1, "None"]], "required": true },
+        { "key": "pupilL", "label": "Left pupil (mm, reaction)", "type": "choice", "options": ["2 brisk", "3 brisk", "4 brisk", "3 sluggish", "4 sluggish", "5 fixed", "6 fixed", "Closed"] },
+        { "key": "pupilR", "label": "Right pupil (mm, reaction)", "type": "choice", "options": ["2 brisk", "3 brisk", "4 brisk", "3 sluggish", "4 sluggish", "5 fixed", "6 fixed", "Closed"] },
+        { "key": "limbs", "label": "Limb power (arms L/R, legs L/R, 0-5)", "type": "text" }
+      ] } ]
+    },
+    {
+      "code": "DIABETIC", "name": "Diabetic chart (blood sugar and insulin)", "group": "Monitoring charts", "nabh": "MOM.7", "due": "event", "mode": "single", "default": true,
+      "columns": ["when", "rbs", "insulin", "units", "hypo"],
+      "sections": [ { "title": "Reading", "fields": [
+        { "key": "when", "label": "When", "type": "choice", "options": ["Fasting", "Before breakfast", "Before lunch", "Before dinner", "Bedtime", "2 h after meal", "Random", "Night"], "required": true },
+        { "key": "rbs", "label": "Blood sugar mg/dL", "type": "number", "min": 10, "max": 999, "required": true },
+        { "key": "insulin", "label": "Insulin given", "type": "choice", "options": ["None", "Regular (short acting)", "Rapid acting", "NPH", "Glargine / long acting", "Premixed"] },
+        { "key": "units", "label": "Units", "type": "number", "min": 0, "max": 100, "showIf": { "field": "insulin", "in": ["Regular (short acting)", "Rapid acting", "NPH", "Glargine / long acting", "Premixed"] } },
+        { "key": "hypo", "label": "Low sugar treated (under 70)", "type": "choice", "options": ["Not needed", "Oral glucose", "IV dextrose 25%", "Glucagon"] }
+      ] } ]
+    },
+    {
+      "code": "ICU_FLOW", "name": "ICU hourly flowsheet", "group": "Monitoring charts", "nabh": "COP.9", "due": "event", "mode": "single", "default": false,
+      "columns": ["mode", "fio2", "peep", "rass", "infusions", "cvp"],
+      "sections": [ { "title": "This hour", "fields": [
+        { "key": "mode", "label": "Ventilation", "type": "choice", "options": ["Room air", "Nasal prongs", "Face mask", "NIV / BiPAP", "SIMV", "AC / VC", "PC", "PSV / CPAP", "T-piece"] },
+        { "key": "fio2", "label": "FiO2 %", "type": "number", "min": 21, "max": 100 },
+        { "key": "peep", "label": "PEEP cmH2O", "type": "number", "min": 0, "max": 30 },
+        { "key": "tv", "label": "Tidal volume ml", "type": "number", "min": 0, "max": 1500 },
+        { "key": "setRate", "label": "Set rate /min", "type": "number", "min": 0, "max": 60 },
+        { "key": "rass", "label": "Sedation (RASS)", "type": "choice", "options": ["+4 combative", "+3 very agitated", "+2 agitated", "+1 restless", "0 alert and calm", "-1 drowsy", "-2 light sedation", "-3 moderate sedation", "-4 deep sedation", "-5 unrousable"] },
+        { "key": "cvp", "label": "CVP cmH2O", "type": "number", "min": -5, "max": 40 },
+        { "key": "infusions", "label": "Infusions running", "type": "grid", "columns": [ { "key": "drug", "label": "Drug", "type": "text" }, { "key": "rate", "label": "Rate ml/h", "type": "number", "min": 0, "max": 999 } ] },
+        { "key": "position", "label": "Position changed", "type": "yesno" },
+        { "key": "note", "label": "Note", "type": "text" }
+      ] } ]
+    },
+    {
+      "code": "HIGH_ALERT", "name": "High-alert medicine double check", "group": "Medication", "nabh": "MOM.3.c", "due": "event", "mode": "single", "default": true,
+      "countersign": { "perm": "nur.chart", "notSameUser": true, "withinHours": 1, "label": "Second nurse's independent check" },
+      "columns": ["drug", "dose", "rate"],
+      "sections": [ { "title": "Before giving", "fields": [
+        { "key": "drug", "label": "Medicine", "type": "choice", "options": ["Insulin", "Heparin", "Potassium chloride (concentrated)", "Opioid", "Chemotherapy", "Inotrope / vasopressor", "Magnesium sulphate", "Hypertonic saline", "Neuromuscular blocker", "Thrombolytic", "Other"], "required": true },
+        { "key": "name", "label": "Name and strength", "type": "text", "required": true },
+        { "key": "dose", "label": "Dose", "type": "text", "required": true },
+        { "key": "rate", "label": "Pump rate / dilution", "type": "text" },
+        { "key": "checks", "label": "Checked", "type": "multi", "options": ["Right patient (2 identifiers)", "Right medicine", "Right dose (calculated again)", "Right route", "Right time", "Pump set right"], "required": true }
+      ] } ]
+    },
+    {
+      "code": "VERBAL", "name": "Verbal or telephone order", "group": "Medication", "nabh": "MOM.5", "due": "event", "mode": "single", "default": true,
+      "countersign": { "perm": "emr.write", "withinHours": 24, "label": "Doctor's signature on the order" },
+      "columns": ["doctor", "order", "readBack"],
+      "sections": [ { "title": "Order", "fields": [
+        { "key": "doctor", "label": "Doctor who gave it", "type": "text", "required": true },
+        { "key": "how", "label": "Given", "type": "choice", "options": ["In person (emergency)", "By telephone"], "required": true },
+        { "key": "order", "label": "Order exactly as given", "type": "textarea", "required": true },
+        { "key": "readBack", "label": "Read back and confirmed", "type": "yesno", "required": true }
+      ] } ]
+    },
+    {
+      "code": "NARCOTIC", "name": "Narcotic register (ward)", "group": "Medication", "nabh": "MOM.9.e", "due": "event", "mode": "single", "default": true,
+      "countersign": { "perm": "nur.chart", "notSameUser": true, "withinHours": 2, "label": "Witness" },
+      "columns": ["drug", "batch", "used", "wasted", "balance"],
+      "sections": [ { "title": "Use", "fields": [
+        { "key": "drug", "label": "Drug and strength", "type": "choice", "options": ["Morphine 10 mg/ml", "Fentanyl 50 mcg/ml", "Pethidine 50 mg/ml", "Tramadol 50 mg/ml", "Midazolam 5 mg/ml", "Buprenorphine", "Other"], "required": true },
+        { "key": "batch", "label": "Batch", "type": "text" },
+        { "key": "used", "label": "Ampoules used", "type": "number", "min": 0, "max": 50, "required": true },
+        { "key": "dose", "label": "Dose given", "type": "text" },
+        { "key": "wasted", "label": "Amount wasted", "type": "text" },
+        { "key": "balance", "label": "Balance after", "type": "number", "min": 0, "max": 9999, "required": true }
+      ] } ]
+    },
+    {
+      "code": "ADR", "name": "Adverse drug reaction", "group": "Medication", "nabh": "MOM.8.c", "due": "event", "mode": "single", "default": true,
+      "columns": ["drug", "reaction", "severity", "outcome"],
+      "sections": [ { "title": "Reaction", "fields": [
+        { "key": "drug", "label": "Suspected medicine", "type": "text", "required": true },
+        { "key": "onset", "label": "Started at", "type": "datetime", "required": true },
+        { "key": "reaction", "label": "Reaction", "type": "multi", "options": ["Rash / itching", "Swelling", "Breathlessness", "Low BP", "Vomiting", "Fever", "Seizure", "Anaphylaxis", "Other"], "required": true },
+        { "key": "detail", "label": "What happened", "type": "textarea" },
+        { "key": "severity", "label": "Severity", "type": "choice", "options": ["Mild", "Moderate", "Severe", "Life-threatening"], "required": true },
+        { "key": "actions", "label": "Action", "type": "multi", "options": ["Medicine stopped", "Doctor informed", "Treated", "Added to allergies"], "required": true },
+        { "key": "outcome", "label": "Outcome", "type": "choice", "options": ["Recovering", "Recovered", "Not recovered", "Fatal", "Unknown"] },
+        { "key": "pvpi", "label": "Reported to PvPI (ADR monitoring centre)", "type": "yesno" }
+      ] } ]
+    },
+    {
+      "code": "TRANSFUSION", "name": "Blood transfusion monitoring", "group": "Procedures and special care", "nabh": "COP.8.f", "due": "event", "mode": "episode", "default": true,
+      "countersign": { "perm": "nur.chart", "notSameUser": true, "withinHours": 1, "label": "Second person's bedside check" },
+      "columns": ["unitNo", "product", "startedAt", "reaction"],
+      "sections": [
+        { "title": "Bedside check", "fields": [
+          { "key": "consent", "label": "Transfusion consent on file", "type": "yesno", "required": true },
+          { "key": "unitNo", "label": "Unit number", "type": "text", "required": true },
+          { "key": "product", "label": "Product", "type": "choice", "options": ["Whole blood", "PRBC", "FFP", "Platelets (RDP)", "Platelets (SDP)", "Cryoprecipitate"], "required": true },
+          { "key": "group", "label": "Unit blood group", "type": "choice", "options": ["A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"], "required": true },
+          { "key": "expiry", "label": "Expiry checked, bag intact", "type": "yesno", "required": true },
+          { "key": "startedAt", "label": "Started at", "type": "datetime", "required": true }
+        ] },
+        { "title": "Observations (before, at 15 min, then hourly, and at the end)", "fields": [
+          { "key": "obs", "label": "Observations", "type": "grid", "columns": [
+            { "key": "time", "label": "Time", "type": "time" }, { "key": "pulse", "label": "Pulse", "type": "number", "min": 20, "max": 250 },
+            { "key": "bp", "label": "BP", "type": "text" }, { "key": "temp", "label": "Temp °F", "type": "number", "min": 90, "max": 110 },
+            { "key": "rr", "label": "RR", "type": "number", "min": 4, "max": 80 }, { "key": "note", "label": "Note", "type": "text" } ] }
+        ] },
+        { "title": "End", "fields": [
+          { "key": "endedAt", "label": "Ended at", "type": "datetime" },
+          { "key": "volume", "label": "Volume given ml", "type": "number", "min": 0, "max": 1000 },
+          { "key": "reaction", "label": "Reaction", "type": "choice", "options": ["None", "Fever / chills", "Rash / itching", "Breathlessness", "Low BP", "Back pain / dark urine", "Other"] },
+          { "key": "reactionAction", "label": "Reaction: stopped, doctor and blood bank informed, bag sent back", "type": "yesno", "showIf": { "field": "reaction", "in": ["Fever / chills", "Rash / itching", "Breathlessness", "Low BP", "Back pain / dark urine", "Other"] } }
+        ] }
+      ]
+    },
+    {
+      "code": "DEVICES", "name": "Lines and devices daily bundle check", "group": "Procedures and special care", "nabh": "IPC.5.a-d", "due": "event", "mode": "single", "default": true,
+      "columns": ["device", "site", "insertedOn", "stillNeeded", "vip"],
+      "sections": [ { "title": "Device", "fields": [
+        { "key": "device", "label": "Device", "type": "choice", "options": ["Peripheral IV cannula", "Central line", "Urinary catheter", "Ventilator / ET tube"], "required": true },
+        { "key": "site", "label": "Site and size", "type": "text", "required": true },
+        { "key": "insertedOn", "label": "Put in on", "type": "datetime" },
+        { "key": "stillNeeded", "label": "Still needed today (asked the doctor)", "type": "yesno", "required": true },
+        { "key": "vip", "label": "VIP score (phlebitis)", "type": "choice", "options": ["0 healthy", "1 possible", "2 early phlebitis: resite", "3 medium: resite, treat", "4 advanced: resite, treat", "5 thrombophlebitis"], "showIf": { "field": "device", "eq": "Peripheral IV cannula" } },
+        { "key": "pivBundle", "label": "IV cannula bundle", "type": "multi", "options": ["Dressing clean and dry", "Date on dressing", "Flushed", "Under 96 hours"], "showIf": { "field": "device", "eq": "Peripheral IV cannula" } },
+        { "key": "cvcBundle", "label": "Central line bundle", "type": "multi", "options": ["Dressing intact and dated", "Hubs scrubbed before use", "Hand hygiene", "No blood on the line"], "showIf": { "field": "device", "eq": "Central line" } },
+        { "key": "cathBundle", "label": "Catheter bundle", "type": "multi", "options": ["Closed drainage", "Bag below bladder, off the floor", "Catheter secured", "Meatal care done", "No kinks"], "showIf": { "field": "device", "eq": "Urinary catheter" } },
+        { "key": "ventBundle", "label": "Ventilator bundle", "type": "multi", "options": ["Head up 30-45°", "Daily sedation hold", "Oral care with chlorhexidine", "Cuff pressure 20-30 cmH2O", "Ulcer prophylaxis", "DVT prophylaxis"], "showIf": { "field": "device", "eq": "Ventilator / ET tube" } },
+        { "key": "removed", "label": "Removed today", "type": "yesno" }
+      ] } ]
+    },
+    {
+      "code": "PREOP", "name": "Pre-operative checklist", "group": "Procedures and special care", "nabh": "COP.14", "due": "event", "mode": "single", "default": true,
+      "countersign": { "perm": "nur.chart", "notSameUser": true, "withinHours": 4, "label": "OT nurse receives" },
+      "columns": ["surgery", "npoSince", "items"],
+      "sections": [ { "title": "Before shifting to OT", "fields": [
+        { "key": "surgery", "label": "Operation", "type": "text", "required": true },
+        { "key": "npoSince", "label": "Nil by mouth since", "type": "datetime", "required": true },
+        { "key": "items", "label": "Ready", "type": "multi", "required": true, "options": ["Surgery consent", "Anaesthesia consent", "Blood consent", "Site marked", "ID band on", "Allergies on the file", "Jewellery, dentures, nail polish removed", "Pre-op medicines given", "Investigations in the file", "Blood arranged", "Skin prepared", "Bladder emptied", "Pre-anaesthesia check done"] },
+        { "key": "notDone", "label": "Not done, and why", "type": "text" }
+      ] } ]
+    },
+    {
+      "code": "SEDATION", "name": "Procedural sedation monitoring", "group": "Procedures and special care", "nabh": "COP.12", "due": "event", "mode": "episode", "default": false,
+      "columns": ["procedure", "asa", "aldrete"],
+      "sections": [
+        { "title": "Before", "fields": [
+          { "key": "procedure", "label": "Procedure", "type": "text", "required": true },
+          { "key": "consent", "label": "Sedation consent", "type": "yesno", "required": true },
+          { "key": "asa", "label": "ASA class", "type": "choice", "options": ["I", "II", "III", "IV", "V"], "required": true },
+          { "key": "airway", "label": "Airway assessed, emergency trolley ready", "type": "yesno", "required": true }
+        ] },
+        { "title": "Every 5 minutes", "fields": [
+          { "key": "obs", "label": "Observations", "type": "grid", "columns": [
+            { "key": "time", "label": "Time", "type": "time" }, { "key": "drug", "label": "Drug and dose", "type": "text" },
+            { "key": "spo2", "label": "SpO2", "type": "number", "min": 50, "max": 100 }, { "key": "pulse", "label": "Pulse", "type": "number", "min": 20, "max": 250 },
+            { "key": "bp", "label": "BP", "type": "text" }, { "key": "level", "label": "Sedation", "type": "choice", "options": ["Awake", "Drowsy", "Responds to voice", "Responds to touch", "Unresponsive"] } ] }
+        ] },
+        { "title": "Recovery", "fields": [
+          { "key": "aldrete", "label": "Aldrete score at discharge from monitoring (9+ to leave)", "type": "number", "min": 0, "max": 10 }
+        ] }
+      ]
+    },
+    {
+      "code": "POSTOP", "name": "Post-operative monitoring", "group": "Procedures and special care", "nabh": "COP.13", "due": "event", "mode": "episode", "default": true,
+      "columns": ["receivedAt", "surgery", "urine", "oral"],
+      "sections": [
+        { "title": "Received from OT", "fields": [
+          { "key": "receivedAt", "label": "Received at", "type": "datetime", "required": true },
+          { "key": "surgery", "label": "Operation done", "type": "text", "required": true },
+          { "key": "handover", "label": "Handover from recovery taken (orders, lines, drains)", "type": "yesno", "required": true }
+        ] },
+        { "title": "Checks (every 15 min for 1 h, every 30 min twice, then hourly)", "fields": [
+          { "key": "obs", "label": "Checks", "type": "grid", "columns": [
+            { "key": "time", "label": "Time", "type": "time" }, { "key": "pulse", "label": "Pulse", "type": "number", "min": 20, "max": 250 },
+            { "key": "bp", "label": "BP", "type": "text" }, { "key": "spo2", "label": "SpO2", "type": "number", "min": 50, "max": 100 },
+            { "key": "pain", "label": "Pain 0-10", "type": "number", "min": 0, "max": 10 }, { "key": "wound", "label": "Wound / drain", "type": "text" } ] }
+        ] },
+        { "title": "Milestones", "fields": [
+          { "key": "urine", "label": "First urine passed at", "type": "datetime" },
+          { "key": "oral", "label": "Oral intake started at", "type": "datetime" },
+          { "key": "walk", "label": "Walked first at", "type": "datetime" }
+        ] }
+      ]
+    },
+    {
+      "code": "TRANSFER", "name": "Transfer note (between units)", "group": "Communication and continuity", "nabh": "AAC.3, AAC.10.d", "due": "event", "mode": "single", "default": true,
+      "countersign": { "perm": "nur.chart", "notSameUser": true, "withinHours": 2, "label": "Receiving nurse accepts" },
+      "columns": ["to", "reason", "condition", "escort"],
+      "sections": [ { "title": "Transfer", "fields": [
+        { "key": "to", "label": "To", "type": "text", "required": true },
+        { "key": "reason", "label": "Why", "type": "text", "required": true },
+        { "key": "condition", "label": "Condition at transfer", "type": "choice", "options": ["Stable", "Unstable", "Critical"], "required": true },
+        { "key": "lines", "label": "Lines and devices going with the patient", "type": "text" },
+        { "key": "pending", "label": "Medicines due and tests pending", "type": "textarea" },
+        { "key": "belongings", "label": "File, X-rays and belongings sent", "type": "yesno", "required": true },
+        { "key": "escort", "label": "Escort", "type": "multi", "options": ["Nurse", "Doctor", "Technician", "Attendant only"], "required": true }
+      ] } ]
+    },
+    {
+      "code": "EDUCATION", "name": "Patient and family education", "group": "Communication and continuity", "nabh": "PRE.5.a-j", "due": "event", "mode": "single", "default": true,
+      "columns": ["topics", "to", "understood"],
+      "sections": [ { "title": "Education given", "fields": [
+        { "key": "topics", "label": "Topics", "type": "multi", "required": true, "options": ["Medicines and side effects", "Diet", "Disease and its care", "Fall prevention", "Hand hygiene and infection", "Wound / device care", "Exercise and rehabilitation", "Pain control", "Warning signs: when to come back", "Immunisation", "Smoking and alcohol"] },
+        { "key": "to", "label": "Given to", "type": "multi", "options": ["Patient", "Relative", "Attendant"], "required": true },
+        { "key": "language", "label": "Language", "type": "choice", "options": ["Hindi", "English", "Rajasthani", "Other"], "required": true },
+        { "key": "method", "label": "How", "type": "multi", "options": ["Talk", "Demonstration", "Leaflet", "Video"] },
+        { "key": "understood", "label": "Understanding checked (told it back)", "type": "choice", "options": ["Understood", "Needs repeat", "Could not understand"], "required": true }
+      ] } ]
+    },
+    {
+      "code": "DISCHARGE", "name": "Nursing discharge checklist", "group": "Communication and continuity", "nabh": "AAC.12", "due": "event", "mode": "single", "default": true,
+      "columns": ["type", "items", "followUp"],
+      "sections": [ { "title": "Discharge", "fields": [
+        { "key": "type", "label": "Discharge", "type": "choice", "options": ["Routine", "LAMA / DAMA", "Transfer to another hospital", "Death"], "required": true },
+        { "key": "items", "label": "Done", "type": "multi", "required": true, "options": ["Discharge order seen", "Summary given and explained", "Medicines explained and handed over", "Lines and catheters removed", "ID band removed", "Belongings and valuables returned", "Education complete", "Bill cleared"] },
+        { "key": "lamaForm", "label": "LAMA form signed, risks explained", "type": "yesno", "showIf": { "field": "type", "eq": "LAMA / DAMA" } },
+        { "key": "followUp", "label": "Follow-up date", "type": "datetime" },
+        { "key": "leftBy", "label": "Left by", "type": "choice", "options": ["Walking", "Wheelchair", "Ambulance", "Own vehicle"] }
+      ] } ]
+    },
+    {
+      "code": "EOL", "name": "End-of-life care", "group": "Communication and continuity", "nabh": "COP.20.a-e", "due": "event", "mode": "episode", "default": true,
+      "countersign": { "perm": "emr.write", "withinHours": 24, "label": "Treating doctor" },
+      "columns": ["dnr", "comfort", "family"],
+      "sections": [
+        { "title": "Decisions", "fields": [
+          { "key": "dnr", "label": "Do-not-resuscitate / limitation of treatment", "type": "choice", "options": ["Full treatment", "DNR", "Limit treatment (no ICU / ventilator)", "Comfort care only"], "required": true },
+          { "key": "agreed", "label": "Discussed with and agreed by family", "type": "yesno", "required": true },
+          { "key": "comfort", "label": "Comfort care", "type": "multi", "options": ["Pain relief", "Breathlessness relief", "Mouth care", "Positioning", "Secretions managed", "Unneeded tests and lines stopped"] },
+          { "key": "family", "label": "Family and spiritual needs", "type": "text" }
+        ] },
+        { "title": "After death", "fields": [
+          { "key": "deathAt", "label": "Time of death", "type": "datetime" },
+          { "key": "lastOffices", "label": "Last offices done", "type": "yesno" },
+          { "key": "handedTo", "label": "Body handed to (name, relation) / mortuary", "type": "text" }
+        ] }
+      ]
+    },
+    {
+      "code": "INCIDENT", "name": "Incident or near-miss report", "group": "Safety and quality", "nabh": "PSQ.7.a-f", "due": "event", "mode": "single", "default": true,
+      "columns": ["category", "harm", "what"],
+      "sections": [ { "title": "Incident", "fields": [
+        { "key": "happenedAt", "label": "When", "type": "datetime", "required": true },
+        { "key": "category", "label": "Kind", "type": "choice", "required": true, "options": ["Medicine error", "Fall", "Pressure injury", "Wrong patient / ID", "Needle-stick injury", "Equipment failure", "Transfusion", "Infection", "Patient left without telling", "Violence", "Other"] },
+        { "key": "harm", "label": "Harm", "type": "choice", "required": true, "options": ["Near miss (did not reach the patient)", "No harm", "Mild", "Moderate", "Severe", "Death (sentinel event)"] },
+        { "key": "what", "label": "What happened", "type": "textarea", "required": true },
+        { "key": "action", "label": "Done straight away", "type": "textarea" },
+        { "key": "told", "label": "Informed", "type": "multi", "options": ["Nursing in-charge", "Doctor", "Quality team", "Patient / family"] }
+      ] } ]
+    }
+  ]
+}

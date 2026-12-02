@@ -1,0 +1,336 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Emergency case sheet · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<link rel="stylesheet" href="../assets/er.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/staff-offline.js"></script>
+<script src="../assets/opd-offline.js"></script>
+<script src="../assets/billing-offline.js"></script>
+<script src="../assets/emr-offline.js"></script>
+<script src="../assets/lab-offline.js"></script>
+<script src="../assets/adt-offline.js"></script>
+<script src="../assets/opd.js"></script>
+<script src="../assets/emr.js"></script>
+<script src="../assets/er.js"></script>
+<style>
+  .cs { display: grid; grid-template-columns: minmax(0, 1fr) 260px; gap: 16px; align-items: start; }
+  @media (max-width: 1000px) { .cs { grid-template-columns: 1fr; } }
+  .cs-pt { position: sticky; top: 0; z-index: 3; display: flex; gap: 14px; align-items: center; flex-wrap: wrap; padding: 10px 14px; border-radius: 12px; margin-bottom: 12px;
+    background: color-mix(in srgb, var(--lc) 8%, var(--surface)); border: 1px solid color-mix(in srgb, var(--lc) 35%, var(--line)); border-left: 6px solid var(--lc); }
+  .cs-pt .nm { font-size: 17px; font-weight: 600; } .cs-pt .meta { color: var(--ink-2); font-size: 12.5px; }
+  .cs-pt .tm { margin-left: auto; text-align: right; } .cs-pt .tm b { display: block; font-size: 20px; }
+  .cs-sec { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; margin-bottom: 12px; }
+  .cs-sec h2 { margin: 0 0 10px; font-size: 14px; display: flex; align-items: center; gap: 8px; }
+  .cs-sec h2 .n { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; background: #D92D20; color: #fff; font-size: 12px; }
+  .cs-sec textarea, .cs-sec input[type="text"], .cs-sec input[type="search"], .cs-sec input[type="number"], .cs-sec input[type="time"], .cs-sec select {
+    width: 100%; border: 1px solid var(--line-strong); border-radius: var(--r-md); padding: 6px 8px; font: inherit; background: var(--surface); color: var(--ink); box-sizing: border-box; }
+  .cs-sec textarea { min-height: 64px; resize: vertical; }
+  .cs-two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; } @media (max-width: 760px) { .cs-two { grid-template-columns: 1fr; } }
+  .cs-lbl { display: block; font-size: 12px; color: var(--ink-2); margin: 0 0 3px; font-weight: 600; }
+  .abc { display: grid; grid-template-columns: 120px minmax(0, 1fr) minmax(0, 1fr); gap: 8px 12px; align-items: center; padding: 8px 0; border-top: 1px dashed var(--line); }
+  .abc:first-of-type { border-top: 0; }
+  .abc .k { font-weight: 700; font-size: 15px; } .abc .k small { display: block; font-weight: 400; color: var(--ink-3); font-size: 11.5px; }
+  @media (max-width: 760px) { .abc { grid-template-columns: 1fr; } }
+  .chips2 { display: flex; flex-wrap: wrap; gap: 5px; }
+  .chips2 button { border: 1px solid var(--line-strong); background: var(--surface); border-radius: 999px; padding: 3px 10px; font: inherit; font-size: 12.5px; cursor: pointer; color: var(--ink); }
+  .chips2 button[aria-pressed="true"] { background: var(--primary); border-color: var(--primary); color: #fff; }
+  .chips2 button.bad[aria-pressed="true"] { background: #D92D20; border-color: #D92D20; }
+  .tpl { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 6px; }
+  .tpl button { border: 1px dashed var(--line-strong); background: none; border-radius: 6px; padding: 2px 8px; font: inherit; font-size: 12px; cursor: pointer; color: var(--primary); }
+  table.rows { width: 100%; border-collapse: collapse; margin-top: 6px; } table.rows th { text-align: left; font-size: 12px; color: var(--ink-3); font-weight: 600; padding: 4px; }
+  table.rows td { padding: 3px 4px; vertical-align: middle; } table.rows td.rm { width: 34px; }
+  .empty-row { color: var(--ink-3); font-size: 12.5px; padding: 6px 4px; }
+  .cs-side { position: sticky; top: 8px; display: flex; flex-direction: column; gap: 8px; }
+  .cs-side .card { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 12px; }
+  .cs-side .btn { width: 100%; justify-content: center; }
+  .cs-state { font-size: 12.5px; color: var(--ink-2); }
+  .ta-row strong { font-weight: 600; } .ta-row .pp-meta { display: block; }
+  .locked input, .locked textarea, .locked select { background: var(--surface-2) !important; }
+</style>
+</head>
+<body data-root="../" data-module="emergency" data-title="Emergency case sheet">
+<main id="page">
+  <div class="page-head"><div><div class="crumbs"></div><h1 class="page-title">Emergency case sheet</h1></div></div>
+  <div class="page-body">
+    <div id="pt" class="cs-pt"></div>
+    <div class="cs">
+      <div id="form">
+        <section class="cs-sec"><h2><span class="n">1</span>Complaint and history</h2>
+          <div class="cs-two">
+            <div><label class="cs-lbl" for="f-complaint">Presenting complaint</label><textarea id="f-complaint" maxlength="2000"></textarea></div>
+            <div><label class="cs-lbl" for="f-hpi">History / mechanism of injury</label><textarea id="f-hpi" maxlength="2000" placeholder="Onset, duration, events; for injuries: how, when, where, speed, height, weapon"></textarea></div>
+            <div><label class="cs-lbl" for="f-past">Past history, regular medicines, last meal</label><textarea id="f-past" maxlength="1500" placeholder="DM, HTN, CAD, asthma, seizures, surgeries; anticoagulants; last oral intake"></textarea></div>
+            <div><label class="cs-lbl" for="f-allergies">Allergies (kept with the patient)</label><textarea id="f-allergies" maxlength="500" placeholder="NKDA, or the drug and the reaction"></textarea></div>
+          </div>
+        </section>
+        <section class="cs-sec"><h2><span class="n">2</span>Primary survey (ABCDE)</h2><div id="abcde"></div></section>
+        <section class="cs-sec"><h2><span class="n">3</span>Secondary survey and examination</h2>
+          <div class="tpl" id="tpl"></div>
+          <textarea id="f-secondary" maxlength="3000" style="min-height:110px"></textarea>
+        </section>
+        <section class="cs-sec"><h2><span class="n">4</span>Treatment given in the emergency</h2>
+          <div class="cs-two"><div><label class="cs-lbl" for="tx-q">Add a medicine or fluid given</label><input id="tx-q" type="search" placeholder="Type the drug or fluid (e.g. NS, Inj Tramadol)" autocomplete="off"></div>
+            <div><span class="cs-lbl">Procedures done</span><div class="chips2" id="procs"></div></div></div>
+          <table class="rows"><thead><tr><th style="width:90px">Time</th><th>Medicine / fluid</th><th style="width:130px">Dose</th><th style="width:120px">Route</th><th style="width:150px">Given by</th><th></th></tr></thead><tbody id="tx"></tbody></table>
+          <div class="empty-row" id="tx-empty">Nothing recorded yet.</div>
+          <label class="cs-lbl" for="f-procnote" style="margin-top:8px">Procedure notes</label><textarea id="f-procnote" maxlength="1500" placeholder="e.g. 18G cannula right forearm; wound 4 cm cleaned and sutured with 3-0 nylon, 5 sutures"></textarea>
+        </section>
+        <section class="cs-sec"><h2><span class="n">5</span>Investigations and procedures ordered <span class="help" style="font-weight:400">(billed at OP Bill; lab tests go to the lab)</span></h2>
+          <input id="ord-q" type="search" placeholder="Type a test, scan or procedure (CBC, CT head, ECG …)" autocomplete="off">
+          <table class="rows"><thead><tr><th>Order</th><th style="width:70px">Qty</th><th style="width:120px">Priority</th><th>Remark</th><th style="width:110px">Status</th><th></th></tr></thead><tbody id="ord"></tbody></table>
+          <div class="empty-row" id="ord-empty">No orders yet.</div>
+        </section>
+        <section class="cs-sec"><h2><span class="n">6</span>Diagnosis</h2>
+          <input id="dx-q" type="search" placeholder="Type a diagnosis or ICD code; Enter adds it as written" autocomplete="off">
+          <table class="rows"><thead><tr><th>Diagnosis</th><th style="width:90px">ICD</th><th style="width:140px">Kind</th><th></th></tr></thead><tbody id="dx"></tbody></table>
+          <div class="empty-row" id="dx-empty">No diagnosis yet.</div>
+        </section>
+        <section class="cs-sec"><h2><span class="n">7</span>Plan</h2>
+          <div class="cs-two">
+            <div><label class="cs-lbl" for="f-plan">Plan and course in the emergency</label><textarea id="f-plan" maxlength="2000" placeholder="Response to treatment, opinions taken, decision"></textarea></div>
+            <div><label class="cs-lbl" for="f-advice">Advice to the patient (printed)</label><textarea id="f-advice" maxlength="2000" placeholder="When to come back, care at home"></textarea></div>
+          </div>
+          <span class="cs-lbl" style="margin-top:10px">Medicines to take home (if discharged)</span>
+          <input id="rx-q" type="search" placeholder="Type a medicine" autocomplete="off">
+          <table class="rows"><thead><tr><th>Medicine</th><th style="width:120px">Dose</th><th style="width:170px">How often</th><th style="width:80px">Days</th><th></th></tr></thead><tbody id="rx"></tbody></table>
+          <div class="empty-row" id="rx-empty">None.</div>
+        </section>
+      </div>
+      <aside class="cs-side">
+        <div class="card">
+          <div class="cs-state" id="state"></div>
+          <div style="display:flex;flex-direction:column;gap:6px;margin-top:10px">
+            <button class="btn btn-primary" type="button" id="save">Save <kbd>Ctrl S</kbd></button>
+            <button class="btn" type="button" id="sign">Sign the case sheet</button>
+            <button class="btn" type="button" id="amend" hidden>Correct (re-open)</button>
+            <button class="btn" type="button" id="dispose">Disposition: admit, OT, discharge …</button>
+            <button class="btn" type="button" id="print">Print case sheet</button>
+            <a class="btn btn-ghost" id="back" href="board.html">Back to the board</a>
+          </div>
+        </div>
+        <div class="card cs-state" id="side-info"></div>
+      </aside>
+    </div>
+  </div>
+</main>
+<script>
+(function () {
+  const H = HMIS;
+  const { $, $$, esc, api, ui } = H;
+  if (!H.shell.render()) return;
+  const E = H.er, M = H.emr;
+  const P = new URLSearchParams(location.search);
+  let erId = Number(P.get('id')) || null;
+  let cs = null, enc = null, data = {}, freqs = [], dirty = false;
+  let orders = [], dx = [], rx = [], tx = [], procs = [];
+  const canWrite = H.auth.can('emr.write');
+  H.shell.isDirty = () => dirty;
+  const touch = () => { dirty = true; state(); };
+
+  const ABCDE = [
+    ['a', 'A · Airway', 'Is it open and safe?', ['Patent', 'At risk', 'Obstructed', 'Adjunct (OPA/NPA)', 'Intubated'], ['At risk', 'Obstructed']],
+    ['b', 'B · Breathing', 'Rate, effort, air entry, SpO₂', ['Normal', 'Tachypnoea', 'Distress', 'Reduced air entry', 'On oxygen', 'Ventilated'], ['Distress', 'Reduced air entry']],
+    ['c', 'C · Circulation', 'Pulse, BP, perfusion, bleeding', ['Stable', 'Tachycardia', 'Hypotension', 'Shock', 'Active bleeding', 'IV access'], ['Hypotension', 'Shock', 'Active bleeding']],
+    ['d', 'D · Disability', 'AVPU, GCS, pupils, sugar', ['Alert', 'Voice', 'Pain', 'Unresponsive', 'Pupils equal, reacting', 'Pupils unequal', 'Seizure'], ['Pain', 'Unresponsive', 'Pupils unequal', 'Seizure']],
+    ['e', 'E · Exposure', 'Injuries, temperature, rash', ['No injury seen', 'Injuries', 'Burns', 'Fever', 'Hypothermia'], ['Burns', 'Hypothermia']]];
+  const PROCS = ['IV cannula', 'Oxygen', 'Nebulisation', 'ECG', 'Urinary catheter', "Ryle's tube", 'Wound dressing', 'Suturing', 'Splint / slab', 'Cervical collar',
+    'Intubation', 'CPR', 'Defibrillation / cardioversion', 'Chest drain', 'Central line', 'Blood transfusion', 'Gastric lavage'];
+  const TPL = { 'Head and face': 'Head and face: ', 'Neck and spine': 'Neck / spine: ', 'Chest (RS)': 'Chest: air entry bilaterally equal, no added sounds. ', 'CVS': 'CVS: S1 S2 heard, no murmur. ',
+    'Abdomen': 'Abdomen: soft, non-tender, no guarding, bowel sounds present. ', 'Pelvis': 'Pelvis: stable. ', 'Limbs': 'Limbs: ', 'CNS': 'CNS: GCS __/15, pupils __, moving all four limbs. ', 'Local examination': 'Local examination: ' };
+  const ROUTES = ['IV', 'IV infusion', 'IM', 'SC', 'Oral', 'Nebulised', 'Inhaled', 'Sublingual', 'Rectal', 'Topical', 'Other'];
+
+  function vitalInput(k, label, v, attrs) { return `<label style="display:inline-flex;align-items:center;gap:4px;font-size:12px;color:var(--ink-2)">${label}<input type="number" data-v="${k}" value="${v ?? ''}" ${attrs} style="width:70px"></label>`; }
+  function drawAbcde() {
+    const a = data.abcde || {}, vv = data.vitals || {};
+    const extra = { b: vitalInput('respRate', 'RR', vv.respRate, 'min="0" max="90"') + ' ' + vitalInput('spO2', 'SpO₂', vv.spO2, 'min="0" max="100"'),
+      c: vitalInput('pulse', 'Pulse', vv.pulse, 'min="0" max="300"') + ' ' + vitalInput('bpSystolic', 'BP', vv.bpSystolic, 'min="0" max="300"') + '/' + `<input type="number" data-v="bpDiastolic" value="${vv.bpDiastolic ?? ''}" min="0" max="200" style="width:60px">`,
+      d: vitalInput('gcs', 'GCS', vv.gcs, 'min="3" max="15"') + ' ' + vitalInput('rbs', 'RBS', vv.rbs, 'min="10" max="1500"'), e: vitalInput('tempF', 'Temp °F', vv.tempF, 'min="80" max="115" step="0.1"') };
+    $('#abcde').innerHTML = ABCDE.map(([k, l, hint, opts, bad]) => `<div class="abc" data-k="${k}"><div class="k">${esc(l)}<small>${esc(hint)}</small></div>
+      <div><div class="chips2">${opts.map((o) => `<button type="button" data-o="${esc(o)}" class="${bad.includes(o) ? 'bad' : ''}" aria-pressed="${((a[k] || {}).opts || []).includes(o)}">${esc(o)}</button>`).join('')}</div>
+        <div style="margin-top:6px;display:flex;gap:8px;flex-wrap:wrap">${extra[k] || ''}</div></div>
+      <div><input type="text" data-note="${k}" maxlength="300" placeholder="Findings" value="${esc((a[k] || {}).note || '')}"></div></div>`).join('');
+  }
+  $('#abcde').addEventListener('click', (e) => { const b = e.target.closest('[data-o]'); if (!b || locked()) return; b.setAttribute('aria-pressed', String(b.getAttribute('aria-pressed') !== 'true')); touch(); });
+  $('#abcde').addEventListener('input', touch);
+  $('#tpl').innerHTML = Object.keys(TPL).map((k) => `<button type="button" data-t="${esc(k)}">+ ${esc(k)}</button>`).join('');
+  $('#tpl').addEventListener('click', (e) => { const b = e.target.closest('[data-t]'); if (!b || locked()) return; const ta = $('#f-secondary'); ta.value = (ta.value.trim() ? ta.value.trim() + '\n' : '') + TPL[b.dataset.t]; ta.focus(); touch(); });
+  function drawProcs() { $('#procs').innerHTML = PROCS.map((p) => `<button type="button" data-p="${esc(p)}" aria-pressed="${procs.includes(p)}">${esc(p)}</button>`).join(''); }
+  $('#procs').addEventListener('click', (e) => { const b = e.target.closest('[data-p]'); if (!b || locked()) return; const p = b.dataset.p; procs = procs.includes(p) ? procs.filter((x) => x !== p) : procs.concat(p); drawProcs(); touch(); });
+
+  /* ---------------- rows */
+  const delBtn = `<button type="button" class="btn btn-ghost btn-sm" data-del title="Remove">${H.icon('trash')}</button>`;
+  function drawTx() {
+    $('#tx').innerHTML = tx.map((t, i) => `<tr data-i="${i}"><td><input type="time" data-k="time" value="${esc(t.time || '')}"></td><td>${esc(t.drug)}</td>
+      <td><input type="text" data-k="dose" maxlength="40" value="${esc(t.dose || '')}" placeholder="e.g. 1 g, 500 ml"></td>
+      <td><select data-k="route">${ROUTES.map((r) => `<option ${r === t.route ? 'selected' : ''}>${esc(r)}</option>`).join('')}</select></td>
+      <td><input type="text" data-k="by" maxlength="60" value="${esc(t.by || '')}"></td><td class="rm">${delBtn}</td></tr>`).join('');
+    $('#tx-empty').hidden = tx.length > 0;
+  }
+  function drawOrders() {
+    $('#ord').innerHTML = orders.map((o, i) => `<tr data-i="${i}"><td>${esc(o.serviceName)}</td><td><input type="number" data-k="qty" min="1" max="99" value="${o.qty || 1}" ${o.status === 'BILLED' ? 'disabled' : ''}></td>
+      <td><select data-k="priority"><option value="URGENT" ${o.priority === 'URGENT' ? 'selected' : ''}>Urgent</option><option value="ROUTINE" ${o.priority !== 'URGENT' ? 'selected' : ''}>Routine</option></select></td>
+      <td><input type="text" data-k="remarks" maxlength="200" value="${esc(o.remarks || '')}"></td>
+      <td>${o.orderId ? `<span class="tag ${o.status === 'BILLED' ? 'ok' : 'info'}">${o.status === 'BILLED' ? 'Billed' : 'To bill'}</span>` : '<span class="tag">New</span>'}</td>
+      <td class="rm">${o.status === 'BILLED' ? '' : delBtn}</td></tr>`).join('');
+    $('#ord-empty').hidden = orders.length > 0;
+  }
+  function drawDx() {
+    $('#dx').innerHTML = dx.map((d, i) => `<tr data-i="${i}"><td><input type="text" data-k="description" maxlength="250" value="${esc(d.description || '')}"></td><td>${esc(d.icdCode || '—')}</td>
+      <td><select data-k="kind"><option value="PROVISIONAL" ${d.kind !== 'FINAL' ? 'selected' : ''}>Provisional</option><option value="FINAL" ${d.kind === 'FINAL' ? 'selected' : ''}>Final</option></select></td><td class="rm">${delBtn}</td></tr>`).join('');
+    $('#dx-empty').hidden = dx.length > 0;
+  }
+  function drawRx() {
+    $('#rx').innerHTML = rx.map((m, i) => `<tr data-i="${i}"><td>${esc(m.drugName)}${m.generic ? `<span class="pp-meta" style="display:block;color:var(--ink-3);font-size:11.5px">${esc(m.generic)}</span>` : ''}</td>
+      <td><input type="text" data-k="dose" maxlength="40" value="${esc(m.dose || '')}"></td>
+      <td><select data-k="frequency"><option value="">—</option>${freqs.map((f) => `<option value="${esc(f.code)}" ${f.code === m.frequency ? 'selected' : ''}>${esc(f.name)}</option>`).join('')}</select></td>
+      <td><input type="number" data-k="days" min="1" max="365" value="${m.days ?? ''}"></td><td class="rm">${delBtn}</td></tr>`).join('');
+    $('#rx-empty').hidden = rx.length > 0;
+  }
+  const wire = (tbodySel, arr, redraw) => {
+    $(tbodySel).addEventListener('input', (e) => { const tr = e.target.closest('tr[data-i]'); const k = e.target.dataset.k; if (!tr || !k) return; const v = e.target.type === 'number' ? (e.target.value === '' ? null : Number(e.target.value)) : e.target.value; arr()[Number(tr.dataset.i)][k] = v; touch(); });
+    $(tbodySel).addEventListener('change', (e) => { const tr = e.target.closest('tr[data-i]'); const k = e.target.dataset.k; if (!tr || !k) return; arr()[Number(tr.dataset.i)][k] = e.target.value; touch(); });
+    $(tbodySel).addEventListener('click', (e) => { const b = e.target.closest('[data-del]'); if (!b || locked()) return; arr().splice(Number(b.closest('tr').dataset.i), 1); redraw(); touch(); });
+  };
+  wire('#tx', () => tx, drawTx); wire('#ord', () => orders, drawOrders); wire('#dx', () => dx, drawDx); wire('#rx', () => rx, drawRx);
+  const nowHm = () => new Date().toTimeString().slice(0, 5);
+  M.typeahead($('#tx-q'), { fetch: (q) => api.get('/api/emr/drugs?q=' + encodeURIComponent(q)), render: (d) => `<span class="ta-row"><strong>${esc(d.name)}</strong><span class="pp-meta">${esc(d.generic || '')}</span></span>`,
+    onPick: (d) => { tx.push({ time: nowHm(), drug: d.name, dose: d.defaultDose || '', route: 'IV', by: (H.auth.session().user.displayName || '') }); drawTx(); touch(); },
+    onEnterText: (t) => { tx.push({ time: nowHm(), drug: t, dose: '', route: 'IV', by: (H.auth.session().user.displayName || '') }); drawTx(); touch(); } });
+  M.typeahead($('#ord-q'), { fetch: (q) => api.get('/api/emr/orderables?q=' + encodeURIComponent(q)), render: (s) => `<span class="ta-row"><strong>${esc(s.name)}</strong><span class="pp-meta">${esc(s.code)} · ${esc(s.groupName || s.groupCode)}</span></span>`,
+    onPick: (s) => { if (orders.some((o) => o.serviceId === s.id && o.status !== 'BILLED')) { ui.toast(s.name + ' is already ordered'); return; } orders.push({ orderId: null, serviceId: s.id, serviceName: s.name, qty: 1, priority: 'URGENT', remarks: '' }); drawOrders(); touch(); } });
+  M.typeahead($('#dx-q'), { fetch: (q) => api.get('/api/emr/icd?q=' + encodeURIComponent(q)), render: (x) => `<span class="ta-row"><strong>${esc(x.code)}</strong> ${esc(x.description)}</span>`,
+    onPick: (x) => { dx.push({ icdCode: x.code, description: x.description, kind: 'PROVISIONAL' }); drawDx(); touch(); }, onEnterText: (t) => { dx.push({ icdCode: null, description: t, kind: 'PROVISIONAL' }); drawDx(); touch(); } });
+  M.typeahead($('#rx-q'), { fetch: (q) => api.get('/api/emr/drugs?q=' + encodeURIComponent(q)), render: (d) => `<span class="ta-row"><strong>${esc(d.name)}</strong><span class="pp-meta">${esc(d.generic || '')}</span></span>`,
+    onPick: (d) => { rx.push({ drugId: d.id, drugName: d.name, generic: d.generic || null, dose: d.defaultDose || '', frequency: d.defaultFrequency || '', days: d.defaultDays || 3 }); drawRx(); touch(); },
+    onEnterText: (t) => { rx.push({ drugId: null, drugName: t, dose: '', frequency: '', days: 3 }); drawRx(); touch(); } });
+  ['#f-complaint', '#f-hpi', '#f-past', '#f-allergies', '#f-secondary', '#f-procnote', '#f-plan', '#f-advice'].forEach((s) => $(s).addEventListener('input', touch));
+
+  /* ---------------- load and save */
+  const locked = () => !canWrite || (enc && enc.status === 'FINAL') || (cs && ['CANCELLED'].includes(cs.visit.status));
+  function drawPatient() {
+    const v = cs.visit, lc = v.triageLevel ? E.LEVEL_COLOR[v.triageLevel] : '#8A94A0';
+    $('#pt').style.setProperty('--lc', lc);
+    $('#pt').innerHTML = `<div><div class="nm">${esc(v.patientName)} ${E.levelTag(v.triageLevel)}${v.isMlc ? ` <span class="tag danger">MLC ${esc(v.mlcNo)}</span>` : ''}</div>
+      <div class="meta">${esc(E.ageSex(v))} · ${esc(v.uhid)} · ${esc(v.erNo)}${v.bayCode ? ' · bay ' + esc(v.bayCode) : ''}${v.doctorName ? ' · Dr ' + esc(v.doctorName) : ''}</div>
+      ${v.allergies ? `<div class="meta" style="color:var(--danger);font-weight:600">⚠ Allergies: ${esc(v.allergies)}</div>` : ''}</div>
+      <div class="meta">${esc(E.vitalsText(v) || 'No vitals yet')}</div>
+      <div class="tm"><b>${esc(E.waitText(E.OPEN.includes(v.status) ? E.mins(v.arrivedAt) : Math.round((new Date(v.disposedAt || v.arrivedAt) - new Date(v.arrivedAt)) / 60000)))}</b><span class="meta">${E.OPEN.includes(v.status) ? 'in the emergency' : esc(E.DISP_DONE[v.disposition] || E.STATUS[v.status])}</span></div>`;
+  }
+  function state() {
+    const st = !cs.visit.visitId ? 'Assign the doctor on the board first.' : !enc || enc.status === 'NEW' ? 'Not saved yet.' : enc.status === 'FINAL' ? `Signed ${H.fmtDateTime(enc.finalisedAt)} by ${enc.finalisedBy || ''}.` : `Draft saved ${H.fmtDateTime(cs.updatedAt || enc.updatedAt || enc.createdAt)}.`;
+    $('#state').innerHTML = esc(st) + (dirty ? ' <b style="color:var(--warn)">Unsaved changes.</b>' : '');
+    $('#save').disabled = locked() || !cs.visit.visitId; $('#sign').disabled = locked() || !cs.visit.visitId;
+    $('#amend').hidden = !(canWrite && enc && enc.status === 'FINAL');
+    $('#dispose').disabled = !E.OPEN.includes(cs.visit.status) || !H.auth.can('er.clinical');
+    $('#form').classList.toggle('locked', !!locked());
+    $$('#form input, #form textarea, #form select').forEach((el) => { el.disabled = !!locked() || (el.dataset.k === 'qty' && el.disabled); });
+    $('#side-info').innerHTML = `<b>${esc(E.STATUS[cs.visit.status])}</b>${cs.visit.adviceStatus === 'OPEN' ? '<br>Admission advised; at the admission desk' : ''}${cs.visit.ipNo ? '<br>Admitted ' + esc(cs.visit.ipNo) : ''}
+      ${cs.visit.otProcedure ? '<br>OT: ' + esc(cs.visit.otProcedure) : ''}${enc && enc.orders && enc.orders.some((o) => o.status === 'ORDERED') ? `<br><a href="../front-office/op-bill.html?uhid=${encodeURIComponent(cs.visit.uhid)}">Orders to bill at OP Bill</a>` : ''}`;
+  }
+  function fill(r) {
+    cs = r; enc = r.encounter; data = r.data || {};
+    const v = cs.visit;
+    $('#f-complaint').value = data.complaint ?? (enc && enc.complaints) ?? v.chiefComplaint ?? '';
+    $('#f-hpi').value = data.hpi ?? ''; $('#f-past').value = data.past ?? ''; $('#f-allergies').value = enc ? enc.allergies || '' : '';
+    $('#f-secondary').value = data.secondary ?? ''; $('#f-procnote').value = data.procNote ?? ''; $('#f-plan').value = data.plan ?? ''; $('#f-advice').value = enc ? enc.advice || '' : '';
+    if (!data.vitals) data.vitals = { pulse: v.pulse, bpSystolic: v.bpSystolic, bpDiastolic: v.bpDiastolic, respRate: v.respRate, spO2: v.spO2, tempF: v.tempF, gcs: v.gcs, rbs: v.rbs };
+    tx = (data.treatment || []).map((x) => Object.assign({}, x)); procs = (data.procedures || []).slice();
+    orders = enc ? enc.orders.filter((o) => o.status !== 'CANCELLED').map((o) => Object.assign({}, o)) : [];
+    dx = enc ? enc.diagnoses.map((d) => Object.assign({}, d)) : [];
+    rx = enc ? enc.medicines.map((m) => Object.assign({}, m)) : [];
+    drawPatient(); drawAbcde(); drawProcs(); drawTx(); drawOrders(); drawDx(); drawRx();
+    dirty = false; state();
+  }
+  function collect() {
+    const abcde = {};
+    $$('#abcde .abc').forEach((row) => { const k = row.dataset.k; abcde[k] = { opts: $$('[data-o][aria-pressed="true"]', row).map((b) => b.dataset.o), note: $(`[data-note="${k}"]`, row).value.trim() }; });
+    const vitals = {}; $$('#abcde [data-v]').forEach((i) => { vitals[i.dataset.v] = i.value === '' ? null : Number(i.value); });
+    const d = { complaint: $('#f-complaint').value.trim(), hpi: $('#f-hpi').value.trim(), past: $('#f-past').value.trim(), abcde, vitals, secondary: $('#f-secondary').value.trim(),
+      treatment: tx, procedures: procs, procNote: $('#f-procnote').value.trim(), plan: $('#f-plan').value.trim() };
+    const NAMES = { a: 'Airway', b: 'Breathing', c: 'Circulation', d: 'Disability', e: 'Exposure' };
+    const survey = Object.entries(abcde).filter(([, x]) => x.opts.length || x.note).map(([k, x]) => `${NAMES[k]}: ${[x.opts.join(', '), x.note].filter(Boolean).join('; ')}`).join('\n');
+    const vit = E.vitalsText(vitals);
+    const examination = [survey && 'Primary survey\n' + survey, vit && 'Vitals: ' + vit, d.secondary && 'Secondary survey\n' + d.secondary].filter(Boolean).join('\n\n') || null;
+    const given = tx.map((t) => `${t.time || ''} ${t.drug} ${t.dose || ''} ${t.route || ''}${t.by ? ' (' + t.by + ')' : ''}`.trim()).join('; ');
+    const clinicalNotes = [given && 'Treatment in the emergency: ' + given, procs.length && 'Procedures: ' + procs.join(', '), d.procNote && 'Procedure notes: ' + d.procNote, d.plan && 'Plan: ' + d.plan].filter(Boolean).join('\n') || null;
+    const okNum = (n, lo, hi) => (n == null || n < lo || n > hi ? null : n);
+    const encounter = {
+      version: enc && enc.status !== 'NEW' ? enc.version : null, complaints: d.complaint || null, history: [d.hpi, d.past && 'Past history: ' + d.past].filter(Boolean).join('\n') || null,
+      examination, impression: dx.map((x) => x.description).join('; ') || null, clinicalNotes, advice: $('#f-advice').value.trim() || null,
+      tempF: okNum(vitals.tempF, 90, 110), pulse: okNum(vitals.pulse, 20, 250), respRate: okNum(vitals.respRate, 4, 80),
+      bpSystolic: vitals.bpSystolic != null && vitals.bpDiastolic != null ? okNum(vitals.bpSystolic, 50, 260) : null, bpDiastolic: vitals.bpSystolic != null && vitals.bpDiastolic != null ? okNum(vitals.bpDiastolic, 30, 160) : null,
+      spO2: okNum(vitals.spO2, 50, 100), weightKg: enc ? enc.weightKg : null, heightCm: enc ? enc.heightCm : null, followUpDays: null, followUpDate: null, followUpNote: null,
+      allergies: $('#f-allergies').value.trim() || null, chronicConditions: enc ? enc.chronicConditions : null, allergyCodes: enc ? enc.allergyCodes : null,
+      diagnoses: dx.map((x) => ({ icdCode: x.icdCode || null, description: x.description, kind: x.kind || 'PROVISIONAL', remarks: x.remarks || null })),
+      medicines: rx.map((m) => ({ drugId: m.drugId || null, drugName: m.drugName, generic: m.generic || null, dose: m.dose || null, frequency: m.frequency || null, route: m.route || null, days: m.days || null, qty: m.qty ?? null,
+        instruction: m.instruction || null, remarks: m.remarks || null, allergyOverride: m.allergyOverride || null })),
+      orders: orders.map((o) => ({ orderId: o.orderId || null, serviceId: o.serviceId, qty: o.qty || 1, priority: o.priority || 'URGENT', remarks: o.remarks || null })),
+      referrals: enc ? (enc.referrals || []).filter((r) => r.status === 'OPEN').map((r) => ({ referralId: r.referralId })) : []
+    };
+    // A bad BP pair (one number, or diastolic above systolic) is left out of the note rather than blocking it.
+    if (encounter.bpSystolic != null && encounter.bpDiastolic != null && encounter.bpDiastolic >= encounter.bpSystolic) { encounter.bpSystolic = null; encounter.bpDiastolic = null; }
+    return { version: cs.version, data: d, encounter };
+  }
+  async function save(finish) {
+    if (locked()) return;
+    if (finish && !dx.length && !$('#f-plan').value.trim()) { ui.toast('Add the diagnosis or the plan before signing', 'error'); return; }
+    if (finish && !(await ui.confirm('Sign the case sheet?', 'After signing, a change needs "Correct (re-open)" with a reason.', 'Sign'))) return;
+    const btn = finish ? $('#sign') : $('#save'); btn.disabled = true;
+    try { fill(await api.put('/api/er/casesheet?id=' + erId, Object.assign(collect(), { finish }))); ui.toast(finish ? 'Case sheet signed' : 'Saved'); }
+    catch (e) { ui.toast(e.message, 'error'); }
+    finally { state(); }
+  }
+  $('#save').addEventListener('click', () => save(false));
+  $('#sign').addEventListener('click', () => save(true));
+  document.addEventListener('keydown', (e) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); save(false); } });
+  $('#amend').addEventListener('click', async () => {
+    const why = await H.opd.askReason('Correct the case sheet', 'What needs correcting, and why', 'Re-open');
+    if (!why) return;
+    try { fill(await api.post('/api/er/casesheet/amend?id=' + erId, { text: why })); ui.toast('Re-opened for correction'); } catch (e) { ui.toast(e.message, 'error'); }
+  });
+  $('#dispose').addEventListener('click', async () => {
+    if (dirty && canWrite && !locked()) await save(false);
+    const nv = await E.disposeDialog(cs.visit);
+    if (nv) { cs.visit = nv; drawPatient(); state(); if (nv.adviceStatus === 'OPEN' && H.auth.can('ipd.admit') && await ui.confirm('Admit now?', 'Open the admission screen with this patient and the admission advice?', 'Admit now'))
+      location.href = `../ipd/admit.html?m=adt&uhid=${encodeURIComponent(nv.uhid)}&adviceId=${nv.adviceId}`; }
+  });
+  $('#print').addEventListener('click', () => {
+    const d = collect(), v = cs.visit, e = d.encounter;
+    const w = window.open('', '_blank', 'width=900,height=1000'); if (!w) { ui.toast('Allow pop-ups to print', 'error'); return; }
+    const row = (k, val) => val ? `<tr><td class="k">${esc(k)}</td><td style="white-space:pre-wrap">${esc(val)}</td></tr>` : '';
+    w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Case sheet ${esc(v.erNo)}</title><style>body{font-family:Arial,sans-serif;font-size:12px;margin:14mm}
+      h1{font-size:16px;margin:0}table{width:100%;border-collapse:collapse;margin-top:8px}td{border:1px solid #999;padding:4px 6px;vertical-align:top}td.k{width:24%;background:#f3f3f3;font-weight:bold}
+      .sig{margin-top:40px;text-align:right}</style></head><body><h1>${esc(H.config.hospitalName || '')}</h1><div>Emergency case sheet · ${esc(v.erNo)} · printed ${esc(H.fmtDateTime(new Date().toISOString()))}</div>
+      <table>${row('Patient', `${v.patientName} · ${E.ageSex(v)} · ${v.uhid}`)}${row('Arrived', H.fmtDateTime(v.arrivedAt) + ' · ' + E.ARRIVAL[v.arrivalMode])}${row('Triage', v.triageLevel ? E.LEVEL[v.triageLevel][0] : '')}
+      ${row('Medico-legal', v.isMlc ? v.mlcNo : '')}${row('Complaint', e.complaints)}${row('History', e.history)}${row('Allergies', e.allergies)}${row('Examination', e.examination)}
+      ${row('Treatment and procedures', e.clinicalNotes)}${row('Investigations', orders.map((o) => o.serviceName + (o.priority === 'URGENT' ? ' (urgent)' : '')).join(', '))}
+      ${row('Diagnosis', dx.map((x) => x.description + (x.icdCode ? ' [' + x.icdCode + ']' : '')).join('; '))}${row('Medicines', rx.map((m) => [m.drugName, m.dose, (freqs.find((f) => f.code === m.frequency) || {}).name, m.days ? m.days + ' days' : ''].filter(Boolean).join(' ')).join('\n'))}
+      ${row('Advice', e.advice)}${row('Disposition', v.disposition ? E.DISP_DONE[v.disposition] + (v.otProcedure ? ': ' + v.otProcedure : '') + (v.referredTo ? ': ' + v.referredTo : '') : '')}</table>
+      <div class="sig">Dr ${esc(v.doctorName || '')}<br>Emergency medical officer</div><script>window.onload=function(){window.print();}<\/script></body></html>`);
+    w.document.close();
+  });
+
+  (async () => {
+    try {
+      if (!erId && P.get('visitId')) { const r = await api.get('/api/er/by-visit?visitId=' + Number(P.get('visitId'))); erId = r.id; }
+      if (!erId) { ui.toast('Emergency visit not found', 'error'); return; }
+      await H.opd.loadLookups().catch(() => null);
+      const [r, f] = await Promise.all([api.get('/api/er/casesheet?id=' + erId), api.get('/api/emr/frequencies').catch(() => [])]);
+      freqs = f || [];
+      $('#back').href = 'board.html?id=' + erId;
+      fill(r);
+      if (!locked() && !$('#f-hpi').value) $('#f-hpi').focus();
+    } catch (e) { ui.toast(e.message, 'error'); }
+  })();
+  window.addEventListener('beforeunload', (e) => { if (dirty) { e.preventDefault(); e.returnValue = ''; } });
+})();
+</script>
+</body>
+</html>

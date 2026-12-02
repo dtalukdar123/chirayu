@@ -1,0 +1,240 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Employees · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/tools.js"></script>
+<script src="../assets/opd-offline.js"></script>
+<script src="../assets/staff-offline.js"></script>
+<script src="../assets/staff.js"></script>
+<style>
+  .emp-cols { grid-template-columns: 300px minmax(0, 1fr); }
+  .list-tools { display: grid; gap: 6px; margin-bottom: 6px; }
+  .form-card { padding: 0; display: flex; flex-direction: column; min-height: 0; }
+  .form-card .form-section { border: 0; border-radius: 0; margin: 0; border-bottom: 1px solid var(--line); }
+  .form-foot { display: flex; gap: 8px; align-items: center; padding: 8px var(--pad-x); border-top: 1px solid var(--line); background: var(--surface-2); border-radius: 0 0 var(--r-lg) var(--r-lg); }
+  .form-foot .status { margin-right: auto; color: var(--ink-2); font-size: var(--fs-sm); }
+  .photo-box { height: 96px; }
+  .doc-item .n .code { font-weight: 400; color: var(--ink-3); font-size: var(--fs-xs); margin-left: auto; }
+  @media (max-width: 1100px) { .emp-cols { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body data-root="../" data-module="admin" data-title="Employees" class="fill-page">
+<main id="page">
+  <div class="page-head">
+    <div><div class="crumbs"></div><h1 class="page-title">Employees</h1></div>
+    <div class="page-actions"><button class="btn btn-primary" type="button" id="btn-new">New employee</button></div>
+  </div>
+  <div class="page-body">
+    <div class="cols emp-cols grow">
+      <section class="card" aria-label="Employees">
+        <div class="list-tools grid-auto">
+          <div class="field"><label for="l-dep">Department</label><select id="l-dep"></select></div>
+          <div class="field"><label for="l-q">Find employee</label><input id="l-q" type="search" autocomplete="off" placeholder="Name, code or mobile"></div>
+          <label class="check"><input type="checkbox" id="l-inactive"> Show inactive and former employees</label>
+        </div>
+        <div class="doc-list-items col-scroll" id="list" role="listbox" aria-label="Employees"></div>
+      </section>
+
+      <form class="card form-card" id="form" novalidate>
+        <div class="col-scroll" style="flex:1">
+          <section class="form-section">
+            <header><h2 id="form-title">New employee</h2><p id="form-sub">The employee code is given on save.</p></header>
+            <div class="with-photo">
+              <div class="photo-slot">
+                <div class="photo-box" id="photo-box">No photo</div>
+                <div class="photo-actions">
+                  <label class="btn" for="photo-file" style="margin:0">Upload</label>
+                  <input type="file" id="photo-file" accept="image/jpeg,image/png" hidden>
+                  <button class="btn btn-ghost" type="button" id="photo-clear" hidden>Remove</button>
+                </div>
+              </div>
+              <div class="fields">
+                <div class="field w2"><label for="e-code">Code</label><input id="e-code" type="text" readonly tabindex="-1" placeholder="Given on save"></div>
+                <div class="field w2"><label for="e-title">Title</label><select id="e-title"></select></div>
+                <div class="field w3"><label for="e-firstName">First name <span class="req">*</span></label><input id="e-firstName" type="text" maxlength="60" autocapitalize="words"><span class="err" role="alert"></span></div>
+                <div class="field w2"><label for="e-middleName">Middle name</label><input id="e-middleName" type="text" maxlength="60" autocapitalize="words"></div>
+                <div class="field w3"><label for="e-lastName">Last name</label><input id="e-lastName" type="text" maxlength="60" autocapitalize="words"></div>
+                <div class="field w2"><label for="e-gender">Gender</label><select id="e-gender"></select></div>
+                <div class="field w2"><label for="e-dob">Date of birth</label><input id="e-dob" type="date"><span class="err" role="alert"></span></div>
+                <div class="field w3"><label for="e-mobile">Mobile</label><input id="e-mobile" type="tel" inputmode="numeric" maxlength="10"><span class="err" role="alert"></span></div>
+                <div class="field w5"><label for="e-email">Email</label><input id="e-email" type="email" maxlength="120"><span class="err" role="alert"></span></div>
+              </div>
+            </div>
+          </section>
+          <section class="form-section">
+            <header><h2>Job</h2></header>
+            <div class="fields">
+              <div class="field w4"><label for="e-departmentId">Department <span class="req">*</span></label><select id="e-departmentId"></select><span class="err" role="alert"></span></div>
+              <div class="field w4"><label for="e-designationCode">Designation</label><select id="e-designationCode"></select><span class="err" role="alert"></span></div>
+              <div class="field w2"><label for="e-staffCategoryCode">Staff category</label><select id="e-staffCategoryCode"></select></div>
+              <div class="field w2"><label for="e-employmentTypeCode">Employment type</label><select id="e-employmentTypeCode"></select></div>
+              <div class="field w2"><label for="e-dateOfJoining">Date of joining</label><input id="e-dateOfJoining" type="date"></div>
+              <div class="field w2"><label for="e-dateOfLeaving">Date of leaving</label><input id="e-dateOfLeaving" type="date"><span class="err" role="alert"></span></div>
+              <div class="field w6"><label for="e-reports">Reports to</label><div id="e-reportsToId"></div><span class="err" role="alert"></span></div>
+              <div class="field w2"><span class="label">&nbsp;</span><label class="check"><input type="checkbox" id="e-active" checked> Active</label></div>
+            </div>
+          </section>
+          <div class="info-strip" id="links"></div>
+        </div>
+        <div class="form-foot">
+          <span class="status" id="status"></span>
+          <button class="btn" type="button" id="btn-discard">Discard changes</button>
+          <button class="btn btn-primary" type="submit" id="btn-save">Save employee</button>
+        </div>
+      </form>
+    </div>
+  </div>
+</main>
+<script>
+(function () {
+  const H = HMIS;
+  const { $, $$, esc, api, ui } = H;
+  if (!H.shell.render()) return;
+  const canEdit = H.auth.can('masters.employees');
+  const L = () => window.HMIS_LOOKUPS.lookups;
+  const FIELDS = ['title', 'firstName', 'middleName', 'lastName', 'gender', 'dob', 'mobile', 'email', 'departmentId', 'designationCode', 'staffCategoryCode', 'employmentTypeCode', 'dateOfJoining', 'dateOfLeaving'];
+  let deps = [], list = [], current = null, dirty = false, photo = null, photoChanged = false;
+  HMIS.shell.isDirty = () => dirty;   // Back and Close ask before leaving unsaved work
+  const status = (t) => { $('#status').textContent = t; };
+
+  const reportsTo = H.staff.employeePicker($('#e-reportsToId'), { id: 'e-reports', placeholder: 'Search the reporting officer', onChange: () => { dirty = true; status('Unsaved changes'); } });
+
+  /* ---------------- list */
+  async function fetchList() {
+    const qs = new URLSearchParams({ limit: '300' });
+    if ($('#l-q').value.trim()) qs.set('q', $('#l-q').value.trim());
+    if ($('#l-dep').value) qs.set('departmentId', $('#l-dep').value);
+    if ($('#l-inactive').checked) qs.set('all', '1');
+    try { list = await api.get('/api/employees?' + qs.toString()); drawList(); }
+    catch (e) { ui.toast(e.message, 'error'); }
+  }
+  const loadList = H.debounce(fetchList, 200);
+  function drawList() {
+    $('#list').innerHTML = list.length ? list.map((x) => `<button type="button" role="option" class="doc-item ${current && current.id === x.id ? 'active' : ''} ${x.active ? '' : 'inactive'}" data-id="${x.id}">
+        <span class="n">${esc(x.name)} ${x.active ? '' : '<span class="tag muted">inactive</span>'}<span class="code">${esc(x.code)}</span></span>
+        <span class="m">${esc([x.designation, x.departmentName].filter(Boolean).join(' · '))}</span>
+        <span class="m">${x.username ? 'Login: ' + esc(x.username) : 'No login'}${x.doctorCode ? ' · Doctor ' + esc(x.doctorCode) : ''}</span></button>`).join('')
+      : `<div class="empty" style="padding:12px"><strong>No employee</strong>${$('#l-q').value || $('#l-dep').value ? 'Nothing matches.' : 'Add the first one with “New employee”.'}</div>`;
+  }
+  $('#l-q').addEventListener('input', loadList);
+  $('#l-dep').addEventListener('change', loadList);
+  $('#l-inactive').addEventListener('change', loadList);
+  $('#list').addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-id]'); if (!b) return;
+    if (dirty && !(await ui.confirm('Unsaved changes', 'Leave this employee without saving the changes?', 'Leave without saving'))) return;
+    open(Number(b.dataset.id));
+  });
+
+  /* ---------------- form */
+  function drawPhoto() {
+    $('#photo-box').innerHTML = photo ? `<img alt="Employee photo" src="${photo}">` : 'No photo';
+    $('#photo-clear').hidden = !photo || !canEdit;
+  }
+  function fill(e) {
+    current = e;
+    $$('#form .field.invalid').forEach((f) => f.classList.remove('invalid'));
+    FIELDS.forEach((k) => { const el = $('#e-' + k); el.value = e && e[k] != null ? e[k] : ''; });
+    $('#e-code').value = e ? e.code : '';
+    $('#e-active').checked = e ? e.active : true;
+    reportsTo.excludeId = e ? e.id : null;
+    reportsTo.setFromRecord(e && e.reportsToId ? { id: e.reportsToId, code: '', name: e.reportsToName } : null);
+    photo = e ? e.photo || null : null; photoChanged = false; drawPhoto();
+    $('#form-title').textContent = e ? e.name : 'New employee';
+    $('#form-sub').textContent = e ? `${e.code}${e.active ? '' : ' · inactive'}` : 'The employee code is given on save.';
+    $('#links').innerHTML = e
+      ? `<span>Login: ${e.username ? `<strong>${esc(e.username)}</strong>` : 'none yet'}</span>${e.doctorCode ? `<span>Doctor record: <strong>${esc(e.doctorCode)}</strong></span>` : ''}<span>Logins are created in Masters and Access › Users.</span>`
+      : '<span>After saving, create a login for this employee in Masters and Access › Users.</span>';
+    dirty = false; status('');
+    drawList();
+    if (!canEdit) $$('#form input, #form select, #form button').forEach((el) => { el.disabled = true; });
+  }
+  async function open(id) {
+    try { fill(await api.get('/api/employees/one?id=' + id)); } catch (e) { ui.toast(e.message, 'error'); }
+  }
+  $('#form').addEventListener('input', () => { dirty = true; status('Unsaved changes'); });
+  $('#e-mobile').addEventListener('input', (e) => { e.target.value = e.target.value.replace(/\D/g, ''); });
+  $('#photo-file').addEventListener('change', async (e) => {
+    const f = e.target.files[0]; e.target.value = '';
+    if (!f) return;
+    try { photo = await H.staff.shrinkPhoto(f); photoChanged = true; dirty = true; status('Unsaved changes'); drawPhoto(); }
+    catch (ex) { ui.toast(ex.message, 'error'); }
+  });
+  $('#photo-clear').addEventListener('click', () => { photo = null; photoChanged = true; dirty = true; status('Unsaved changes'); drawPhoto(); });
+
+  function fieldError(key, msg) {
+    const el = $('#e-' + key); if (!el) return false;
+    const f = el.closest('.field'); f.classList.add('invalid');
+    const er = $('.err', f); if (er) er.textContent = msg;
+    return true;
+  }
+
+  $('#form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (!canEdit) return;
+    $$('#form .field.invalid').forEach((f) => f.classList.remove('invalid'));
+    const g = (k) => $('#e-' + k).value.trim();
+    const body = {};
+    FIELDS.forEach((k) => { body[k] = g(k) || null; });
+    body.departmentId = Number(body.departmentId) || null;
+    body.reportsToId = reportsTo.value ? reportsTo.value.id : null;
+    body.active = $('#e-active').checked;
+    body.photo = photoChanged ? (photo || '') : null;
+    let bad = false;
+    if (!body.firstName) bad = fieldError('firstName', 'Enter the first name') || bad;
+    if (!body.departmentId) bad = fieldError('departmentId', 'Choose the department') || bad;
+    if (body.mobile && !H.valid.mobileIN(body.mobile)) bad = fieldError('mobile', 'Enter a 10-digit mobile number') || bad;
+    if (body.dateOfJoining && body.dateOfLeaving && body.dateOfLeaving < body.dateOfJoining) bad = fieldError('dateOfLeaving', 'Leaving date cannot be before the joining date') || bad;
+    if (bad) { const f = $('#form .invalid input, #form .invalid select'); if (f) f.focus(); return; }
+    if (current && current.active && current.username && (!body.active || (body.dateOfLeaving && body.dateOfLeaving <= H.today()))
+        && !(await ui.confirm('Login will be switched off', `${current.name} will no longer be active, so the login '${current.username}' will be made inactive too.`, 'Save'))) return;
+    const btn = $('#btn-save'); btn.disabled = true; status('Saving…');
+    try {
+      const saved = current ? await api.put('/api/employees?id=' + current.id, body) : await api.post('/api/employees', body);
+      ui.toast(current ? `${saved.name} saved` : `${saved.name} added as ${saved.code}`);
+      fill(saved);
+      fetchList();
+    } catch (ex) {
+      if (ex.errors) Object.entries(ex.errors).forEach(([k, m]) => { if (k === 'reportsToId') fieldError('reportsToId', m[0]) || null; else fieldError(k, m[0]); });
+      ui.toast(ex.message, 'error'); status('Not saved');
+    } finally { btn.disabled = false; }
+  });
+  $('#btn-discard').addEventListener('click', () => { if (current) open(current.id); else fill(null); });
+  $('#btn-new').addEventListener('click', async () => {
+    if (dirty && !(await ui.confirm('Unsaved changes', 'Start a new employee without saving the changes?', 'Discard and start new'))) return;
+    fill(null); $('#e-firstName').focus();
+  });
+
+  (async () => {
+    if (!canEdit) { $('#btn-new').hidden = true; $('#btn-save').hidden = true; $('#btn-discard').hidden = true; status('View only: your role cannot change employees'); }
+    try {
+      const l = await api.get('/api/lookups');
+      Object.keys(l).forEach((t) => { window.HMIS_LOOKUPS.lookups[t] = l[t]; });
+      deps = await api.get('/api/departments');
+    } catch (e) { ui.toast(e.message, 'error'); }
+    ui.fillSelect($('#e-title'), L().TITLE || [], {});
+    ui.fillSelect($('#e-gender'), L().GENDER || [], {});
+    ui.fillSelect($('#e-designationCode'), L().DESIGNATION || [], {});
+    ui.fillSelect($('#e-staffCategoryCode'), L().STAFF_CAT || [], {});
+    ui.fillSelect($('#e-employmentTypeCode'), L().EMP_TYPE || [], {});
+    ui.fillSelect($('#e-departmentId'), deps, { valueKey: 'id' });
+    ui.fillSelect($('#l-dep'), deps, { placeholder: 'All departments', valueKey: 'id' });
+    await fetchList();
+    const want = Number(new URLSearchParams(location.search).get('id'));
+    if (want) open(want); else if (list.length) open(list[0].id); else fill(null);
+  })();
+  // Info and History buttons in the header.
+  H.tools.attach({
+    info: { what: 'Everyone on the hospital staff, with department, designation, category and reporting line. A login (Users) and a doctor profile (Doctors) link to the employee.', verify: 'Open History to see who changed an employee and what changed. Employee codes are given by the system and never reused.' },
+    history: () => (current && current.id ? { entity: 'Employee', key: current.code, title: current.name || current.code } : null)
+  });
+})();
+</script>
+</body>
+</html>

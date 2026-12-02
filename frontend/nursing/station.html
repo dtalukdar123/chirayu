@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nursing station · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<link rel="stylesheet" href="../assets/nursing.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/staff-offline.js"></script>
+<script src="../assets/opd-offline.js"></script>
+<script src="../assets/billing-offline.js"></script>
+<script src="../assets/emr-offline.js"></script>
+<script src="../assets/ipd-offline.js"></script>
+<script src="../assets/adt-offline.js"></script>
+<script src="../assets/emr.js"></script>
+<script src="../assets/nursing.js"></script>
+<script src="../assets/nursing-forms.js"></script>
+</head>
+<body data-root="../" data-module="nursing" data-title="Nursing station">
+<main id="page">
+  <div class="page-head"><div><div class="crumbs"></div><h1 class="page-title" id="title">Nursing station</h1></div></div>
+  <div class="page-body">
+    <div class="ns-bar">
+      <div class="ns-stations" id="stations" role="group" aria-label="Nursing station"></div>
+      <span class="spacer"></span>
+      <input type="search" id="q" placeholder="Bed, name, IP no., UHID" aria-label="Find a patient">
+      <span class="help" id="upd"></span>
+    </div>
+    <div class="ns-kpis" id="kpis"></div>
+    <div id="tiles" class="ns-tiles"></div>
+  </div>
+</main>
+<script>
+(function () {
+  const H = HMIS;
+  const { $, $$, esc, api, ui } = H;
+  if (!H.shell.render()) return;
+  const N = H.nur;
+  const qs = new URLSearchParams(location.search);
+  let setup = null, stations = [], tiles = [], filter = null;
+  let current = qs.get('mine') === '1' ? 'mine' : qs.get('stationId') || null;   // null = all my stations
+
+  const KPI = [
+    ['all', 'Patients', '#2a78d6', () => true],
+    ['news', 'NEWS2 5 or more', '#e34948', (t) => t.news2 >= 5 || t.news2Red],
+    ['overdue', 'Medicines overdue', '#eb6834', (t) => t.medsOverdue > 0],
+    ['due', 'Medicines due now', '#eda100', (t) => t.medsDue > 0],
+    ['vitals', 'Vitals due', '#6250d6', (t) => t.vitalsOverdue],
+    ['forms', 'NABH forms overdue', '#008300', (t) => t.formsOverdue > 0],
+    ['orders', 'New doctor orders', '#1baf7a', (t) => t.newOrders > 0],
+    ['fall', 'High fall risk', '#e87ba4', (t) => t.fallRisk === 'HIGH' || t.skinRisk === 'HIGH' || t.skinRisk === 'VERY_HIGH']];
+
+  function color(t) {
+    if (t.news2 >= 7) return 'var(--danger)';
+    if (t.news2 >= 5 || t.medsOverdue) return '#E8590C';
+    if (t.news2Red || t.vitalsOverdue || t.medsDue || t.newOrders || t.formsOverdue) return 'var(--warn)';
+    return 'var(--ok)';
+  }
+  function tileHtml(t) {
+    const f = [];
+    if (t.allergies && !/^(nkda|nil|none|no)$/i.test(t.allergies.trim())) f.push(`<span class="ns-flag bad" title="${esc(t.allergies)}">Allergy</span>`);
+    if (t.medsOverdue) f.push(`<span class="ns-flag bad">${t.medsOverdue} dose${t.medsOverdue > 1 ? 's' : ''} overdue</span>`);
+    if (t.medsDue) f.push(`<span class="ns-flag warn">${t.medsDue} due now</span>`);
+    if (t.vitalsOverdue) f.push(`<span class="ns-flag warn">Vitals due</span>`);
+    if (t.formsOverdue) f.push(`<span class="ns-flag bad">${t.formsOverdue} form${t.formsOverdue > 1 ? 's' : ''} overdue</span>`);
+    else if (t.formsDue) f.push(`<span class="ns-flag warn">${t.formsDue} form${t.formsDue > 1 ? 's' : ''} due</span>`);
+    if (t.signPending) f.push(`<span class="ns-flag info">${t.signPending} to sign</span>`);
+    if (t.newOrders) f.push(`<span class="ns-flag info">${t.newOrders} new order${t.newOrders > 1 ? 's' : ''}</span>`);
+    if (t.pendingTests) f.push(`<span class="ns-flag">${t.pendingTests} test${t.pendingTests > 1 ? 's' : ''} pending</span>`);
+    if (t.fallRisk === 'HIGH') f.push('<span class="ns-flag warn">Fall risk</span>');
+    if (t.skinRisk === 'HIGH' || t.skinRisk === 'VERY_HIGH') f.push('<span class="ns-flag warn">Pressure sore risk</span>');
+    if (t.isMlc) f.push('<span class="ns-flag">MLC</span>');
+    if (t.isVip) f.push('<span class="ns-flag">VIP</span>');
+    const vit = t.vitalsAt ? [t.pulse != null && `P ${t.pulse}`, t.bpSystolic != null && `BP ${t.bpSystolic}/${t.bpDiastolic}`, t.spO2 != null && `SpO₂ ${t.spO2}`, t.tempF != null && `T ${t.tempF}`].filter(Boolean).join(' · ') + ` <small>at ${N.hm(t.vitalsAt)}</small>` : 'No vitals yet';
+    return `<div class="ns-tile" role="link" tabindex="0" data-id="${t.admissionId}" style="--tc:${color(t)}">
+      <div class="ns-top"><div class="ns-bed">${esc(t.bedCode || '—')}<span class="ns-ward">${esc(t.wardName || '')}</span></div>${N.newsChip(t.news2, t.news2Red)}</div>
+      <div><div class="ns-name">${esc(t.name)}</div><div class="ns-meta">${esc(N.ageSex(t))} · ${esc(t.ipNo)} · day ${N.dayOfStay(t.admittedAt)}</div>
+        <div class="ns-meta">${esc(t.doctorName || '')}${t.diagnosis ? ' · ' + esc(t.diagnosis) : ''}</div></div>
+      <div class="ns-vit">${vit}</div>
+      ${f.length ? `<div class="ns-flags">${f.join('')}</div>` : ''}
+      ${setup && setup.me.canChart ? `<div class="ns-acts"><button type="button" class="btn btn-sm" data-act="vitals">Vitals</button>${t.medsDue || t.medsOverdue ? '<button type="button" class="btn btn-sm" data-act="mar">Medicines</button>' : ''}${t.newOrders ? '<button type="button" class="btn btn-sm" data-act="orders">Orders</button>' : ''}${t.formsOverdue || t.formsDue || t.signPending ? '<button type="button" class="btn btn-sm" data-act="forms">Forms</button>' : ''}</div>` : ''}
+    </div>`;
+  }
+  function draw() {
+    const term = $('#q').value.trim().toLowerCase();
+    const list = tiles.filter((t) => !term || [t.bedCode, t.name, t.ipNo, t.uhid].some((x) => String(x || '').toLowerCase().includes(term)));
+    $('#kpis').innerHTML = KPI.map(([k, label, c, fn]) => `<button type="button" class="ns-kpi" style="--kc:${c}" data-k="${k}" aria-pressed="${filter === k || (!filter && k === 'all')}"><b>${list.filter(fn).length}</b><span>${esc(label)}</span></button>`).join('');
+    const fn = (KPI.find((x) => x[0] === filter) || KPI[0])[3];
+    const shown = list.filter(fn);
+    $('#tiles').innerHTML = shown.length ? shown.map(tileHtml).join('')
+      : `<div class="empty">${tiles.length ? 'No patient matches.' : current === 'mine' ? 'You have no in-patients now.' : 'No patients in this nursing station now.'}</div>`;
+  }
+  function drawStations() {
+    const me = setup.me, items = [];
+    if (!(me.canChart && !me.isAdmin && !me.allStations && stations.length <= 1)) items.push(['', me.canChart && !me.allStations && !me.isAdmin ? 'All my stations' : 'All stations', stations.reduce((s, x) => s + x.patients, 0)]);
+    stations.forEach((s) => items.push([String(s.id), s.name, s.patients]));
+    if (me.doctor) items.push(['mine', 'My in-patients', null]);
+    $('#stations').innerHTML = items.map(([v, l, n]) => `<button type="button" class="ns-st" data-st="${v}" aria-pressed="${String(current || '') === v}">${esc(l)}${n != null ? `<small>${n}</small>` : ''}</button>`).join('');
+  }
+  async function refresh() {
+    const url = current === 'mine' ? '/api/nursing/board?mine=1' : '/api/nursing/board' + (current ? '?stationId=' + current : '');
+    try {
+      tiles = await api.get(url);
+      const st = stations.find((s) => String(s.id) === String(current));
+      $('#title').textContent = current === 'mine' ? 'My in-patients' : st ? st.name : 'Nursing station';
+      $('#upd').textContent = 'Updated ' + N.hm(new Date().toISOString());
+      draw();
+    } catch (e) { $('#tiles').innerHTML = `<div class="alert alert-danger">${esc(e.message)}</div>`; }
+  }
+  async function start() {
+    try { [setup, stations] = await Promise.all([api.get('/api/nursing/setup'), api.get('/api/nursing/stations')]); }
+    catch (e) { $('#tiles').innerHTML = `<div class="alert alert-danger">${esc(e.message)}</div>`; return; }
+    if (setup.me.canChart && !setup.me.isAdmin && !setup.me.allStations && stations.length === 0 && !setup.me.doctor) {
+      $('#tiles').innerHTML = '<div class="alert alert-warn">You are not in any nursing station yet. Ask the nursing in-charge to add you (Masters › Nursing stations, or Users › nursing stations).</div>'; return;
+    }
+    if (current == null && stations.length === 1 && setup.me.canChart && !setup.me.allStations && !setup.me.isAdmin) current = String(stations[0].id);
+    drawStations(); await refresh();
+  }
+
+  $('#stations').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-st]'); if (!b) return;
+    current = b.dataset.st || null; filter = null;
+    const u = new URL(location.href); u.searchParams.delete('stationId'); u.searchParams.delete('mine');
+    if (current === 'mine') u.searchParams.set('mine', '1'); else if (current) u.searchParams.set('stationId', current);
+    history.replaceState(null, '', u); drawStations(); refresh();
+  });
+  $('#kpis').addEventListener('click', (e) => { const b = e.target.closest('[data-k]'); if (!b) return; filter = b.dataset.k === 'all' || filter === b.dataset.k ? null : b.dataset.k; draw(); });
+  $('#q').addEventListener('input', H.debounce ? H.debounce(draw, 150) : draw);
+  const open = (id, tab) => { location.href = 'chart.html?m=nursing&admissionId=' + id + (tab ? '#' + tab : ''); };
+  $('#tiles').addEventListener('click', async (e) => {
+    const card = e.target.closest('[data-id]'); if (!card) return;
+    const t = tiles.find((x) => x.admissionId === Number(card.dataset.id));
+    const act = e.target.closest('[data-act]');
+    if (act && act.dataset.act === 'vitals') { e.stopPropagation(); if (await N.vitalsDialog(t)) refresh(); return; }
+    if (act) { open(t.admissionId, act.dataset.act); return; }
+    open(t.admissionId);
+  });
+  $('#tiles').addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.matches('[data-id]')) open(e.target.dataset.id); });
+  setInterval(() => { if (!document.hidden && !document.querySelector('dialog[open]')) refresh(); }, 60000);
+  start();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Emergency register · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<link rel="stylesheet" href="../assets/er.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/opd-offline.js"></script>
+<script src="../assets/emr-offline.js"></script>
+<script src="../assets/adt-offline.js"></script>
+<script src="../assets/opd.js"></script>
+<script src="../assets/er.js"></script>
+</head>
+<body data-root="../" data-module="emergency" data-title="Emergency register">
+<main id="page">
+  <div class="page-head"><div><div class="crumbs"></div><h1 class="page-title">Emergency register</h1></div></div>
+  <div class="page-body">
+    <div class="er-bar">
+      <label class="help" for="from">From</label><input type="date" id="from" class="input" style="width:auto">
+      <label class="help" for="to">to</label><input type="date" id="to" class="input" style="width:auto">
+      <select id="disp" class="input" style="width:auto" aria-label="Left as"><option value="">Every outcome</option></select>
+      <label class="check"><input type="checkbox" id="mlc"> Medico-legal cases only</label>
+      <input type="search" id="q" placeholder="ER no., MLC no., UHID, name, complaint">
+      <span class="spacer"></span><span class="help" id="count"></span>
+    </div>
+    <div class="table-wrap"><table class="data">
+      <thead><tr><th style="width:150px">Arrived</th><th style="width:150px">ER no.</th><th>Patient</th><th>Complaint</th><th style="width:100px">Triage</th><th>Doctor</th><th style="width:130px">Left as</th><th style="width:150px">MLC</th></tr></thead>
+      <tbody id="rows"></tbody></table>
+      <div class="empty" id="empty" hidden><strong>No attendances</strong>Change the dates or the filters.</div></div>
+  </div>
+</main>
+<script>
+(function () {
+  const H = HMIS;
+  const { $, esc, api, ui } = H;
+  if (!H.shell.render()) return;
+  const E = H.er;
+  const p = new URLSearchParams(location.search);
+  const td = H.today(), wk = new Date(Date.now() - 6 * 86400000); const wkIso = new Date(wk.getTime() - wk.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+  $('#from').value = wkIso; $('#to').value = td;
+  Object.entries(E.DISP_DONE).forEach(([k, l]) => $('#disp').insertAdjacentHTML('beforeend', `<option value="${k}">${esc(l)}</option>`));
+  if (p.get('mlc') === '1') $('#mlc').checked = true;
+  async function load() {
+    const qs = new URLSearchParams({ from: $('#from').value, to: $('#to').value, q: $('#q').value.trim(), mlc: $('#mlc').checked ? '1' : '', disposition: $('#disp').value });
+    let rows;
+    try { rows = await api.get('/api/er/register?' + qs); } catch (e) { ui.toast(e.message, 'error'); return; }
+    $('#rows').innerHTML = rows.map((r) => `<tr class="clickable" data-id="${r.id}" style="cursor:pointer">
+      <td>${esc(H.fmtDateTime(r.arrivedAt))}</td><td><strong>${esc(r.erNo)}</strong></td>
+      <td>${esc(r.patientName)}<span class="sub" style="display:block;color:var(--ink-3);font-size:12px">${esc(E.ageSex(r))} · ${esc(r.uhid)}</span></td>
+      <td>${esc(r.chiefComplaint)}</td><td>${E.levelTag(r.triageLevel)}</td><td>${r.doctorName ? 'Dr ' + esc(r.doctorName) : '—'}</td>
+      <td>${r.disposition ? esc(E.DISP_DONE[r.disposition]) : esc(E.STATUS[r.status])}</td>
+      <td>${r.isMlc ? `${esc(r.mlcNo)}${r.policeInformed ? '' : '<span class="late" style="display:block;font-size:12px">police not informed</span>'}` : ''}</td></tr>`).join('');
+    $('#empty').hidden = rows.length > 0;
+    $('#count').textContent = `${rows.length} attendance${rows.length === 1 ? '' : 's'}`;
+  }
+  ['#from', '#to', '#disp', '#mlc'].forEach((s) => $(s).addEventListener('change', load));
+  $('#q').addEventListener('input', H.debounce(load, 300));
+  $('#rows').addEventListener('click', (e) => { const tr = e.target.closest('tr[data-id]'); if (tr) E.openVisit(Number(tr.dataset.id), load); });
+  load();
+})();
+</script>
+</body>
+</html>

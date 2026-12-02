@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Consultation queue · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/opd-offline.js"></script>
+<script src="../assets/opd.js"></script>
+<style>
+  .q-filters { display: grid; grid-template-columns: 150px 220px 240px minmax(160px, 1fr) auto; gap: var(--gap-x); align-items: end; }
+  .q-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+  .q-bar .updated { margin-left: auto; color: var(--ink-3); font-size: var(--fs-xs); }
+  .q-table { flex: 1; min-height: 0; overflow: auto; }
+  .q-table td { vertical-align: middle; }
+  .q-table .sub { color: var(--ink-2); font-size: var(--fs-xs); }
+  .wait-long { color: var(--danger); font-weight: 600; }
+  @media (max-width: 1100px) { .q-filters { grid-template-columns: 1fr 1fr; } }
+</style>
+</head>
+<body data-root="../" data-module="front-office" data-title="Consultation queue" class="fill-page">
+<main id="page">
+  <div class="page-head">
+    <div><div class="crumbs"></div><h1 class="page-title">Consultation queue</h1></div>
+    <div class="page-actions">
+      <a class="btn" href="../queue/display.html" target="_blank" rel="noopener">Waiting-hall display</a>
+      <a class="btn" href="appointments.html">Appointments</a>
+      <button class="btn btn-primary" type="button" id="walkin">Walk-in visit</button>
+    </div>
+  </div>
+  <div class="page-body">
+    <div class="card">
+      <div class="q-filters grid-auto">
+        <div class="field"><label for="f-date">Date</label><input id="f-date" type="date"></div>
+        <div class="field"><label for="f-dep">Department</label><select id="f-dep"></select></div>
+        <div class="field"><label for="f-doc">Doctor</label><select id="f-doc"></select></div>
+        <div class="field"><label for="f-q">Find in the list</label><input id="f-q" type="search" placeholder="Token, name, UHID or mobile" autocomplete="off"></div>
+        <div class="field"><button class="btn" type="button" id="refresh">Refresh</button></div>
+      </div>
+    </div>
+    <div class="q-bar">
+      <div class="chips" id="chips" role="group" aria-label="Show"></div>
+      <span class="updated" id="updated" aria-live="polite"></span>
+    </div>
+    <div class="card q-table" style="padding:0">
+      <table class="data">
+        <thead><tr><th>Token</th><th>Patient</th><th>Doctor</th><th>Visit</th><th>Arrived</th><th>Status</th><th style="text-align:right">Actions</th></tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+      <div class="empty" id="empty" hidden></div>
+    </div>
+  </div>
+</main>
+<script>
+(function () {
+  const H = HMIS, O = H.opd;
+  const { $, $$, esc, api, ui, store } = H;
+  if (!H.shell.render()) return;
+  const canQueue = H.auth.can('opd.queue'), canBook = H.auth.can('opd.book'), canBill = H.auth.can('bill.create');
+  if (!canBook) $('#walkin').hidden = true;
+  const prefs = store.get('hmis.queue.prefs', {});
+  const STATUSES = ['WAITING', 'CALLED', 'IN_CONSULT', 'COMPLETED', 'CANCELLED'];
+  let deps = [], docs = [], visits = [], show = prefs.show || 'OPEN', timer = null, busy = false;
+
+  function fillDoctors() {
+    const dep = Number($('#f-dep').value) || null;
+    const cur = $('#f-doc').value;
+    ui.fillSelect($('#f-doc'), docs.filter((x) => !dep || x.departmentId === dep).map((x) => ({ id: x.id, name: 'Dr ' + x.name })), { placeholder: 'All doctors', valueKey: 'id', value: cur });
+  }
+
+  async function load(quiet) {
+    if (busy) return;
+    busy = true;
+    const q = new URLSearchParams({ date: $('#f-date').value || H.today() });
+    if ($('#f-dep').value) q.set('departmentId', $('#f-dep').value);
+    if ($('#f-doc').value) q.set('doctorId', $('#f-doc').value);
+    try {
+      visits = await api.get('/api/opd/visits?' + q.toString());
+      $('#updated').textContent = 'Updated ' + new Date().toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' }) + (isToday() ? ' · refreshes every 20 seconds' : '');
+      draw();
+    } catch (e) { if (!quiet) ui.toast(e.message, 'error'); }
+    finally { busy = false; }
+  }
+  const isToday = () => ($('#f-date').value || H.today()) === H.today();
+
+  function draw() {
+    const counts = { OPEN: 0, ALL: visits.length };
+    STATUSES.forEach((s) => { counts[s] = 0; });
+    visits.forEach((v) => { counts[v.status]++; if (['WAITING', 'CALLED', 'IN_CONSULT'].includes(v.status)) counts.OPEN++; });
+    const chip = (k, label) => `<button type="button" class="chip" data-show="${k}" aria-pressed="${show === k}">${esc(label)}<b>${counts[k]}</b></button>`;
+    $('#chips').innerHTML = chip('OPEN', 'Still to see') + chip('WAITING', 'Waiting') + chip('CALLED', 'Called') + chip('IN_CONSULT', 'In consultation') +
+      chip('COMPLETED', 'Completed') + chip('CANCELLED', 'Cancelled') + chip('ALL', 'All');
+
+    const term = $('#f-q').value.trim().toLowerCase();
+    const list = visits.filter((v) => (show === 'ALL' || (show === 'OPEN' ? ['WAITING', 'CALLED', 'IN_CONSULT'].includes(v.status) : v.status === show)) &&
+      (!term || String(v.tokenNo) === term || v.patientName.toLowerCase().includes(term) || v.uhid.toLowerCase().includes(term) || String(v.mobile || '').includes(term)));
+    const today = isToday();
+    $('#rows').innerHTML = list.map((v) => {
+      const waited = v.status === 'WAITING' || v.status === 'CALLED' ? O.minutesSince(v.arrivedAt) : null;
+      const acts = [];
+      if (canQueue && today) {
+        if (v.status === 'WAITING') acts.push(['CALLED', 'Call', 'btn-primary'], ['IN_CONSULT', 'Start', '']);
+        if (v.status === 'CALLED') acts.push(['CALLED', 'Call again', ''], ['IN_CONSULT', 'Start', 'btn-primary'], ['WAITING', 'Not here', 'btn-ghost']);
+        if (v.status === 'IN_CONSULT') acts.push(['COMPLETED', 'Complete', 'btn-primary']);
+      }
+      const canCancel = canQueue && ['WAITING', 'CALLED', 'IN_CONSULT'].includes(v.status);
+      return `<tr class="st-${v.status}" data-id="${v.id}">
+        <td><span class="token">${esc(v.tokenNo)}</span></td>
+        <td><strong>${esc(v.patientName)}</strong> ${v.isVip ? '<span class="tag vip">VIP</span>' : ''}<div class="sub">${esc(v.uhid)} · ${esc(O.ageSex(v))}${v.mobile ? ' · ' + esc(v.mobile) : ''}</div></td>
+        <td>Dr ${esc(v.doctorName)}<div class="sub">${esc(v.departmentName || '')}${v.roomNo ? ' · Room ' + esc(v.roomNo) : ''}</div></td>
+        <td>${esc(O.VT[v.visitType] || v.visitType)}<div class="sub">${v.fee ? esc(O.money(v.fee)) + (v.billStatus === 'BILLED' ? ' · billed' : ' · not billed') : 'No charge'}${v.appointmentTime ? ' · appt ' + esc(O.time(v.appointmentTime)) : ' · walk-in'}</div></td>
+        <td>${esc(new Date(v.arrivedAt).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' }))}${waited != null ? `<div class="sub ${waited >= 45 ? 'wait-long' : ''}">waiting ${waited} min</div>` : ''}</td>
+        <td><span class="tag ${v.status === 'COMPLETED' ? 'ok' : v.status === 'CANCELLED' ? 'muted' : v.status === 'CALLED' ? 'warn' : v.status === 'IN_CONSULT' ? 'info' : ''}">${esc(O.VISIT_STATUS[v.status])}</span>${v.cancelReason ? `<div class="sub">${esc(v.cancelReason)}</div>` : ''}</td>
+        <td class="acts">${acts.map(([to, label, cls]) => `<button type="button" class="btn btn-sm ${cls}" data-to="${to}">${esc(label)}</button>`).join('')}
+          ${canBill && v.billStatus === 'UNBILLED' && v.status !== 'CANCELLED' ? `<a class="btn btn-sm" href="op-bill.html?uhid=${encodeURIComponent(v.uhid)}&visitId=${v.id}" title="Make the bill for this consultation">Bill</a>` : ''}
+          <button type="button" class="btn btn-sm btn-ghost" data-slip title="Reprint token slip">Slip</button>
+          ${canCancel ? '<button type="button" class="btn btn-sm btn-ghost" data-to="CANCELLED" title="Cancel this visit">Cancel</button>' : ''}</td></tr>`;
+    }).join('');
+    const empty = $('#empty');
+    empty.hidden = list.length > 0;
+    empty.innerHTML = visits.length ? '<strong>Nothing here</strong>No visit matches this view.' : `<strong>No OPD visits${today ? ' yet today' : ' on this day'}</strong>Patients appear here when a token is issued at the desk.`;
+  }
+
+  $('#chips').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-show]');
+    if (!b) return;
+    show = b.dataset.show; prefs.show = show; store.set('hmis.queue.prefs', prefs); draw();
+  });
+  $('#rows').addEventListener('click', async (e) => {
+    const tr = e.target.closest('tr[data-id]');
+    if (!tr) return;
+    const v = visits.find((x) => x.id === Number(tr.dataset.id));
+    if (e.target.closest('[data-slip]')) { try { O.slip(await api.get('/api/opd/visits/one?id=' + v.id)); } catch (ex) { ui.toast(ex.message, 'error'); } return; }
+    const b = e.target.closest('[data-to]');
+    if (!b) return;
+    const to = b.dataset.to;
+    let reason = null;
+    if (to === 'CANCELLED') {
+      reason = await O.askReason(`Cancel token ${v.tokenNo}`, `Why is ${v.patientName}’s visit being cancelled?`, 'Cancel visit');
+      if (!reason) return;
+    }
+    b.disabled = true;
+    try {
+      await api.put('/api/opd/visits/status?id=' + v.id, { status: to, reason });
+      if (to === 'CALLED') ui.toast(`Token ${v.tokenNo} called to ${v.roomNo ? 'room ' + v.roomNo : 'Dr ' + v.doctorName}`);
+    } catch (ex) { ui.toast(ex.message, 'error'); }
+    load(true);
+  });
+
+  $('#f-date').addEventListener('change', () => { load(); schedule(); });
+  $('#f-dep').addEventListener('change', () => { prefs.dep = $('#f-dep').value; store.set('hmis.queue.prefs', prefs); fillDoctors(); load(); });
+  $('#f-doc').addEventListener('change', () => { prefs.doc = $('#f-doc').value; store.set('hmis.queue.prefs', prefs); load(); });
+  $('#f-q').addEventListener('input', draw);
+  $('#refresh').addEventListener('click', () => load());
+  $('#walkin').addEventListener('click', async () => {
+    const v = await O.issueVisit({ doctorId: Number($('#f-doc').value) || null, departmentId: Number($('#f-dep').value) || null });
+    if (v) { $('#f-date').value = H.today(); load(true); }
+  });
+
+  function schedule() {
+    clearInterval(timer);
+    timer = setInterval(() => { if (isToday() && !document.hidden && !document.querySelector('dialog[open]')) load(true); }, 20000);
+  }
+
+  (async () => {
+    $('#f-date').value = H.today();
+    try {
+      await O.loadLookups();
+      [deps, docs] = await Promise.all([O.departments(), O.doctors()]);
+    } catch (e) { ui.toast(e.message, 'error'); }
+    ui.fillSelect($('#f-dep'), deps.filter((x) => docs.some((y) => y.departmentId === x.id)), { placeholder: 'All departments', valueKey: 'id' });
+    if (prefs.dep) $('#f-dep').value = prefs.dep;
+    fillDoctors();
+    if (prefs.doc) $('#f-doc').value = prefs.doc;
+    await load();
+    schedule();
+  })();
+})();
+</script>
+</body>
+</html>

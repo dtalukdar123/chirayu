@@ -1,0 +1,247 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Find patient · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/patient-card.js"></script>
+<style>
+  .search-layout { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 10px; align-items: start; }
+  .search-layout:has(> .detail[hidden]) { grid-template-columns: minmax(0, 1fr); }
+  .detail { position: sticky; top: calc(var(--header-h) + 16px); }
+  .detail-head { display: grid; grid-template-columns: 72px 1fr; gap: 12px; align-items: center; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
+  .detail-photo { width: 72px; height: 90px; border-radius: var(--r-md); background: var(--surface-2); border: 1px solid var(--line); overflow: hidden; display: grid; place-items: center; color: var(--ink-3); font-size: var(--fs-xs); }
+  .detail-photo img { width: 100%; height: 100%; object-fit: cover; }
+  .detail-uhid { font-size: var(--fs-xl); font-weight: 700; }
+  .kv { display: grid; grid-template-columns: 128px 1fr; gap: 6px 10px; font-size: var(--fs-sm); margin: 12px 0 0; }
+  .kv dt { color: var(--ink-2); }
+  .kv dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+  .detail h4 { margin: 16px 0 0; font-size: var(--fs-sm); color: var(--ink-2); font-weight: 600; }
+  .doc-list { font-size: var(--fs-sm); margin-top: 4px; }
+  .doc-line { display: flex; gap: 6px; align-items: flex-start; padding: 3px 0; border-top: 1px solid var(--line); }
+  .doc-line:first-child { border-top: 0; }
+  .doc-line small { color: var(--ink-3); }
+  .detail-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 16px; }
+  .filters .fields { padding-top: 16px; }
+  .result-count { margin: 0 0 8px; color: var(--ink-2); font-size: var(--fs-sm); }
+  @media (max-width: 1100px) { .search-layout { grid-template-columns: 1fr; } .detail { position: static; } }
+</style>
+</head>
+<body data-root="../" data-module="front-office" data-title="Find patient">
+<main id="page">
+  <div class="page-head">
+    <div><div class="crumbs"></div><h1 class="page-title">Find patient</h1></div>
+    <div class="page-actions"><a class="btn btn-primary" href="patient-registration.html">Register patient</a></div>
+  </div>
+  <div class="page-body">
+    <form class="form-section filters" id="filters" novalidate>
+      <div class="fields">
+        <div class="field w4"><label for="f-q">UHID, mobile, ABHA, passport or name</label><input id="f-q" type="search" autocomplete="off"></div>
+        <div class="field w2"><label for="f-mobile">Mobile</label><input id="f-mobile" type="tel" inputmode="numeric" maxlength="15"></div>
+        <div class="field w2"><label for="f-dob">Date of birth</label><input id="f-dob" type="date"></div>
+        <div class="field w2"><label for="f-gender">Gender</label><select id="f-gender"></select></div>
+        <div class="field w2"><span class="label">&nbsp;</span><button class="btn btn-primary" type="submit">Search</button></div>
+        <div class="field w2"><label for="f-from">Registered from</label><input id="f-from" type="date"></div>
+        <div class="field w2"><label for="f-to">Registered to</label><input id="f-to" type="date"></div>
+        <div class="field w2"><span class="label">&nbsp;</span><div class="checks"><label class="check"><input type="checkbox" id="f-intl"> International patients only</label></div></div>
+        <div class="field w2"><span class="label">&nbsp;</span><button class="btn btn-ghost" type="button" id="f-today">Registered today</button></div>
+        <div class="field w2"><span class="label">&nbsp;</span><button class="btn btn-ghost" type="reset">Clear</button></div>
+      </div>
+    </form>
+
+    <div class="search-layout">
+      <div>
+        <p class="result-count" id="count" aria-live="polite"></p>
+        <div class="table-wrap">
+          <table class="data">
+            <thead><tr><th>UHID</th><th>Name</th><th>Gender, age</th><th>Mobile</th><th>City</th><th>Registered</th></tr></thead>
+            <tbody id="rows"></tbody>
+          </table>
+          <div class="empty" id="empty"><strong>Search for a patient</strong>Enter a UHID, mobile number or name, or list today’s registrations.</div>
+        </div>
+      </div>
+      <aside class="card detail" id="detail" hidden aria-live="polite"></aside>
+    </div>
+  </div>
+</main>
+<script>
+(function () {
+  const H = HMIS;
+  const { $, $$, esc, api, ui } = H;
+  if (!H.shell.render()) return;
+  const params = new URLSearchParams(location.search);
+  let items = [];
+  let lookupsLoaded = false;
+
+  async function loadLookups() {
+    if (lookupsLoaded) return;
+    try {
+      const l = await api.get('/api/lookups');
+      // Make lookups returned by the server available to HMIS.lookupName.
+      Object.keys(l).forEach((t) => { window.HMIS_LOOKUPS.lookups[t] = l[t]; });
+      ui.fillSelect($('#f-gender'), l.GENDER || [], { placeholder: 'Any' });
+      lookupsLoaded = true;
+    } catch (e) { ui.toast(e.message, 'error'); }
+  }
+
+  async function search() {
+    const q = new URLSearchParams();
+    const add = (k, v) => { if (v) q.set(k, v); };
+    add('q', $('#f-q').value.trim());
+    add('mobile', $('#f-mobile').value.trim());
+    add('dob', $('#f-dob').value);
+    add('gender', $('#f-gender').value);
+    add('from', $('#f-from').value);
+    add('to', $('#f-to').value);
+    if ($('#f-intl').checked) q.set('international', '1');
+    if (![...q.keys()].length) { $('#f-q').focus(); ui.toast('Enter at least one thing to search by'); return; }
+    if (q.get('q') && q.get('q').length < 2 && [...q.keys()].length === 1) { ui.toast('Type at least 2 characters'); return; }
+    q.set('limit', '100');
+    $('#count').textContent = 'Searching…';
+    try {
+      const r = await api.get('/api/patients/search?' + q.toString());
+      items = r.items;
+      draw(r.total);
+    } catch (e) { $('#count').textContent = ''; ui.toast(e.message, 'error'); }
+  }
+
+  function draw(total) {
+    $('#rows').innerHTML = items.map((p) => {
+      const a = H.ageFrom(p.dob);
+      return `<tr class="clickable" tabindex="0" data-uhid="${esc(p.uhid)}">
+        <td><strong>${esc(p.uhid)}</strong></td>
+        <td>${esc(H.fullName(p))} ${p.isVip ? '<span class="tag vip">VIP</span>' : ''} ${p.isInternational ? `<span class="tag intl" title="International patient">${esc(H.lookupName('NATIONALITY', p.nationality))}</span>` : ''}</td>
+        <td>${esc(H.lookupName('GENDER', p.gender))}${a ? ', ' + esc(a.text) : ''}</td>
+        <td>${esc(p.mobile || '')}</td><td>${esc(p.city || '')}</td>
+        <td>${esc(H.fmtDateTime(p.registeredAt))}</td></tr>`;
+    }).join('');
+    $('#empty').hidden = items.length > 0;
+    if (!items.length) $('#empty').innerHTML = '<strong>No patient found</strong>Check the spelling or number, or <a href="patient-registration.html">register a new patient</a>.';
+    $('#count').textContent = total > items.length ? `Showing ${items.length} of ${total} patients. Narrow the search to see the rest.` : `${total} ${total === 1 ? 'patient' : 'patients'} found`;
+    if (items.length === 1) open(items[0].uhid);
+  }
+
+  function intlBlock(p) {
+    const i = p.international;
+    if (!i) return '';
+    const L = H.lookupName, d = H.fmtDate;
+    const row = (k, v) => v ? `<dt>${esc(k)}</dt><dd>${v}</dd>` : '';
+    const t = H.today();
+    const exp = (date) => date && date < t ? ' <span class="tag warn">expired</span>' : '';
+    const noVisa = ['OCI', 'NEPBHU'].includes(i.visaType);
+    return `<h4>International patient</h4><dl class="kv" style="margin-top:6px">
+      ${row('Passport', esc(i.passportNumber) + (i.passportCountry ? ' · ' + esc(L('COUNTRY', i.passportCountry)) : '') + (i.passportExpiryDate ? ' · till ' + esc(d(i.passportExpiryDate)) : '') + exp(i.passportExpiryDate))}
+      ${row('Visa', esc(L('VISA_TYPE', i.visaType)) + (!noVisa && i.visaNumber ? ' · ' + esc(i.visaNumber) : '') + (!noVisa && i.visaValidTill ? ' · till ' + esc(d(i.visaValidTill)) : '') + exp(i.visaValidTill))}
+      ${row('OCI / PIO', esc(i.ociNumber))}
+      ${row('Arrived', [d(i.arrivalDate), i.portOfArrival, i.arrivedFrom ? 'from ' + L('COUNTRY', i.arrivedFrom) : ''].filter(Boolean).map(esc).join(' · '))}
+      ${row('Home', esc([i.homeAddress, i.homeCity, L('COUNTRY', i.homeCountry)].filter(Boolean).join(', ')) + (i.homePhone ? '<br>' + esc(i.homePhone) : ''))}
+      ${row('Paid by', i.sponsor && i.sponsor !== 'SELF' ? esc(L('SPONSOR', i.sponsor)) + (i.sponsorName ? ' · ' + esc(i.sponsorName) : '') + (i.sponsorLetterNumber ? ' · letter ' + esc(i.sponsorLetterNumber) : '') : i.sponsor ? 'Self' : '')}
+      ${row('Facilitator', esc([i.facilitatorName, i.facilitatorPhone].filter(Boolean).join(' · ')))}
+      ${row('Interpreter', i.interpreterNeeded ? esc(i.interpreterLanguage || 'Needed') : '')}
+      ${row('FRRO Form C', i.formCSubmitted ? 'Submitted' + (i.formCNumber ? ' · ' + esc(i.formCNumber) : '') + (i.formCDate ? ' on ' + esc(d(i.formCDate)) : '') : '<span class="tag warn">Not submitted</span>')}
+      ${row('Attendants', (i.attendants || []).map((a) => esc(a.name) + (a.relation ? ' (' + esc(L('RELATION', a.relation)) + ')' : '') + (a.passportNumber ? ' · ' + esc(a.passportNumber) : '')).join('<br>'))}
+    </dl>`;
+  }
+
+  async function loadDocs(uhid) {
+    const box = $('#detail-docs');
+    try {
+      const docs = await api.get('/api/patients/documents?uhid=' + encodeURIComponent(uhid));
+      box.innerHTML = docs.length ? docs.map((d) => `<div class="doc-line">
+          <button class="btn btn-ghost btn-sm" type="button" data-doc="${esc(d.id)}">View</button>
+          <span><strong>${esc(H.lookupName('DOC_TYPE', d.docType).replace(/ \(.*\)$/, ''))}</strong> · ${esc(d.documentName)}<br><small>${esc(H.fmtSize(d.sizeBytes))} · ${esc(H.fmtDate(String(d.uploadedAt).slice(0, 10)))}</small></span></div>`).join('')
+        : '<span class="help">No documents attached</span>';
+    } catch (e) { box.innerHTML = `<span class="help">${esc(e.message)}</span>`; }
+  }
+  $('#detail').addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-doc]');
+    if (!b) return;
+    const win = window.open('', '_blank');
+    try { const url = await api.fileUrl('/api/patients/documents/file?id=' + b.dataset.doc); if (win) win.location = url; else location.assign(url); }
+    catch (ex) { if (win) win.close(); ui.toast(ex.message, 'error'); }
+  });
+
+  async function open(uhid) {
+    $$('#rows tr').forEach((tr) => tr.classList.toggle('active', tr.dataset.uhid === uhid));
+    const box = $('#detail');
+    box.hidden = false;
+    box.innerHTML = '<p>Loading…</p>';
+    let p;
+    try { p = await api.get('/api/patients/record?uhid=' + encodeURIComponent(uhid)); }
+    catch (e) { box.innerHTML = `<div class="alert alert-danger" style="margin:0"><div><p>${esc(e.message)}</p></div></div>`; return; }
+    const a = H.ageFrom(p.dob);
+    const addr = p.address || {};
+    const L = H.lookupName;
+    const row = (k, v) => v ? `<dt>${esc(k)}</dt><dd>${v}</dd>` : '';
+    const payer = p.payer || {};
+    const payerText = payer.type === 'GOV' ? `${esc(L('GOV_SCHEME', payer.schemeCode))}${payer.memberId ? ' · ' + esc(payer.memberId) : ''}`
+      : payer.type && payer.type !== 'CASH' ? `${esc(payer.payerName || '')}${payer.policyNumber ? ' · ' + esc(payer.policyNumber) : ''}${payer.validTill ? ' · till ' + esc(H.fmtDate(payer.validTill)) : ''}`
+      : 'Self pay';
+    const em = (p.kin || []).find((k) => k.isEmergency) || (p.kin || [])[0];
+    box.innerHTML = `
+      <div class="detail-head">
+        <div class="detail-photo">${p.photo ? `<img alt="Photo of ${esc(H.fullName(p))}" src="${p.photo}">` : 'No photo'}</div>
+        <div><div class="detail-uhid">${esc(p.uhid)}</div><div style="font-weight:600">${esc(H.fullName(p))} ${p.isVip ? '<span class="tag vip">VIP</span>' : ''}</div>
+        <div style="color:var(--ink-2);font-size:var(--fs-sm)">${esc(L('GENDER', p.gender))}${a ? ' · ' + esc(a.text) + (p.dobEstimated ? ' (estimated)' : '') : ''}${p.bloodGroup ? ' · ' + esc(L('BLOOD', p.bloodGroup)) : ''}</div></div>
+      </div>
+      <dl class="kv">
+        ${row('Date of birth', esc(H.fmtDate(p.dob)) + (p.dobEstimated ? ' <span class="tag">estimated</span>' : ''))}
+        ${row('Mobile', esc((p.mobileCountryCode || '') + ' ' + (p.mobile || '')))}
+        ${row('Email', esc(p.email))}
+        ${row('Address', esc([addr.line1, addr.locality, addr.city, addr.district, L('STATE', addr.stateCode), addr.pin].filter(Boolean).join(', ')))}
+        ${row('ABHA', esc(p.abhaNumber ? H.fmtAbha(p.abhaNumber) : '') + (p.abhaAddress ? '<br>' + esc(p.abhaAddress) : ''))}
+        ${row('Documents', (p.identifiers || []).map((i) => esc(L('ID_TYPE', i.type)) + ' ' + esc(H.maskId(i.type, i.number))).join('<br>'))}
+        ${row('Emergency contact', em ? esc(em.name) + (em.relation ? ' (' + esc(L('RELATION', em.relation)) + ')' : '') + (em.phone ? ' · ' + esc(em.phone) : '') : '')}
+        ${row('Payer', payerText)}
+        ${row('VIP note', esc(p.vipNote))}
+      </dl>
+      ${intlBlock(p)}
+      <dl class="kv">
+        ${row('Remarks', esc(p.remarks))}
+      </dl>
+      <h4>Documents</h4>
+      <div id="detail-docs" class="doc-list"><span class="help">Loading…</span></div>
+      <h4>Record</h4>
+      <dl class="kv" style="margin-top:6px">
+        ${row('Registered', esc(H.fmtDateTime(p.registeredAt)) + (p.registeredBy ? ' by ' + esc(p.registeredBy) : ''))}
+        ${row('Last changed', p.updatedAt ? esc(H.fmtDateTime(p.updatedAt)) + (p.updatedBy ? ' by ' + esc(p.updatedBy) : '') : '')}
+      </dl>
+      <div class="detail-actions">
+        <a class="btn btn-primary btn-sm" href="patient-registration.html?uhid=${encodeURIComponent(p.uhid)}">Edit details</a>
+        <button class="btn btn-sm" type="button" id="print-card">Print card</button>
+        <a class="btn btn-sm" href="appointments.html?uhid=${encodeURIComponent(p.uhid)}">Book appointment</a>
+      </div>`;
+    $('#print-card').addEventListener('click', () => H.card.print(p));
+    loadDocs(p.uhid);
+    const url = new URL(location.href);
+    url.searchParams.set('uhid', p.uhid);
+    history.replaceState(null, '', url);
+  }
+
+  $('#filters').addEventListener('submit', (e) => { e.preventDefault(); search(); });
+  $('#filters').addEventListener('reset', () => {
+    setTimeout(() => {
+      items = []; $('#rows').innerHTML = ''; $('#count').textContent = ''; $('#detail').hidden = true;
+      $('#empty').hidden = false; $('#empty').innerHTML = '<strong>Search for a patient</strong>Enter a UHID, mobile number or name, or list today’s registrations.';
+      $('#f-q').focus();
+    });
+  });
+  $('#f-today').addEventListener('click', () => { $('#f-from').value = H.today(); $('#f-to').value = H.today(); search(); });
+  $('#rows').addEventListener('click', (e) => { const tr = e.target.closest('tr[data-uhid]'); if (tr) open(tr.dataset.uhid); });
+  $('#rows').addEventListener('keydown', (e) => { if (e.key === 'Enter') { const tr = e.target.closest('tr[data-uhid]'); if (tr) open(tr.dataset.uhid); } });
+  $('#f-mobile').addEventListener('input', (e) => { e.target.value = e.target.value.replace(/\D/g, ''); });
+
+  loadLookups().then(() => {
+    const uhid = params.get('uhid');
+    if (uhid) { $('#f-q').value = uhid; search().then(() => open(uhid)); }
+    else $('#f-q').focus();
+  });
+})();
+</script>
+</body>
+</html>

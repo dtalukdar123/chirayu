@@ -1,0 +1,442 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Organisation and units · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<link rel="stylesheet" href="../assets/scm.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/tools.js"></script>
+<script src="../assets/staff-offline.js"></script>
+<script src="../assets/opd-offline.js"></script>
+<script src="../assets/org-offline.js"></script>
+<style>
+  .org-grid { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 8px; padding: 8px 0 16px; align-content: start; }
+  .org-grid .panel { display: flex; flex-direction: column; }
+  .panel .foot { display: flex; gap: 8px; align-items: center; justify-content: flex-end; padding: 6px 10px 2px; margin-top: auto; }
+  .panel .foot .status { margin-right: auto; color: var(--ink-2); font-size: var(--fs-sm); }
+  /* pictures */
+  .pic { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; padding: 4px 10px 8px; }
+  .pic .lbl { font-size: var(--fs-sm); font-weight: 600; display: flex; gap: 6px; align-items: baseline; }
+  .pic .lbl small { font-weight: 400; color: var(--ink-3); }
+  .pic .box { border: 1px dashed var(--line-strong); border-radius: 10px; background: #fff; display: grid; place-items: center; min-height: 96px; padding: 10px; position: relative; cursor: pointer; }
+  .pic .box:hover, .pic .box.drag { border-color: var(--primary); background: #fbfefd; }
+  .pic .box img { max-width: 100%; max-height: 110px; object-fit: contain; }
+  .pic .box.mark { min-height: 86px; width: 110px; }
+  .pic .box .ph { color: #74867F; font-size: var(--fs-sm); text-align: center; }
+  .pic .acts { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+  .pic-row { display: grid; grid-template-columns: minmax(0, 1fr) 130px; gap: 10px; }
+  /* preview */
+  .pv { margin: 0 10px 10px; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+  .pv .pv-bar { background: var(--topbar); color: #fff; display: flex; align-items: center; gap: 10px; padding: 8px 12px; }
+  .pv .pv-bar .m { width: 30px; height: 30px; border-radius: 6px; background: #fff; display: grid; place-items: center; overflow: hidden; flex: none; }
+  .pv .pv-bar .m img { width: 100%; height: 100%; object-fit: contain; }
+  .pv .pv-bar b { display: block; font-size: 14px; line-height: 1.1; }
+  .pv .pv-bar span { font-size: 11px; opacity: .8; }
+  .pv .pv-print { background: #fff; color: #000; padding: 10px 12px; font-family: Arial, sans-serif; }
+  .pv .pv-cap { font-size: 10.5px; color: var(--ink-3); padding: 4px 12px; background: var(--surface-2); border-top: 1px solid var(--line); }
+  /* units */
+  .how { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; padding: 6px 10px 2px; font-size: var(--fs-sm); color: var(--ink-2); }
+  .how .step { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line); border-radius: 999px; padding: 2px 10px; background: var(--surface-2); }
+  .how .arr { color: var(--ink-3); }
+  .units { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 10px; padding: 10px; }
+  .unit { border: 1px solid var(--line); border-radius: 10px; background: var(--surface); overflow: hidden; display: flex; flex-direction: column; }
+  .unit.off { opacity: .65; }
+  .unit-main { display: grid; grid-template-columns: 52px minmax(0, 1fr) auto; gap: 10px; padding: 10px 12px; cursor: pointer; align-items: start; border-top: 3px solid var(--primary); }
+  .unit-main:hover { background: var(--surface-2); }
+  .unit-logo { width: 52px; height: 52px; border-radius: 10px; border: 1px solid var(--line); background: #fff; display: grid; place-items: center; overflow: hidden; color: var(--primary); }
+  .unit-logo img { width: 100%; height: 100%; object-fit: contain; }
+  .unit-logo svg { width: 26px; height: 26px; }
+  .unit h3 { margin: 0; font-size: 15px; font-family: var(--font-cond); line-height: 1.2; }
+  .unit .meta { font-size: var(--fs-xs); color: var(--ink-2); margin-top: 2px; }
+  .unit .tags { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 5px; }
+  .unit .cur { font-size: 10px; font-weight: 700; color: var(--ok); background: var(--ok-tint); border: 1px solid var(--ok-line); border-radius: 999px; padding: 1px 7px; white-space: nowrap; }
+  .locs { border-top: 1px solid var(--line); background: var(--surface-2); padding: 6px 10px 8px; display: grid; gap: 4px; }
+  .locs .h { font-size: 10.5px; color: var(--ink-3); text-transform: uppercase; letter-spacing: .05em; }
+  .loc { display: flex; gap: 8px; align-items: center; padding: 5px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); cursor: pointer; font-size: var(--fs-sm); }
+  .loc:hover { border-color: var(--primary); }
+  .loc .n { font-weight: 600; flex: 1; min-width: 0; }
+  .loc .n small { font-weight: 400; color: var(--ink-3); margin-left: 4px; }
+  .loc.off { opacity: .6; }
+  .add-loc { justify-self: start; }
+  .add-unit { border: 1.5px dashed var(--line-strong); border-radius: 10px; display: grid; place-items: center; min-height: 120px; color: var(--ink-2); background: none; cursor: pointer; font: inherit; }
+  .add-unit:hover { border-color: var(--primary); color: var(--primary); }
+  .add-unit b { display: block; font-size: 15px; }
+  dialog.unit-dlg { width: min(1000px, 96vw); }
+  .unit-dlg .fields { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: var(--gap-y) var(--gap-x); }
+  .unit-dlg h4 { grid-column: span 12; margin: 8px 0 0; font-size: var(--fs-xs); color: var(--ink-2); text-transform: uppercase; letter-spacing: .05em; border-bottom: 1px solid var(--line); padding-bottom: 3px; }
+  .unit-dlg .u-logo { display: flex; gap: 10px; align-items: center; }
+  .unit-dlg .u-logo .box { width: 150px; height: 56px; border: 1px dashed var(--line-strong); border-radius: 8px; background: #fff; display: grid; place-items: center; overflow: hidden; }
+  .unit-dlg .u-logo .box img { max-width: 100%; max-height: 100%; object-fit: contain; }
+  .unit-dlg .u-logo .box span { font-size: 11px; color: #74867F; text-align: center; padding: 0 6px; }
+  @media (max-width: 1300px) { .org-grid .panel.s8, .org-grid .panel.s4 { grid-column: span 12; } }
+</style>
+</head>
+<body data-root="../" data-module="admin" data-title="Organisation and units" data-side="collapsed" class="fill-page">
+<main id="page">
+  <div class="page-head">
+    <div><div class="crumbs"></div><h1 class="page-title">Organisation and units</h1></div>
+  </div>
+  <div class="page-body">
+    <div class="col-scroll" style="flex:1">
+      <div class="org-grid">
+        <!-- ---------------- organisation -->
+        <form class="panel s8" id="org-form" novalidate>
+          <h3>Organisation <span class="sub">the company, trust or society that runs the hospital; one for the whole application</span></h3>
+          <div class="fields">
+            <div class="field w6"><label for="o-legalName">Registered name <span class="req">*</span></label><input id="o-legalName" maxlength="200" placeholder="As on the registration certificate"><span class="err" role="alert"></span></div>
+            <div class="field w3"><label for="o-entityType">Kind of organisation</label><select id="o-entityType">
+              <option value="">—</option><option value="TRUST">Trust</option><option value="SOCIETY">Society</option><option value="COMPANY">Company</option><option value="LLP">LLP</option>
+              <option value="PARTNERSHIP">Partnership firm</option><option value="PROPRIETOR">Proprietorship</option><option value="GOVERNMENT">Government</option></select><span class="err" role="alert"></span></div>
+            <div class="field w3"><label for="o-cin">CIN / registration no.</label><input id="o-cin" maxlength="21" autocomplete="off" style="text-transform:uppercase" placeholder="Companies only"><span class="err" role="alert"></span></div>
+            <div class="field w5"><label for="o-displayName">Name shown in the application <span class="req">*</span></label><input id="o-displayName" maxlength="150" placeholder="e.g. JECRC Hospital"><span class="err" role="alert"></span></div>
+            <div class="field w2"><label for="o-shortName">Short name <span class="req">*</span></label><input id="o-shortName" maxlength="20" placeholder="e.g. JMCHRC"><span class="err" role="alert"></span></div>
+            <div class="field w5"><label for="o-tagline">Tagline</label><input id="o-tagline" maxlength="120" placeholder="e.g. Infinite care"></div>
+            <div class="field w3"><label for="o-pan">PAN</label><input id="o-pan" maxlength="10" autocomplete="off" style="text-transform:uppercase" placeholder="ABCDE1234F"><span class="err" role="alert"></span></div>
+            <div class="field w3"><label for="o-tan">TAN</label><input id="o-tan" maxlength="10" autocomplete="off" style="text-transform:uppercase" placeholder="JPRA12345B"><span class="err" role="alert"></span></div>
+            <div class="field w3"><label for="o-gstin">GSTIN (head office)</label><input id="o-gstin" maxlength="15" autocomplete="off" style="text-transform:uppercase" placeholder="08ABCDE1234F1Z5"><span class="err" role="alert"></span><span class="help">Each unit can have its own.</span></div>
+            <div class="field w3"><label for="o-website">Website</label><input id="o-website" maxlength="150" placeholder="www.example.com"></div>
+            <div class="field w6"><label for="o-addressLine">Registered office address</label><input id="o-addressLine" maxlength="250"></div>
+            <div class="field w2"><label for="o-city">City</label><input id="o-city" maxlength="80"></div>
+            <div class="field w2"><label for="o-stateCode">State</label><select id="o-stateCode"></select><span class="err" role="alert"></span></div>
+            <div class="field w2"><label for="o-pin">PIN</label><input id="o-pin" maxlength="6" inputmode="numeric"><span class="err" role="alert"></span></div>
+            <div class="field w3"><label for="o-phone">Phone</label><input id="o-phone" maxlength="20"></div>
+            <div class="field w3"><label for="o-email">Email</label><input id="o-email" type="email" maxlength="120"><span class="err" role="alert"></span></div>
+            <div class="field w6"><label for="o-printFooter">Last line on printed pages</label><input id="o-printFooter" maxlength="300" placeholder="e.g. This is a computer generated document. For emergencies call 1800-xxx"></div>
+          </div>
+          <div class="foot"><span class="status" id="o-status"></span><button class="btn" type="button" id="o-discard">Discard changes</button><button class="btn btn-primary" type="submit" id="o-save">Save organisation</button></div>
+        </form>
+
+        <!-- ---------------- logo -->
+        <section class="panel s4" id="brand-panel">
+          <h3>Logo <span class="sub">shown on every screen, the sign-in page and prints</span></h3>
+          <div class="pic-row">
+            <div class="pic">
+              <span class="lbl">Full logo <small>wide: prints, sign-in page</small></span>
+              <div class="box" id="logo-box" tabindex="0" role="button" title="Choose a picture, or drop one here"></div>
+              <div class="acts"><button type="button" class="btn btn-sm" id="logo-up">Upload…</button><button type="button" class="btn btn-sm btn-ghost" id="logo-rm">Remove</button></div>
+            </div>
+            <div class="pic">
+              <span class="lbl">Mark <small>square</small></span>
+              <div class="box mark" id="mark-box" tabindex="0" role="button" title="Choose a square picture, or drop one here"></div>
+              <div class="acts"><button type="button" class="btn btn-sm" id="mark-up">Upload…</button><button type="button" class="btn btn-sm btn-ghost" id="mark-rm">Remove</button></div>
+            </div>
+          </div>
+          <p class="help" style="margin:0 10px 6px">PNG (best with a clear background), JPEG or WebP, up to 1 MB. Large pictures are made smaller before saving. The mark is used in the top bar and the browser tab; if you have none, use the symbol part of the logo.</p>
+          <div class="pv">
+            <div class="pv-bar" id="pv-bar"></div>
+            <div class="pv-print" id="pv-print"></div>
+            <div class="pv-cap">Preview: the top bar, and the top of a printed bill or report for the current unit.</div>
+          </div>
+          <input type="file" id="file" accept="image/png,image/jpeg,image/webp" hidden>
+        </section>
+
+        <!-- ---------------- units -->
+        <section class="panel s12">
+          <h3>Units and locations <span class="sub" id="u-count"></span></h3>
+          <div class="how">
+            <span class="step"><b>Organisation</b></span><span class="arr">›</span>
+            <span class="step">Units <span class="sub">hospital, medical college, clinic, day-care centre</span></span><span class="arr">›</span>
+            <span class="step">Locations under a unit <span class="sub">collection centre, pharmacy outlet, city OPD</span></span>
+            <label class="check" style="margin-left:auto"><input type="checkbox" id="u-all"> Show inactive</label>
+          </div>
+          <p class="help" style="margin:4px 10px 0">Each unit and location has its own address, GSTIN, licence numbers, UHID prefix and print header. Patients, bills, stores and stock belong to the unit they are entered in. Users are given one or more units (on Users) and switch between them from the top bar.</p>
+          <div class="units" id="units"></div>
+        </section>
+      </div>
+    </div>
+  </div>
+</main>
+<script>
+(function () {
+  const H = HMIS;
+  const { $, $$, esc, api, ui, icon } = H;
+  if (!H.shell.render()) return;
+  const canEdit = H.auth.can('masters.facilities');
+  const lk = (t) => (window.HMIS_LOOKUPS.lookups[t] || []).filter((x) => x.active !== false);
+  const OF = ['legalName', 'displayName', 'shortName', 'tagline', 'entityType', 'cin', 'pan', 'tan', 'gstin', 'addressLine', 'city', 'stateCode', 'pin', 'phone', 'email', 'website', 'printFooter'];
+  const UPPER = ['cin', 'pan', 'tan', 'gstin'];
+  let org = null, brand = null, units = [], orgDirty = false;
+  H.shell.isDirty = () => orgDirty;
+
+  /* ---------------- shared bits */
+  function showErrors(ex, prefix, scope) {
+    $$('.field.invalid', scope).forEach((f) => f.classList.remove('invalid'));
+    if (!ex.errors) return;
+    Object.entries(ex.errors).forEach(([k, m]) => {
+      const el = $('#' + prefix + k, scope); const f = el && el.closest('.field');
+      if (f) { f.classList.add('invalid'); const er = $('.err', f); if (er) er.textContent = m[0]; }
+    });
+    const bad = $('.field.invalid', scope); if (bad) bad.scrollIntoView({ block: 'center' });
+  }
+  // Reads a picture and makes it small enough to keep: the full logo at most 900 px wide, the mark at most 256 px.
+  function readPicture(file, maxSide) {
+    return new Promise((resolve, reject) => {
+      if (!file) return reject(new Error('No picture chosen'));
+      if (!/^image\/(png|jpeg|webp)$/.test(file.type)) return reject(new Error('Choose a PNG, JPEG or WebP picture'));
+      const fr = new FileReader();
+      fr.onerror = () => reject(new Error('Could not read the picture'));
+      fr.onload = () => {
+        const img = new Image();
+        img.onerror = () => reject(new Error('This file is not a picture'));
+        img.onload = () => {
+          const scale = Math.min(1, maxSide / Math.max(img.width, img.height));
+          if (scale === 1 && fr.result.length < 900 * 1024) return resolve(fr.result);
+          const c = document.createElement('canvas');
+          c.width = Math.max(1, Math.round(img.width * scale)); c.height = Math.max(1, Math.round(img.height * scale));
+          const g = c.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(img, 0, 0, c.width, c.height);
+          let out = c.toDataURL(file.type === 'image/jpeg' ? 'image/jpeg' : 'image/png', 0.9);
+          if (out.length > 1300 * 1024) out = c.toDataURL('image/webp', 0.85);
+          if (out.length > 1300 * 1024) return reject(new Error('The picture is still larger than 1 MB. Use a smaller one.'));
+          resolve(out);
+        };
+        img.src = fr.result;
+      };
+      fr.readAsDataURL(file);
+    });
+  }
+  function pickFile() {
+    return new Promise((resolve) => {
+      const f = $('#file'); f.value = '';
+      f.onchange = () => resolve(f.files[0] || null);
+      f.click();
+    });
+  }
+
+  /* ---------------- organisation */
+  function fillOrg(o) {
+    org = o;
+    OF.forEach((k) => { $('#o-' + k).value = o[k] ?? ''; });
+    $$('#org-form .field.invalid').forEach((f) => f.classList.remove('invalid'));
+    $$('#org-form input, #org-form select, #org-form button').forEach((el) => { el.disabled = !canEdit; });
+    $('#o-status').textContent = o.updatedAt ? `Last changed ${H.fmtDateTime(o.updatedAt)}${o.updatedBy ? ' by ' + o.updatedBy : ''}` : '';
+    orgDirty = false;
+  }
+  $('#org-form').addEventListener('input', () => { orgDirty = true; $('#o-status').textContent = 'Unsaved changes'; drawPreview(); });
+  $('#org-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const body = {};
+    OF.forEach((k) => { const v = $('#o-' + k).value.trim(); body[k] = v === '' ? null : UPPER.includes(k) ? v.toUpperCase() : v; });
+    try {
+      fillOrg(await api.put('/api/org', body));
+      ui.toast('Organisation saved');
+      await H.brand.refresh(); brandNow(); drawPreview();
+    } catch (ex) { showErrors(ex, 'o-', $('#org-form')); ui.toast(ex.message, 'error'); $('#o-status').textContent = 'Not saved'; }
+  });
+  $('#o-discard').addEventListener('click', () => { fillOrg(org); drawPreview(); });
+  document.addEventListener('keydown', (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's' && !document.querySelector('dialog[open]')) { e.preventDefault(); if (canEdit) $('#org-form').requestSubmit(); }
+  });
+  $('#o-gstin').addEventListener('input', () => { const g = $('#o-gstin').value.trim().toUpperCase(); if (g.length === 15 && !$('#o-pan').value.trim()) $('#o-pan').value = g.slice(2, 12); });
+
+  /* ---------------- logo and mark */
+  function brandNow() { brand = H.brand.org() || {}; drawPics(); }
+  function drawPics() {
+    const b = brand || {};
+    $('#logo-box').innerHTML = b.logo ? `<img src="${esc(b.logo)}" alt="Organisation logo">` : '<span class="ph">No logo yet<br>Click to choose one, or drop it here</span>';
+    $('#mark-box').innerHTML = b.mark ? `<img src="${esc(b.mark)}" alt="Logo mark">` : '<span class="ph">No mark</span>';
+    $('#logo-rm').hidden = !b.logo || !canEdit; $('#mark-rm').hidden = !b.mark || !canEdit;
+    $('#logo-up').hidden = $('#mark-up').hidden = !canEdit;
+  }
+  function drawPreview() {
+    const b = brand || {}, u = H.brand.unit() || {};
+    const name = $('#o-displayName').value.trim() || b.displayName || '';
+    $('#pv-bar').innerHTML = `<span class="m">${b.mark ? `<img src="${esc(b.mark)}" alt="">` : icon('logo')}</span><div><b>${esc(name)}</b><span>${esc(u.shortName || u.name || '')}</span></div>`;
+    $('#pv-print').innerHTML = H.brand.printHeader({ right: '<div style="font-size:11pt;font-weight:700">OP BILL</div><div style="font-size:8pt">Bill no. OPB/26-27/000123</div>' });
+  }
+  async function savePicture(kind, data) {
+    try {
+      await api.put('/api/org/logo', { kind, data });
+      await H.brand.refresh(); brandNow(); drawPreview();
+      ui.toast(data ? (kind === 'LOGO' ? 'Logo saved' : 'Mark saved') : (kind === 'LOGO' ? 'Logo removed' : 'Mark removed'));
+    } catch (ex) { ui.toast(ex.message, 'error'); }
+  }
+  async function choose(kind, file) {
+    if (!canEdit) return;
+    try { const data = await readPicture(file || await pickFile(), kind === 'LOGO' ? 900 : 256); await savePicture(kind, data); }
+    catch (ex) { if (ex.message !== 'No picture chosen') ui.toast(ex.message, 'error'); }
+  }
+  [['logo', 'LOGO'], ['mark', 'MARK']].forEach(([id, kind]) => {
+    const box = $('#' + id + '-box');
+    box.addEventListener('click', () => choose(kind));
+    box.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); choose(kind); } });
+    box.addEventListener('dragover', (e) => { e.preventDefault(); box.classList.add('drag'); });
+    box.addEventListener('dragleave', () => box.classList.remove('drag'));
+    box.addEventListener('drop', (e) => { e.preventDefault(); box.classList.remove('drag'); choose(kind, e.dataTransfer.files[0]); });
+    $('#' + id + '-up').addEventListener('click', () => choose(kind));
+    $('#' + id + '-rm').addEventListener('click', async () => {
+      if (await ui.confirm(kind === 'LOGO' ? 'Remove the logo' : 'Remove the mark', 'Screens and prints will show the name only.', 'Remove', true)) savePicture(kind, null);
+    });
+  });
+
+  /* ---------------- units and locations */
+  const typeName = (c) => H.lookupName('UNIT_TYPE', c) || c || '';
+  async function loadUnits() {
+    try { units = await api.get('/api/org/units' + ($('#u-all').checked ? '?all=1' : '')); drawUnits(); } catch (ex) { ui.toast(ex.message, 'error'); }
+  }
+  $('#u-all').addEventListener('change', loadUnits);
+  function unitTags(u) {
+    return [u.code, typeName(u.unitType), u.bedCount ? u.bedCount + ' beds' : '', `${u.userCount} user${u.userCount === 1 ? '' : 's'}`, u.patientCount ? u.patientCount.toLocaleString('en-IN') + ' patients' : '']
+      .filter(Boolean).map((t) => `<span class="tag">${esc(t)}</span>`).join('');
+  }
+  function drawUnits() {
+    const cur = (H.brand.unit() || {}).id;
+    const mains = units.filter((u) => !u.parentId || !units.some((p) => p.id === u.parentId));
+    const logoOf = (u) => (u.id === cur && H.brand.unit() && H.brand.unit().logo) || null;
+    $('#u-count').textContent = `${mains.length} unit${mains.length === 1 ? '' : 's'}, ${units.length - mains.length} location${units.length - mains.length === 1 ? '' : 's'} under them`;
+    $('#units').innerHTML = mains.map((u) => {
+      const kids = units.filter((x) => x.parentId === u.id);
+      const lg = logoOf(u) || (!u.hasLogo && brand && brand.mark) || null;
+      return `<article class="unit ${u.active ? '' : 'off'}">
+        <div class="unit-main" data-id="${u.id}" tabindex="0" role="button" title="Open to change">
+          <span class="unit-logo">${lg ? `<img src="${esc(lg)}" alt="">` : icon('desk')}</span>
+          <div><h3>${esc(u.name)}</h3>
+            <div class="meta">${esc([u.shortName, [u.addressLine, u.city].filter(Boolean).join(', ')].filter(Boolean).join(' · ') || 'No address yet')}</div>
+            <div class="meta">${esc([u.gstin ? 'GSTIN ' + u.gstin : '', u.nabhNo ? 'NABH ' + u.nabhNo : '', 'UHID ' + u.uhidPrefix].filter(Boolean).join(' · '))}</div>
+            <div class="tags">${unitTags(u)}${u.active ? '' : '<span class="tag muted">inactive</span>'}${u.hasLogo ? '<span class="tag">own logo</span>' : ''}</div></div>
+          ${u.id === cur ? '<span class="cur" title="You are signed in to this unit">You are here</span>' : '<span></span>'}
+        </div>
+        <div class="locs">
+          ${kids.length ? `<span class="h">Locations under this unit</span>` : ''}
+          ${kids.map((k) => `<div class="loc ${k.active ? '' : 'off'}" data-id="${k.id}" tabindex="0" role="button"><span class="n">${esc(k.name)}<small>${esc(typeName(k.unitType))}${k.city ? ' · ' + esc(k.city) : ''}</small></span>
+            ${k.id === cur ? '<span class="cur">You are here</span>' : ''}${k.active ? '' : '<span class="tag muted">inactive</span>'}<span class="tag">${esc(k.code)}</span></div>`).join('')}
+          ${canEdit ? `<button type="button" class="btn btn-sm btn-ghost add-loc" data-parent="${u.id}">+ Add a location under ${esc(u.shortName || u.name)}</button>` : ''}
+        </div>
+      </article>`;
+    }).join('') + (canEdit ? '<button type="button" class="add-unit" id="add-unit"><span><b>+ Add a unit</b>another hospital, college, clinic or centre</span></button>' : '');
+  }
+  $('#units').addEventListener('click', (e) => {
+    const add = e.target.closest('.add-loc'); if (add) return openUnit(null, Number(add.dataset.parent));
+    if (e.target.closest('#add-unit')) return openUnit(null, null);
+    const t = e.target.closest('[data-id]'); if (t) openUnit(units.find((u) => u.id === Number(t.dataset.id)));
+  });
+  $('#units').addEventListener('keydown', (e) => { if (e.key === 'Enter') { const t = e.target.closest('[data-id]'); if (t) { e.preventDefault(); openUnit(units.find((u) => u.id === Number(t.dataset.id))); } } });
+
+  const UF = ['name', 'shortName', 'unitType', 'parentId', 'uhidPrefix', 'addressLine', 'city', 'stateCode', 'pin', 'phone', 'email', 'website',
+    'gstin', 'licenceNumber', 'nabhNo', 'nablNo', 'drugLicenceNo', 'rohiniId', 'bedCount', 'printLine', 'sortOrder'];
+  async function openUnit(u0, parentId) {
+    let u = u0;
+    if (u) { try { u = await api.get('/api/org/units/one?id=' + u.id); } catch (ex) { ui.toast(ex.message, 'error'); return; } }
+    const isNew = !u;
+    const mains = units.filter((x) => !x.parentId && (!u || x.id !== u.id) && x.active);
+    const hasKids = u && units.some((x) => x.parentId === u.id);
+    const f = (id, label, w, inner, help) => `<div class="field ${w}"><label for="u-${id}">${label}</label>${inner}<span class="err" role="alert"></span>${help ? `<span class="help">${help}</span>` : ''}</div>`;
+    const inp = (id, max, extra) => `<input id="u-${id}" maxlength="${max}" ${extra || ''}>`;
+    const d = ui.dialog({
+      title: isNew ? (parentId ? 'New location' : 'New unit') : (u.parentId ? 'Location: ' : 'Unit: ') + u.name, wide: true,
+      body: `<div class="fields">
+        <h4>Unit</h4>
+        ${f('name', 'Full name <span class="req">*</span>', 'w6', inp('name', 150, 'placeholder="e.g. JECRC Medical College Hospital And Research Centre"'), 'Printed at the top of bills and reports.')}
+        ${f('shortName', 'Short name <span class="req">*</span>', 'w3', inp('shortName', 40, 'placeholder="e.g. JMCHRC Sitapura"'), 'Shown in the top bar.')}
+        ${f('unitType', 'Kind <span class="req">*</span>', 'w3', '<select id="u-unitType"></select>')}
+        ${f('parentId', 'Sits under', 'w6', `<select id="u-parentId" ${hasKids ? 'disabled' : ''}><option value="">— (a main unit)</option>${mains.map((m) => `<option value="${m.id}">${esc(m.name)}</option>`).join('')}</select>`,
+          hasKids ? 'This unit has locations under it, so it stays a main unit.' : 'Choose a main unit for a collection centre, pharmacy outlet or city OPD.')}
+        ${f('uhidPrefix', 'UHID prefix <span class="req">*</span>', 'w3', inp('uhidPrefix', 10, 'style="text-transform:uppercase" placeholder="JMCHRC:"'), 'New patients registered here get this prefix; each unit has its own.')}
+        ${f('bedCount', 'Beds', 'w3', '<input id="u-bedCount" type="number" min="0" max="100000">')}
+        <h4>Address and contact</h4>
+        ${f('addressLine', 'Address', 'w6', inp('addressLine', 250))}
+        ${f('city', 'City', 'w2', inp('city', 80))}
+        ${f('stateCode', 'State', 'w2', '<select id="u-stateCode"></select>')}
+        ${f('pin', 'PIN', 'w2', inp('pin', 6, 'inputmode="numeric"'))}
+        ${f('phone', 'Phone', 'w3', inp('phone', 20))}
+        ${f('email', 'Email', 'w4', '<input id="u-email" type="email" maxlength="120">')}
+        ${f('website', 'Website', 'w5', inp('website', 150))}
+        <h4>Registrations</h4>
+        ${f('gstin', 'GSTIN', 'w3', inp('gstin', 15, 'style="text-transform:uppercase" autocomplete="off"'), 'If this unit is in another state, it has its own GSTIN.')}
+        ${f('licenceNumber', 'Clinical establishment reg. no.', 'w3', inp('licenceNumber', 60))}
+        ${f('nabhNo', 'NABH no.', 'w2', inp('nabhNo', 60))}
+        ${f('nablNo', 'NABL no.', 'w2', inp('nablNo', 60), 'Printed on lab reports.')}
+        ${f('rohiniId', 'ROHINI ID', 'w2', inp('rohiniId', 20), 'For insurance.')}
+        ${f('drugLicenceNo', 'Drug licence no.', 'w6', inp('drugLicenceNo', 100), 'Printed on pharmacy bills.')}
+        <h4>Prints</h4>
+        ${f('printLine', 'Line under the name on prints', 'w8', inp('printLine', 200, 'placeholder="e.g. A unit of XYZ Foundation · Accredited by NABH"'))}
+        ${f('sortOrder', 'Order in lists', 'w2', '<input id="u-sortOrder" type="number" min="0" max="10000">')}
+        <div class="field w2"><span class="label">Status</span><label class="check"><input type="checkbox" id="u-active" checked> Active</label></div>
+        <div class="field w12"><span class="label">Own logo <span class="sub" style="font-weight:400">only if this unit prints with a different logo; otherwise the organisation's logo is used</span></span>
+          <div class="u-logo"><span class="box" id="u-logo-box"></span>
+            ${isNew ? '<span class="sub">Save the unit first, then add its own logo.</span>' : `<button type="button" class="btn btn-sm" id="u-logo-up" ${canEdit ? '' : 'hidden'}>Upload…</button><button type="button" class="btn btn-sm btn-ghost" id="u-logo-rm" hidden>Use the organisation's logo</button>`}</div></div>
+      </div>`,
+      buttons: canEdit ? [{ label: 'Cancel', value: 'close' }, { label: isNew ? 'Add' : 'Save changes', value: 'ok', primary: true }] : [{ label: 'Close', value: 'close' }]
+    });
+    d.classList.add('unit-dlg');
+    ui.fillSelect($('#u-unitType', d), lk('UNIT_TYPE'), { placeholder: '—' });
+    ui.fillSelect($('#u-stateCode', d), lk('STATE'), { placeholder: '—' });
+    UF.forEach((k) => { const el = $('#u-' + k, d); if (el) el.value = u && u[k] != null ? String(u[k]) : ''; });
+    if (isNew) {
+      $('#u-parentId', d).value = parentId ? String(parentId) : '';
+      $('#u-unitType', d).value = parentId ? 'COLLECTION' : 'HOSPITAL';
+      $('#u-stateCode', d).value = H.config.defaultStateCode || '';
+      $('#u-sortOrder', d).value = String(Math.max(0, ...units.map((x) => x.sortOrder || 0)) + 10);
+      const par = parentId && units.find((x) => x.id === parentId);
+      if (par) { $('#u-gstin', d).value = par.gstin || ''; $('#u-city', d).value = par.city || ''; $('#u-stateCode', d).value = par.stateCode || $('#u-stateCode', d).value; }
+    }
+    $('#u-active', d).checked = u ? u.active : true;
+    if (!canEdit) $$('input, select', d).forEach((el) => { el.disabled = true; });
+    // its own logo
+    let ownLogo = null;
+    const cur = H.brand.unit();
+    const drawLogo = () => {
+      const show = ownLogo || (brand && brand.logo);
+      $('#u-logo-box', d).innerHTML = show ? `<img src="${esc(show)}" alt="">` : '<span>No logo</span>';
+      $('#u-logo-box', d).title = ownLogo ? 'This unit\'s own logo' : 'The organisation\'s logo';
+      const rm = $('#u-logo-rm', d); if (rm) rm.hidden = !(u && u.hasLogo) || !canEdit;
+    };
+    if (u && u.hasLogo && cur && cur.id === u.id) ownLogo = cur.logo;
+    drawLogo();
+    if (u && u.hasLogo && !ownLogo) $('#u-logo-box', d).innerHTML = '<span>Own logo set</span>';
+    const up = $('#u-logo-up', d);
+    if (up) up.addEventListener('click', async () => {
+      try {
+        const data = await readPicture(await pickFile(), 900);
+        u = await api.put('/api/org/units/logo?id=' + u.id, { data }); ownLogo = data; drawLogo(); ui.toast('Logo of this unit saved');
+        await H.brand.refresh(); await loadUnits();
+      } catch (ex) { if (ex.message !== 'No picture chosen') ui.toast(ex.message, 'error'); }
+    });
+    const rm = $('#u-logo-rm', d);
+    if (rm) rm.addEventListener('click', async () => {
+      try { u = await api.put('/api/org/units/logo?id=' + u.id, { data: null }); ownLogo = null; drawLogo(); ui.toast('This unit now uses the organisation\'s logo'); await H.brand.refresh(); await loadUnits(); }
+      catch (ex) { ui.toast(ex.message, 'error'); }
+    });
+    $('#u-gstin', d).addEventListener('input', () => { /* nothing to fill from it for a unit */ });
+    setTimeout(() => $('#u-name', d).focus(), 30);
+    d.beforeClose = async (v) => {
+      if (v !== 'ok') return true;
+      const body = {};
+      UF.forEach((k) => {
+        const x = $('#u-' + k, d).value.trim();
+        body[k] = x === '' ? null : ['parentId', 'bedCount', 'sortOrder'].includes(k) ? Number(x) : ['uhidPrefix', 'gstin'].includes(k) ? x.toUpperCase() : x;
+      });
+      if (hasKids) body.parentId = null;
+      body.active = $('#u-active', d).checked;
+      try {
+        const saved = isNew ? await api.post('/api/org/units', body) : await api.put('/api/org/units?id=' + u.id, body);
+        ui.toast(isNew ? `Added (${saved.code})` : 'Saved');
+        await loadUnits(); await H.brand.refresh();
+        return true;
+      } catch (ex) { showErrors(ex, 'u-', d); ui.toast(ex.message, 'error'); return false; }
+    };
+    await d.result;
+  }
+
+  /* ---------------- start */
+  (async () => {
+    ui.fillSelect($('#o-stateCode'), lk('STATE'), { placeholder: '—' });
+    await H.brand.refresh();
+    brandNow();
+    try { fillOrg(await api.get('/api/org')); } catch (ex) { ui.toast(ex.message, 'error'); }
+    drawPreview();
+    await loadUnits();
+  })();
+  H.tools.attach({
+    info: { what: 'The organisation that runs the hospital, its logo, and its units and locations. The logo and names show on every screen, the sign-in page and prints. Each unit or location has its own address, GSTIN, licences and UHID prefix.',
+      verify: 'After saving, the top bar and the browser tab change at once; other open screens change when they are reloaded. Open History to see who changed the organisation.' },
+    history: () => ({ entity: 'Organisation', key: '1', title: 'Organisation' })
+  });
+})();
+</script>
+</body>
+</html>

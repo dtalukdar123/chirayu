@@ -1,0 +1,460 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Report designer · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/opd-offline.js"></script>
+<script src="../assets/billing-offline.js"></script>
+<script src="../assets/fx.js"></script>
+<script src="../assets/fx-offline.js"></script>
+<script src="../assets/report-offline.js"></script>
+<script src="../assets/tools.js"></script>
+<script src="../assets/fx-report.js"></script>
+<style>
+  .rd-cols { grid-template-columns: 220px minmax(0, 1fr); }
+  .rd-list { flex: 1; margin-top: 6px; }
+  .rd-main { padding: 0; }
+  .rd-bar { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-bottom: 1px solid var(--line); }
+  .rd-bar .t { font-weight: 600; font-size: var(--fs-lg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .rd-bar .sp { flex: 1; }
+  .rd-body { flex: 1; display: grid; grid-template-columns: minmax(540px, 1.15fr) minmax(0, 1fr); min-height: 0; }
+  .rd-design { border-right: 1px solid var(--line); padding: 8px 12px; }
+  .rd-design section { border-bottom: 1px solid var(--line); padding: 6px 0 10px; }
+  .rd-design section:last-child { border-bottom: 0; }
+  .rd-design h3 { margin: 0 0 6px; font-size: var(--fs-sm); font-weight: 600; display: flex; align-items: center; gap: 8px; }
+  .rd-design h3 .btn { margin-left: auto; }
+  .rd-design .fields { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: var(--gap-y) 10px; }
+  .rd-design .note { font-size: var(--fs-xs); color: var(--ink-3); margin: 4px 0 0; }
+  .avail { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 6px; }
+  .avail button { height: 24px; padding: 0 8px; border: 1px dashed var(--line-strong); border-radius: 999px; background: var(--surface); font-size: var(--fs-xs); cursor: pointer; }
+  .avail button:hover { border-color: var(--primary); color: var(--primary); }
+  .avail button[disabled] { opacity: .45; cursor: default; }
+  table.rd-t { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); }
+  table.rd-t td { padding: 2px 3px; vertical-align: middle; }
+  table.rd-t th { text-align: left; font-weight: 600; color: var(--ink-2); font-size: var(--fs-xs); padding: 0 3px; }
+  table.rd-t input[type=text], table.rd-t select { width: 100%; height: 26px; border: 1px solid var(--line-strong); border-radius: var(--r-sm); padding: 0 4px; background: var(--surface); }
+  table.rd-t .k { white-space: nowrap; color: var(--ink-2); }
+  table.rd-t .mv { white-space: nowrap; width: 1%; }
+  table.rd-t .mv .btn { padding: 0 5px; min-width: 0; }
+  .rd-prev { display: flex; flex-direction: column; min-height: 0; }
+  .rd-prev-head { padding: 6px 10px; border-bottom: 1px solid var(--line); font-size: var(--fs-sm); color: var(--ink-2); display: flex; gap: 8px; align-items: center; }
+  .rd-prev-tbl { flex: 1; }
+  .rd-prev-tbl td.n, .rd-prev-tbl th.n { text-align: right; }
+  .rd-prev-tbl tfoot td { font-weight: 700; background: var(--surface-2); }
+  .roles-box { display: flex; flex-wrap: wrap; gap: 2px 12px; }
+  .rd-blank { display: grid; place-items: center; height: 100%; color: var(--ink-2); text-align: center; grid-column: 1 / -1; }
+  .rd-blank strong { display: block; font-size: var(--fs-lg); color: var(--ink); }
+  .rd-layout { display: flex; gap: 6px; }
+  .rd-layout label { flex: 1; border: 1px solid var(--line-strong); border-radius: var(--r-md); padding: 6px 8px; cursor: pointer; display: flex; gap: 6px; align-items: flex-start; }
+  .rd-layout label:has(input:checked) { border-color: var(--primary); background: var(--primary-tint); }
+  .rd-layout small { display: block; color: var(--ink-3); font-size: var(--fs-xs); }
+  .rd-between { display: flex; gap: 3px; align-items: center; } .rd-between input { min-width: 0; flex: 1; height: 26px; }
+  table.rd-t input[type=date], table.rd-t input[type=number] { width: 100%; height: 26px; border: 1px solid var(--line-strong); border-radius: var(--r-sm); padding: 0 4px; }
+  table.rd-t .ms .ms-btn { height: 26px; }
+  .rd-sub { font-size: var(--fs-xs); color: var(--ink-3); font-weight: 600; text-transform: uppercase; letter-spacing: .03em; margin: 6px 0 2px; }
+  .rd-qnote { font-size: var(--fs-xs); background: var(--info-tint, #eef5fb); border-radius: var(--r-sm); padding: 4px 8px; margin-top: 4px; }
+  @media (max-width: 1250px) { .rd-body { grid-template-columns: 1fr; } .rd-design { border-right: 0; border-bottom: 1px solid var(--line); } }
+</style>
+</head>
+<body data-root="../" data-module="studio" data-title="Report designer" class="fill-page">
+<main id="page">
+  <div class="page-head">
+    <div><div class="crumbs"></div><h1 class="page-title">Report designer</h1></div>
+    <div class="page-actions"><a class="btn" href="sql-queries.html" id="btn-sql" hidden>SQL queries</a><a class="btn" href="report.html">Report library</a><button class="btn btn-primary" type="button" id="btn-new">New report</button></div>
+  </div>
+  <div class="page-body">
+    <div class="cols rd-cols grow">
+      <section class="card" aria-label="Reports">
+        <div class="field" style="grid-column:auto"><label for="l-q">Find report</label><input id="l-q" type="search" autocomplete="off" placeholder="Name or code"></div>
+        <div class="rd-list col-scroll" id="list" role="listbox"></div>
+      </section>
+      <section class="card rd-main" aria-label="Report design">
+        <div class="rd-bar"><span class="t" id="d-name">No report open</span><span id="d-tag"></span><span class="sp"></span>
+          <a class="btn btn-sm" id="btn-open" hidden target="_blank" rel="noopener">Open report</a>
+          <button class="btn btn-sm" type="button" id="btn-preview" disabled>Preview</button>
+          <button class="btn btn-primary btn-sm" type="button" id="btn-save" disabled title="Save (Ctrl+S)">Save</button></div>
+        <div class="rd-body" id="rd-body"><div class="rd-blank"><div><strong>No report open</strong>Pick a report on the left, or start a new one.</div></div></div>
+      </section>
+    </div>
+  </div>
+</main>
+<script>
+(function () {
+  const H = HMIS, R = H.report;
+  const { $, $$, esc, api, ui, icon } = H;
+  if (!H.shell.render()) return;
+  const canDesign = H.auth.can('fx.reports.design');
+  if (H.auth.can('fx.reports.sql')) $('#btn-sql').hidden = false;
+  const AGGS = [['', 'Show'], ['count', 'Count'], ['sum', 'Total'], ['avg', 'Average'], ['min', 'Lowest'], ['max', 'Highest']];
+  const TOTALS = [['', 'Automatic'], ['none', 'None'], ['sum', 'Total'], ['avg', 'Average'], ['count', 'Count'], ['min', 'Lowest'], ['max', 'Highest']];
+  const BUCKETS = [['', 'As it is'], ['day', 'Day'], ['month', 'Month'], ['year', 'Year'], ['fy', 'Financial year'], ['weekday', 'Weekday'], ['hour', 'Hour of day']];
+  const OPS = [['eq', 'is'], ['ne', 'is not'], ['in', 'is one of'], ['notIn', 'is none of'], ['contains', 'contains'], ['startsWith', 'starts with'], ['gt', 'is more than'], ['ge', 'is at least'],
+    ['lt', 'is less than'], ['le', 'is at most'], ['between', 'is between'], ['empty', 'is empty'], ['notEmpty', 'is not empty']];
+  const RANGES = [['today', 'Today'], ['yesterday', 'Yesterday'], ['last7', 'Last 7 days'], ['mtd', 'This month'], ['lastMonth', 'Last month'], ['last3m', 'Last 3 months'], ['last6m', 'Last 6 months'], ['ytd', 'This financial year'], ['lastYear', 'Last financial year']];
+  let reports = [], sources = [], roles = [], dataLists = [], rep = null, saved = '';
+  const src = () => sources.find((s) => s.key === rep.definition.source) || { columns: [], name: rep.definition.source };
+  const colOf = (k) => src().columns.find((c) => c.key === k) || { key: k, label: k, type: 'text' };
+  const isDate = (c) => c.type === 'date' || c.type === 'datetime';
+  const isNumT = (c) => c.type === 'number' || c.type === 'money';
+  const state = () => JSON.stringify(rep);
+  const dirty = () => !!rep && state() !== saved;
+  H.shell.isDirty = dirty;
+
+  async function loadList() {
+    try { reports = await api.get('/api/fx/reports?all=1'); drawList(); } catch (e) { ui.toast(e.message, 'error'); }
+  }
+  function drawList() {
+    const q = $('#l-q').value.trim().toLowerCase();
+    const list = reports.filter((r) => !q || r.name.toLowerCase().includes(q) || r.code.toLowerCase().includes(q));
+    $('#list').innerHTML = list.length ? list.map((r) => `<button type="button" role="option" class="doc-item ${rep && rep.id === r.id ? 'active' : ''} ${r.active ? '' : 'inactive'}" data-id="${r.id}">
+        <span class="n">${esc(r.name)}</span><span class="m">${esc(r.code)} · ${esc(r.sourceName)}</span></button>`).join('')
+      : `<div class="empty"><strong>${reports.length ? 'Nothing matches' : 'No reports yet'}</strong>${reports.length ? '' : 'Start with “New report”.'}</div>`;
+  }
+
+  /* ------------------------------------------------------------ open / new */
+  async function open(id) {
+    if (dirty() && !(await ui.confirm('Unsaved changes', 'Open another report without saving this one?', 'Discard changes'))) return;
+    try { set(await api.get('/api/fx/reports/one?id=' + id)); } catch (e) { ui.toast(e.message, 'error'); }
+  }
+  function set(r) {
+    rep = JSON.parse(JSON.stringify(r));
+    const d = rep.definition;
+    ['columns', 'filters', 'params', 'sort', 'groups'].forEach((k) => { d[k] = d[k] || []; });
+    d.about = d.about || {};
+    saved = state();
+    history.replaceState(null, '', rep.id ? '?id=' + rep.id : location.pathname);
+    draw(); drawList();
+  }
+  function create(sourceKey) {
+    const body = document.createElement('div');
+    body.innerHTML = `<div class="fields">
+      <div class="field w12"><label for="n-name">Report name <span class="req">*</span></label><input id="n-name" type="text" maxlength="100" placeholder="e.g. Daily collection by mode"><span class="err" role="alert"></span></div>
+      <div class="field w12"><label for="n-src">Data it reads <span class="req">*</span></label><select id="n-src">${sources.map((s) => `<option value="${esc(s.key)}" ${s.key === sourceKey ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select>
+        <span class="help" id="n-help"></span></div></div>`;
+    const d = ui.dialog({ title: 'New report', body, buttons: [{ label: 'Cancel', value: 'cancel' }, { label: 'Start designing', value: 'ok', primary: true }] });
+    d.classList.add('dlg-sm');
+    const help = () => { const s = sources.find((x) => x.key === $('#n-src', body).value); $('#n-help', body).textContent = s ? s.description : ''; };
+    $('#n-src', body).addEventListener('change', help); help();
+    setTimeout(() => $('#n-name', body).focus(), 30);
+    d.beforeClose = (v) => {
+      if (v !== 'ok') return true;
+      const name = $('#n-name', body).value.trim();
+      if (name.length < 3) { const f = $('#n-name', body).closest('.field'); f.classList.add('invalid'); $('.err', f).textContent = 'Enter the report name (3 characters or more)'; return false; }
+      const s = sources.find((x) => x.key === $('#n-src', body).value);
+      const first = s.columns.slice(0, 5).map((c) => ({ key: c.key }));
+      set({ id: null, code: '', name, description: '', roles: [], active: true,
+        definition: { source: s.key, columns: first, filters: [], params: [], sort: [], groups: [], dateKey: s.usesDates ? '$dates' : s.dateKey || null, defaultRange: 'today', totals: true, about: {} } });
+      saved = '';   // a new report counts as unsaved
+      draw();
+      return true;
+    };
+  }
+
+  /* ------------------------------------------------------------ value lists for filters */
+  let lookups = null;
+  const valuesFor = (c) => async (t) => {
+    const f = (list) => (list || []).filter((x) => !t || String(x).toLowerCase().includes(t.toLowerCase()));
+    if (c.options) return f(c.options);
+    if (c.pick && c.pick.startsWith('lookup:')) { lookups = lookups || await api.get('/api/fx/lookups').catch(() => ({})); return f((lookups[c.pick.slice(7)] || []).map((x) => x.name)); }
+    if (c.pick) return f(await api.get('/api/fx/pick/values?kind=' + c.pick).catch(() => []));
+    if (c.type !== 'text') return [];
+    return api.post('/api/fx/report-sources/values', { source: rep.definition.source, key: c.key, q: t || null });
+  };
+
+  /* ------------------------------------------------------------ drawing */
+  const opt = (list, v) => list.map(([k, l]) => `<option value="${esc(k)}" ${String(v ?? '') === k ? 'selected' : ''}>${esc(l)}</option>`).join('');
+  const colOpts = (cols, v, blank) => (blank ? `<option value="">${esc(blank)}</option>` : '') + cols.map((c) => `<option value="${esc(c.key)}" ${c.key === v ? 'selected' : ''}>${esc(c.label)}</option>`).join('');
+  const bucketSel = (c, v, f) => (isDate(c) ? `<select data-f="${f || 'bucket'}" title="Show the date as">${opt(BUCKETS.filter(([k]) => k !== 'hour' || c.type === 'datetime'), v || '')}</select>` : '<span class="note">—</span>');
+  function filterValue(f, i) {
+    const c = colOf(f.key);
+    if (['empty', 'notEmpty'].includes(f.op)) return '';
+    if (f.op === 'between') { const t = isDate(c) ? 'date' : 'number'; const v = f.values || []; return `<div class="rd-between"><input type="${t}" data-f="lo" value="${esc(v[0] || '')}" aria-label="From"><span>–</span><input type="${t}" data-f="hi" value="${esc(v[1] || '')}" aria-label="To"></div>`; }
+    if (['in', 'notIn'].includes(f.op) || (c.type === 'text' && ['eq', 'ne'].includes(f.op))) return `<div data-pick="${i}"></div>`;
+    return `<input type="${isDate(c) ? 'date' : isNumT(c) ? 'number' : 'text'}" data-f="value" value="${esc(f.value || '')}">`;
+  }
+  function draw() {
+    $('#d-name').textContent = rep ? rep.name : 'No report open';
+    $('#d-tag').innerHTML = rep ? (rep.code ? `<span class="tag">${esc(rep.code)}</span> ` : '<span class="tag warn">Not saved yet</span> ') + (rep.active ? '' : '<span class="tag muted">Inactive</span>') : '';
+    $('#btn-save').disabled = !rep || !canDesign; $('#btn-preview').disabled = !rep;
+    $('#btn-open').hidden = !(rep && rep.code && rep.active);
+    if (rep && rep.code) $('#btn-open').href = 'report.html?r=' + encodeURIComponent(rep.code);
+    if (!rep) return;
+    const d = rep.definition, s = src();
+    const pivot = !!d.pivot;
+    const dateCols = s.columns.filter(isDate);
+    const others = reports.filter((r) => r.active && r.code !== rep.code);
+    $('#rd-body').innerHTML = `<div class="rd-design col-scroll">
+      <section><h3>Basics</h3><div class="fields">
+        <div class="field w12"><label for="b-name">Report name <span class="req">*</span></label><input id="b-name" type="text" maxlength="100" value="${esc(rep.name)}"></div>
+        <div class="field w12"><label for="b-desc">What it shows (one line, shown above the options)</label><input id="b-desc" type="text" maxlength="300" value="${esc(rep.description || '')}"></div>
+        <div class="field w6"><label for="b-src">Data it reads</label><select id="b-src">${sources.map((x) => `<option value="${esc(x.key)}" ${x.key === d.source ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></div>
+        <div class="field w6"><label for="b-date">Date range on</label>${s.usesDates ? '<div class="rd-qnote">The dates go to the SQL query as @FromDate and @ToDate.</div>'
+          : `<select id="b-date" ${dateCols.length ? '' : 'disabled'}>${colOpts(dateCols, d.dateKey, 'No date range')}</select>`}</div>
+        <div class="field w6"><label for="b-range">Dates it opens with</label><select id="b-range">${opt(RANGES, d.defaultRange || 'today')}</select></div>
+        <div class="field w6" style="align-self:end"><div class="checks"><label class="check"><input type="checkbox" id="b-totals" ${d.totals !== false ? 'checked' : ''}> Total row</label><label class="check"><input type="checkbox" id="b-active" ${rep.active ? 'checked' : ''}> Active</label></div></div>
+        <div class="field w12"><span class="label">Who can run it</span><div class="roles-box" id="b-roles">${roles.map((r) => `<label class="check"><input type="checkbox" value="${esc(r.code)}" ${rep.roles.includes(r.code) ? 'checked' : ''}> ${esc(r.name)}</label>`).join('')}</div>
+          <span class="help">Tick none for everyone who may see this data. Each person also needs permission for the data itself.</span></div></div>
+        ${s.isQuery && s.queryParams ? '' : ''}</section>
+
+      <section><h3>Layout</h3><div class="rd-layout">
+        <label><input type="radio" name="lay" value="list" ${pivot ? '' : 'checked'}><span><b>List</b><small>Rows and columns, optionally grouped with subtotals, or summarised (Count, Total…)</small></span></label>
+        <label><input type="radio" name="lay" value="pivot" ${pivot ? 'checked' : ''}><span><b>Pivot table</b><small>Cross-tab: e.g. doctors down the side, months across the top, number of visits in each cell</small></span></label></div></section>
+
+      ${pivot ? pivotSection(d, s) : `
+      <section><h3>Columns <small style="font-weight:400;color:var(--ink-3)">click to add</small></h3>
+        <div class="avail">${s.columns.map((c) => `<button type="button" data-add="${esc(c.key)}" title="${esc(c.type)}">${esc(c.label)}</button>`).join('')}</div>
+        <table class="rd-t" id="t-cols"><thead><tr><th>Column</th><th style="width:26%">Heading (optional)</th><th style="width:14%">Show as</th><th style="width:15%">Date as</th><th style="width:14%" title="Shown in group subtotals and the total row">Subtotal</th><th></th></tr></thead><tbody>
+        ${d.columns.map((c, i) => { const sc = colOf(c.key); return `<tr data-i="${i}"><td class="k">${esc(sc.label)}</td><td><input type="text" data-f="label" maxlength="60" value="${esc(c.label || '')}" placeholder="${esc(sc.label)}"></td>
+          <td><select data-f="agg">${opt(AGGS.filter(([k]) => !['sum', 'avg'].includes(k) || isNumT(sc)), c.agg || '')}</select></td>
+          <td>${bucketSel(sc, c.bucket)}</td>
+          <td><select data-f="total">${opt(TOTALS.filter(([k]) => !['sum', 'avg'].includes(k) || isNumT(sc) || c.agg === 'count'), c.total || '')}</select></td>
+          <td class="mv"><button type="button" class="btn btn-ghost btn-sm" data-mv="-1" aria-label="Move up">↑</button><button type="button" class="btn btn-ghost btn-sm" data-mv="1" aria-label="Move down">↓</button><button type="button" class="btn btn-ghost btn-sm" data-del aria-label="Remove">×</button></td></tr>`; }).join('')}
+        </tbody></table>
+        <p class="note">Count, Total, Average, Lowest or Highest makes a summary: one row for each combination of the other columns (e.g. Doctor + Count of visits). “Date as Month” turns a date into months, so Visit date (month) + Count gives visits per month. Subtotal decides what the group subtotals and the total row show; Automatic adds up amounts and counts.</p></section>
+
+      <section><h3>Group rows <button type="button" class="btn btn-sm" id="add-group" ${d.groups.length >= 3 ? 'disabled' : ''}>${icon('plus')} Add level</button></h3>
+        <table class="rd-t" id="t-groups"><tbody>${d.groups.map((g, i) => { const sc = colOf(g.key); return `<tr data-i="${i}"><td class="k" style="width:1%">Level ${i + 1}</td><td style="width:30%"><select data-f="key">${colOpts(s.columns, g.key)}</select></td>
+          <td style="width:20%">${bucketSel(sc, g.bucket)}</td><td><input type="text" data-f="label" maxlength="60" value="${esc(g.label || '')}" placeholder="${esc(sc.label)}"></td>
+          <td style="width:18%"><select data-f="desc"><option value="0" ${g.desc ? '' : 'selected'}>A → Z</option><option value="1" ${g.desc ? 'selected' : ''}>Z → A</option></select></td>
+          <td class="mv"><button type="button" class="btn btn-ghost btn-sm" data-del aria-label="Remove">×</button></td></tr>`; }).join('') || '<tr><td class="note">No grouping. Add a level to get a heading and a subtotal for each doctor, department, month…</td></tr>'}</tbody></table>
+        ${d.groups.length ? `<label class="check" style="margin-top:4px"><input type="checkbox" id="g-detail" ${d.groupDetail !== false ? 'checked' : ''}> Show the rows under each group (untick for one line per group with its subtotals)</label>` : ''}</section>`}
+
+      <section><h3>Always filter <button type="button" class="btn btn-sm" id="add-filter">${icon('plus')} Add</button></h3>
+        <table class="rd-t" id="t-filters"><tbody>${d.filters.map((f, i) => { const sc = colOf(f.key); return `<tr data-i="${i}"><td style="width:30%"><select data-f="key">${colOpts(s.columns, f.key)}</select></td>
+          <td style="width:22%"><select data-f="op">${opt(OPS.filter(([k]) => (!['contains', 'startsWith'].includes(k) || sc.type === 'text') && (k !== 'between' || sc.type !== 'text')), f.op)}</select></td>
+          <td>${filterValue(f, i)}</td>
+          <td class="mv"><button type="button" class="btn btn-ghost btn-sm" data-del aria-label="Remove">×</button></td></tr>`; }).join('') || '<tr><td class="note">No fixed filter. Every row in the dates is included.</td></tr>'}</tbody></table></section>
+
+      <section><h3>Ask when it runs <button type="button" class="btn btn-sm" id="add-param">${icon('plus')} Add</button></h3>
+        ${s.isQuery && (s.queryParams || []).length ? '' : ''}
+        <table class="rd-t" id="t-params"><tbody>${d.params.map((p, i) => { const sc = colOf(p.key); return `<tr data-i="${i}"><td style="width:28%"><select data-f="key">${colOpts(s.columns, p.key)}</select></td>
+          <td><input type="text" data-f="label" maxlength="60" value="${esc(p.label || '')}" placeholder="${esc(sc.label)}"></td>
+          <td style="width:20%"><select data-f="op"><option value="in" ${p.op === 'in' || !p.op ? 'selected' : ''}>Pick from a list</option>${sc.type === 'text' ? `<option value="contains" ${p.op === 'contains' ? 'selected' : ''}>Type part of it</option>` : `<option value="between" ${p.op === 'between' ? 'selected' : ''}>From – to</option>`}</select></td>
+          <td style="width:24%">${p.op === 'in' || !p.op ? `<select data-f="list" title="Where the choices come from">
+            <option value="">${sc.pick || sc.options ? 'Its own list' : 'Values found in the data'}</option>
+            ${dataLists.map((l) => `<option value="${esc(l.code)}" ${p.list === l.code ? 'selected' : ''}>Data list: ${esc(l.name)}${l.parentLabel ? ' (needs ' + esc(l.parentLabel) + ')' : ''}</option>`).join('')}</select>` : ''}</td>
+          <td style="width:1%"><label class="check" title="Must be answered"><input type="checkbox" data-f="required" ${p.required ? 'checked' : ''}> Must</label></td>
+          <td class="mv"><button type="button" class="btn btn-ghost btn-sm" data-del aria-label="Remove">×</button></td></tr>`; }).join('') || '<tr><td class="note">No questions. Add one to let people choose, say, the doctor or the payment mode.</td></tr>'}</tbody></table>
+        <p class="note">“Pick from a list” offers the column’s own list (gender, doctor…), the values found in the data (city, company, staff…), or a Studio <b>data list</b> you choose (e.g. a City list made from geo.City): its <i>name</i> column is what is offered and compared with the report’s column, so the names must be spelt the same. People can type to search. ${s.isQuery ? 'The SQL query’s own @parameters are asked as well.' : ''}</p></section>
+
+      ${pivot ? '' : `<section><h3>Sort by <button type="button" class="btn btn-sm" id="add-sort">${icon('plus')} Add</button></h3>
+        <table class="rd-t" id="t-sort"><tbody>${d.sort.map((o, i) => `<tr data-i="${i}"><td><select data-f="key">${colOpts(d.columns.map((c) => colOf(c.key)), o.key)}</select></td>
+          <td style="width:30%"><select data-f="desc"><option value="0" ${o.desc ? '' : 'selected'}>Lowest first</option><option value="1" ${o.desc ? 'selected' : ''}>Highest first</option></select></td>
+          <td class="mv"><button type="button" class="btn btn-ghost btn-sm" data-del aria-label="Remove">×</button></td></tr>`).join('') || `<tr><td class="note">${d.groups.length ? 'Within each group, sorted by the first column.' : 'Sorted by the first column (in a summary, the first column that is not counted or added up).'}</td></tr>`}</tbody></table></section>`}
+
+      <section><h3>Click for details (drill-down)</h3><div class="fields">
+        <div class="field w12"><label for="b-drill">When a row is clicked, open the report</label><select id="b-drill"><option value="">Nothing (rows are not clickable)</option>${others.map((r) => `<option value="${esc(r.code)}" ${d.drill && d.drill.report === r.code ? 'selected' : ''}>${esc(r.code)} · ${esc(r.name)}</option>`).join('')}</select>
+          <span class="help">It opens with the same dates and the row's values in its questions of the same column (e.g. a summary by doctor opens the visit list of that doctor). A month or year row sets the dates to that month or year.</span></div></div></section>
+
+      <section><h3>About this report</h3><div class="fields">
+        <div class="field w12"><label for="a-what">What is this report?</label><textarea id="a-what" rows="2" maxlength="1000">${esc(d.about.what || '')}</textarea></div>
+        <div class="field w12"><label for="a-verify">How do I check it?</label><textarea id="a-verify" rows="2" maxlength="1000" placeholder="e.g. Total of Cash should match the cash handed over at day end">${esc(d.about.verify || '')}</textarea></div></div></section>
+    </div>
+    <div class="rd-prev"><div class="rd-prev-head" id="p-head">Press Preview to see the first 200 rows with the opening dates.</div><div class="rd-prev-tbl col-scroll" id="p-out"></div></div>`;
+    if (!canDesign) $$('#rd-body input, #rd-body select, #rd-body textarea, #rd-body button').forEach((x) => { x.disabled = true; });
+    wire();
+    $('#d-tag').insertAdjacentHTML('beforeend', dirty() ? '<span class="tag warn">Not saved</span>' : '');
+  }
+
+  function pivotSection(d, s) {
+    const p = d.pivot;
+    const valueCols = [{ key: '*', label: 'Number of rows', type: 'number' }].concat(s.columns);
+    return `<section><h3>Pivot table</h3>
+      <div class="rd-sub">Down the side (rows) <button type="button" class="btn btn-sm" id="pv-add-row" ${p.rows.length >= 3 ? 'disabled' : ''}>${icon('plus')} Add</button></div>
+      <table class="rd-t" id="t-pv-rows"><tbody>${p.rows.map((r, i) => { const sc = colOf(r.key); return `<tr data-i="${i}"><td style="width:40%"><select data-f="key">${colOpts(s.columns, r.key)}</select></td><td style="width:25%">${bucketSel(sc, r.bucket)}</td>
+        <td><input type="text" data-f="label" maxlength="60" value="${esc(r.label || '')}" placeholder="${esc(sc.label)}"></td><td class="mv">${p.rows.length > 1 ? '<button type="button" class="btn btn-ghost btn-sm" data-del aria-label="Remove">×</button>' : ''}</td></tr>`; }).join('')}</tbody></table>
+      <div class="rd-sub">Across the top (one column for each value)</div>
+      <table class="rd-t" id="t-pv-col"><tbody><tr data-i="0"><td style="width:40%"><select data-f="key">${colOpts(s.columns, p.column.key)}</select></td><td style="width:25%">${bucketSel(colOf(p.column.key), p.column.bucket)}</td>
+        <td><input type="text" data-f="label" maxlength="60" value="${esc(p.column.label || '')}" placeholder="${esc(colOf(p.column.key).label)}"></td><td class="mv"></td></tr></tbody></table>
+      <div class="rd-sub">In each cell <button type="button" class="btn btn-sm" id="pv-add-val" ${p.values.length >= 4 ? 'disabled' : ''}>${icon('plus')} Add</button></div>
+      <table class="rd-t" id="t-pv-vals"><tbody>${p.values.map((v, i) => { const sc = v.key === '*' ? valueCols[0] : colOf(v.key); return `<tr data-i="${i}"><td style="width:40%"><select data-f="key">${colOpts(valueCols, v.key)}</select></td>
+        <td style="width:25%">${v.key === '*' ? '<span class="note">Count</span>' : `<select data-f="agg">${opt(AGGS.filter(([k]) => k && (!['sum', 'avg'].includes(k) || isNumT(sc))), v.agg)}</select>`}</td>
+        <td><input type="text" data-f="label" maxlength="60" value="${esc(v.label || '')}" placeholder="${esc(v.key === '*' ? 'Number of rows' : ({ count: 'Count of ', sum: 'Total ', avg: 'Average ', min: 'Lowest ', max: 'Highest ' }[v.agg] || '') + sc.label.toLowerCase())}"></td>
+        <td class="mv">${p.values.length > 1 ? '<button type="button" class="btn btn-ghost btn-sm" data-del aria-label="Remove">×</button>' : ''}</td></tr>`; }).join('')}</tbody></table>
+      <div class="checks" style="margin-top:6px"><label class="check"><input type="checkbox" id="pv-totals" ${p.totals !== false ? 'checked' : ''}> Totals (a total column and a total row)</label>
+        <label class="check"><input type="checkbox" id="pv-sort" ${p.sortByTotal ? 'checked' : ''}> Biggest rows first (by total)</label></div>
+      <p class="note">At most 60 columns across the top: group a date by month or year to keep it readable.</p></section>`;
+  }
+
+  function wire() {
+    const d = rep.definition;
+    const re = () => draw();
+    $('#b-name').addEventListener('input', (e) => { rep.name = e.target.value; $('#d-name').textContent = rep.name; });
+    $('#b-desc').addEventListener('input', (e) => { rep.description = e.target.value; });
+    $('#b-src').addEventListener('change', async (e) => {
+      if (d.columns.length && !(await ui.confirm('Change the data', 'Columns, filters, questions, groups and sorting will be cleared. Continue?', 'Change'))) { e.target.value = d.source; return; }
+      const s = sources.find((x) => x.key === e.target.value);
+      Object.assign(d, { source: s.key, columns: s.columns.slice(0, 5).map((c) => ({ key: c.key })), filters: [], params: [], sort: [], groups: [], pivot: null, dateKey: s.usesDates ? '$dates' : s.dateKey || null });
+      re();
+    });
+    if ($('#b-date')) $('#b-date').addEventListener('change', (e) => { d.dateKey = e.target.value || null; });
+    $('#b-range').addEventListener('change', (e) => { d.defaultRange = e.target.value; });
+    $('#b-totals').addEventListener('change', (e) => { d.totals = e.target.checked; });
+    $('#b-active').addEventListener('change', (e) => { rep.active = e.target.checked; });
+    $('#b-roles').addEventListener('change', () => { rep.roles = $$('#b-roles input:checked').map((x) => x.value); });
+    $('#b-drill').addEventListener('change', (e) => { d.drill = e.target.value ? { report: e.target.value } : null; });
+    $('#a-what').addEventListener('input', (e) => { d.about.what = e.target.value; });
+    $('#a-verify').addEventListener('input', (e) => { d.about.verify = e.target.value; });
+    $$('input[name=lay]').forEach((x) => x.addEventListener('change', () => {
+      if (x.value === 'pivot') {
+        const s = src(), cols = s.columns;
+        const text = cols.filter((c) => c.type === 'text'), dates = cols.filter(isDate);
+        const rowKey = (d.groups[0] && d.groups[0].key) || (cols.find((c) => c.pick || c.options) || text[0] || cols[0]).key;
+        const colC = dates.find((c) => c.key === d.dateKey) || dates[0] || text.find((c) => c.key !== rowKey) || cols[1] || cols[0];
+        const money = d.columns.find((c) => colOf(c.key).type === 'money');
+        d.pivot = { rows: [{ key: rowKey }], column: { key: colC.key, bucket: isDate(colC) ? 'month' : undefined },
+          values: [money ? { key: money.key, agg: 'sum' } : { key: '*', agg: 'count' }], totals: true };
+      } else d.pivot = null;
+      re();
+    }));
+    const rows = (sel, list, onField) => {
+      const t = $(sel); if (!t) return;
+      t.addEventListener('input', (e) => { const tr = e.target.closest('tr[data-i]'); if (tr && e.target.matches('input[type=text], input[type=date], input[type=number]')) onField(list[Number(tr.dataset.i)], e.target.dataset.f, e.target, false); });
+      t.addEventListener('change', (e) => { const tr = e.target.closest('tr[data-i]'); if (tr && e.target.matches('select, input[type=checkbox]') && e.target.dataset.f) { onField(list[Number(tr.dataset.i)], e.target.dataset.f, e.target, true); } });
+      t.addEventListener('click', (e) => {
+        const tr = e.target.closest('tr[data-i]'); if (!tr) return;
+        const i = Number(tr.dataset.i);
+        if (e.target.closest('[data-del]')) { list.splice(i, 1); re(); }
+        const mv = e.target.closest('[data-mv]');
+        if (mv) { const j = i + Number(mv.dataset.mv); if (j < 0 || j >= list.length) return; [list[i], list[j]] = [list[j], list[i]]; re(); }
+      });
+    };
+    if (!d.pivot) {
+      $('.avail').addEventListener('click', (e) => { const b = e.target.closest('[data-add]'); if (!b) return; if (d.columns.length >= 40) return ui.toast('At most 40 columns', 'error'); d.columns.push({ key: b.dataset.add }); re(); });
+      rows('#t-cols', d.columns, (c, f, el) => {
+        const v = el.value || undefined;
+        if (f === 'label') c.label = v;
+        if (f === 'agg') { c.agg = v; re(); }
+        if (f === 'bucket') c.bucket = v;
+        if (f === 'total') c.total = v;
+      });
+      rows('#t-groups', d.groups, (g, f, el) => {
+        if (f === 'key') { g.key = el.value; delete g.bucket; delete g.label; re(); return; }
+        if (f === 'bucket') g.bucket = el.value || undefined;
+        if (f === 'label') g.label = el.value || undefined;
+        if (f === 'desc') g.desc = el.value === '1' || undefined;
+      });
+      $('#add-group').addEventListener('click', () => {
+        const s = src(); const used = new Set(d.groups.map((g) => g.key));
+        const c = s.columns.find((x) => (x.pick || x.options) && !used.has(x.key)) || s.columns.find((x) => x.type === 'text' && !used.has(x.key)) || s.columns[0];
+        d.groups.push({ key: c.key }); re();
+      });
+      if ($('#g-detail')) $('#g-detail').addEventListener('change', (e) => { d.groupDetail = e.target.checked ? undefined : false; });
+      rows('#t-sort', d.sort, (x, f, el) => { if (f === 'key') x.key = el.value; if (f === 'desc') x.desc = el.value === '1'; });
+      $('#add-sort').addEventListener('click', () => { if (!d.columns.length) return; d.sort.push({ key: d.columns[0].key, desc: false }); re(); });
+    } else {
+      const p = d.pivot;
+      rows('#t-pv-rows', p.rows, (r, f, el) => { if (f === 'key') { r.key = el.value; delete r.bucket; re(); return; } if (f === 'bucket') r.bucket = el.value || undefined; if (f === 'label') r.label = el.value || undefined; });
+      rows('#t-pv-col', [p.column], (r, f, el) => { if (f === 'key') { r.key = el.value; r.bucket = isDate(colOf(el.value)) ? 'month' : undefined; re(); return; } if (f === 'bucket') r.bucket = el.value || undefined; if (f === 'label') r.label = el.value || undefined; });
+      rows('#t-pv-vals', p.values, (v, f, el) => {
+        if (f === 'key') { v.key = el.value; v.agg = el.value === '*' ? 'count' : isNumT(colOf(el.value)) ? 'sum' : 'count'; re(); return; }
+        if (f === 'agg') { v.agg = el.value; re(); return; } if (f === 'label') v.label = el.value || undefined;
+      });
+      $('#pv-add-row').addEventListener('click', () => { const used = new Set(p.rows.map((r) => r.key)); const c = src().columns.find((x) => x.type === 'text' && !used.has(x.key)) || src().columns[0]; p.rows.push({ key: c.key }); re(); });
+      $('#pv-add-val').addEventListener('click', () => { const c = src().columns.find((x) => isNumT(x)); p.values.push(c ? { key: c.key, agg: 'sum' } : { key: '*', agg: 'count' }); re(); });
+      $('#pv-totals').addEventListener('change', (e) => { p.totals = e.target.checked; });
+      $('#pv-sort').addEventListener('change', (e) => { p.sortByTotal = e.target.checked || undefined; });
+    }
+    rows('#t-filters', d.filters, (x, f, el) => {
+      if (f === 'key') { x.key = el.value; x.op = 'eq'; x.value = ''; delete x.values; re(); return; }
+      if (f === 'op') {
+        const was = x.op; x.op = el.value;
+        if (['in', 'notIn'].includes(x.op)) { if (!x.values || was === 'between') x.values = x.value ? [x.value] : []; delete x.value; }
+        else if (x.op === 'between') { x.values = [x.value || '', '']; delete x.value; }
+        else if (x.values) { x.value = x.values[0] || ''; delete x.values; }
+        re(); return;
+      }
+      if (f === 'value') x.value = el.value;
+      if (f === 'lo' || f === 'hi') { x.values = x.values || ['', '']; x.values[f === 'lo' ? 0 : 1] = el.value; }
+    });
+    // Pick lists in the filter rows.
+    $$('#t-filters [data-pick]').forEach((host) => {
+      const f = d.filters[Number(host.dataset.pick)], c = colOf(f.key);
+      const multi = ['in', 'notIn'].includes(f.op);
+      R.picker(host, { label: c.label, single: !multi, values: valuesFor(c), initial: multi ? f.values || [] : f.value ? [f.value] : [],
+        onChange: (v) => { if (multi) f.values = v; else f.value = v[0] || ''; } });
+    });
+    rows('#t-params', d.params, (x, f, el) => {
+      if (f === 'key') { x.key = el.value; x.op = colOf(el.value).type === 'text' ? 'in' : 'between'; re(); return; }
+      if (f === 'label') x.label = el.value || undefined;
+      if (f === 'op') { x.op = el.value; if (x.op !== 'in') delete x.list; re(); return; }
+      if (f === 'list') x.list = el.value || undefined;
+      if (f === 'required') x.required = el.checked || undefined;
+    });
+    $('#add-filter').addEventListener('click', () => { const c = src().columns[0]; d.filters.push({ key: c.key, op: 'eq', value: '' }); re(); });
+    $('#add-param').addEventListener('click', () => {
+      const used = new Set(d.params.map((p) => p.key));
+      const c = src().columns.find((x) => (x.pick || x.options) && !used.has(x.key)) || src().columns.find((x) => !used.has(x.key)) || src().columns[0];
+      d.params.push({ key: c.key, op: c.type === 'text' ? 'in' : 'between' }); re();
+    });
+  }
+
+  /* ------------------------------------------------------------ preview and save */
+  function rangeDates(key) {
+    const t = new Date(), iso = (d) => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+    const y = t.getMonth() >= 3 ? t.getFullYear() : t.getFullYear() - 1;
+    const m = { today: [t, t], yesterday: [new Date(t - 864e5), new Date(t - 864e5)], last7: [new Date(t - 6 * 864e5), t], mtd: [new Date(t.getFullYear(), t.getMonth(), 1), t],
+      lastMonth: [new Date(t.getFullYear(), t.getMonth() - 1, 1), new Date(t.getFullYear(), t.getMonth(), 0)], last3m: [new Date(t.getFullYear(), t.getMonth() - 2, 1), t],
+      last6m: [new Date(t.getFullYear(), t.getMonth() - 5, 1), t], ytd: [new Date(y, 3, 1), t], lastYear: [new Date(y - 1, 3, 1), new Date(y, 2, 31)] }[key || 'today'];
+    return [iso(m[0]), iso(m[1])];
+  }
+  async function preview() {
+    const d = rep.definition;
+    const [from, to] = d.dateKey ? rangeDates(d.defaultRange) : [null, null];
+    $('#p-head').textContent = 'Running…';
+    try {
+      const r = await api.post('/api/fx/reports/preview', { definition: d, from, to, params: {} });
+      const grouped = r.kind === 'table' && r.groups > 0;
+      $('#p-head').innerHTML = `<strong>${r.count} row(s)</strong>${d.dateKey ? `<span>${esc(H.fmtDate(from))} to ${esc(H.fmtDate(to))}</span>` : ''}${r.truncated ? '<span class="tag warn">first 200 rows</span>' : ''}
+        ${grouped ? '<button class="btn btn-sm" type="button" data-all="0">Collapse all</button><button class="btn btn-sm" type="button" data-all="1">Expand all</button>' : ''}<span style="margin-left:auto">${r.ms} ms</span>`;
+      const host = $('#p-out');
+      host.innerHTML = r.rows.length ? R.tableHtml(r) : '<div class="empty"><strong>No rows</strong>Nothing matches in the opening dates. The design is still fine.</div>';
+      R.wire(host, r, { onDrill: (vals) => ui.toast(`Opens ${r.drill} with ${vals.map((v) => `${colOf(v.key).label} = ${R.fmt(v, v.value)}`).join(', ') || 'the same dates'}`) });
+      $$('#p-head [data-all]').forEach((b) => b.addEventListener('click', () => R.setAll(host, b.dataset.all === '1')));
+    } catch (e) { $('#p-head').innerHTML = `<span style="color:var(--danger)">${esc(e.message)}</span>`; }
+  }
+  async function save() {
+    if (!rep || !canDesign) return;
+    const payload = { name: rep.name.trim(), description: (rep.description || '').trim(), roles: rep.roles, active: rep.active, definition: rep.definition };
+    try {
+      const r = rep.id ? await api.put('/api/fx/reports?id=' + rep.id, payload) : await api.post('/api/fx/reports', payload);
+      const isNew = !rep.id;
+      set(r); await loadList();
+      ui.toast(isNew ? `${r.name} saved as ${r.code}. Add it to a menu with Menu builder, or open it from the Report library.` : `${r.name} saved`);
+    } catch (e) { ui.toast(e.message, 'error'); }
+  }
+
+  $('#btn-new').addEventListener('click', async () => { if (dirty() && !(await ui.confirm('Unsaved changes', 'Start a new report without saving this one?', 'Discard changes'))) return; create(); });
+  $('#btn-save').addEventListener('click', save);
+  $('#btn-preview').addEventListener('click', preview);
+  $('#list').addEventListener('click', (e) => { const b = e.target.closest('[data-id]'); if (b) open(Number(b.dataset.id)); });
+  $('#l-q').addEventListener('input', drawList);
+  document.addEventListener('keydown', (e) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); save(); } });
+  window.addEventListener('beforeunload', (e) => { if (dirty()) { e.preventDefault(); e.returnValue = ''; } });
+  H.tools.attach({
+    info: { what: 'Build reports on hospital data without programming: choose the data, the columns, grouping with subtotals or a pivot table, fixed filters, the questions people answer when they run it, and a drill-down report.',
+      verify: 'Preview shows the first 200 rows with the opening dates. History shows who changed a report. Compare a new report with a known figure (e.g. a day’s bills) before sharing it.' },
+    history: () => (rep && rep.code ? { entity: 'FxReport', key: rep.code, title: rep.name } : null)
+  });
+  if (!canDesign) $('#btn-new').hidden = true;
+  $('#btn-new').disabled = true;   // until the data views are loaded
+  (async () => {
+    try { [sources, roles] = await Promise.all([api.get('/api/fx/report-sources'), api.get('/api/fx/roles')]); } catch (e) { ui.toast(e.message, 'error'); }
+    dataLists = (await api.get('/api/fx/datalists').catch(() => [])).filter((l) => l.active);
+    $('#btn-new').disabled = !sources.length;
+    await loadList();
+    const qs = new URLSearchParams(location.search);
+    const id = Number(qs.get('id'));
+    if (id) open(id);
+    else if (qs.get('source') && canDesign) create(qs.get('source'));
+  })();
+})();
+</script>
+</body>
+</html>

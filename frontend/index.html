@@ -1,0 +1,219 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Home · HMIS</title>
+<link rel="stylesheet" href="assets/hmis.css">
+<script src="assets/config.js"></script>
+<script src="assets/modules.js"></script>
+<script src="assets/lookups.js"></script>
+<script src="assets/hmis.js"></script>
+<script src="assets/tasks-offline.js"></script>
+</head>
+<body data-root="./" data-title="Home" class="board-page">
+<main id="page"></main>
+<script>
+/*
+ * Home: one coloured tile per module, filling the screen (no scrolling). The number on a tile is the work waiting there.
+ * Module page (index.html?module=…): a task board. "Waiting for you" tiles count the work to be done (from GET /api/tasks;
+ * the tasks of each module are in assets/modules.js), and below them a tile for each screen of the module.
+ */
+(async function () {
+  const { shell, menu, esc, icon, $, $$, api } = HMIS;
+  await HMIS.menuOverlay.refresh();   // menu changes from Menu builder, before the tiles are drawn
+  const params = new URLSearchParams(location.search);
+  const modId = params.get('module');
+  if (modId) document.body.dataset.module = modId;
+  const ctx = shell.render();
+  if (!ctx) return;
+  const page = $('#page');
+  const M = menu();
+  const liveScreens = (m) => m.groups.flatMap((g) => g.screens.filter((s) => s.href).map((s) => Object.assign({ group: g.name }, s)));
+  const plannedCount = (m) => m.groups.reduce((n, g) => n + g.screens.filter((s) => !s.href).length, 0);
+  const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+  const today = new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+  const SCREEN_ICONS = [
+    [/register|patient|merge|family|deceased|user|employee|staff|people|team/i, 'users'], [/bill|receipt|deposit|refund|tariff|price|estimate|payment|invoice|payer/i, 'bill'],
+    [/appointment|schedule|roster|slot|leave|calendar/i, 'clock'], [/queue|token|display/i, 'queue'], [/report|dashboard|register\b|mis|ageing/i, 'chart'],
+    [/print|label|barcode|sticker/i, 'print'], [/stock|item|store|indent|issue|opening|grn|goods|received/i, 'box'], [/vendor|purchase|order|po\b|quotation/i, 'sheet'],
+    [/discount|approval|verify|verification/i, 'check'], [/document|file|upload|scan/i, 'folder'], [/setting|setup|set-up|master|list|group|categor|response/i, 'gear'],
+    [/sample|tube|collection/i, 'tube'], [/result|lab|test|investigation/i, 'lab'], [/drug|medicine|pharmacy|prescription|sale/i, 'pill'],
+    [/bed|admission|admit|transfer|discharge|ward|nursing/i, 'bed'], [/form|design|menu|studio|quer/i, 'studio'], [/history|audit|log|complaint|job|maintenance/i, 'clip']
+  ];
+  const screenIcon = (name, m) => { const hit = SCREEN_ICONS.find(([re]) => re.test(name)); return hit ? hit[1] : m.icon; };
+
+  /** Columns and row height so that n tiles fill the box. Rows never get lower than minH (the box then scrolls). */
+  function fit(grid, n, ideal, minH) {
+    const gap = 10, w = grid.clientWidth - 4, h = grid.clientHeight - 4;
+    if (!n || w <= 0) return;
+    if (window.matchMedia('(max-width: 900px)').matches) { grid.style.gridTemplateColumns = 'repeat(auto-fill, minmax(150px, 1fr))'; grid.style.gridAutoRows = ''; return; }
+    let best = null;
+    for (let c = 1; c <= n; c++) {
+      const r = Math.ceil(n / c), tw = (w - (c - 1) * gap) / c, th = (h - (r - 1) * gap) / r;
+      if (tw < 120) break;
+      const fits = th >= minH;
+      const score = (fits ? 1e6 : 0) + Math.min(tw, (fits ? th : minH) * ideal) - (c * r - n) * 2;
+      if (!best || score > best.score) best = { c, th: fits ? th : minH, tw, score };
+    }
+    if (!best) best = { c: 1, th: minH, tw: w };
+    grid.style.gridTemplateColumns = `repeat(${best.c}, minmax(0, 1fr))`;
+    grid.style.gridAutoRows = Math.floor(best.th) + 'px';
+    grid.classList.toggle('fit', best.th * Math.ceil(n / best.c) + (Math.ceil(n / best.c) - 1) * gap <= h + 1);
+    return best;
+  }
+
+  /* ---------------- task counts */
+  let counts = {}, loaded = false;
+  async function loadCounts(keys) {
+    if (!keys.length) { loaded = true; return; }
+    try { counts = await api.get('/api/tasks?keys=' + encodeURIComponent(keys.join(','))) || {}; } catch { counts = {}; }
+    loaded = true;
+  }
+  const allTasks = (m) => m.tasks || [];
+  const pending = (m) => allTasks(m).filter((t) => t.kind !== 'info' && counts[t.key] > 0);
+
+  if (ctx.module) return moduleBoard(ctx.module, ctx.domain);
+  return homeBoard();
+
+  /* ================================================================ Home */
+  function homeBoard() {
+    const hour = new Date().getHours();
+    const greet = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
+    const mods = M.domains.flatMap((d) => M.modules.filter((m) => m.domain === d.id).map((m) => ({ m, d })));
+    const live = mods.filter(({ m }) => liveScreens(m).length).length;
+    page.innerHTML = `
+      <div class="bp-head">
+        <div class="bp-title"><h1>${greet}, ${esc((ctx.session.user.displayName || '').split(' ')[0])}</h1>
+          <div class="bp-sub">${esc(today)} · ${live} of ${mods.length} modules in use · press <kbd>/</kbd> to find a patient</div>
+          <div class="bp-legend" id="legend" style="margin:6px 0 0">${M.domains.filter((d) => mods.some((x) => x.d.id === d.id)).map((d) => `<button type="button" style="--dc:${d.color}" data-d="${d.id}" aria-pressed="false">${esc(d.name)}</button>`).join('')}</div></div>
+        
+        <div class="home-filter field" style="grid-column:auto"><label class="visually-hidden" for="tileq">Filter modules or screens</label>${icon('search')}
+          <input id="tileq" type="search" placeholder="Filter modules or screens" autocomplete="off"></div>
+      </div>
+      <div class="bp-body"><div class="bp-band grow"><div class="bp-grid" id="mods">
+        ${mods.map(({ m, d }) => {
+          const n = liveScreens(m).length;
+          const q = (m.name + ' ' + m.summary + ' ' + d.name + ' ' + m.groups.map((g) => g.screens.map((x) => x.name).join(' ')).join(' ')).toLowerCase();
+          return `<a class="mt ${n ? 'live' : 'planned'}" href="index.html?module=${esc(m.id)}" style="--dc:${d.color}" data-d="${d.id}" data-m="${esc(m.id)}" data-q="${esc(q)}" title="${esc(m.summary)}">
+            <span class="mt-ico">${icon(m.icon)}</span><span class="mt-badge" hidden></span>
+            <span class="mt-name">${esc(m.name)}</span><span class="mt-sum">${esc(m.summary)}</span>
+            <span class="mt-foot">${n ? `<span>${plural(n, 'screen')}</span>` : `<span>${m.phase ? 'Coming in phase ' + esc(String(m.phase)) : 'Planned'}</span>`}</span></a>`;
+        }).join('')}
+      </div></div></div>`;
+    const grid = $('#mods');
+    const layout = () => {
+      const shown = $$('.mt', grid).filter((x) => !x.hidden);
+      const b = fit(grid, shown.length, 1.55, 92);
+      if (b) $$('.mt', grid).forEach((x) => x.classList.toggle('small', b.th < 128 || b.tw < 170));
+    };
+    let dom = null;
+    const apply = () => {
+      const t = $('#tileq').value.trim().toLowerCase();
+      $$('.mt', grid).forEach((x) => { x.hidden = !!t && !x.dataset.q.includes(t); x.classList.toggle('dim', !!dom && x.dataset.d !== dom); });
+      layout();
+    };
+    $('#tileq').addEventListener('input', apply);
+    $('#tileq').addEventListener('keydown', (e) => { if (e.key === 'Enter') { const x = $$('.mt', grid).find((y) => !y.hidden); if (x) { e.preventDefault(); x.click(); } } });
+    $('#legend').addEventListener('click', (e) => {
+      const b = e.target.closest('[data-d]'); if (!b) return;
+      dom = dom === b.dataset.d ? null : b.dataset.d;
+      $$('#legend button').forEach((x) => x.setAttribute('aria-pressed', String(x.dataset.d === dom)));
+      apply();
+    });
+    new ResizeObserver(layout).observe(grid);
+    layout();
+    const keys = mods.flatMap(({ m }) => allTasks(m).filter((t) => t.kind !== 'info').map((t) => t.key));
+    const badges = async () => {
+      await loadCounts(keys);
+      mods.forEach(({ m }) => {
+        const tile = grid.querySelector(`[data-m="${CSS.escape(m.id)}"]`), b = tile && $('.mt-badge', tile);
+        if (!b) return;
+        const p = pending(m), n = p.reduce((s, t) => s + counts[t.key], 0);
+        b.hidden = !n; b.textContent = n > 999 ? '999+' : n;
+        b.classList.toggle('hot', p.some((t) => t.kind === 'alert'));
+        b.title = p.map((t) => `${t.name}: ${counts[t.key]}`).join('\n');
+        tile.setAttribute('aria-label', `${m.name}${n ? `, ${n} waiting` : ''}`);
+      });
+    };
+    badges();
+    setInterval(() => { if (document.visibilityState === 'visible') badges(); }, 120000);
+  }
+
+  /* ================================================================ Module task board */
+  function moduleBoard(m, d) {
+    document.title = m.name + ' · ' + HMIS.config.hospitalShort;
+    const screens = liveScreens(m), planned = plannedCount(m), tasks = allTasks(m);
+    const groups = new Set(screens.map((s) => s.group));
+    // Screen tiles are coloured by their group: the first group in the module's colour, the others in other strong colours.
+    const PALETTE = ['#2E6DB0', '#0B8466', '#6F4BB0', '#B4730C', '#B0442E', '#3F7A8C', '#8A4F9E', '#5A6B2B', '#4E5E69'];
+    const gcol = {}; [...groups].forEach((g, i) => { gcol[g] = i === 0 ? d.color : PALETTE.filter((c) => c.toLowerCase() !== d.color.toLowerCase())[(i - 1) % 8]; });
+    page.innerHTML = `
+      <div class="page-head"><div><div class="crumbs"></div><h1 class="page-title">${esc(m.name)}</h1></div></div>
+      <div class="bp-head" style="--hc:${d.color}">
+        <span class="bp-ico">${icon(m.icon)}</span>
+        <div class="bp-title"><h1>${esc(m.name)}</h1><div class="bp-sub">${esc(m.summary)}.${planned ? ` ${plural(planned, 'more screen')} coming later.` : ''}</div></div>
+        ${screens.length > 6 ? `<div class="home-filter field" style="grid-column:auto"><label class="visually-hidden" for="tileq">Filter screens</label>${icon('search')}<input id="tileq" type="search" placeholder="Filter screens" autocomplete="off"></div>` : ''}
+      </div>
+      <div class="bp-body" style="--dc:${d.color}">
+        ${tasks.length ? `<section class="bp-band" id="task-band"><h2>Waiting for you <span class="bp-note" id="upd"></span></h2><div class="bp-grid" id="tasks">
+          ${tasks.map((t) => `<a class="tk k-${t.kind} wait" href="${esc(t.href)}" data-k="${esc(t.key)}"><span class="tk-go">${icon('chev')}</span>
+            <span><span class="tk-name">${esc(t.name)}</span>${t.hint ? `<span class="tk-hint" style="display:block">${esc(t.hint)}</span>` : ''}</span><span class="tk-n">…</span></a>`).join('')}
+          </div></section>` : ''}
+        <section class="bp-band grow"><h2>${tasks.length ? 'Screens' : 'Open a screen'}</h2><div class="bp-grid" id="screens">
+          ${screens.map((x) => `<a class="st" style="--sc:${gcol[x.group]}" href="${esc(x.href)}"${HMIS.isExternal(x.href) || x.newTab ? ' target="_blank" rel="noopener"' : ''} data-q="${esc((x.name + ' ' + x.group).toLowerCase())}">
+            <span class="st-ico">${icon(screenIcon(x.name, m))}</span><span class="st-txt"><span class="st-name">${esc(x.name)}</span>${groups.size > 1 ? `<span class="st-grp">${esc(x.group)}</span>` : ''}</span></a>`).join('')}
+          ${screens.length ? '' : '<p class="empty"><strong>No screens yet</strong>Add screens to this module in Studio › Menu builder.</p>'}
+        </div></section>
+      </div>`;
+    $('.crumbs', page).innerHTML = `<a href="index.html">Home</a><span aria-hidden="true">/</span><span class="zone-name">${esc(d.name)}</span>`;
+    HMIS.shell.addNav($('.page-head', page), null);
+    const tg = $('#tasks'), sg = $('#screens'), band = $('#task-band');
+    const layout = () => {
+      const st = $$('.st', sg).filter((x) => !x.hidden);
+      if (tg) {
+        const tv = $$('.tk', tg).filter((x) => !x.hidden);
+        band.hidden = loaded && !tv.length;
+        // Tasks take about half the height, less when there are few screens' worth of room needed.
+        const body = $('.bp-body', page).clientHeight;
+        band.style.height = band.hidden ? '' : Math.round(body * (st.length > 12 ? 0.42 : 0.5)) + 'px';
+        if (!band.hidden) fit(tg, tv.length, 2.1, 96);
+      }
+      const b = fit(sg, st.length, 3.2, 52);
+      if (b) $$('.st', sg).forEach((x) => x.classList.toggle('tall', b.th >= 110 && b.tw < 330));
+    };
+    new ResizeObserver(layout).observe($('.bp-body', page));
+    layout();
+    const q = $('#tileq');
+    if (q) {
+      q.addEventListener('input', () => { const t = q.value.trim().toLowerCase(); $$('.st', sg).forEach((x) => { x.hidden = !!t && !x.dataset.q.includes(t); }); layout(); });
+      q.addEventListener('keydown', (e) => { if (e.key === 'Enter') { const x = $$('.st', sg).find((y) => !y.hidden); if (x) { e.preventDefault(); x.click(); } } });
+    }
+    if (!tasks.length) return;
+    const draw = async () => {
+      await loadCounts(tasks.map((t) => t.key));
+      tasks.forEach((t) => {
+        const el = tg.querySelector(`[data-k="${CSS.escape(t.key)}"]`);
+        const n = counts[t.key];
+        el.hidden = n == null;
+        if (n == null) return;
+        const clear = t.kind !== 'info' && n === 0;
+        el.classList.remove('wait');
+        el.classList.toggle('has', n > 0);
+        el.classList.toggle('clear', clear);
+        $('.tk-n', el).innerHTML = clear ? `0<small>${icon('check')} all clear</small>` : esc(n.toLocaleString('en-IN'));
+        el.setAttribute('aria-label', `${t.name}: ${clear ? 'nothing waiting' : n}`);
+      });
+      // Urgent and pending work first, then how things stand.
+      const rank = (el) => { const t = tasks.find((x) => x.key === el.dataset.k), n = counts[t.key] || 0; return t.kind === 'info' ? 3 : n === 0 ? 2 : t.kind === 'alert' ? 0 : 1; };
+      $$('.tk', tg).sort((a, b) => rank(a) - rank(b)).forEach((el) => tg.appendChild(el));
+      $('#upd').textContent = '· updated ' + new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' });
+      layout();
+    };
+    draw();
+    setInterval(() => { if (document.visibilityState === 'visible') draw(); }, 60000);
+  }
+})();
+</script>
+</body>
+</html>

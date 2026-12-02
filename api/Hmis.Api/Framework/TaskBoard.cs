@@ -1,0 +1,177 @@
+using System.Security.Claims;
+using System.Text;
+using Dapper;
+using Hmis.Api.Data;
+using Microsoft.Data.SqlClient;
+
+namespace Hmis.Api.Framework;
+
+/// <summary>
+/// Work waiting in each module, for the task boards on the home page and module pages (change 040).
+/// Each task is a count. The labels, links and colours are in frontend/assets/modules.js (tasks of each module);
+/// here only the count and who may see it. A user sees a task when they have any of its permissions (none listed: everyone).
+/// Parameters: @f facility, @u user name, @today local date, @dayStart local midnight in UTC, @now UTC.
+/// </summary>
+public sealed class TaskBoardService
+{
+    private sealed record Def(string[] Perms, string Sql);
+
+    private const string OpenTicket = "('OPEN', 'ASSIGNED', 'IN_PROGRESS', 'ON_HOLD')";
+    private const string MyDoctor = "SELECT d.DoctorId FROM opd.Doctor d JOIN sec.AppUser u ON u.UserId = d.UserId WHERE u.Username = @u";
+    private static string BelowReorder(string storeFilter) => $@"SELECT COUNT(*) FROM scm.ItemStoreLevel l JOIN scm.Store s ON s.StoreId = l.StoreId
+        WHERE s.FacilityId = @f AND s.IsActive = 1 AND {storeFilter} AND l.ReorderLevel IS NOT NULL
+          AND ISNULL((SELECT SUM(b.Qty) FROM scm.StockBatch b WHERE b.StoreId = l.StoreId AND b.ItemId = l.ItemId AND (b.ExpiryDate IS NULL OR b.ExpiryDate >= @today)), 0) < l.ReorderLevel";
+    private static string Expiring(string storeFilter, bool expired) => $@"SELECT COUNT(*) FROM scm.StockBatch b JOIN scm.Store s ON s.StoreId = b.StoreId
+        WHERE s.FacilityId = @f AND {storeFilter} AND b.Qty > 0 AND b.ExpiryDate IS NOT NULL AND " +
+        (expired ? "b.ExpiryDate < @today" : "b.ExpiryDate >= @today AND b.ExpiryDate <= DATEADD(day, 90, @today)");
+
+    private static readonly string[] Opd = { "opd.book", "opd.queue" }, Bill = { "bill.create" }, Emr = { "emr.write", "emr.view" }, Adt = { "ipd.admit", "ipd.masters" },
+        Scm = { "scm.stock.view", "scm.masters" }, Assets = { "assets.view", "assets.manage", "mnt.work", "mnt.manage" }, Mnt = { "mnt.work", "mnt.manage" }, All = Array.Empty<string>(),
+        Er = { "er.desk", "er.clinical", "er.manage" };
+    private const string ErOpen = "('WAITING', 'TRIAGED', 'IN_TREATMENT', 'OBSERVATION')";
+    private static readonly string[] Nur = { "nur.chart", "nur.view" };
+    /// <summary>Admitted patients whose bed is in one of the user's nursing stations (or every one: "all nursing stations", or an administrator).</summary>
+    private const string MyInpatients = @"SELECT a.AdmissionId FROM ipd.Admission a
+        JOIN ipd.AdmissionBed ab ON ab.AdmissionId = a.AdmissionId AND ab.ToAt IS NULL
+        JOIN ipd.Bed bd ON bd.BedId = ab.BedId JOIN ipd.Room r ON r.RoomId = bd.RoomId JOIN ipd.Ward w ON w.WardId = r.WardId
+        WHERE a.FacilityId = @f AND a.Status = 'ADMITTED' AND (
+            EXISTS (SELECT 1 FROM ipd.UserNursingAccess x JOIN sec.AppUser u ON u.UserId = x.UserId WHERE u.Username = @u AND x.AllStations = 1)
+         OR EXISTS (SELECT 1 FROM sec.UserRole ur JOIN sec.Role ro ON ro.RoleId = ur.RoleId JOIN sec.AppUser u ON u.UserId = ur.UserId WHERE u.Username = @u AND ro.Code = 'ADMIN')
+         OR w.NursingStationId IN (SELECT nsu.NursingStationId FROM ipd.NursingStationUser nsu JOIN sec.AppUser u ON u.UserId = nsu.UserId WHERE u.Username = @u))";
+    private const string LastVitals = "OUTER APPLY (SELECT TOP 1 v.TakenAt, v.News2, v.News2Red FROM nur.Vitals v WHERE v.AdmissionId = a.AdmissionId AND v.StruckAt IS NULL ORDER BY v.TakenAt DESC) lv";
+
+    private static readonly Dictionary<string, Def> Defs = new(StringComparer.Ordinal)
+    {
+        // Front office
+        ["fo.abha"] = new(new[] { "patient.register", "patient.edit" }, "SELECT COUNT(*) FROM abdm.ProfileShare WHERE FacilityId = @f AND TokenDate = @today AND Status = 'WAITING'"),
+        ["fo.appt"] = new(Opd, "SELECT COUNT(*) FROM opd.Appointment WHERE FacilityId = @f AND ApptDate = @today AND Status = 'BOOKED'"),
+        ["fo.queue"] = new(Opd, "SELECT COUNT(*) FROM opd.Visit WHERE FacilityId = @f AND VisitDate = @today AND Status IN ('WAITING', 'CALLED')"),
+        ["fo.unbilled"] = new(Bill, "SELECT COUNT(*) FROM opd.Visit WHERE FacilityId = @f AND VisitDate = @today AND BillStatus = 'UNBILLED' AND Status <> 'CANCELLED'"),
+        ["fo.orders"] = new(Bill, @"SELECT COUNT(DISTINCT o.PatientId) FROM emr.EncounterOrder o JOIN emr.Encounter e ON e.EncounterId = o.EncounterId
+            WHERE e.FacilityId = @f AND o.Status = 'ORDERED' AND o.OrderedAt > DATEADD(day, -30, @now)"),
+        ["fo.discount"] = new(new[] { "bill.discount.approve" }, "SELECT COUNT(*) FROM bill.DiscountRequest WHERE FacilityId = @f AND Status = 'PENDING'"),
+        ["fo.due"] = new(new[] { "bill.create", "bill.cancel" }, "SELECT COUNT(*) FROM bill.Bill WHERE FacilityId = @f AND Status = 'FINAL' AND DueAmount > 0 AND BillDate > DATEADD(day, -30, @now)"),
+        ["fo.registered"] = new(new[] { "patient.register", "patient.view" }, "SELECT COUNT(*) FROM pat.Patient WHERE FacilityId = @f AND CreatedAt >= @dayStart"),
+        ["fo.billed"] = new(Bill, "SELECT COUNT(*) FROM bill.Bill WHERE FacilityId = @f AND Status = 'FINAL' AND BillDate >= @dayStart"),
+        // Doctor workbench (the signed-in doctor's own patients)
+        ["doc.waiting"] = new(Emr, $"SELECT COUNT(*) FROM opd.Visit WHERE FacilityId = @f AND VisitDate = @today AND Status IN ('WAITING', 'CALLED', 'IN_CONSULT') AND DoctorId IN ({MyDoctor})"),
+        ["doc.drafts"] = new(Emr, $"SELECT COUNT(*) FROM emr.Encounter WHERE FacilityId = @f AND Status = 'DRAFT' AND DoctorId IN ({MyDoctor})"),
+        ["doc.referrals"] = new(Emr, $"SELECT COUNT(*) FROM emr.Referral WHERE Status = 'OPEN' AND ToDoctorId IN ({MyDoctor})"),
+        ["doc.seen"] = new(Emr, $"SELECT COUNT(*) FROM opd.Visit WHERE FacilityId = @f AND VisitDate = @today AND Status = 'COMPLETED' AND DoctorId IN ({MyDoctor})"),
+        // Admissions and beds
+        ["adt.urgent"] = new(Adt, "SELECT COUNT(*) FROM emr.AdmissionAdvice WHERE FacilityId = @f AND Status = 'OPEN' AND Urgency = 'URGENT'"),
+        ["adt.advice"] = new(Adt, "SELECT COUNT(*) FROM emr.AdmissionAdvice WHERE FacilityId = @f AND Status = 'OPEN'"),
+        ["adt.inpatients"] = new(Adt, "SELECT COUNT(*) FROM ipd.Admission WHERE FacilityId = @f AND Status = 'ADMITTED'"),
+        ["adt.today"] = new(Adt, "SELECT COUNT(*) FROM ipd.Admission WHERE FacilityId = @f AND Status <> 'CANCELLED' AND AdmittedAt >= @dayStart"),
+        ["adt.free"] = new(Adt, @"SELECT COUNT(*) FROM ipd.Bed b WHERE b.FacilityId = @f AND b.Status = 'ACTIVE' AND NOT EXISTS (
+            SELECT 1 FROM ipd.AdmissionBed ab JOIN ipd.Admission a ON a.AdmissionId = ab.AdmissionId WHERE ab.BedId = b.BedId AND ab.ToAt IS NULL AND a.Status = 'ADMITTED')"),
+        ["adt.blocked"] = new(Adt, "SELECT COUNT(*) FROM ipd.Bed WHERE FacilityId = @f AND Status IN ('MAINTENANCE', 'BLOCKED')"),
+        // Samples and laboratory
+        ["smp.pending"] = new(new[] { "lab.collect" }, "SELECT COUNT(*) FROM lab.LabOrder WHERE FacilityId = @f AND Status = 'ORDERED'"),
+        ["smp.today"] = new(new[] { "lab.collect" }, "SELECT COUNT(*) FROM lab.Sample WHERE FacilityId = @f AND CollectedAt >= @dayStart"),
+        ["lab.receive"] = new(new[] { "lab.result", "lab.verify", "lab.collect" }, "SELECT COUNT(*) FROM lab.LabOrder WHERE FacilityId = @f AND Status = 'COLLECTED'"),
+        ["lab.result"] = new(new[] { "lab.result" }, "SELECT COUNT(*) FROM lab.LabOrder WHERE FacilityId = @f AND Status = 'RECEIVED'"),
+        ["lab.verify"] = new(new[] { "lab.verify" }, "SELECT COUNT(*) FROM lab.LabOrder WHERE FacilityId = @f AND Status = 'RESULTED'"),
+        ["lab.critical"] = new(new[] { "lab.result", "lab.verify" }, @"SELECT COUNT(DISTINCT o.LabOrderId) FROM lab.LabOrder o JOIN lab.Result r ON r.LabOrderId = o.LabOrderId
+            WHERE o.FacilityId = @f AND o.Status <> 'CANCELLED' AND r.Flag IN ('LL', 'HH') AND o.OrderedAt > DATEADD(hour, -48, @now)"),
+        ["lab.verified"] = new(new[] { "lab.result", "lab.verify" }, "SELECT COUNT(*) FROM lab.LabOrder WHERE FacilityId = @f AND Status = 'VERIFIED' AND VerifiedAt >= @dayStart"),
+        // Pharmacy and stores
+        ["ph.low"] = new(Scm, BelowReorder("s.StoreType = 'PHARMACY'")),
+        ["ph.expiring"] = new(Scm, Expiring("s.StoreType = 'PHARMACY'", false)),
+        ["ph.expired"] = new(Scm, Expiring("s.StoreType = 'PHARMACY'", true)),
+        ["inv.low"] = new(Scm, BelowReorder("s.StoreType <> 'PHARMACY'")),
+        ["inv.expiring"] = new(Scm, Expiring("s.StoreType <> 'PHARMACY'", false)),
+        ["inv.expired"] = new(Scm, Expiring("s.StoreType <> 'PHARMACY'", true)),
+        // Assets
+        ["ast.down"] = new(Assets, "SELECT COUNT(*) FROM ast.Asset WHERE FacilityId = @f AND Status IN ('OUT_OF_ORDER', 'UNDER_REPAIR')"),
+        ["ast.ppm"] = new(Assets, "SELECT COUNT(*) FROM ast.Asset WHERE FacilityId = @f AND Status <> 'CONDEMNED' AND NextPpmDue <= DATEADD(day, 30, @today)"),
+        ["ast.contract"] = new(Assets, @"SELECT COUNT(*) FROM ast.Asset WHERE FacilityId = @f AND Status <> 'CONDEMNED'
+            AND ((ContractType <> 'NONE' AND ContractTill BETWEEN @today AND DATEADD(day, 60, @today)) OR WarrantyTill BETWEEN @today AND DATEADD(day, 60, @today))"),
+        ["ast.intake"] = new(new[] { "assets.manage" }, @"SELECT ISNULL(SUM(CASE WHEN q.Left_ > 0 THEN q.Left_ ELSE 0 END), 0) FROM (
+            SELECT CAST(x.QtyIn AS int) - (SELECT COUNT(*) FROM ast.Asset a WHERE a.StockTxnId = x.TxnId) AS Left_
+              FROM scm.StockTxn x JOIN ast.AssetItem ai ON ai.ItemId = x.ItemId WHERE x.FacilityId = @f AND x.TxnType IN ('OPENING', 'GRN') AND x.QtyIn > 0) q"),
+        ["ast.total"] = new(Assets, "SELECT COUNT(*) FROM ast.Asset WHERE FacilityId = @f AND Status <> 'CONDEMNED'"),
+        // Complaints and maintenance
+        ["mnt.unassigned"] = new(Mnt, "SELECT COUNT(*) FROM mnt.Ticket WHERE FacilityId = @f AND Status = 'OPEN'"),
+        ["mnt.late"] = new(Mnt, $"SELECT COUNT(*) FROM mnt.Ticket WHERE FacilityId = @f AND Status IN {OpenTicket} AND @now > ResolveBy"),
+        ["mnt.mine"] = new(Mnt, $"SELECT COUNT(*) FROM mnt.Ticket WHERE FacilityId = @f AND Status IN {OpenTicket} AND AssignedTo = @u"),
+        ["mnt.ppm"] = new(Mnt, $"SELECT COUNT(*) FROM mnt.Ticket WHERE FacilityId = @f AND Status IN {OpenTicket} AND Kind = 'PPM'"),
+        ["my.complaints"] = new(All, $"SELECT COUNT(*) FROM mnt.Ticket WHERE FacilityId = @f AND Status IN {OpenTicket} AND RaisedBy = @u"),
+        ["my.confirm"] = new(All, "SELECT COUNT(*) FROM mnt.Ticket WHERE FacilityId = @f AND Status = 'RESOLVED' AND RaisedBy = @u"),
+        // Emergency (change 041)
+        ["er.untriaged"] = new(Er, "SELECT COUNT(*) FROM er.Visit WHERE FacilityId = @f AND Status = 'WAITING'"),
+        ["er.unseen"] = new(Er, "SELECT COUNT(*) FROM er.Visit WHERE FacilityId = @f AND Status = 'TRIAGED'"),
+        ["er.red"] = new(Er, $"SELECT COUNT(*) FROM er.Visit WHERE FacilityId = @f AND Status IN {ErOpen} AND TriageLevel = 'RED'"),
+        ["er.police"] = new(Er, "SELECT COUNT(*) FROM er.Visit WHERE FacilityId = @f AND IsMlc = 1 AND PoliceInformedAt IS NULL AND Status <> 'CANCELLED' AND ArrivedAt > DATEADD(day, -3, @now)"),
+        ["er.observation"] = new(Er, "SELECT COUNT(*) FROM er.Visit WHERE FacilityId = @f AND Status = 'OBSERVATION'"),
+        ["er.inside"] = new(Er, $"SELECT COUNT(*) FROM er.Visit WHERE FacilityId = @f AND Status IN {ErOpen}"),
+        ["er.today"] = new(Er, "SELECT COUNT(*) FROM er.Visit WHERE FacilityId = @f AND Status <> 'CANCELLED' AND ArrivedAt >= @dayStart"),
+        // Nursing (change 043)
+        ["nur.neworders"] = new(Nur, $@"SELECT COUNT(*) FROM ipd.Admission a WHERE a.AdmissionId IN ({MyInpatients}) AND (
+            EXISTS (SELECT 1 FROM nur.MedOrder m WHERE m.AdmissionId = a.AdmissionId AND m.Status = 'ACTIVE' AND m.AckAt IS NULL)
+         OR EXISTS (SELECT 1 FROM nur.[Order] o WHERE o.AdmissionId = a.AdmissionId AND o.Status = 'ORDERED' AND o.AckAt IS NULL))"),
+        ["nur.overdue"] = new(Nur, $@"SELECT (SELECT COUNT(*) FROM nur.MedOrder m JOIN nur.MedOrderTime t ON t.MedOrderId = m.MedOrderId
+              CROSS APPLY (SELECT DATEADD(minute, DATEDIFF(minute, CAST('00:00' AS time), t.AtTime), @dayStart) AS At) s
+             WHERE m.AdmissionId IN ({MyInpatients}) AND m.Status = 'ACTIVE' AND m.IsPrn = 0 AND m.IsStat = 0
+               AND s.At >= m.StartAt AND (m.EndAt IS NULL OR s.At < m.EndAt) AND s.At < DATEADD(minute, -60, @now)
+               AND DATEDIFF(day, m.StartDate, @today) % m.IntervalDays = 0
+               AND NOT EXISTS (SELECT 1 FROM nur.MedAdmin x WHERE x.MedOrderId = m.MedOrderId AND x.ScheduledAt = s.At AND x.StruckAt IS NULL))
+          + (SELECT COUNT(*) FROM nur.MedOrder m WHERE m.AdmissionId IN ({MyInpatients}) AND m.Status = 'ACTIVE' AND m.IsStat = 1 AND m.StartAt < DATEADD(minute, -30, @now)
+               AND NOT EXISTS (SELECT 1 FROM nur.MedAdmin x WHERE x.MedOrderId = m.MedOrderId AND x.StruckAt IS NULL))"),
+        ["nur.vitals"] = new(Nur, $@"SELECT COUNT(*) FROM ipd.Admission a {LastVitals} WHERE a.AdmissionId IN ({MyInpatients}) AND (lv.TakenAt IS NULL
+            OR (lv.News2 >= 7 AND lv.TakenAt < DATEADD(minute, -15, @now)) OR ((lv.News2 >= 5 OR lv.News2Red = 1) AND lv.TakenAt < DATEADD(hour, -1, @now))
+            OR (lv.News2 = 0 AND lv.News2Red = 0 AND lv.TakenAt < DATEADD(hour, -12, @now)) OR (ISNULL(lv.News2, 1) BETWEEN 1 AND 4 AND lv.News2Red = 0 AND lv.TakenAt < DATEADD(hour, -4, @now)))"),
+        ["nur.high"] = new(Nur, $"SELECT COUNT(*) FROM ipd.Admission a {LastVitals} WHERE a.AdmissionId IN ({MyInpatients}) AND (lv.News2 >= 5 OR lv.News2Red = 1)"),
+        ["nur.tests"] = new(Nur, $"SELECT COUNT(*) FROM nur.[Order] o WHERE o.AdmissionId IN ({MyInpatients}) AND o.Status = 'ORDERED'"),
+        ["nur.patients"] = new(Nur, $"SELECT COUNT(*) FROM ipd.Admission a WHERE a.AdmissionId IN ({MyInpatients})"),
+        ["nur.forms"] = new(Nur, $@"SELECT COUNT(*) FROM ipd.Admission a
+            JOIN nur.FormSetting s ON s.FacilityId = a.FacilityId AND s.IsEnabled = 1 AND s.Due IN ('admission', 'every') AND s.Hours IS NOT NULL
+            OUTER APPLY (SELECT MAX(x.At) AS LastAt FROM (SELECT e.At FROM nur.FormEntry e WHERE e.AdmissionId = a.AdmissionId AND e.FormCode = s.FormCode AND e.StruckAt IS NULL
+                         UNION ALL SELECT n.At FROM nur.Assessment n WHERE n.AdmissionId = a.AdmissionId AND n.Kind = s.FormCode) x) l
+            WHERE a.AdmissionId IN ({MyInpatients}) AND ((s.Due = 'admission' AND l.LastAt IS NULL AND DATEADD(hour, s.Hours, a.AdmittedAt) < @now)
+               OR (s.Due = 'every' AND DATEADD(hour, s.Hours, ISNULL(l.LastAt, a.AdmittedAt)) < @now))"),
+        ["nur.sign"] = new(Nur, $@"SELECT COUNT(*) FROM nur.FormEntry e JOIN nur.FormSetting s ON s.FacilityId = e.FacilityId AND s.FormCode = e.FormCode AND s.CountersignPerm = 'nur.chart'
+            WHERE e.AdmissionId IN ({MyInpatients}) AND e.CountersignedAt IS NULL AND e.StruckAt IS NULL AND e.By_ <> @u"),
+        ["doc.sign"] = new(Emr, $@"SELECT COUNT(*) FROM nur.FormEntry e JOIN nur.FormSetting s ON s.FacilityId = e.FacilityId AND s.FormCode = e.FormCode AND s.CountersignPerm = 'emr.write'
+            JOIN ipd.Admission a ON a.AdmissionId = e.AdmissionId AND a.Status = 'ADMITTED' WHERE e.CountersignedAt IS NULL AND e.StruckAt IS NULL AND a.DoctorId IN ({MyDoctor})"),
+        ["doc.inpatients"] = new(Emr, $"SELECT COUNT(*) FROM ipd.Admission WHERE FacilityId = @f AND Status = 'ADMITTED' AND DoctorId IN ({MyDoctor})"),
+        // Studio
+        ["fx.failed"] = new(new[] { "fx.messages.manage" }, "SELECT COUNT(*) FROM fx.MessageOutbox WHERE Status = 'FAILED' AND CreatedAt > DATEADD(day, -7, @now)"),
+    };
+
+    private readonly Db _db;
+    private readonly int _off;
+    private readonly ILogger<TaskBoardService> _log;
+    public TaskBoardService(Db db, IConfiguration cfg, ILogger<TaskBoardService> log) { _db = db; _off = cfg.GetValue("Hospital:UtcOffsetMinutes", 330); _log = log; }
+
+    public static bool Allowed(ClaimsPrincipal u, string key) =>
+        Defs.TryGetValue(key, out var d) && (d.Perms.Length == 0 || u.HasClaim("role", "ADMIN") || d.Perms.Any(p => u.HasClaim("perm", p)));
+
+    /// <summary>Counts of the asked tasks this user may see, in one round trip. Unknown or forbidden keys are left out.</summary>
+    public async Task<Dictionary<string, int>> CountsAsync(IEnumerable<string> keys, ClaimsPrincipal user, int facilityId, string username)
+    {
+        var ks = keys.Select(k => k.Trim()).Where(k => k.Length > 0).Distinct().Where(k => Allowed(user, k)).Take(80).ToList();
+        var result = new Dictionary<string, int>();
+        if (ks.Count == 0) return result;
+        var local = DateTime.UtcNow.AddMinutes(_off);
+        var p = new DynamicParameters(new { f = facilityId, u = username, today = local.Date, dayStart = local.Date.AddMinutes(-_off), now = DateTime.UtcNow });
+        await using var c = await _db.OpenAsync();
+        var sb = new StringBuilder("SELECT ");
+        for (var i = 0; i < ks.Count; i++) sb.Append(i == 0 ? "" : ", ").Append('(').Append(Defs[ks[i]].Sql).Append(") AS c").Append(i);
+        try
+        {
+            var row = (IDictionary<string, object>)await c.QuerySingleAsync(sb.ToString(), p);
+            for (var i = 0; i < ks.Count; i++) result[ks[i]] = Convert.ToInt32(row["c" + i] ?? 0);
+        }
+        catch (SqlException)
+        {
+            // A module whose tables are not there yet (its change script not run): count the rest one by one.
+            foreach (var k in ks)
+            {
+                try { result[k] = await c.ExecuteScalarAsync<int>(Defs[k].Sql, p); }
+                catch (SqlException ex) { _log.LogDebug(ex, "Task count {Key} failed", k); }
+            }
+        }
+        return result;
+    }
+}

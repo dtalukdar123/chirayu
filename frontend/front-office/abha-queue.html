@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ABHA Scan and Share · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/abdm-offline.js"></script>
+<style>
+  .sq-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 12px; }
+  .sq-bar .spacer { flex: 1; }
+  .sq-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 10px; }
+  .sq-card { display: grid; grid-template-columns: 74px minmax(0, 1fr); gap: 12px; padding: 12px; border: 1px solid var(--line); border-left: 6px solid var(--sc, var(--line-strong)); border-radius: 12px; background: var(--surface); }
+  .sq-card.s-waiting { --sc: #eb6834; } .sq-card.s-registered { --sc: #2a78d6; } .sq-card.s-done { --sc: #1baf7a; opacity: .8; } .sq-card.s-dismissed { --sc: var(--line-strong); opacity: .6; }
+  .sq-token { display: grid; place-items: center; align-content: center; border-radius: 10px; background: var(--surface-2); text-align: center; }
+  .sq-token b { font-size: 30px; line-height: 1; font-variant-numeric: tabular-nums; } .sq-token small { font-size: 10.5px; color: var(--ink-3); text-transform: uppercase; letter-spacing: .05em; }
+  .sq-name { font-weight: 700; font-size: 15px; } .sq-meta { color: var(--ink-2); font-size: 12.5px; }
+  .sq-acts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .sq-tag { display: inline-block; font-size: 11px; font-weight: 700; padding: 1px 8px; border-radius: 999px; background: var(--surface-2); border: 1px solid var(--line); color: var(--ink-2); margin-right: 4px; }
+  .sq-tag.warn { background: var(--warn-tint); border-color: var(--warn-line); color: var(--warn-ink); } .sq-tag.ok { background: var(--ok-tint); border-color: var(--ok-line); color: var(--ok-ink); }
+  .sq-tag.bad { background: var(--danger-tint); border-color: var(--danger-line); color: var(--danger-ink); }
+</style>
+</head>
+<body data-root="../" data-module="front-office" data-title="ABHA Scan and Share">
+<main id="page">
+  <div class="page-head"><div><div class="crumbs"></div><h1 class="page-title">ABHA Scan and Share</h1></div></div>
+  <div class="page-body">
+    <p class="help" style="margin:0 0 10px;max-width:900px">Patients scan the counter's ABDM QR code with their ABHA app and share their profile; each gets a token number on their phone. Call the token, then register the patient from the shared details (or open the patient if already registered). New shares appear here on their own.</p>
+    <div class="sq-bar">
+      <div class="seg" id="flt"><label><input type="radio" name="f" value="open" checked><span>To attend</span></label><label><input type="radio" name="f" value=""><span>All</span></label></div>
+      <input type="date" id="day" aria-label="Day">
+      <span class="spacer"></span>
+      <span class="help" id="upd"></span>
+      <button type="button" class="btn" id="refresh">Refresh</button>
+    </div>
+    <div id="list" class="sq-list"><span class="help">Loading…</span></div>
+  </div>
+</main>
+<script>
+(function () {
+  const H = HMIS;
+  const { $, esc, api, ui } = H;
+  if (!H.shell.render()) return;
+  let rows = [], last = 0;
+  const today = () => new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);
+  $('#day').value = today();
+  const ST = { WAITING: 'Waiting', REGISTERED: 'Registered', DONE: 'Attended', DISMISSED: 'Dismissed' };
+  const age = (r) => r.dateOfBirth ? (H.ageFrom(r.dateOfBirth.slice(0, 10)) || {}).text : r.yearOfBirth ? (new Date().getFullYear() - r.yearOfBirth) + ' y' : '';
+  function card(r) {
+    const uhid = r.uhid || r.matchUhid;
+    const tags = [`<span class="sq-tag ${r.status === 'WAITING' ? 'warn' : r.status === 'DONE' ? 'ok' : ''}">${esc(ST[r.status] || r.status)}</span>`];
+    if (r.matchUhid && !r.uhid) tags.push(`<span class="sq-tag ok" title="${esc(r.matchName || '')}">Registered before: ${esc(r.matchUhid)}</span>`);
+    if (r.ackStatus === 'FAILED') tags.push(`<span class="sq-tag bad" title="${esc(r.ackError || '')}">Token not sent to the phone</span>`);
+    const acts = [];
+    if (r.status === 'WAITING' || r.status === 'REGISTERED') {
+      if (!uhid) acts.push(`<a class="btn btn-primary btn-sm" href="patient-registration.html?share=${r.id}">Register</a>`);
+      if (r.matchUhid && !r.uhid) acts.push(`<button type="button" class="btn btn-primary btn-sm" data-link="${r.id}">Use ${esc(r.matchUhid)}</button>`);
+      if (r.uhid) acts.push(`<a class="btn btn-sm" href="patient-registration.html?uhid=${encodeURIComponent(r.uhid)}">Open patient</a>`, `<a class="btn btn-sm" href="appointments.html?uhid=${encodeURIComponent(r.uhid)}">Book visit</a>`);
+      acts.push(`<button type="button" class="btn btn-sm" data-st="DONE" data-id="${r.id}">Attended</button>`);
+      if (r.status === 'WAITING') acts.push(`<button type="button" class="btn btn-ghost btn-sm" data-st="DISMISSED" data-id="${r.id}">Dismiss</button>`);
+    } else acts.push(`<button type="button" class="btn btn-ghost btn-sm" data-st="WAITING" data-id="${r.id}">Back to waiting</button>`);
+    return `<div class="sq-card s-${r.status.toLowerCase()}">
+      <div class="sq-token"><small>Token</small><b>${r.tokenNo}</b><small>${esc(H.fmtDateTime(r.receivedAt).slice(-5))}</small></div>
+      <div><div class="sq-name">${esc(r.name || '')}${r.uhid ? ` <span class="sq-meta">· ${esc(r.uhid)}</span>` : ''}</div>
+        <div class="sq-meta">${esc([r.gender ? H.lookupName('GENDER', r.gender) || r.gender : '', age(r), r.mobile ? '******' + r.mobile.slice(-4) : ''].filter(Boolean).join(' · '))}</div>
+        <div class="sq-meta">${esc(r.abhaAddress || '')}${r.abhaNumber ? ' · ' + esc(H.fmtAbha(r.abhaNumber)) : ''}</div>
+        <div class="sq-meta">${esc(r.counterName || r.counterCode || 'Counter not set')}${r.handledBy ? ' · ' + esc(r.handledBy) : ''}</div>
+        <div style="margin-top:6px">${tags.join('')}</div>
+        <div class="sq-acts">${acts.join('')}</div></div></div>`;
+  }
+  function draw() {
+    const open = $('input[name=f]:checked').value === 'open';
+    const list = rows.filter((r) => !open || r.status === 'WAITING' || r.status === 'REGISTERED');
+    $('#list').innerHTML = list.length ? list.map(card).join('') : `<div class="empty">${rows.length ? 'Everyone has been attended.' : 'No profiles shared on this day yet.'}</div>`;
+  }
+  async function load() {
+    try {
+      const fresh = await api.get('/api/abdm/shares?date=' + $('#day').value);
+      const newest = fresh.reduce((m, r) => Math.max(m, r.id), 0);
+      if (last && newest > last) ui.toast('New Scan and Share: token ' + fresh.find((r) => r.id === newest).tokenNo);
+      last = newest; rows = fresh;
+      $('#upd').textContent = 'Updated ' + new Date().toTimeString().slice(0, 5);
+      draw();
+    } catch (e) { $('#list').innerHTML = `<div class="alert alert-danger">${esc(e.message)}</div>`; }
+  }
+  $('#list').addEventListener('click', async (e) => {
+    const l = e.target.closest('[data-link]'), s = e.target.closest('[data-st]');
+    try {
+      if (l) { const r = rows.find((x) => x.id === Number(l.dataset.link)); await api.post('/api/abdm/shares/link?id=' + r.id, { uhid: r.matchUhid }); ui.toast('Token ' + r.tokenNo + ' is ' + r.matchUhid); load(); }
+      if (s) { await api.post('/api/abdm/shares/status?id=' + s.dataset.id, { status: s.dataset.st }); load(); }
+    } catch (ex) { ui.toast(ex.message, 'error'); }
+  });
+  $('#flt').addEventListener('change', draw);
+  $('#day').addEventListener('change', () => { last = 0; load(); });
+  $('#refresh').addEventListener('click', load);
+  setInterval(() => { if (!document.hidden && $('#day').value === today()) load(); }, 15000);
+  load();
+})();
+</script>
+</body>
+</html>

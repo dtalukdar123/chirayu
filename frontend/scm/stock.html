@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stock enquiry · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<link rel="stylesheet" href="../assets/scm.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/tools.js"></script>
+<script src="../assets/staff-offline.js"></script>
+<script src="../assets/opd-offline.js"></script>
+<script src="../assets/emr-offline.js"></script>
+<script src="../assets/scm-offline.js"></script>
+<script src="../assets/opd.js"></script>
+<script src="../assets/scm.js"></script>
+<style>
+  .st-tools { display: grid; grid-template-columns: 240px minmax(220px, 1fr) 200px auto; gap: var(--gap-x); align-items: end; }
+  .st-tools .field { grid-column: auto; margin: 0; }
+  .st-cols { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--section-gap); min-height: 0; }
+  .st-cols.open { grid-template-columns: minmax(0, 1fr) 520px; }
+  .detail { overflow: auto; min-height: 0; padding: 0; display: flex; flex-direction: column; }
+  .detail header { display: flex; gap: 8px; align-items: flex-start; padding: 8px var(--pad-x); border-bottom: 1px solid var(--line); }
+  .detail header h3 { margin: 0; font-size: var(--fs-lg); }
+  .detail header .sp { flex: 1; }
+  .detail h4 { margin: 10px var(--pad-x) 4px; font-size: var(--fs-sm); color: var(--ink-2); text-transform: uppercase; letter-spacing: .04em; }
+  .detail .grid { margin: 0; }
+  tr.low td.q { color: var(--danger); font-weight: 600; }
+  @media (max-width: 1200px) { .st-cols.open { grid-template-columns: 1fr; } .st-tools { grid-template-columns: 1fr 1fr; } }
+</style>
+</head>
+<body data-root="../" data-module="inventory" data-title="Stock enquiry" class="fill-page">
+<main id="page">
+  <div class="page-head">
+    <div><div class="crumbs"></div><h1 class="page-title">Stock enquiry</h1></div>
+    <div class="page-actions"><button type="button" class="btn" id="btn-csv">Download CSV</button><a class="btn" href="opening.html">Opening stock</a></div>
+  </div>
+  <div class="page-body">
+    <div class="card">
+      <div class="st-tools">
+        <div class="field"><label for="f-store">Store</label><select id="f-store"></select></div>
+        <div class="field"><label for="f-q">Find item</label><input id="f-q" type="search" autocomplete="off" placeholder="Name, generic or code"></div>
+        <div class="field"><label for="f-cat">Category</label><select id="f-cat"></select></div>
+        <div class="field"><button type="button" class="btn" id="refresh">Refresh</button></div>
+      </div>
+      <div class="chips" id="chips" style="margin-top:6px"></div>
+      <div class="sum" id="sum" style="margin-top:6px"></div>
+    </div>
+    <div class="st-cols grow" id="cols">
+      <div class="card tbl">
+        <table class="grid"><thead><tr><th>Item</th><th>Category</th><th>Rack</th><th class="n">In stock</th><th class="n">Batches</th><th>Nearest expiry</th><th class="n">Reorder at</th><th class="n">Cost value</th><th class="n">MRP value</th></tr></thead>
+          <tbody id="rows"></tbody></table>
+        <div class="empty" id="empty" hidden></div>
+      </div>
+      <aside class="card detail" id="detail" hidden></aside>
+    </div>
+  </div>
+</main>
+<script>
+(function () {
+  const H = HMIS, S = H.scm;
+  const { $, $$, esc, api, ui, store } = H;
+  if (!H.shell.render()) return;
+  // Keep the way in (?m=pharmacy) on the links to the other stock screens.
+  const m = new URLSearchParams(location.search).get('m'); if (m) $$('.page-actions a').forEach((x) => { x.href += (x.href.includes('?') ? '&' : '?') + 'm=' + encodeURIComponent(m); });
+  const SHOW = [['all', 'In stock'], ['low', 'Low stock'], ['near', 'Expiring in 90 days'], ['expired', 'Expired'], ['zero', 'All items']];
+  let stores = [], rows = [], show = store.get('hmis.scm.show', 'all'), current = null;
+
+  async function load() {
+    const qs = new URLSearchParams({ show });
+    if ($('#f-store').value) qs.set('storeId', $('#f-store').value);
+    if ($('#f-q').value.trim()) qs.set('q', $('#f-q').value.trim());
+    if ($('#f-cat').value) qs.set('categoryId', $('#f-cat').value);
+    try { rows = await api.get('/api/scm/stock?' + qs.toString()); draw(); } catch (e) { ui.toast(e.message, 'error'); }
+  }
+  const reload = H.debounce(load, 250);
+  function draw() {
+    $('#chips').innerHTML = SHOW.map(([k, n]) => `<button type="button" class="chip" data-show="${k}" aria-pressed="${show === k}">${esc(n)}</button>`).join('');
+    const cost = rows.reduce((t, r) => t + r.costValue, 0), mrp = rows.reduce((t, r) => t + r.mrpValue, 0);
+    $('#sum').innerHTML = `<span><strong>${rows.length}</strong> item${rows.length === 1 ? '' : 's'}</span><span>Cost value <strong>${esc(S.money(cost))}</strong></span><span>MRP value <strong>${esc(S.money(mrp))}</strong></span>`
+      + (rows.length >= 3000 ? '<span class="tag warn">first 3000 shown: narrow the search</span>' : '');
+    $('#empty').hidden = rows.length > 0;
+    $('#empty').innerHTML = '<strong>Nothing to show</strong>' + (show === 'all' ? 'No stock in this store yet. Enter it in Opening stock.' : 'No item matches.');
+    $('#rows').innerHTML = rows.map((r) => {
+      const low = r.reorderLevel != null && r.qty <= r.reorderLevel;
+      return `<tr class="clickable ${low ? 'low' : ''} ${current === r.itemId ? 'active' : ''}" data-id="${r.itemId}">
+        <td><b>${esc(r.name)}</b><span class="g" style="display:block">${esc([r.code, r.genericName].filter(Boolean).join(' · '))}</span></td>
+        <td>${esc(r.categoryName)}</td><td>${esc(r.rackNo || '')}</td>
+        <td class="n q">${esc(S.qtyText(r.qty, r))}${r.packSize > 1 ? `<span class="g" style="display:block">${esc(S.qn(r.qty))} ${esc(S.uom(r.issueUom))}</span>` : ''}</td>
+        <td class="n">${r.batches}</td><td>${r.nearestExpiry ? esc(H.fmtDate(r.nearestExpiry)) + ' ' + S.expiryTag(r.nearestExpiry) : '—'}</td>
+        <td class="n">${r.reorderLevel != null ? esc(S.qn(r.reorderLevel)) : '—'}${low ? ' <span class="tag danger">low</span>' : ''}</td>
+        <td class="n">${esc(S.num(r.costValue))}</td><td class="n">${esc(S.num(r.mrpValue))}</td></tr>`;
+    }).join('');
+  }
+  $('#chips').addEventListener('click', (e) => { const b = e.target.closest('[data-show]'); if (!b) return; show = b.dataset.show; try { store.set('hmis.scm.show', show); } catch { /* ignore */ } load(); });
+  $('#f-store').addEventListener('change', () => { closeDetail(); load(); });
+  $('#f-cat').addEventListener('change', load);
+  $('#f-q').addEventListener('input', reload);
+  $('#refresh').addEventListener('click', load);
+
+  function closeDetail() { current = null; $('#detail').hidden = true; $('#cols').classList.remove('open'); draw(); }
+  $('#rows').addEventListener('click', (e) => { const tr = e.target.closest('[data-id]'); if (tr) openDetail(Number(tr.dataset.id)); });
+  async function openDetail(itemId) {
+    current = itemId; draw();
+    const r = rows.find((x) => x.itemId === itemId); if (!r) return;
+    const sid = $('#f-store').value;
+    $('#cols').classList.add('open'); $('#detail').hidden = false;
+    $('#detail').innerHTML = `<header><div><h3>${esc(r.name)}</h3><div class="sub">${esc([r.code, r.genericName, r.packSize > 1 ? `${S.uom(r.purchaseUom)} of ${r.packSize} ${S.uom(r.issueUom)}` : ''].filter(Boolean).join(' · '))}</div></div><span class="sp"></span>
+      <button type="button" class="btn btn-sm btn-ghost" id="d-close" title="Close">✕</button></header><div id="d-body"><p class="sub" style="padding:8px var(--pad-x)">Loading…</p></div>`;
+    $('#d-close').addEventListener('click', closeDetail);
+    try {
+      const [batches, ledger] = await Promise.all([
+        api.get(`/api/scm/stock/batches?itemId=${itemId}` + (sid ? '&storeId=' + sid : '')),
+        sid ? api.get(`/api/scm/stock/ledger?itemId=${itemId}&storeId=${sid}`) : Promise.resolve(null)]);
+      if (current !== itemId) return;
+      $('#d-body').innerHTML = `<h4>Batches in stock</h4>
+        <table class="grid"><thead><tr>${sid ? '' : '<th>Store</th>'}<th>Batch</th><th>Expiry</th><th class="n">Quantity</th><th class="n">MRP / ${esc(S.uom(r.issueUom))}</th><th class="n">Cost / ${esc(S.uom(r.issueUom))}</th></tr></thead><tbody>
+        ${batches.length ? batches.map((b) => `<tr>${sid ? '' : `<td>${esc(b.storeName)}</td>`}<td>${esc(b.batchNo || '—')}</td><td>${b.expiryDate ? esc(H.fmtDate(b.expiryDate)) + ' ' + S.expiryTag(b.expiryDate) : '—'}</td>
+          <td class="n">${esc(S.qtyText(b.qty, r))}</td><td class="n">${esc(S.num(b.unitMrp, 2))}</td><td class="n">${esc(S.num(b.unitCost, 2))}</td></tr>`).join('') : `<tr><td colspan="6" class="sub">No stock.</td></tr>`}</tbody></table>
+        <h4>Stock movements (last 90 days)</h4>
+        ${ledger ? `<table class="grid"><thead><tr><th>When</th><th>What</th><th>Batch</th><th class="n">In</th><th class="n">Out</th><th class="n">Batch balance</th><th>By</th></tr></thead><tbody>
+          ${ledger.length ? ledger.map((x) => `<tr><td>${esc(H.fmtDateTime(x.txnAt))}</td><td>${esc(TXN[x.txnType] || x.txnType)}<span class="g" style="display:block">${esc(x.refNo)}</span></td><td>${esc(x.batchNo || '—')}</td>
+            <td class="n">${x.qtyIn ? esc(S.qn(x.qtyIn)) : ''}</td><td class="n">${x.qtyOut ? esc(S.qn(x.qtyOut)) : ''}</td><td class="n">${esc(S.qn(x.balanceAfter))}</td><td>${esc(x.createdBy)}</td></tr>`).join('')
+            : '<tr><td colspan="7" class="sub">No movement in the last 90 days.</td></tr>'}</tbody></table>` : '<p class="sub" style="padding:0 var(--pad-x)">Choose one store above to see its movements.</p>'}`;
+    } catch (ex) { $('#d-body').innerHTML = `<p class="sub" style="padding:8px var(--pad-x)">${esc(ex.message)}</p>`; }
+  }
+  const TXN = { OPENING: 'Opening stock', GRN: 'Received from vendor', PUR_RETURN: 'Returned to vendor', ISSUE_OUT: 'Issued', ISSUE_IN: 'Received from store', RET_OUT: 'Returned to store',
+    RET_IN: 'Return received', ADJ_PLUS: 'Stock check: more', ADJ_MINUS: 'Stock check: less', SALE: 'Sold', SALE_RETURN: 'Sale return', CONSUME: 'Used' };
+
+  $('#btn-csv').addEventListener('click', () => {
+    const st = stores.find((s) => String(s.id) === $('#f-store').value);
+    const head = ['Code', 'Item', 'Generic', 'Category', 'Rack', 'Quantity', 'Unit', 'Batches', 'Nearest expiry', 'Reorder level', 'Cost value', 'MRP value'];
+    const q = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const csv = [head.map(q).join(',')].concat(rows.map((r) => [r.code, r.name, r.genericName, r.categoryName, r.rackNo, r.qty, S.uom(r.issueUom), r.batches, r.nearestExpiry, r.reorderLevel, r.costValue.toFixed(2), r.mrpValue.toFixed(2)].map(q).join(','))).join('\r\n');
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob(['﻿' + csv], { type: 'text/csv' }));
+    a.download = `stock-${(st ? st.name : 'all-stores').replace(/\W+/g, '-').toLowerCase()}-${H.today()}.csv`;
+    document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+  });
+
+  (async () => {
+    try {
+      const [mine, cats] = await Promise.all([api.get('/api/scm/stores/mine'), api.get('/api/scm/categories')]);
+      stores = mine;
+      $('#f-cat').innerHTML = '<option value="">All</option>' + cats.map((c) => `<option value="${c.id}">${esc(c.name)}</option>`).join('');
+    } catch (e) { ui.toast(e.message, 'error'); }
+    S.fillStores($('#f-store'), stores, 'hmis.scm.store', { allLabel: stores.length > 1 ? 'All my stores' : null });
+    if (!stores.length) { $('#empty').hidden = false; $('#empty').innerHTML = '<strong>No store</strong>You are not assigned to any store. Ask the administrator to add you in Masters › Stores.'; return; }
+    load();
+  })();
+  H.tools.attach({ info: { what: 'What is in stock in each store: quantity, batches, expiry and value, with every movement of an item.',
+    verify: 'Low stock compares the quantity with the reorder level set in the item master (for the store, or for the hospital).' } });
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,287 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Menu builder · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/fx.js"></script>
+<script src="../assets/fx-offline.js"></script>
+<script src="../assets/report-offline.js"></script>
+<style>
+  .mb-cols { grid-template-columns: 300px minmax(0, 1fr); }
+  .mb-tree { flex: 1; margin-top: 6px; }
+  .mb-dom { font-family: var(--font-cond); font-size: var(--fs-xs); font-weight: 600; color: var(--ink-3); text-transform: uppercase; letter-spacing: .04em; margin: 8px 0 2px; display: flex; align-items: center; gap: 6px; }
+  .mb-dom i { width: 8px; height: 8px; border-radius: 2px; display: inline-block; }
+  .mb-dom:first-child { margin-top: 0; }
+  .mb-mod { display: flex; align-items: center; gap: 8px; width: 100%; text-align: left; border: 1px solid transparent; border-radius: var(--r-md); background: none; padding: 4px 8px; cursor: pointer; color: var(--ink); font: inherit; }
+  .mb-mod svg { width: 16px; height: 16px; color: var(--ink-2); flex: none; }
+  .mb-mod:hover { background: var(--surface-2); }
+  .mb-mod.active { background: var(--primary-tint); border-color: var(--info-line); }
+  .mb-mod .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .mb-mod.off .nm { color: var(--ink-3); text-decoration: line-through; }
+  .mb-main { padding: 0; }
+  .mb-head { display: flex; align-items: center; gap: 8px; padding: 8px var(--pad-x); border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+  .mb-head h2 { margin: 0; font-size: var(--fs-lg); display: flex; align-items: center; gap: 8px; }
+  .mb-head h2 svg { width: 18px; height: 18px; color: var(--ink-2); }
+  .mb-head .sum { color: var(--ink-2); font-size: var(--fs-sm); flex-basis: 100%; }
+  .mb-head .acts { margin-left: auto; display: flex; gap: 6px; }
+  .mb-table { flex: 1; }
+  .mb-table tr.off td { color: var(--ink-3); }
+  .mb-table tr.off td.nm { text-decoration: line-through; }
+  .mb-table tr.grp td { background: var(--surface-2); font-weight: 600; font-size: var(--fs-xs); color: var(--ink-2); padding-top: 4px; padding-bottom: 4px; }
+  .icon-pick { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
+  .icon-pick button { height: 32px; border: 1px solid var(--line-strong); border-radius: var(--r-md); background: var(--surface); cursor: pointer; display: grid; place-items: center; }
+  .icon-pick button svg { width: 18px; height: 18px; }
+  .icon-pick button[aria-pressed="true"] { border-color: var(--primary); background: var(--primary-tint); color: var(--primary); }
+  .roles-box { display: flex; flex-wrap: wrap; gap: 4px 12px; }
+  .mb-note { padding: 6px var(--pad-x); font-size: var(--fs-xs); color: var(--ink-2); border-top: 1px solid var(--line); background: var(--surface-2); border-radius: 0 0 var(--r-lg) var(--r-lg); }
+</style>
+</head>
+<body data-root="../" data-module="studio" data-title="Menu builder" class="fill-page">
+<main id="page">
+  <div class="page-head">
+    <div><div class="crumbs"></div><h1 class="page-title">Menu builder</h1></div>
+    <div class="page-actions">
+      <button class="btn" type="button" id="btn-module">Add module</button>
+      <button class="btn btn-primary" type="button" id="btn-entry">Add menu entry</button>
+    </div>
+  </div>
+  <div class="page-body">
+    <div class="cols mb-cols grow">
+      <section class="card" aria-label="Modules">
+        <div class="field" style="grid-column:auto"><label for="q">Find module or screen</label><input id="q" type="search" autocomplete="off" placeholder="Name"></div>
+        <div class="mb-tree col-scroll" id="tree" role="listbox" aria-label="Modules"></div>
+      </section>
+      <section class="card mb-main" aria-label="Menu entries">
+        <div class="mb-head" id="head"></div>
+        <div class="mb-table col-scroll">
+          <table class="data">
+            <thead><tr><th>Menu name</th><th style="width:26%">Opens</th><th style="width:18%">Who can see</th><th style="width:110px">Status</th><th style="width:150px"></th></tr></thead>
+            <tbody id="rows"></tbody>
+          </table>
+        </div>
+        <div class="mb-note">Built-in screens can be hidden but not removed. Entries you add can open a designed form, any HMIS screen or a web address. Everyone sees menu changes the next time they open a screen.</div>
+      </section>
+    </div>
+  </div>
+</main>
+<script>
+(function () {
+  const H = HMIS;
+  const { $, $$, esc, api, ui, icon } = H;
+  if (!H.shell.render()) return;
+  const canEdit = H.auth.can('fx.menu.design');
+  const BASE = window.HMIS_MENU;
+  const KEEP = new Set(['studio', 'admin']);       // cannot be hidden whole
+  let data = { modules: [], items: [], hidden: [], icons: [] }, forms = [], reports = [], roles = [], cur = 'studio';
+
+  const isHidden = (mod, screen) => data.hidden.some((h) => h.module === mod && (h.screen || '') === (screen || ''));
+  const allModules = () => [
+    ...BASE.modules.map((m) => ({ id: m.id, name: m.name, domain: m.domain, icon: m.icon, summary: m.summary, builtIn: true, base: m })),
+    ...data.modules.map((m) => ({ id: m.code, name: m.name, domain: m.domain, icon: m.icon, summary: m.summary, builtIn: false, row: m }))
+  ];
+  const modName = (id) => (allModules().find((m) => m.id === id) || {}).name || id;
+  const roleNames = (r) => (r && r.length ? r.map((c) => (roles.find((x) => x.code === c) || {}).name || c).join(', ') : 'Everyone');
+
+  async function load() {
+    try {
+      [data, forms, roles, reports] = await Promise.all([api.get('/api/fx/menu?all=1'), api.get('/api/fx/forms?all=1'), api.get('/api/fx/roles'), api.get('/api/fx/reports?all=1').catch(() => [])]);
+      draw();
+    } catch (e) { ui.toast(e.message, 'error'); }
+  }
+  async function changed() {
+    await H.menuOverlay.refresh();
+    H.shell.redrawNav();
+    await load();
+  }
+
+  function draw() { drawTree(); drawModule(); }
+  function drawTree() {
+    const q = $('#q').value.trim().toLowerCase();
+    const mods = allModules();
+    $('#tree').innerHTML = BASE.domains.map((d) => {
+      const list = mods.filter((m) => m.domain === d.id && (!q || m.name.toLowerCase().includes(q)
+        || (m.builtIn && m.base.groups.some((g) => g.screens.some((s) => s.name.toLowerCase().includes(q))))
+        || data.items.some((i) => i.module === m.id && i.name.toLowerCase().includes(q))));
+      if (!list.length) return '';
+      return `<div class="mb-dom"><i style="background:${d.color}"></i>${esc(d.name)}</div>` + list.map((m) => {
+        const off = m.builtIn ? isHidden(m.id, '') : !m.row.active;
+        const n = data.items.filter((i) => i.module === m.id).length;
+        return `<button type="button" role="option" class="mb-mod ${m.id === cur ? 'active' : ''} ${off ? 'off' : ''}" data-mod="${esc(m.id)}">${icon(m.icon)}<span class="nm">${esc(m.name)}</span>
+          ${m.builtIn ? '' : '<span class="tag info">Added</span>'}${n ? `<span class="tag">${n} added</span>` : ''}${off ? '<span class="tag muted">Hidden</span>' : ''}</button>`;
+      }).join('');
+    }).join('') || '<div class="empty"><strong>Nothing matches</strong></div>';
+  }
+  function drawModule() {
+    const m = allModules().find((x) => x.id === cur) || allModules()[0];
+    cur = m.id;
+    const off = m.builtIn ? isHidden(m.id, '') : !m.row.active;
+    $('#head').innerHTML = `<h2>${icon(m.icon)}${esc(m.name)}</h2>${m.builtIn ? '<span class="tag">Built-in</span>' : `<span class="tag info">Added · ${esc(m.id)}</span>`}${off ? '<span class="tag muted">Hidden</span>' : ''}
+      <span class="acts">${!canEdit ? '' : m.builtIn ? (KEEP.has(m.id) ? '' : `<button class="btn btn-sm" type="button" data-act="toggle-mod">${off ? 'Show module' : 'Hide module'}</button>`)
+        : '<button class="btn btn-sm" type="button" data-act="edit-mod">Edit module</button>'}
+        ${canEdit ? '<button class="btn btn-sm btn-primary" type="button" data-act="add-here">Add entry here</button>' : ''}</span>
+      <span class="sum">${esc(m.summary || '')}</span>`;
+    const groups = [];
+    const group = (name) => { let g = groups.find((x) => x.name === name); if (!g) { g = { name, rows: [] }; groups.push(g); } return g; };
+    if (m.builtIn) m.base.groups.forEach((g) => g.screens.forEach((s) => group(g.name).rows.push({ kind: 'base', s })));
+    data.items.filter((i) => i.module === m.id).sort((a, b) => a.sort - b.sort).forEach((i) => group(i.group).rows.push({ kind: 'item', i }));
+    $('#rows').innerHTML = groups.map((g) => `<tr class="grp"><td colspan="5">${esc(g.name)}</td></tr>` + g.rows.map((r) => {
+      if (r.kind === 'base') {
+        const hid = isHidden(m.id, r.s.name), locked = m.id === 'studio' && r.s.name === 'Menu builder';
+        return `<tr class="${hid ? 'off' : ''}"><td class="nm">${esc(r.s.name)}</td><td>${r.s.href ? 'Built-in screen' : `<span class="tag muted">Planned · phase ${esc(r.s.phase)}</span>`}</td><td>Set by permissions</td>
+          <td>${hid ? '<span class="tag muted">Hidden</span>' : '<span class="tag ok">Shown</span>'}</td>
+          <td class="acts">${canEdit && !locked ? `<button class="btn btn-ghost btn-sm" type="button" data-hide="${esc(r.s.name)}">${hid ? 'Show' : 'Hide'}</button>` : ''}</td></tr>`;
+      }
+      const i = r.i;
+      const opens = i.targetType === 'FORM' ? `Form: ${esc(i.formName || '?')} <small>(${esc(i.formCode || '')})</small>`
+        : i.targetType === 'REPORT' ? `Report: ${esc(i.reportName || '?')} <small>(${esc(i.reportCode || '')})</small>` : esc(i.url);
+      return `<tr class="${i.active ? '' : 'off'}"><td class="nm">${esc(i.name)} <span class="tag info">Added</span></td><td>${opens}</td><td>${esc(roleNames(i.roles))}</td>
+        <td>${i.active ? '<span class="tag ok">Shown</span>' : '<span class="tag muted">Off</span>'}</td>
+        <td class="acts">${canEdit ? `<button class="btn btn-ghost btn-sm" type="button" data-edit="${i.id}">Edit</button><button class="btn btn-ghost btn-sm" type="button" data-del="${i.id}" title="Remove">${icon('trash')}</button>` : ''}</td></tr>`;
+    }).join('')).join('') || `<tr><td colspan="5"><div class="empty"><strong>No entries yet</strong>${canEdit ? 'Use “Add entry here” to put a form or screen in this module.' : ''}</div></td></tr>`;
+  }
+
+  async function saveHidden(list) {
+    try { await api.put('/api/fx/menu-hidden', { hidden: list }); await changed(); }
+    catch (e) { ui.toast(e.message, 'error'); }
+  }
+
+  /* ------------------------------------------------------------ module dialog */
+  function moduleDialog(m) {
+    const isNew = !m;
+    const row = m ? m.row : { name: '', domain: 'clinical', icon: 'folder', summary: '', sort: 100, active: true };
+    let iconSel = row.icon;
+    const body = document.createElement('div');
+    body.innerHTML = `<div class="fields">
+      <div class="field w12"><label for="m-name">Module name <span class="req">*</span></label><input id="m-name" type="text" maxlength="60" autocomplete="off"><span class="err" role="alert"></span></div>
+      <div class="field w8"><label for="m-dom">Place on the home page</label><select id="m-dom">${BASE.domains.map((d) => `<option value="${d.id}">${esc(d.name)}</option>`).join('')}</select></div>
+      <div class="field w4"><label for="m-sort">Order</label><input id="m-sort" type="text" inputmode="numeric"></div>
+      <div class="field w12"><label for="m-sum">Short description</label><input id="m-sum" type="text" maxlength="150" autocomplete="off" placeholder="Shown on the home page tile"></div>
+      <div class="field w12"><span class="label">Icon</span><div class="icon-pick" id="m-icons">${(data.icons || []).map((x) => `<button type="button" data-icon="${x}" aria-pressed="${x === iconSel}" aria-label="${x}" title="${x}">${icon(x)}</button>`).join('')}</div></div>
+      <div class="field w6"><span class="label">Code</span><input type="text" readonly tabindex="-1" value="${isNew ? '' : esc(row.code)}" placeholder="Given on save"></div>
+      <div class="field w6" style="align-self:end"><label class="check"><input type="checkbox" id="m-active"> Active</label></div>
+      <p class="help" style="grid-column:1/-1;margin:0">A module shows on the home page once it has at least one menu entry.</p></div>`;
+    const d = ui.dialog({ title: isNew ? 'Add module' : 'Edit ' + row.name, body, buttons: [{ label: 'Cancel', value: 'cancel' }, { label: isNew ? 'Add module' : 'Save', value: 'ok', primary: true }] });
+    d.classList.add('dlg-sm');
+    $('#m-name', body).value = row.name; $('#m-dom', body).value = row.domain; $('#m-sort', body).value = row.sort; $('#m-sum', body).value = row.summary || ''; $('#m-active', body).checked = row.active;
+    $('#m-icons', body).addEventListener('click', (e) => { const b = e.target.closest('[data-icon]'); if (!b) return; iconSel = b.dataset.icon; $$('[data-icon]', body).forEach((x) => x.setAttribute('aria-pressed', String(x === b))); });
+    setTimeout(() => $('#m-name', body).focus(), 30);
+    d.beforeClose = (v) => {
+      if (v !== 'ok') return true;
+      const f = $('#m-name', body).closest('.field');
+      const payload = { name: $('#m-name', body).value.trim(), domain: $('#m-dom', body).value, icon: iconSel, summary: $('#m-sum', body).value.trim(), sort: Number($('#m-sort', body).value) || 100, active: $('#m-active', body).checked };
+      if (payload.name.length < 3) { f.classList.add('invalid'); $('.err', f).textContent = 'Enter the module name'; return false; }
+      (isNew ? api.post('/api/fx/modules', payload) : api.put('/api/fx/modules?id=' + row.id, payload))
+        .then(async (r) => { d.close('done'); cur = r.code; ui.toast(isNew ? `${r.name} added (code ${r.code}). Now add its menu entries.` : `${r.name} saved`); await changed(); })
+        .catch((ex) => { f.classList.add('invalid'); $('.err', f).textContent = ex.message; });
+      return false;
+    };
+  }
+
+  /* ------------------------------------------------------------ entry dialog */
+  function entryDialog(item, moduleId) {
+    const isNew = !item;
+    const it = item || { module: moduleId || cur, group: '', name: '', targetType: 'FORM', formId: null, url: '', roles: [], sort: 100, active: true };
+    const usable = forms.filter((f) => f.active);
+    const body = document.createElement('div');
+    body.innerHTML = `<div class="fields">
+      <div class="field w6"><label for="e-mod">Module</label><select id="e-mod">${allModules().map((m) => `<option value="${esc(m.id)}">${esc(m.name)}${m.builtIn ? '' : ' (added)'}</option>`).join('')}</select></div>
+      <div class="field w6"><label for="e-grp">Group heading <span class="req">*</span></label><input id="e-grp" type="text" maxlength="60" list="e-grps" autocomplete="off"><datalist id="e-grps"></datalist><span class="err" role="alert"></span></div>
+      <div class="field w12"><span class="label">Opens</span><div class="seg" role="radiogroup" aria-label="Opens"><label><input type="radio" name="e-t" value="FORM"><span>A designed form</span></label><label><input type="radio" name="e-t" value="REPORT"><span>A report</span></label><label><input type="radio" name="e-t" value="LINK"><span>An HMIS screen or web address</span></label></div></div>
+      <div class="field w12" id="e-form-w"><label for="e-form">Form <span class="req">*</span></label><select id="e-form"><option value="">Choose a form</option>${usable.map((f) => `<option value="${f.id}">${esc(f.name)} (${esc(f.code)})${f.publishedVersion ? '' : ' · not published yet'}</option>`).join('')}</select>
+        <span class="help">A form that is not published yet stays out of the menu until it is.</span><span class="err" role="alert"></span></div>
+      <div class="field w12" id="e-rep-w"><label for="e-rep">Report <span class="req">*</span></label><select id="e-rep"><option value="">Choose a report</option>${reports.filter((r) => r.active).map((r) => `<option value="${r.id}">${esc(r.name)} (${esc(r.code)})</option>`).join('')}</select><span class="err" role="alert"></span></div>
+      <div class="field w12" id="e-url-w"><label for="e-url">Screen or address <span class="req">*</span></label><input id="e-url" type="text" maxlength="300" autocomplete="off" placeholder="e.g. front-office/opd-queue.html or https://…">
+        <span class="help">An HMIS screen path from the address bar after the site name, or a full https:// address (opens in a new tab).</span><span class="err" role="alert"></span></div>
+      <div class="field w8"><label for="e-name">Menu name <span class="req">*</span></label><input id="e-name" type="text" maxlength="80" autocomplete="off"><span class="err" role="alert"></span></div>
+      <div class="field w4"><label for="e-sort">Order</label><input id="e-sort" type="text" inputmode="numeric"></div>
+      <div class="field w12"><span class="label">Who can see it</span><div class="roles-box" id="e-roles">${roles.map((r) => `<label class="check"><input type="checkbox" value="${esc(r.code)}"> ${esc(r.name)}</label>`).join('')}</div>
+        <span class="help">Tick none for everyone. A form also has its own list of who can enter records.</span></div>
+      <div class="field w12"><label class="check"><input type="checkbox" id="e-active"> Show in the menu</label></div></div>`;
+    const d = ui.dialog({ title: isNew ? 'Add menu entry' : 'Edit ' + it.name, body, buttons: [{ label: 'Cancel', value: 'cancel' }, { label: isNew ? 'Add entry' : 'Save', value: 'ok', primary: true }] });
+    const groupsOf = (mod) => {
+      const m = allModules().find((x) => x.id === mod);
+      const names = new Set(data.items.filter((i) => i.module === mod).map((i) => i.group));
+      if (m && m.builtIn) m.base.groups.forEach((g) => names.add(g.name));
+      return [...names];
+    };
+    const fillGroups = () => { $('#e-grps', body).innerHTML = groupsOf($('#e-mod', body).value).map((g) => `<option value="${esc(g)}">`).join(''); };
+    const showType = () => { const t = $('input[name="e-t"]:checked', body).value; $('#e-form-w', body).hidden = t !== 'FORM'; $('#e-rep-w', body).hidden = t !== 'REPORT'; $('#e-url-w', body).hidden = t !== 'LINK'; };
+    $('#e-mod', body).value = it.module; fillGroups();
+    $('#e-grp', body).value = it.group || (groupsOf(it.module)[0] || 'Forms');
+    $(`input[name="e-t"][value="${it.targetType}"]`, body).checked = true; showType();
+    $('#e-form', body).value = it.formId || ''; $('#e-url', body).value = it.url || ''; $('#e-rep', body).value = it.reportId || '';
+    $('#e-rep', body).addEventListener('change', (e) => { const r = reports.find((x) => x.id === Number(e.target.value)); if (r && !$('#e-name', body).value.trim()) $('#e-name', body).value = r.name; });
+    $('#e-name', body).value = it.name; $('#e-sort', body).value = it.sort; $('#e-active', body).checked = it.active;
+    $$('#e-roles input', body).forEach((x) => { x.checked = (it.roles || []).includes(x.value); });
+    $('#e-mod', body).addEventListener('change', fillGroups);
+    $$('input[name="e-t"]', body).forEach((r) => r.addEventListener('change', showType));
+    $('#e-form', body).addEventListener('change', (e) => { const f = forms.find((x) => x.id === Number(e.target.value)); if (f && !$('#e-name', body).value.trim()) $('#e-name', body).value = f.name; });
+    d.beforeClose = (v) => {
+      if (v !== 'ok') return true;
+      $$('.invalid', body).forEach((x) => x.classList.remove('invalid'));
+      const bad = (id, msg) => { const f = $(id, body).closest('.field'); f.classList.add('invalid'); $('.err', f).textContent = msg; return false; };
+      const payload = {
+        module: $('#e-mod', body).value, group: $('#e-grp', body).value.trim(), name: $('#e-name', body).value.trim(),
+        targetType: $('input[name="e-t"]:checked', body).value, formId: Number($('#e-form', body).value) || null, reportId: Number($('#e-rep', body).value) || null, url: $('#e-url', body).value.trim(),
+        roles: $$('#e-roles input:checked', body).map((x) => x.value), sort: Number($('#e-sort', body).value) || 100, active: $('#e-active', body).checked
+      };
+      if (!payload.group) return bad('#e-grp', 'Enter or pick the group heading');
+      if (payload.targetType === 'FORM' && !payload.formId) return bad('#e-form', 'Choose the form');
+      if (payload.targetType === 'LINK' && !payload.url) return bad('#e-url', 'Enter the screen or address');
+      if (payload.targetType === 'REPORT' && !payload.reportId) return bad('#e-rep', 'Choose the report');
+      if (!payload.name) return bad('#e-name', 'Enter the menu name');
+      (isNew ? api.post('/api/fx/menu-items', payload) : api.put('/api/fx/menu-items?id=' + it.id, payload))
+        .then(async () => { d.close('done'); cur = payload.module; ui.toast(isNew ? `${payload.name} added to ${modName(payload.module)}` : `${payload.name} saved`); await changed(); })
+        .catch((ex) => {
+          const k = ex.errors && Object.keys(ex.errors)[0];
+          const map = { group: '#e-grp', name: '#e-name', formId: '#e-form', reportId: '#e-rep', url: '#e-url' };
+          if (k && map[k]) bad(map[k], ex.errors[k][0]); else ui.toast(ex.message, 'error');
+        });
+      return false;
+    };
+  }
+
+  /* ------------------------------------------------------------ events */
+  $('#tree').addEventListener('click', (e) => { const b = e.target.closest('[data-mod]'); if (b) { cur = b.dataset.mod; draw(); } });
+  $('#q').addEventListener('input', drawTree);
+  $('#btn-module').addEventListener('click', () => moduleDialog(null));
+  $('#btn-entry').addEventListener('click', () => entryDialog(null, cur));
+  $('#head').addEventListener('click', (e) => {
+    const a = e.target.closest('[data-act]'); if (!a) return;
+    const m = allModules().find((x) => x.id === cur);
+    if (a.dataset.act === 'edit-mod') moduleDialog(m);
+    if (a.dataset.act === 'add-here') entryDialog(null, cur);
+    if (a.dataset.act === 'toggle-mod') {
+      const list = data.hidden.filter((h) => !(h.module === cur && !h.screen));
+      if (!isHidden(cur, '')) list.push({ module: cur, screen: '' });
+      saveHidden(list);
+    }
+  });
+  $('#rows').addEventListener('click', async (e) => {
+    const h = e.target.closest('[data-hide]'), ed = e.target.closest('[data-edit]'), del = e.target.closest('[data-del]');
+    if (h) {
+      const name = h.dataset.hide;
+      const list = data.hidden.filter((x) => !(x.module === cur && x.screen === name));
+      if (!isHidden(cur, name)) list.push({ module: cur, screen: name });
+      saveHidden(list);
+    }
+    if (ed) entryDialog(data.items.find((i) => i.id === Number(ed.dataset.edit)));
+    if (del) {
+      const it = data.items.find((i) => i.id === Number(del.dataset.del));
+      if (!(await ui.confirm('Remove menu entry', `Remove “${it.name}” from the menu? The form and its records are not touched.`, 'Remove', true))) return;
+      try { await api.del('/api/fx/menu-items?id=' + it.id); ui.toast(it.name + ' removed'); await changed(); }
+      catch (ex) { ui.toast(ex.message, 'error'); }
+    }
+  });
+  if (!canEdit) { $('#btn-module').hidden = true; $('#btn-entry').hidden = true; }
+  load();
+})();
+</script>
+</body>
+</html>

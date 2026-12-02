@@ -1,0 +1,467 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Doctors and OPD schedules · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/tools.js"></script>
+<script src="../assets/opd-offline.js"></script>
+<script src="../assets/opd.js"></script>
+<script src="../assets/staff-offline.js"></script>
+<script src="../assets/staff.js"></script>
+<style>
+  .doc-cols { grid-template-columns: 300px minmax(0, 1fr); }
+  .list-tools { display: grid; gap: 6px; margin-bottom: 6px; }
+  .form-card { padding: 0; }
+  .form-card .form-section { border: 0; border-radius: 0; margin: 0; border-bottom: 1px solid var(--line); }
+  .form-card .form-section:last-child { border-bottom: 0; }
+  .two { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); }
+  .two > .form-section { border-bottom: 0; }
+  .two > .form-section + .form-section { border-left: 1px solid var(--line); }
+  .pad { padding: 4px var(--pad-x) var(--pad-y); }
+  .sess-table { table-layout: fixed; }
+  .sess-table th, .sess-table td { padding: 3px 4px; }
+  .sess-table th:nth-child(1) { width: 22%; } .sess-table th:nth-child(2), .sess-table th:nth-child(3) { width: 18%; }
+  .sess-table th:nth-child(4) { width: 15%; } .sess-table th:nth-child(6) { width: 34px; }
+  .sess-table input[data-k="startTime"], .sess-table input[data-k="endTime"] { font-variant-numeric: tabular-nums; }
+  .sess-table .btn { padding: 0 4px; }
+  .two > .form-section { min-width: 0; }
+  .sess-sum { color: var(--ink-2); font-size: var(--fs-xs); margin-top: 4px; }
+  .leave-add { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; align-items: end; margin-top: 6px; }
+  .leave-add .lv-reason { grid-column: 1 / -1; }
+  .leave-add .lv-reason .inline { display: flex; gap: 6px; }
+  .leave-add .lv-reason input { flex: 1; min-width: 0; }
+  .leave-row { display: grid; grid-template-columns: 1fr auto; gap: 6px; align-items: center; padding: 3px 0; border-top: 1px solid var(--line); font-size: var(--fs-sm); }
+  .leave-row:first-child { border-top: 0; }
+  .form-foot { display: flex; gap: 8px; align-items: center; padding: 8px var(--pad-x); border-top: 1px solid var(--line); background: var(--surface-2); border-radius: 0 0 var(--r-lg) var(--r-lg); }
+  .form-foot .status { margin-right: auto; color: var(--ink-2); font-size: var(--fs-sm); }
+  .prefix .addon { min-width: 34px; justify-content: center; }
+  .chipbox { display: flex; flex-wrap: wrap; align-items: center; gap: 3px; min-height: var(--ctl-h); border: 1px solid var(--line-strong); border-radius: var(--r-md); background: var(--surface); padding: 2px 3px; }
+  .chipbox:focus-within { outline: 2px solid var(--focus); outline-offset: -1px; }
+  .chipbox .qchips { display: contents; }
+  .field .chipbox select { border: 0; height: 22px; flex: 1; min-width: 96px; width: auto; background: transparent; padding: 0 2px; }
+  .field .chipbox select:focus { outline: 0; box-shadow: none; }
+  .qchip { display: inline-flex; align-items: center; gap: 2px; background: var(--primary-tint); color: var(--info-ink); border-radius: 999px; padding: 0 2px 0 8px; font-size: var(--fs-sm); line-height: 22px; white-space: nowrap; }
+  .qchip button { border: 0; background: none; color: inherit; cursor: pointer; font-size: 15px; line-height: 1; padding: 0 5px; border-radius: 999px; }
+  .qchip button:hover { background: rgba(0,0,0,.08); }
+  .field.invalid .chipbox { border-color: var(--danger); background: var(--invalid-bg); }
+  .rule-note { color: var(--ink-2); font-size: var(--fs-xs); align-self: center; }
+  @media (max-width: 1100px) { .doc-cols, .two { grid-template-columns: 1fr; } .two > .form-section + .form-section { border-left: 0; border-top: 1px solid var(--line); } }
+</style>
+</head>
+<body data-root="../" data-module="admin" data-title="Doctors and OPD schedules" class="fill-page">
+<main id="page">
+  <div class="page-head">
+    <div><div class="crumbs"></div><h1 class="page-title">Doctors and OPD schedules</h1></div>
+    <div class="page-actions">
+      <button class="btn btn-primary" type="button" id="btn-new">New doctor</button>
+    </div>
+  </div>
+  <div class="page-body">
+    <div class="cols doc-cols grow">
+      <section class="card" aria-label="Doctors">
+        <div class="list-tools grid-auto">
+          <div class="field"><label for="l-dep">Department</label><select id="l-dep"></select></div>
+          <div class="field"><label for="l-q">Find doctor</label><input id="l-q" type="search" autocomplete="off" placeholder="Name or code"></div>
+          <label class="check"><input type="checkbox" id="l-inactive"> Show inactive doctors</label>
+        </div>
+        <div class="doc-list-items col-scroll" id="list" role="listbox" aria-label="Doctors"></div>
+      </section>
+
+      <form class="card form-card" id="form" novalidate style="display:flex;flex-direction:column;min-height:0">
+        <div class="col-scroll" style="flex:1">
+          <section class="form-section">
+            <header><h2 id="form-title">New doctor</h2><p id="form-sub">Fill in the details, fees and weekly OPD timings, then save.</p></header>
+            <div class="fields">
+              <div class="field w2"><label for="d-code">Code</label><input id="d-code" type="text" readonly tabindex="-1" placeholder="Given on save" title="The system gives each doctor a code (DR0001, DR0002, …) when you save"></div>
+              <div class="field w4"><label for="d-name">Name <span class="req">*</span></label><div class="prefix"><span class="addon">Dr</span><input id="d-name" type="text" maxlength="120" autocomplete="off"></div><span class="err" role="alert"></span></div>
+              <div class="field w2"><label for="d-gender">Gender</label><select id="d-gender"></select></div>
+              <div class="field w4"><label for="d-departmentId">Department <span class="req">*</span></label><select id="d-departmentId"></select><span class="err" role="alert"></span></div>
+              <div class="field w4"><label for="d-qual-add">Qualifications</label>
+                <div class="chipbox" id="d-qualificationCodes"><span id="qual-chips" class="qchips"></span><select id="d-qual-add" aria-label="Add a qualification"></select></div>
+                <span class="help" id="qual-old" hidden></span><span class="err" role="alert"></span></div>
+              <div class="field w3"><label for="d-designationCode">Designation</label><select id="d-designationCode"></select><span class="err" role="alert"></span></div>
+              <div class="field w3"><label for="d-registrationNo">Medical council reg. no.</label><input id="d-registrationNo" type="text" maxlength="40"></div>
+              <div class="field w2"><label for="d-roomNo">OPD room</label><input id="d-roomNo" type="text" maxlength="20"></div>
+              <div class="field w4"><label for="d-emp">Employee record <span class="label-note">if on the payroll</span></label><div id="d-employeeId"></div><span class="err" role="alert"></span></div>
+              <div class="field w2"><label for="d-mobile">Mobile</label><input id="d-mobile" type="tel" inputmode="numeric" maxlength="10"><span class="err" role="alert"></span></div>
+              <div class="field w3"><label for="d-email">Email</label><input id="d-email" type="email" maxlength="120"><span class="err" role="alert"></span></div>
+              <div class="field w1"><span class="label">&nbsp;</span><label class="check"><input type="checkbox" id="d-active" checked> Active</label></div>
+            </div>
+          </section>
+          <section class="form-section">
+            <header><h2>Consultation fees and follow-up</h2></header>
+            <div class="fields">
+              <div class="field w2"><label for="d-newVisitFee">New visit fee (₹)</label><input id="d-newVisitFee" type="number" min="0" max="100000" step="1"><span class="err" role="alert"></span></div>
+              <div class="field w2"><label for="d-followUpFee">Follow-up fee (₹)</label><input id="d-followUpFee" type="number" min="0" max="100000" step="1"><span class="err" role="alert"></span></div>
+              <div class="field w2"><label for="d-followUpDays">Follow-up valid (days)</label><input id="d-followUpDays" type="number" min="0" max="365" step="1"><span class="err" role="alert"></span></div>
+              <div class="field w2"><label for="d-freeFollowUps">Free follow-ups</label><input id="d-freeFollowUps" type="number" min="0" max="10" step="1"><span class="err" role="alert"></span></div>
+              <div class="field w4 rule-note" id="rule-note"></div>
+            </div>
+          </section>
+          <div class="two">
+            <section class="form-section" id="sec-sessions">
+              <header><h2>Weekly OPD timings</h2><p>Several sessions a day are allowed</p></header>
+              <div class="pad">
+                <table class="data edit sess-table">
+                  <thead><tr><th>Day</th><th>From</th><th>To</th><th>Slot min</th><th>Room</th><th></th></tr></thead>
+                  <tbody id="sess-rows"></tbody>
+                </table>
+                <div class="btn-row" style="margin-top:6px">
+                  <button type="button" class="btn btn-sm" id="sess-add">Add session</button>
+                  <button type="button" class="btn btn-sm btn-ghost" id="sess-copy" title="Copy Monday's sessions to Tuesday to Saturday">Copy Monday to Tue–Sat</button>
+                </div>
+                <div class="sess-sum" id="sess-sum"></div>
+                <span class="err" id="sess-err" role="alert" style="display:block;color:var(--danger);font-size:var(--fs-xs)"></span>
+              </div>
+            </section>
+            <section class="form-section" id="sec-leave">
+              <header><h2>Leave and blocked days</h2><p>No bookings on these days</p></header>
+              <div class="pad">
+                <div id="leave-list"></div>
+                <div class="leave-add grid-auto">
+                  <div class="field"><label for="lv-from">From</label><input id="lv-from" type="date"></div>
+                  <div class="field"><label for="lv-to">To</label><input id="lv-to" type="date"></div>
+                  <div class="field lv-reason"><label for="lv-reason">Reason</label><div class="inline"><input id="lv-reason" type="text" maxlength="150" placeholder="Conference, leave…"><button type="button" class="btn" id="lv-add">Add leave</button></div></div>
+                </div>
+                <p class="help" id="leave-hint" style="margin:4px 0 0"></p>
+              </div>
+            </section>
+          </div>
+        </div>
+        <div class="form-foot">
+          <span class="status" id="status"></span>
+          <button class="btn" type="button" id="btn-discard">Discard changes</button>
+          <button class="btn btn-primary" type="submit" id="btn-save">Save doctor</button>
+        </div>
+      </form>
+    </div>
+  </div>
+</main>
+<script>
+(function () {
+  const H = HMIS, O = H.opd;
+  const { $, $$, esc, api, ui } = H;
+  if (!H.shell.render()) return;
+  const canEdit = H.auth.can('opd.masters');
+  const FIELDS = ['code', 'name', 'gender', 'departmentId', 'designationCode', 'registrationNo', 'roomNo', 'mobile', 'email', 'newVisitFee', 'followUpFee', 'followUpDays', 'freeFollowUps'];
+  let deps = [], docs = [], current = null, sessions = [], dirty = false;
+  HMIS.shell.isDirty = () => dirty;   // Back and Close ask before leaving unsaved work
+
+  // On the payroll: pick the employee record. Empty fields are filled from it; the doctor then uses that employee's login.
+  const empPicker = H.staff.employeePicker($('#d-employeeId'), { id: 'd-emp', placeholder: 'Search employee (leave empty if visiting)', onChange: (e) => {
+    dirty = true; status('Unsaved changes');
+    if (!e) return;
+    const setIf = (k, v) => { const el = $('#d-' + k); if (el && !el.value && v) el.value = v; };
+    setIf('name', [e.firstName, e.middleName, e.lastName].filter(Boolean).join(' ') || e.name);
+    setIf('gender', e.gender); setIf('mobile', e.mobile); setIf('email', e.email); setIf('designationCode', e.designationCode);
+    if (!$('#d-departmentId').value && deps.some((x) => x.id === e.departmentId)) $('#d-departmentId').value = String(e.departmentId);
+  } });
+
+  /* ---------------- list */
+  async function loadList() {
+    docs = await api.get('/api/opd/doctors?all=1');
+    drawList();
+  }
+  function drawList() {
+    const dep = Number($('#l-dep').value) || null, q = $('#l-q').value.trim().toLowerCase(), inact = $('#l-inactive').checked;
+    const list = docs.filter((x) => (!dep || x.departmentId === dep) && (inact || x.active) && (!q || x.name.toLowerCase().includes(q) || x.code.toLowerCase().includes(q)));
+    $('#list').innerHTML = list.length ? list.map((x) => `<button type="button" role="option" class="doc-item ${current && current.id === x.id ? 'active' : ''} ${x.active ? '' : 'inactive'}" data-id="${x.id}">
+        <span class="n">Dr ${esc(x.name)} ${x.active ? '' : '<span class="tag muted">inactive</span>'}</span>
+        <span class="m">${esc(x.code)} · ${esc(x.departmentName)}${x.roomNo ? ' · Room ' + esc(x.roomNo) : ''}</span>
+        <span class="m">${esc(O.sessionsText(x.sessions) || 'No timings yet')}</span></button>`).join('')
+      : `<div class="empty" style="padding:12px"><strong>No doctor</strong>${docs.length ? 'Nothing matches.' : 'Add the first doctor with “New doctor”.'}</div>`;
+  }
+  $('#l-dep').addEventListener('change', drawList);
+  $('#l-q').addEventListener('input', drawList);
+  $('#l-inactive').addEventListener('change', drawList);
+  $('#list').addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-id]');
+    if (!b) return;
+    if (dirty && !(await ui.confirm('Unsaved changes', 'Leave this doctor without saving the changes?', 'Leave without saving'))) return;
+    open(Number(b.dataset.id));
+  });
+
+  /* ---------------- form */
+  function clearErrors() { $$('#form .field.invalid').forEach((f) => f.classList.remove('invalid')); $$('#sess-rows tr').forEach((tr) => tr.classList.remove('invalid')); $('#sess-err').textContent = ''; }
+  function fieldError(key, msg) {
+    const el = $('#d-' + key);
+    if (!el) return false;
+    const f = el.closest('.field');
+    f.classList.add('invalid');
+    const err = $('.err', f); if (err) err.textContent = msg;
+    return true;
+  }
+
+  function fill(d) {
+    current = d;
+    clearErrors();
+    const v = (k, val) => { const el = $('#d-' + k); el.value = val == null ? '' : val; };
+    FIELDS.forEach((k) => v(k, d ? d[k] : ''));
+    quals = d && d.qualificationCodes ? d.qualificationCodes.split(',').filter(Boolean) : [];
+    drawQuals();
+    // Doctors saved before the lists existed keep their typed text until someone picks from the lists.
+    const oldText = d && !d.qualificationCodes && d.qualification ? d.qualification : '';
+    $('#qual-old').hidden = !oldText;
+    $('#qual-old').textContent = oldText ? 'Was typed as: ' + oldText : '';
+    if (!d) { v('newVisitFee', 500); v('followUpFee', 300); v('followUpDays', 7); v('freeFollowUps', 1); }
+    $('#d-active').checked = d ? d.active : true;
+    $('#form-title').textContent = d ? 'Dr ' + d.name : 'New doctor';
+    $('#form-sub').textContent = d ? [d.code, d.departmentName, d.employeeCode ? 'Employee ' + d.employeeCode : 'Visiting (not on payroll)', d.username ? 'Login ' + d.username : 'No login yet'].join(' · ')
+      : 'Fill in the details, fees and weekly OPD timings, then save.';
+    empPicker.setFromRecord(d && d.employeeId ? { id: d.employeeId, code: d.employeeCode || '', name: d.employeeCode ? 'Dr ' + d.name : '' } : null);
+    sessions = d ? d.sessions.map((s) => Object.assign({}, s)) : [];
+    drawSessions();
+    drawLeave(d ? d.leaves || [] : null);
+    ruleNote();
+    dirty = false;
+    status('');
+    drawList();
+    if (!canEdit) $$('#form input, #form select, #form button').forEach((el) => { el.disabled = true; });
+  }
+
+  async function open(id) {
+    try { fill(await api.get('/api/opd/doctors/one?id=' + id)); }
+    catch (e) { ui.toast(e.message, 'error'); }
+  }
+
+  function ruleNote() {
+    const days = Number($('#d-followUpDays').value) || 0, free = Number($('#d-freeFollowUps').value) || 0;
+    $('#rule-note').textContent = days > 0
+      ? `A visit within ${days} day${days === 1 ? '' : 's'} of the patient’s last new visit with this doctor is a follow-up. ${free ? `The first ${free === 1 ? 'one is' : free + ' are'} free; later ones pay the follow-up fee.` : 'Every follow-up pays the follow-up fee.'}`
+      : 'Follow-up off: every visit is charged as a new visit.';
+  }
+  ['#d-followUpDays', '#d-freeFollowUps'].forEach((s) => $(s).addEventListener('input', ruleNote));
+  $('#form').addEventListener('input', () => { dirty = true; status('Unsaved changes'); });
+  $('#d-mobile').addEventListener('input', (e) => { e.target.value = e.target.value.replace(/\D/g, ''); });
+  function status(t) { $('#status').textContent = t; }
+
+  /* ---------------- qualifications (several, from Lists and codes) */
+  let quals = [];
+  function drawQuals() {
+    const all = window.HMIS_LOOKUPS.lookups.DOC_QUAL || [];
+    $('#qual-chips').innerHTML = quals.map((c, i) => `<span class="qchip">${esc(H.lookupName('DOC_QUAL', c))}<button type="button" data-q="${i}" aria-label="Remove ${esc(H.lookupName('DOC_QUAL', c))}" title="Remove">×</button></span>`).join('');
+    const left = all.filter((x) => !quals.includes(x.code));
+    $('#d-qual-add').innerHTML = `<option value="">${quals.length ? 'Add another…' : 'Choose…'}</option>` + left.map((x) => `<option value="${esc(x.code)}">${esc(x.name)}</option>`).join('');
+  }
+  $('#d-qual-add').addEventListener('change', (e) => {
+    if (!e.target.value) return;
+    quals.push(e.target.value);
+    $('#d-qualificationCodes').closest('.field').classList.remove('invalid');
+    drawQuals(); dirty = true; status('Unsaved changes');
+    $('#d-qual-add').focus();
+  });
+  $('#qual-chips').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-q]'); if (!b) return;
+    quals.splice(Number(b.dataset.q), 1);
+    drawQuals(); dirty = true; status('Unsaved changes');
+  });
+
+  /* ---------------- sessions */
+  function drawSessions() {
+    $('#sess-rows').innerHTML = sessions.length ? sessions.map((s, i) => `<tr data-i="${i}">
+        <td><select data-k="dayOfWeek" aria-label="Day">${[1, 2, 3, 4, 5, 6, 7].map((d) => `<option value="${d}" ${s.dayOfWeek === d ? 'selected' : ''}>${O.DAYS[d]}</option>`).join('')}</select></td>
+        <td><input type="text" inputmode="numeric" maxlength="5" placeholder="09:00" data-k="startTime" value="${esc(s.startTime)}" aria-label="From (24-hour, HH:mm)" title="24-hour time, e.g. 09:00 or 14:30"></td>
+        <td><input type="text" inputmode="numeric" maxlength="5" placeholder="13:00" data-k="endTime" value="${esc(s.endTime)}" aria-label="To (24-hour, HH:mm)" title="24-hour time, e.g. 13:00 or 17:30"></td>
+        <td><input type="number" data-k="slotMinutes" min="5" max="120" step="5" value="${esc(s.slotMinutes)}" aria-label="Slot minutes"></td>
+        <td><input type="text" data-k="roomNo" maxlength="20" value="${esc(s.roomNo || '')}" placeholder="${esc($('#d-roomNo').value || '')}" aria-label="Room"></td>
+        <td><button type="button" class="btn btn-ghost btn-sm" data-del title="Remove this session" aria-label="Remove">${H.icon('trash')}</button></td></tr>`).join('')
+      : '<tr><td colspan="6" class="help">No timings yet. Add the doctor’s OPD sessions.</td></tr>';
+    sessSummary();
+  }
+  function sessSummary() {
+    const valid = sessions.filter((s) => /^\d\d:\d\d$/.test(s.startTime || '') && /^\d\d:\d\d$/.test(s.endTime || '') && s.endTime > s.startTime && s.slotMinutes >= 5);
+    const perWeek = valid.reduce((n, s) => { const [a, b] = [s.startTime, s.endTime].map((t) => t.split(':').reduce((h, m) => h * 60 + Number(m), 0)); return n + Math.floor((b - a) / s.slotMinutes); }, 0);
+    $('#sess-sum').textContent = valid.length ? `${O.sessionsText(valid)} · ${perWeek} slots a week` : '';
+  }
+  $('#sess-rows').addEventListener('input', (e) => {
+    const tr = e.target.closest('tr[data-i]'); if (!tr) return;
+    const s = sessions[Number(tr.dataset.i)], k = e.target.dataset.k;
+    s[k] = k === 'dayOfWeek' || k === 'slotMinutes' ? Number(e.target.value) : e.target.value;
+    tr.classList.remove('invalid');
+    sessSummary();
+  });
+  // Accept 9, 930, 9:30 or 0930 and store as 09:30 (24-hour).
+  const normTime = (v) => {
+    const d = String(v).replace(/[^0-9]/g, '');
+    if (!d) return '';
+    const hh = d.length <= 2 ? d : d.slice(0, d.length - 2), mm = d.length <= 2 ? '00' : d.slice(-2);
+    return Number(hh) > 23 || Number(mm) > 59 ? v : String(Number(hh)).padStart(2, '0') + ':' + mm;
+  };
+  $('#sess-rows').addEventListener('focusout', (e) => {
+    const k = e.target.dataset && e.target.dataset.k;
+    if (k !== 'startTime' && k !== 'endTime') return;
+    const tr = e.target.closest('tr[data-i]');
+    e.target.value = normTime(e.target.value);
+    sessions[Number(tr.dataset.i)][k] = e.target.value;
+    sessSummary();
+  });
+  $('#sess-rows').addEventListener('change', (e) => { if (e.target.dataset.k === 'dayOfWeek') { const tr = e.target.closest('tr[data-i]'); sessions[Number(tr.dataset.i)].dayOfWeek = Number(e.target.value); sessSummary(); } });
+  $('#sess-rows').addEventListener('click', (e) => {
+    if (!e.target.closest('[data-del]')) return;
+    sessions.splice(Number(e.target.closest('tr').dataset.i), 1);
+    dirty = true; status('Unsaved changes'); drawSessions();
+  });
+  $('#sess-add').addEventListener('click', () => {
+    const last = sessions[sessions.length - 1];
+    const day = last ? Math.min(7, last.dayOfWeek + (last.startTime >= '12:00' ? 1 : 0)) : 1;
+    sessions.push(last ? { dayOfWeek: day, startTime: last.startTime >= '12:00' ? '09:00' : '14:00', endTime: last.startTime >= '12:00' ? '13:00' : '17:00', slotMinutes: last.slotMinutes, roomNo: null }
+      : { dayOfWeek: 1, startTime: '09:00', endTime: '13:00', slotMinutes: 15, roomNo: null });
+    dirty = true; status('Unsaved changes'); drawSessions();
+    const rows = $$('#sess-rows tr'); const lastRow = rows[rows.length - 1]; if (lastRow) $('select', lastRow).focus();
+  });
+  $('#sess-copy').addEventListener('click', () => {
+    const mon = sessions.filter((s) => s.dayOfWeek === 1);
+    if (!mon.length) { ui.toast('Add Monday’s sessions first'); return; }
+    sessions = sessions.filter((s) => s.dayOfWeek === 1 || s.dayOfWeek === 7);
+    for (let d = 2; d <= 6; d++) mon.forEach((s) => sessions.push(Object.assign({}, s, { dayOfWeek: d })));
+    sessions.sort((a, b) => a.dayOfWeek - b.dayOfWeek || a.startTime.localeCompare(b.startTime));
+    dirty = true; status('Unsaved changes'); drawSessions();
+  });
+
+  /* ---------------- leave */
+  function drawLeave(leaves) {
+    const saved = !!current;
+    $$('#lv-from, #lv-to, #lv-reason, #lv-add').forEach((el) => { el.disabled = !saved || !canEdit; });
+    $('#leave-hint').textContent = saved ? '' : 'Save the doctor first, then add leave.';
+    if (!leaves) { $('#leave-list').innerHTML = ''; return; }
+    $('#leave-list').innerHTML = leaves.length ? leaves.map((l) => `<div class="leave-row"><span><strong>${esc(H.fmtDate(l.fromDate))}${l.toDate !== l.fromDate ? ' – ' + esc(H.fmtDate(l.toDate)) : ''}</strong>${l.reason ? ' · ' + esc(l.reason) : ''}${l.toDate < H.today() ? ' <span class="tag muted">past</span>' : ''}</span>
+        ${canEdit ? `<button type="button" class="btn btn-ghost btn-sm" data-leave="${l.id}">Remove</button>` : ''}</div>`).join('')
+      : '<p class="help" style="margin:0">No leave entered.</p>';
+  }
+  $('#lv-from').addEventListener('change', () => { if (!$('#lv-to').value || $('#lv-to').value < $('#lv-from').value) $('#lv-to').value = $('#lv-from').value; });
+  $('#lv-add').addEventListener('click', async () => {
+    if (!current) return;
+    const from = $('#lv-from').value, to = $('#lv-to').value || from;
+    if (!from) { ui.toast('Choose the first day of leave'); $('#lv-from').focus(); return; }
+    try {
+      const r = await api.post('/api/opd/doctors/leave?id=' + current.id, { fromDate: from, toDate: to, reason: $('#lv-reason').value.trim() || null });
+      $('#lv-from').value = $('#lv-to').value = $('#lv-reason').value = '';
+      const keepDirty = dirty;
+      const fresh = await api.get('/api/opd/doctors/one?id=' + current.id);
+      current.leaves = fresh.leaves;
+      drawLeave(fresh.leaves);
+      dirty = keepDirty;
+      if (r.affected && r.affected.length) {
+        ui.dialog({
+          title: `${r.affected.length} booked ${r.affected.length === 1 ? 'appointment falls' : 'appointments fall'} in this leave`,
+          body: `<p style="margin-top:0">These patients still hold bookings. Call them to move or cancel the appointment (Front Office › Appointments).</p>
+            <table class="data"><thead><tr><th>Date</th><th>Time</th><th>Patient</th><th>Mobile</th></tr></thead><tbody>${r.affected.map((a) => `<tr><td>${esc(H.fmtDate(a.date))}</td><td>${esc(O.time(a.startTime))}</td><td>${esc(a.patientName)}</td><td>${esc(a.mobile || '')}</td></tr>`).join('')}</tbody></table>`,
+          wide: true
+        });
+      } else ui.toast('Leave added');
+    } catch (e) { ui.toast(e.message, 'error'); }
+  });
+  $('#leave-list').addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-leave]');
+    if (!b || !(await ui.confirm('Remove leave', 'Remove this leave? The doctor can be booked on these days again.', 'Remove'))) return;
+    try {
+      await api.del('/api/opd/doctors/leave?leaveId=' + b.dataset.leave);
+      const fresh = await api.get('/api/opd/doctors/one?id=' + current.id);
+      current.leaves = fresh.leaves; drawLeave(fresh.leaves);
+    } catch (ex) { ui.toast(ex.message, 'error'); }
+  });
+
+  /* ---------------- save */
+  $('#form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (!canEdit) return;
+    clearErrors();
+    const g = (k) => $('#d-' + k).value.trim();
+    const num = (k) => (g(k) === '' ? null : Number(g(k)));
+    const body = {
+      name: g('name'), gender: g('gender') || null, departmentId: Number(g('departmentId')) || null,
+      designationCode: g('designationCode') || null, qualificationCodes: quals.slice(), registrationNo: g('registrationNo') || null,
+      roomNo: g('roomNo') || null, mobile: g('mobile') || null, email: g('email') || null,
+      newVisitFee: num('newVisitFee'), followUpFee: num('followUpFee'), followUpDays: num('followUpDays'), freeFollowUps: num('freeFollowUps'),
+      active: $('#d-active').checked, employeeId: empPicker.value ? empPicker.value.id : null
+    };
+    // Quick checks before going to the server.
+    let bad = false;
+    if (body.name.replace(/^dr\.?\s+/i, '').length < 2) bad = fieldError('name', 'Enter the doctor’s name') || bad;
+    if (!body.departmentId) bad = fieldError('departmentId', 'Choose the department') || bad;
+    if (body.mobile && !H.valid.mobileIN(body.mobile)) bad = fieldError('mobile', 'Enter a 10-digit mobile number') || bad;
+    sessions.forEach((s, i) => {
+      const hm = /^([01]\d|2[0-3]):[0-5]\d$/;
+      if (!hm.test(s.startTime || '') || !hm.test(s.endTime || '') || s.endTime <= s.startTime || !(s.slotMinutes >= 5 && s.slotMinutes <= 120)) {
+        bad = true;
+        const tr = $(`#sess-rows tr[data-i="${i}"]`); if (tr) tr.classList.add('invalid');
+        $('#sess-err').textContent = 'Check the highlighted session: times as 24-hour HH:mm (e.g. 14:30), the end after the start, and slots of 5 to 120 minutes.';
+      }
+    });
+    if (bad) { const f = $('#form .invalid input, #form .invalid select, #sess-rows tr.invalid input'); if (f) f.focus(); return; }
+
+    const btn = $('#btn-save');
+    btn.disabled = true; status('Saving…');
+    try {
+      let saved = current
+        ? await api.put('/api/opd/doctors?id=' + current.id, body)
+        : await api.post('/api/opd/doctors', body);
+      try {
+        saved = await api.put('/api/opd/doctors/sessions?id=' + saved.id, sessions.map((s) => ({ dayOfWeek: s.dayOfWeek, startTime: s.startTime, endTime: s.endTime, slotMinutes: Number(s.slotMinutes), roomNo: s.roomNo || null })));
+      } catch (ex) {
+        current = saved;
+        markSessionErrors(ex);
+        ui.toast('Doctor saved, but the timings were not: ' + ex.message, 'error');
+        await loadList();
+        return;
+      }
+      await loadList();
+      fill(saved);
+      ui.toast(`Dr ${saved.name} saved`);
+    } catch (ex) {
+      if (ex.errors) Object.entries(ex.errors).forEach(([k, m]) => fieldError(k, m[0]));
+      ui.toast(ex.message, 'error');
+      status('Not saved');
+    } finally { btn.disabled = false; }
+  });
+  function markSessionErrors(ex) {
+    status('Timings not saved');
+    if (!ex.errors) return;
+    Object.entries(ex.errors).forEach(([k, m]) => {
+      const i = /^sessions\.(\d+)$/.exec(k);
+      if (i) { const tr = $(`#sess-rows tr[data-i="${i[1]}"]`); if (tr) tr.classList.add('invalid'); }
+      $('#sess-err').textContent = m[0];
+    });
+  }
+  $('#btn-discard').addEventListener('click', () => { if (current) open(current.id); else fill(null); });
+  $('#btn-new').addEventListener('click', async () => {
+    if (dirty && !(await ui.confirm('Unsaved changes', 'Start a new doctor without saving the changes?', 'Discard and start new'))) return;
+    fill(null); $('#d-name').focus();
+  });
+
+  async function loadDeps() {
+    deps = await O.departments(true);
+    const cur = $('#d-departmentId').value, curL = $('#l-dep').value;
+    ui.fillSelect($('#d-departmentId'), deps, { valueKey: 'id', value: cur });
+    ui.fillSelect($('#l-dep'), deps, { placeholder: 'All departments', valueKey: 'id', value: curL });
+  }
+
+  (async () => {
+    if (!canEdit) { $('#btn-new').hidden = true; $('#btn-save').hidden = true; $('#btn-discard').hidden = true; status('View only: your role cannot change doctors'); }
+    try {
+      await O.loadLookups();
+      ui.fillSelect($('#d-gender'), window.HMIS_LOOKUPS.lookups.GENDER || [], {});
+      ui.fillSelect($('#d-designationCode'), window.HMIS_LOOKUPS.lookups.DESIGNATION || [], {});
+      drawQuals();
+      await loadDeps();
+      await loadList();
+    } catch (e) { ui.toast(e.message, 'error'); }
+    const want = Number(new URLSearchParams(location.search).get('id'));
+    if (want) open(want); else if (docs.length) open(docs[0].id); else fill(null);
+    if (location.hash === '#leave') setTimeout(() => $('#lv-from').focus(), 400);
+  })();
+  // Info and History buttons in the header.
+  H.tools.attach({
+    info: { what: 'Doctors who see patients, with qualifications, fees, OPD sessions and leave. A doctor on the payroll links to an employee.', verify: 'Open History to see fee and profile changes. Appointments show the sessions set here; check a week view after changing sessions.' },
+    history: () => (current && current.id ? { entity: 'Doctor', key: current.code, title: 'Dr ' + current.name } : null)
+  });
+})();
+</script>
+</body>
+</html>

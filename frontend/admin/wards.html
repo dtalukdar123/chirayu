@@ -1,0 +1,508 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wards, rooms and beds · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<link rel="stylesheet" href="../assets/scm.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/tools.js"></script>
+<script src="../assets/staff-offline.js"></script>
+<script src="../assets/opd-offline.js"></script>
+<script src="../assets/emr-offline.js"></script>
+<script src="../assets/billing-offline.js"></script>
+<script src="../assets/scm-offline.js"></script>
+<script src="../assets/ipd-offline.js"></script>
+<script src="../assets/opd.js"></script>
+<style>
+  .wb { display: grid; grid-template-columns: 320px minmax(0, 1fr); gap: 10px; flex: 1; min-height: 0; }
+  .wb-tree, .wb-main { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); min-height: 0; overflow: auto; }
+  .wb-sum { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+  .wb-sum .s { border: 1px solid var(--line); background: var(--surface); border-radius: 999px; padding: 3px 12px; font-size: var(--fs-sm); color: var(--ink-2); }
+  .wb-sum .s b { color: var(--ink); font-size: 14px; }
+  .wb-sum .s.warn b { color: var(--warn); } .wb-sum .s.bad b { color: var(--danger); }
+  .tree-tools { display: flex; gap: 6px; align-items: center; padding: 8px; border-bottom: 1px solid var(--line); position: sticky; top: 0; background: var(--surface); z-index: 1; }
+  .tree-tools input { flex: 1; min-width: 0; }
+  .tree { list-style: none; margin: 0; padding: 4px 6px 12px; }
+  .tree ul { list-style: none; margin: 0; padding-left: 14px; border-left: 1px dashed var(--line); margin-left: 9px; }
+  .node { display: flex; align-items: center; gap: 6px; width: 100%; text-align: left; border: 0; background: none; font: inherit; color: var(--ink); padding: 5px 6px; border-radius: 6px; cursor: pointer; }
+  .node:hover { background: var(--surface-2); }
+  .node.sel { background: var(--primary-tint); color: var(--primary); font-weight: 600; }
+  .node .ic { width: 18px; text-align: center; flex: none; color: var(--ink-3); }
+  .node .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .node .ct { font-size: 11px; color: var(--ink-3); font-weight: 400; white-space: nowrap; }
+  .node.off { opacity: .55; }
+  .node.b { font-weight: 600; } .node.w .nm small { color: var(--ink-3); font-weight: 400; margin-left: 4px; }
+  .wb-main .hd { display: flex; gap: 10px; align-items: flex-start; padding: 10px 14px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+  .wb-main .hd h2 { margin: 0; font-size: var(--fs-xl); }
+  .wb-main .hd .sub2 { color: var(--ink-2); font-size: var(--fs-sm); margin-top: 2px; }
+  .wb-main .hd .sp { flex: 1; }
+  .wb-main .hd .acts { display: flex; gap: 6px; flex-wrap: wrap; }
+  .facts { display: flex; flex-wrap: wrap; gap: 6px 14px; padding: 8px 14px; border-bottom: 1px solid var(--line); font-size: var(--fs-sm); color: var(--ink-2); }
+  .facts b { color: var(--ink); font-weight: 600; }
+  .rooms { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px; padding: 12px 14px 20px; }
+  .room { border: 1px solid var(--line); border-radius: 10px; background: var(--surface); display: flex; flex-direction: column; }
+  .room.off { opacity: .55; border-style: dashed; }
+  .room .rh { display: flex; align-items: center; gap: 6px; padding: 6px 8px 6px 10px; border-bottom: 1px solid var(--line); background: var(--surface-2); border-radius: 10px 10px 0 0; }
+  .room .rh b { font-family: var(--font-cond); font-size: 15px; }
+  .room .rh .fx { font-size: 11px; color: var(--ink-3); flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .room .beds { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px; }
+  .room.bay { grid-column: 1 / -1; }
+  h3.sec { margin: 14px 14px 0; font-size: var(--fs-sm); text-transform: uppercase; letter-spacing: .04em; color: var(--ink-2); }
+  h3.sec .sub { text-transform: none; letter-spacing: 0; font-weight: 400; }
+  h3.sec + .rooms { padding-top: 8px; }
+  .bed { min-width: 52px; border: 1.5px solid var(--ok); border-radius: 8px; background: var(--ok-tint); color: var(--ok-ink); padding: 4px 6px; font: inherit; font-size: 12px; cursor: pointer; text-align: center; line-height: 1.15; }
+  .bed b { display: block; font-size: 14px; }
+  .bed small { display: block; font-size: 10px; opacity: .8; max-width: 90px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .bed.crit { border-color: #6F4BB0; background: var(--vip-bg); color: var(--vip-ink); }
+  .bed.nocensus { border-style: dashed; }
+  .bed.MAINTENANCE { border-color: var(--warn); background: var(--warn-tint); color: var(--warn-ink); }
+  .bed.BLOCKED { border-color: var(--danger); background: var(--danger-tint); color: var(--danger-ink); }
+  .bed.INACTIVE { border-color: var(--line-strong); background: var(--surface-2); color: var(--ink-3); text-decoration: line-through; }
+  .bed.add { border: 1.5px dashed var(--line-strong); background: none; color: var(--ink-3); }
+  .bed.add:hover { border-color: var(--primary); color: var(--primary); }
+  .legend { display: flex; gap: 10px; flex-wrap: wrap; font-size: 11px; color: var(--ink-2); padding: 0 14px 6px; }
+  .legend i { display: inline-block; width: 14px; height: 10px; border-radius: 3px; border: 1.5px solid; vertical-align: -1px; margin-right: 4px; }
+  .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; padding: 12px 14px; }
+  .wcard { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; cursor: pointer; background: var(--surface); text-align: left; font: inherit; color: var(--ink); display: grid; gap: 3px; border-top: 3px solid var(--primary); }
+  .wcard:hover { box-shadow: 0 6px 16px -8px var(--shadow); }
+  .wcard.off { opacity: .55; }
+  .wcard h3 { margin: 0; font-size: 15px; font-family: var(--font-cond); }
+  .wcard .m { font-size: var(--fs-sm); color: var(--ink-2); }
+  .empty-main { padding: 40px 20px; text-align: center; color: var(--ink-2); }
+  dialog.wb-dlg { width: min(940px, 96vw); }
+  .wb-dlg .fields { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: var(--gap-y) var(--gap-x); }
+  .wb-dlg h4 { grid-column: span 12; margin: 8px 0 0; font-size: var(--fs-xs); color: var(--ink-2); text-transform: uppercase; letter-spacing: .05em; border-bottom: 1px solid var(--line); padding-bottom: 3px; }
+  .ticks { grid-column: span 12; display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 2px 12px; }
+  .ticks label { display: flex; gap: 6px; align-items: center; font-size: var(--fs-sm); padding: 2px 0; }
+  .deps { grid-column: span 12; display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 2px 12px; max-height: 220px; overflow: auto; border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; }
+  .deps label { display: flex; gap: 6px; align-items: center; font-size: var(--fs-sm); padding: 2px 0; }
+  .deps .pri { margin-left: auto; font-size: 11px; color: var(--ink-3); display: flex; gap: 3px; align-items: center; }
+  .preview { grid-column: span 12; background: var(--surface-2); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; font-size: var(--fs-sm); }
+  @media (max-width: 1000px) { .wb { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body data-root="../" data-module="admin" data-title="Wards, rooms and beds" data-side="collapsed" class="fill-page">
+<main id="page">
+  <div class="page-head">
+    <div><div class="crumbs"></div><h1 class="page-title">Wards, rooms and beds</h1></div>
+    <div class="page-actions"><button class="btn" type="button" id="new-building">+ Building</button><a class="btn" href="ipd-setup.html" id="to-setup">Bed types and nursing stations ›</a></div>
+  </div>
+  <div class="page-body" style="display:flex;flex-direction:column">
+    <div class="wb-sum" id="sum"></div>
+    <div class="wb">
+      <nav class="wb-tree" aria-label="Buildings, floors and wards">
+        <div class="tree-tools"><input id="tq" type="search" placeholder="Find a ward" autocomplete="off"><label class="check" title="Show inactive"><input type="checkbox" id="t-all"> All</label></div>
+        <ul class="tree" id="tree"></ul>
+      </nav>
+      <section class="wb-main" id="main"><div class="empty-main">Choose a building, floor or ward on the left.</div></section>
+    </div>
+  </div>
+</main>
+<script>
+(function () {
+  const H = HMIS;
+  const { $, $$, esc, api, ui } = H;
+  if (!H.shell.render()) return;
+  const canEdit = H.auth.can('ipd.masters');
+  const lk = (t) => (window.HMIS_LOOKUPS.lookups[t] || []).filter((x) => x.active !== false);
+  const lname = (t, c) => H.lookupName(t, c) || c;
+  const m = new URLSearchParams(location.search).get('m');
+  if (m) $('#to-setup').href = 'ipd-setup.html?m=' + encodeURIComponent(m);
+  let buildings = [], wards = [], bedTypes = [], stations = [], deps = [], sel = null, ward = null;
+  const GENDER = { ANY: 'Men and women', MALE: 'Men only', FEMALE: 'Women only' };
+  const AGE = { ALL: 'All ages', ADULT: 'Adults', CHILD: 'Children', NEONATE: 'Newborns' };
+  const STATUS = { ACTIVE: 'In use', MAINTENANCE: 'Under maintenance', BLOCKED: 'Blocked', INACTIVE: 'Inactive (removed)' };
+  const floorLabel = (lv) => (lv === 0 ? 'Ground floor' : lv < 0 ? `Basement ${-lv}` : `${lv}${[11, 12, 13].includes(lv % 100) ? 'th' : ({ 1: 'st', 2: 'nd', 3: 'rd' })[lv % 10] || 'th'} floor`);
+
+  function showErrors(ex, scope) {
+    $$('.field.invalid', scope).forEach((f) => f.classList.remove('invalid'));
+    if (!ex.errors) return;
+    Object.entries(ex.errors).forEach(([k, msg]) => {
+      const el = $('#d-' + k, scope); const f = el && el.closest('.field');
+      if (f) { f.classList.add('invalid'); const er = $('.err', f); if (er) er.textContent = msg[0]; }
+    });
+  }
+  function dialog(title, body, okLabel) {
+    const d = ui.dialog({ title, wide: true, body: `<div class="fields">${body}</div>`,
+      buttons: canEdit ? [{ label: 'Cancel', value: 'close' }, { label: okLabel, value: 'ok', primary: true }] : [{ label: 'Close', value: 'close' }] });
+    d.classList.add('wb-dlg');
+    if (!canEdit) setTimeout(() => $$('input, select, textarea', d).forEach((el) => { el.disabled = true; }), 0);
+    return d;
+  }
+  const field = (id, label, w, inner, help) => `<div class="field ${w}"><label for="d-${id}">${label}</label>${inner}<span class="err" role="alert"></span>${help ? `<span class="help">${help}</span>` : ''}</div>`;
+  const ticks = (id, list, chosen) => `<div class="ticks" id="d-${id}">${list.map((x) => `<label><input type="checkbox" value="${esc(x.code)}" ${chosen.includes(x.code) ? 'checked' : ''}> ${esc(x.name)}</label>`).join('')}</div>`;
+  const ticked = (d, id) => $$(`#d-${id} input:checked`, d).map((x) => x.value);
+  const floorOptions = () => buildings.filter((b) => b.active).map((b) => `<optgroup label="${esc(b.name)}">${b.floors.filter((f) => f.active).map((f) => `<option value="${f.id}">${esc(f.name)}</option>`).join('')}</optgroup>`).join('');
+  const typeOptions = (blank) => (blank ? `<option value="">${esc(blank)}</option>` : '') + bedTypes.filter((t) => t.active).map((t) => `<option value="${t.id}">${esc(t.name)}</option>`).join('');
+
+  /* ---------------- data */
+  async function loadAll() {
+    const all = $('#t-all').checked ? '?all=1' : '';
+    try {
+      [buildings, wards] = await Promise.all([api.get('/api/ipd/buildings' + all), api.get('/api/ipd/wards' + all)]);
+    } catch (e) { ui.toast(e.message, 'error'); }
+    drawTree(); loadSummary();
+  }
+  async function loadSummary() {
+    try {
+      const s = await api.get('/api/ipd/summary');
+      $('#sum').innerHTML = `<span class="s"><b>${s.wards}</b> wards</span><span class="s"><b>${s.rooms}</b> rooms</span><span class="s"><b>${s.beds}</b> beds</span>
+        <span class="s"><b>${s.censusBeds}</b> in-patient (census)</span><span class="s"><b>${s.criticalBeds}</b> critical care</span>
+        <span class="s ${s.maintenance ? 'warn' : ''}"><b>${s.maintenance}</b> under maintenance</span><span class="s ${s.blocked ? 'bad' : ''}"><b>${s.blocked}</b> blocked</span>`;
+    } catch { /* not important */ }
+  }
+
+  /* ---------------- tree */
+  function drawTree() {
+    const t = $('#tq').value.trim().toLowerCase();
+    $('#tree').innerHTML = buildings.map((b) => {
+      const floors = b.floors.map((f) => {
+        const ws = wards.filter((w) => w.floorId === f.id && (!t || w.name.toLowerCase().includes(t) || w.code.toLowerCase().includes(t)));
+        if (t && !ws.length) return '';
+        return `<li><button type="button" class="node f ${f.active ? '' : 'off'} ${sel && sel.k === 'f' && sel.id === f.id ? 'sel' : ''}" data-k="f" data-id="${f.id}"><span class="ic">▤</span><span class="nm">${esc(f.name)}</span><span class="ct">${f.bedCount} beds</span></button>
+          ${ws.length ? `<ul>${ws.map((w) => `<li><button type="button" class="node w ${w.active ? '' : 'off'} ${sel && sel.k === 'w' && sel.id === w.id ? 'sel' : ''}" data-k="w" data-id="${w.id}"><span class="ic">🛏</span><span class="nm">${esc(w.name)}<small>${esc(w.code)}</small></span><span class="ct">${w.bedCount}</span></button></li>`).join('')}</ul>` : ''}</li>`;
+      }).join('');
+      if (t && !floors) return '';
+      return `<li><button type="button" class="node b ${b.active ? '' : 'off'} ${sel && sel.k === 'b' && sel.id === b.id ? 'sel' : ''}" data-k="b" data-id="${b.id}"><span class="ic">🏢</span><span class="nm">${esc(b.name)}</span></button>${floors ? `<ul>${floors}</ul>` : ''}</li>`;
+    }).join('') || '<li class="sub" style="padding:8px">No building yet. Add one with + Building.</li>';
+  }
+  $('#tq').addEventListener('input', drawTree);
+  $('#t-all').addEventListener('change', loadAll);
+  $('#tree').addEventListener('click', (e) => { const n = e.target.closest('[data-k]'); if (n) select(n.dataset.k, Number(n.dataset.id)); });
+
+  async function select(k, id) {
+    sel = { k, id };
+    history.replaceState(null, '', location.pathname + location.search + `#${k}${id}`);
+    drawTree();
+    if (k === 'b') return showBuilding(buildings.find((b) => b.id === id));
+    if (k === 'f') { const f = buildings.flatMap((b) => b.floors).find((x) => x.id === id); return showFloor(f); }
+    try { ward = await api.get('/api/ipd/wards/one?id=' + id); showWard(); } catch (e) { ui.toast(e.message, 'error'); }
+  }
+
+  /* ---------------- building and floor views */
+  function showBuilding(b) {
+    if (!b) return;
+    const floors = b.floors;
+    $('#main').innerHTML = `<div class="hd"><div><h2>🏢 ${esc(b.name)}</h2><div class="sub2">${esc(b.code)} · ${floors.length} floor${floors.length === 1 ? '' : 's'}${b.active ? '' : ' · <span class="tag muted">inactive</span>'}</div></div><span class="sp"></span>
+      <div class="acts">${canEdit ? '<button type="button" class="btn" id="b-edit">Edit building</button><button type="button" class="btn btn-primary" id="b-floor">+ Floor</button>' : ''}</div></div>
+      <div class="cards">${floors.map((f) => `<button type="button" class="wcard ${f.active ? '' : 'off'}" data-f="${f.id}"><h3>${esc(f.name)}</h3><span class="m">${f.wardCount} ward${f.wardCount === 1 ? '' : 's'} · ${f.bedCount} beds</span></button>`).join('') || '<div class="sub">No floor yet.</div>'}</div>`;
+    $$('#main [data-f]').forEach((x) => x.addEventListener('click', () => select('f', Number(x.dataset.f))));
+    if (canEdit) { $('#b-edit').addEventListener('click', () => openBuilding(b)); $('#b-floor').addEventListener('click', () => openFloor(null, b)); }
+  }
+  function showFloor(f) {
+    if (!f) return;
+    const b = buildings.find((x) => x.id === f.buildingId) || {};
+    const ws = wards.filter((w) => w.floorId === f.id);
+    $('#main').innerHTML = `<div class="hd"><div><h2>▤ ${esc(f.name)}</h2><div class="sub2">${esc(b.name || '')} · ${ws.length} ward${ws.length === 1 ? '' : 's'} · ${f.bedCount} beds${f.active ? '' : ' · <span class="tag muted">inactive</span>'}</div></div><span class="sp"></span>
+      <div class="acts">${canEdit ? '<button type="button" class="btn" id="f-edit">Edit floor</button><button type="button" class="btn btn-primary" id="f-ward">+ Ward on this floor</button>' : ''}</div></div>
+      <div class="cards">${ws.map((w) => `<button type="button" class="wcard ${w.active ? '' : 'off'}" data-w="${w.id}"><h3>${esc(w.name)} <span class="sub">${esc(w.code)}</span></h3>
+        <span class="m">${esc(lname('WARD_CATEGORY', w.categoryCode))} · ${esc(GENDER[w.genderPolicy])}</span>
+        <span class="m">${w.roomCount} rooms · <b>${w.bedCount}</b> beds${w.maintenanceBeds ? ` · ${w.maintenanceBeds} under maintenance` : ''}${w.blockedBeds ? ` · ${w.blockedBeds} blocked` : ''}</span>
+        <span class="m">${esc(w.nursingStationName || 'No nursing station')}</span></button>`).join('') || '<div class="sub">No ward on this floor yet.</div>'}</div>`;
+    $$('#main [data-w]').forEach((x) => x.addEventListener('click', () => select('w', Number(x.dataset.w))));
+    if (canEdit) { $('#f-edit').addEventListener('click', () => openFloor(f, b)); $('#f-ward').addEventListener('click', () => openWard(null, f.id)); }
+  }
+
+  /* ---------------- ward view: rooms and beds */
+  function bedChips(r) {
+    return `<div class="beds">${r.beds.map((b) => `<button type="button" class="bed ${b.status} ${b.isCritical ? 'crit' : ''} ${b.countsInCensus ? '' : 'nocensus'}" data-bed="${b.id}" data-r="${r.id}"
+        title="${esc(b.code)} · ${esc(b.bedTypeName)} · ${esc(STATUS[b.status])}${b.statusReason ? ': ' + esc(b.statusReason) : ''}${b.parentBedCode ? ' · cradle of ' + esc(b.parentBedCode) : ''}">
+        <b>${esc(b.label)}</b><small>${esc(b.parentBedCode ? '👶 ' : '')}${esc(b.bedTypeName.replace(/ bed$/i, ''))}</small></button>`).join('')}
+      ${canEdit && r.active ? `<button type="button" class="bed add" data-addbeds="${r.isOpenBay ? 'open' : r.id}" title="${r.isOpenBay ? 'Add beds to the open ward' : 'Add beds to this room'}"><b>+</b><small>bed</small></button>` : ''}</div>`;
+  }
+  const bayOf = (w) => (w.rooms || []).find((r) => r.isOpenBay) || null;
+  function showWard() {
+    const w = ward, bay = bayOf(w), rooms = (w.rooms || []).filter((r) => !r.isOpenBay);
+    const primary = w.departments.find((x) => x.isPrimary);
+    $('#main').innerHTML = `<div class="hd"><div><h2>🛏 ${esc(w.name)} <span class="sub" style="font-size:var(--fs-md)">${esc(w.code)}</span>${w.active ? '' : ' <span class="tag muted">inactive</span>'}</h2>
+        <div class="sub2">${esc(w.buildingName)} · ${esc(w.floorName)} · ${esc(lname('WARD_CATEGORY', w.categoryCode))}</div></div><span class="sp"></span>
+      <div class="acts">${canEdit ? '<button type="button" class="btn" id="w-edit">Edit ward</button><button type="button" class="btn" id="w-open" title="Beds standing in the ward itself, e.g. a 30-bed general ward">+ Beds (no room)</button><button type="button" class="btn" id="w-room">+ One room</button><button type="button" class="btn btn-primary" id="w-bulk">+ Add rooms and beds</button>' : ''}</div></div>
+      <div class="facts"><span>For: <b>${esc(GENDER[w.genderPolicy])}</b>, <b>${esc(AGE[w.ageGroup])}</b></span>
+        <span>Nursing station: <b>${esc(w.nursingStationName || '—')}</b></span>
+        <span>Departments: <b>${w.departments.length ? w.departments.map((x) => esc(x.name) + (x.isPrimary && w.departments.length > 1 ? ' (main)' : '')).join(', ') : '—'}</b></span>
+        <span>New beds: <b>${esc(w.defaultBedTypeName || '—')}</b></span>${w.phone ? `<span>☎ <b>${esc(w.phone)}</b></span>` : ''}
+        <span><b>${w.roomCount}</b> rooms · <b>${w.bedCount}</b> beds (${w.censusBeds} census)${w.maintenanceBeds ? ` · <b>${w.maintenanceBeds}</b> under maintenance` : ''}${w.blockedBeds ? ` · <b>${w.blockedBeds}</b> blocked` : ''}</span></div>
+      <div class="legend" style="padding-top:8px"><span><i style="border-color:var(--ok);background:var(--ok-tint)"></i>In use</span><span><i style="border-color:#6F4BB0;background:var(--vip-bg)"></i>Critical care</span>
+        <span><i style="border-color:var(--ok);border-style:dashed"></i>Not in census (day care, ER…)</span><span><i style="border-color:var(--warn);background:var(--warn-tint)"></i>Under maintenance</span>
+        <span><i style="border-color:var(--danger);background:var(--danger-tint)"></i>Blocked</span><span><i style="border-color:var(--line-strong);background:var(--surface-2)"></i>Inactive</span></div>
+      ${bay && (bay.beds.length || canEdit) ? `<h3 class="sec">Open ward beds <span class="sub">no room · ${bay.beds.length} bed${bay.beds.length === 1 ? '' : 's'}</span></h3>
+        <div class="rooms"><div class="room bay">${bedChips(bay)}</div></div>` : ''}
+      ${rooms.length && bay ? '<h3 class="sec">Rooms</h3>' : ''}
+      <div class="rooms">${rooms.map((r) => `<div class="room ${r.active ? '' : 'off'}">
+          <div class="rh"><b>${esc(r.roomNo)}</b>${r.isIsolation ? '<span class="tag danger" title="Isolation room">iso</span>' : ''}
+            <span class="fx" title="${esc(r.facilities.map((c) => lname('ROOM_FACILITY', c)).join(', '))}">${esc(r.facilities.map((c) => lname('ROOM_FACILITY', c)).join(' · '))}</span>
+            ${canEdit ? `<button type="button" class="btn btn-sm btn-ghost" data-room="${r.id}" title="Edit room">✎</button>` : ''}</div>
+          ${bedChips(r)}</div>`).join('')
+        || (bay ? '' : '<div class="empty-main">No beds yet.<br>An open ward (e.g. a 30-bed general ward): use <b>+ Beds (no room)</b>, beds are coded ' + esc(w.code) + '-01, ' + esc(w.code) + '-02 …<br>Rooms (e.g. deluxe or private): use <b>+ Add rooms and beds</b> to make many at once (e.g. rooms 101 to 120 with 2 beds each).<br>A ward can have both.</div>')}</div>`;
+    if (!canEdit) return;
+    $('#w-edit').addEventListener('click', () => openWard(w, w.floorId));
+    $('#w-room').addEventListener('click', () => openRoom(null));
+    $('#w-open').addEventListener('click', () => openAddBeds(null));
+    $('#w-bulk').addEventListener('click', openBulk);
+  }
+  // One handler for the rooms and beds of whichever ward is showing.
+  $('#main').addEventListener('click', (e) => {
+    if (!canEdit || !ward || !sel || sel.k !== 'w') return;
+    const w = ward;
+    const rb = e.target.closest('[data-room]'); if (rb) return openRoom(w.rooms.find((r) => r.id === Number(rb.dataset.room)));
+    const ab = e.target.closest('[data-addbeds]'); if (ab) return openAddBeds(ab.dataset.addbeds === 'open' ? null : w.rooms.find((r) => r.id === Number(ab.dataset.addbeds)));
+    const bb = e.target.closest('[data-bed]'); if (bb) { const r = w.rooms.find((x) => x.id === Number(bb.dataset.r)); return openBed(r.beds.find((x) => x.id === Number(bb.dataset.bed)), r); }
+  });
+  async function refreshWard() {
+    await loadAll();
+    if (ward) { try { ward = await api.get('/api/ipd/wards/one?id=' + ward.id); if (sel && sel.k === 'w') showWard(); } catch (e) { ui.toast(e.message, 'error'); } }
+  }
+
+  /* ---------------- dialogs: building, floor */
+  async function openBuilding(b) {
+    const d = dialog(b ? 'Building: ' + b.name : 'New building', `
+      ${field('name', 'Name <span class="req">*</span>', 'w8', '<input id="d-name" maxlength="80" placeholder="e.g. Main block, Mother and child block">')}
+      ${field('sortOrder', 'Order in lists', 'w2', '<input id="d-sortOrder" type="number" min="0" max="10000">')}
+      <div class="field w2"><span class="label">Status</span><label class="check"><input type="checkbox" id="d-active"> Active</label></div>
+      ${b ? '' : '<p class="help" style="grid-column:span 12;margin:0">A new building starts with its ground floor; add the other floors after saving.</p>'}`, b ? 'Save changes' : 'Add building');
+    $('#d-name', d).value = b ? b.name : ''; $('#d-sortOrder', d).value = b ? b.sortOrder : (Math.max(0, ...buildings.map((x) => x.sortOrder)) + 10); $('#d-active', d).checked = b ? b.active : true;
+    setTimeout(() => $('#d-name', d).focus(), 30);
+    d.beforeClose = async (v) => {
+      if (v !== 'ok') return true;
+      try {
+        const body = { name: $('#d-name', d).value.trim(), sortOrder: Number($('#d-sortOrder', d).value) || 100, active: $('#d-active', d).checked };
+        const saved = b ? await api.put('/api/ipd/buildings?id=' + b.id, body) : await api.post('/api/ipd/buildings', body);
+        ui.toast(b ? 'Saved' : `Added (${saved.code})`); await loadAll(); select('b', saved.id); return true;
+      } catch (ex) { showErrors(ex, d); ui.toast(ex.message, 'error'); return false; }
+    };
+    await d.result;
+  }
+  $('#new-building').addEventListener('click', () => openBuilding(null));
+  $('#new-building').hidden = !canEdit;
+
+  async function openFloor(f, b) {
+    const used = (b.floors || []).filter((x) => !f || x.id !== f.id).map((x) => x.levelNo);
+    const next = f ? f.levelNo : (used.length ? Math.max(...used) + 1 : 0);
+    const levels = []; for (let lv = -3; lv <= 40; lv++) levels.push(lv);
+    const d = dialog(f ? 'Floor: ' + f.name : 'New floor in ' + b.name, `
+      ${field('levelNo', 'Floor <span class="req">*</span>', 'w4', `<select id="d-levelNo">${levels.map((lv) => `<option value="${lv}" ${used.includes(lv) ? 'disabled' : ''}>${esc(floorLabel(lv))}${used.includes(lv) ? ' (already there)' : ''}</option>`).join('')}</select>`)}
+      ${field('name', 'Name shown', 'w6', '<input id="d-name" maxlength="60">', 'Made from the floor; change it only if the building uses other names (e.g. Mezzanine).')}
+      <div class="field w2"><span class="label">Status</span><label class="check"><input type="checkbox" id="d-active"> Active</label></div>`, f ? 'Save changes' : 'Add floor');
+    $('#d-levelNo', d).value = String(next); $('#d-name', d).value = f ? f.name : floorLabel(next); $('#d-active', d).checked = f ? f.active : true;
+    let auto = !f || f.name === floorLabel(f.levelNo);
+    $('#d-name', d).addEventListener('input', () => { auto = false; });
+    $('#d-levelNo', d).addEventListener('change', () => { if (auto) $('#d-name', d).value = floorLabel(Number($('#d-levelNo', d).value)); });
+    d.beforeClose = async (v) => {
+      if (v !== 'ok') return true;
+      try {
+        const body = { buildingId: b.id, levelNo: Number($('#d-levelNo', d).value), name: $('#d-name', d).value.trim() || null, active: $('#d-active', d).checked };
+        const saved = f ? await api.put('/api/ipd/floors?id=' + f.id, body) : await api.post('/api/ipd/floors', body);
+        ui.toast(f ? 'Saved' : 'Floor added'); await loadAll(); select('f', saved.id); return true;
+      } catch (ex) { showErrors(ex, d); ui.toast(ex.message, 'error'); return false; }
+    };
+    await d.result;
+  }
+
+  /* ---------------- dialog: ward */
+  async function openWard(w, floorId) {
+    const chosen = w ? w.departments.map((x) => x.departmentId) : [];
+    const primary = w ? (w.departments.find((x) => x.isPrimary) || {}).departmentId : null;
+    const d = dialog(w ? 'Ward: ' + w.name : 'New ward', `
+      ${field('code', 'Ward code <span class="req">*</span>', 'w2', '<input id="d-code" maxlength="6" style="text-transform:uppercase" placeholder="MW1">', 'Starts every bed code.')}
+      ${field('name', 'Ward name <span class="req">*</span>', 'w6', '<input id="d-name" maxlength="80" placeholder="e.g. Medical ward 1 (male)">')}
+      ${field('floorId', 'Floor <span class="req">*</span>', 'w4', `<select id="d-floorId"><option value="">—</option>${floorOptions()}</select>`)}
+      ${field('categoryCode', 'Kind of ward <span class="req">*</span>', 'w4', '<select id="d-categoryCode"></select>')}
+      ${field('genderPolicy', 'For', 'w4', `<select id="d-genderPolicy">${Object.entries(GENDER).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select>`, 'A shared room takes the gender of its first patient.')}
+      ${field('ageGroup', 'Age group', 'w4', `<select id="d-ageGroup">${Object.entries(AGE).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select>`)}
+      ${field('nursingStationId', 'Nursing station', 'w4', `<select id="d-nursingStationId"><option value="">—</option>${stations.filter((n) => n.active).map((n) => `<option value="${n.id}">${esc(n.name)}</option>`).join('')}</select>`, 'Add them on Bed types and nursing stations.')}
+      ${field('defaultBedTypeId', 'Bed type of new beds', 'w4', `<select id="d-defaultBedTypeId">${typeOptions('—')}</select>`)}
+      ${field('phone', 'Phone / extension', 'w2', '<input id="d-phone" maxlength="20">')}
+      ${field('sortOrder', 'Order', 'w2', '<input id="d-sortOrder" type="number" min="0" max="10000">')}
+      ${field('remarks', 'Remarks', 'w10', '<input id="d-remarks" maxlength="300">')}
+      <div class="field w2"><span class="label">Status</span><label class="check"><input type="checkbox" id="d-active"> Active</label></div>
+      <h4>Departments that admit here <span class="sub" style="text-transform:none;letter-spacing:0">tick them, and mark the main one</span></h4>
+      <div class="deps" id="d-departmentIds">${deps.map((x) => `<label><input type="checkbox" value="${x.id}" ${chosen.includes(x.id) ? 'checked' : ''}> ${esc(x.name)}
+        <span class="pri"><input type="radio" name="d-pri" value="${x.id}" ${primary === x.id ? 'checked' : ''}> main</span></label>`).join('') || '<span class="sub">No department.</span>'}</div>
+      <span class="err" id="d-deps-err" role="alert" style="grid-column:span 12;color:var(--danger);font-size:var(--fs-xs)"></span>`, w ? 'Save changes' : 'Add ward');
+    ui.fillSelect($('#d-categoryCode', d), lk('WARD_CATEGORY'), { placeholder: '—' });
+    const set = (k, val) => { $('#d-' + k, d).value = val == null ? '' : String(val); };
+    set('code', w && w.code); set('name', w && w.name); set('floorId', w ? w.floorId : floorId); set('categoryCode', w ? w.categoryCode : 'GENERAL');
+    set('genderPolicy', w ? w.genderPolicy : 'ANY'); set('ageGroup', w ? w.ageGroup : 'ALL'); set('nursingStationId', w && w.nursingStationId); set('defaultBedTypeId', w && w.defaultBedTypeId);
+    set('phone', w && w.phone); set('sortOrder', w ? w.sortOrder : 100); set('remarks', w && w.remarks); $('#d-active', d).checked = w ? w.active : true;
+    // Suggest a matching bed type when the kind of ward is chosen.
+    const SUGGEST = { GENERAL: 'GENERAL', SEMI_PVT: 'SEMI_PVT', PRIVATE: 'PRIVATE', ICU: 'ICU', HDU: 'HDU', CCU: 'ICU', NICU: 'NICU', PICU: 'PICU', DAYCARE: 'DAYCARE', DIALYSIS: 'DAYCARE', ER: 'ER' };
+    $('#d-categoryCode', d).addEventListener('change', () => {
+      if ($('#d-defaultBedTypeId', d).value) return;
+      const t = bedTypes.find((x) => x.active && x.wardClassCode === SUGGEST[$('#d-categoryCode', d).value]); if (t) set('defaultBedTypeId', t.id);
+    });
+    if (!w) $('#d-categoryCode', d).dispatchEvent(new Event('change'));
+    $('#d-departmentIds', d).addEventListener('change', (e) => {
+      if (e.target.type === 'radio') { const cb = e.target.closest('label').querySelector('input[type=checkbox]'); cb.checked = true; }
+      if (e.target.type === 'checkbox' && !e.target.checked) { const r = e.target.closest('label').querySelector('input[type=radio]'); r.checked = false; }
+    });
+    setTimeout(() => $(w ? '#d-name' : '#d-code', d).focus(), 30);
+    d.beforeClose = async (v) => {
+      if (v !== 'ok') return true;
+      $('#d-deps-err', d).textContent = '';
+      const depIds = $$('#d-departmentIds input[type=checkbox]:checked', d).map((x) => Number(x.value));
+      const pri = $('#d-departmentIds input[type=radio]:checked', d);
+      const body = { code: $('#d-code', d).value.trim().toUpperCase(), name: $('#d-name', d).value.trim(), floorId: Number($('#d-floorId', d).value) || null,
+        categoryCode: $('#d-categoryCode', d).value, genderPolicy: $('#d-genderPolicy', d).value, ageGroup: $('#d-ageGroup', d).value,
+        nursingStationId: Number($('#d-nursingStationId', d).value) || null, defaultBedTypeId: Number($('#d-defaultBedTypeId', d).value) || null,
+        phone: $('#d-phone', d).value.trim() || null, remarks: $('#d-remarks', d).value.trim() || null, sortOrder: Number($('#d-sortOrder', d).value) || 100,
+        active: $('#d-active', d).checked, departmentIds: depIds, primaryDepartmentId: pri ? Number(pri.value) : null };
+      if (w && w.code !== body.code && w.bedCount && !(await ui.confirm('New ward code', `All ${w.bedCount} bed codes in this ward change from ${w.code}-… to ${body.code}-….`, 'Change the codes'))) return false;
+      try {
+        const saved = w ? await api.put('/api/ipd/wards?id=' + w.id, body) : await api.post('/api/ipd/wards', body);
+        ui.toast(w ? 'Saved' : `Ward ${saved.code} added`); await loadAll(); ward = saved; select('w', saved.id); return true;
+      } catch (ex) { showErrors(ex, d); if (ex.errors && ex.errors.departmentIds) $('#d-deps-err', d).textContent = ex.errors.departmentIds[0]; ui.toast(ex.message, 'error'); return false; }
+    };
+    await d.result;
+  }
+
+  /* ---------------- dialogs: rooms */
+  async function openBulk() {
+    const w = ward;
+    const d = dialog('Add rooms and beds to ' + w.name, `
+      ${field('prefix', 'Prefix', 'w2', '<input id="d-prefix" maxlength="4" style="text-transform:uppercase" placeholder="e.g. B">', 'Optional')}
+      ${field('from', 'Rooms from <span class="req">*</span>', 'w2', '<input id="d-from" type="number" min="0" max="99999" placeholder="101">')}
+      ${field('to', 'to <span class="req">*</span>', 'w2', '<input id="d-to" type="number" min="0" max="99999" placeholder="120">')}
+      ${field('bedsPerRoom', 'Beds in each room', 'w2', '<input id="d-bedsPerRoom" type="number" min="0" max="20" value="1">')}
+      ${field('labelStyle', 'Beds named', 'w4', '<select id="d-labelStyle"><option value="LETTER">A, B, C …</option><option value="NUMBER">1, 2, 3 …</option></select>')}
+      ${field('bedTypeId', 'Bed type', 'w6', `<select id="d-bedTypeId">${typeOptions('—')}</select>`)}
+      <div class="field w6"><span class="label">Room</span><label class="check"><input type="checkbox" id="d-isIsolation"> Isolation rooms</label></div>
+      <h4>Facilities in each room</h4>${ticks('facilities', lk('ROOM_FACILITY'), [])}
+      <div class="preview" id="d-preview"></div>`, 'Add rooms and beds');
+    $('#d-bedTypeId', d).value = w.defaultBedTypeId ? String(w.defaultBedTypeId) : '';
+    const preview = () => {
+      const p = $('#d-prefix', d).value.trim().toUpperCase(), a = Number($('#d-from', d).value), b = Number($('#d-to', d).value), n = Number($('#d-bedsPerRoom', d).value) || 0;
+      if ($('#d-from', d).value === '' || $('#d-to', d).value === '' || b < a) { $('#d-preview', d).textContent = 'Enter the first and last room numbers.'; return; }
+      const rooms = b - a + 1, letters = $('#d-labelStyle', d).value === 'NUMBER' ? ['1', String(n)] : ['A', String.fromCharCode(64 + Math.min(n, 26))];
+      $('#d-preview', d).innerHTML = `Makes <b>${rooms}</b> room${rooms === 1 ? '' : 's'} (${esc(p + a)} to ${esc(p + b)})${n ? `, ${n} bed${n === 1 ? '' : 's'} each = <b>${rooms * n}</b> beds: ${esc(`${w.code}-${p}${a}-${letters[0]}`)}${n > 1 || rooms > 1 ? ` … ${esc(`${w.code}-${p}${b}-${letters[1]}`)}` : ''}` : ', with no beds yet'}.`;
+    };
+    $$('input, select', d).forEach((el) => el.addEventListener('input', preview)); preview();
+    setTimeout(() => $('#d-from', d).focus(), 30);
+    d.beforeClose = async (v) => {
+      if (v !== 'ok') return true;
+      const num = (id) => ($('#d-' + id, d).value === '' ? null : Number($('#d-' + id, d).value));
+      try {
+        ward = await api.post('/api/ipd/rooms/bulk', { wardId: w.id, prefix: $('#d-prefix', d).value.trim() || null, from: num('from'), to: num('to'), bedsPerRoom: num('bedsPerRoom'),
+          labelStyle: $('#d-labelStyle', d).value, bedTypeId: Number($('#d-bedTypeId', d).value) || null, facilities: ticked(d, 'facilities'), isIsolation: $('#d-isIsolation', d).checked });
+        ui.toast('Rooms and beds added'); await loadAll(); showWard(); return true;
+      } catch (ex) { showErrors(ex, d); ui.toast(ex.message, 'error'); return false; }
+    };
+    await d.result;
+  }
+  async function openRoom(r) {
+    const w = ward;
+    const d = dialog(r ? `Room ${r.roomNo}` : 'New room in ' + w.name, `
+      ${field('roomNo', 'Room number <span class="req">*</span>', 'w3', '<input id="d-roomNo" maxlength="8" style="text-transform:uppercase" placeholder="as on the door">', r && r.beds.length ? 'Changing it renames the bed codes.' : '')}
+      ${field('sortOrder', 'Order', 'w2', '<input id="d-sortOrder" type="number" min="0" max="10000">')}
+      <div class="field w3"><span class="label">Room</span><label class="check"><input type="checkbox" id="d-isIsolation"> Isolation room</label></div>
+      <div class="field w2"><span class="label">Status</span><label class="check"><input type="checkbox" id="d-active"> Active</label></div>
+      ${field('remarks', 'Remarks', 'w12', '<input id="d-remarks" maxlength="200">')}
+      <h4>Facilities</h4>${ticks('facilities', lk('ROOM_FACILITY'), r ? r.facilities : [])}`, r ? 'Save changes' : 'Add room');
+    $('#d-roomNo', d).value = r ? r.roomNo : ''; $('#d-sortOrder', d).value = r ? r.sortOrder : ((w.rooms || []).reduce((mx, x) => Math.max(mx, x.sortOrder), 0) + 10);
+    $('#d-isIsolation', d).checked = r ? r.isIsolation : false; $('#d-active', d).checked = r ? r.active : true; $('#d-remarks', d).value = r ? r.remarks || '' : '';
+    setTimeout(() => $('#d-roomNo', d).focus(), 30);
+    d.beforeClose = async (v) => {
+      if (v !== 'ok') return true;
+      try {
+        const body = { wardId: w.id, roomNo: $('#d-roomNo', d).value.trim().toUpperCase(), sortOrder: Number($('#d-sortOrder', d).value) || 100, isIsolation: $('#d-isIsolation', d).checked,
+          active: $('#d-active', d).checked, remarks: $('#d-remarks', d).value.trim() || null, facilities: ticked(d, 'facilities') };
+        if (r) await api.put('/api/ipd/rooms?id=' + r.id, body); else await api.post('/api/ipd/rooms', body);
+        ui.toast(r ? 'Saved' : 'Room added'); await refreshWard(); return true;
+      } catch (ex) { showErrors(ex, d); ui.toast(ex.message, 'error'); return false; }
+    };
+    await d.result;
+  }
+  // r = a room, or null for beds standing in the ward itself (open ward).
+  async function openAddBeds(r) {
+    const w = ward, open = !r, have = open ? ((bayOf(w) || { beds: [] }).beds) : r.beds, max = open ? 100 : 20;
+    const d = dialog(open ? `Add beds to ${w.name} (no room)` : `Add beds to room ${r.roomNo}`, `
+      ${field('count', 'How many <span class="req">*</span>', 'w3', `<input id="d-count" type="number" min="1" max="${max}" value="${open && !have.length ? 30 : 1}">`, `Up to ${max} at a time.`)}
+      ${field('labelStyle', 'Named', 'w3', '<select id="d-labelStyle"><option value="LETTER">A, B, C …</option><option value="NUMBER">1, 2, 3 …</option><option value="NUMBER2">01, 02, 03 …</option></select>', 'They continue after the beds already there.')}
+      ${field('bedTypeId', 'Bed type', 'w6', `<select id="d-bedTypeId">${typeOptions('—')}</select>`)}
+      <div class="preview" id="d-preview"></div>`, 'Add beds');
+    $('#d-bedTypeId', d).value = have.length ? String(have[have.length - 1].bedTypeId) : (w.defaultBedTypeId ? String(w.defaultBedTypeId) : '');
+    if (have.length) $('#d-labelStyle', d).value = /^0\d$/.test(have[0].label) ? 'NUMBER2' : /^\d+$/.test(have[0].label) ? 'NUMBER' : 'LETTER';
+    else if (open) $('#d-labelStyle', d).value = 'NUMBER2';
+    const preview = () => {
+      const n = Number($('#d-count', d).value) || 0, st = $('#d-labelStyle', d).value, start = st === 'LETTER' ? 0 : have.filter((x) => /^\d+$/.test(x.label)).reduce((m, x) => Math.max(m, Number(x.label)), 0);
+      const lab = (i) => (st === 'LETTER' ? (i < 26 ? String.fromCharCode(65 + i) : String.fromCharCode(64 + Math.floor(i / 26)) + String.fromCharCode(65 + (i % 26))) : st === 'NUMBER2' ? String(start + i + 1).padStart(2, '0') : String(start + i + 1));
+      const code = (l) => (open ? `${w.code}-${l}` : `${w.code}-${r.roomNo}-${l}`);
+      $('#d-preview', d).innerHTML = n < 1 ? 'Enter how many beds.' : st === 'LETTER' && have.length ? `Adds <b>${n}</b> bed${n === 1 ? '' : 's'} after the ones already there.`
+        : `Adds <b>${n}</b> bed${n === 1 ? '' : 's'}: <b>${esc(code(lab(0)))}</b>${n > 1 ? ` … <b>${esc(code(lab(n - 1)))}</b>` : ''}`;
+    };
+    $$('input, select', d).forEach((el) => el.addEventListener('input', preview)); preview();
+    setTimeout(() => $('#d-count', d).select(), 30);
+    d.beforeClose = async (v) => {
+      if (v !== 'ok') return true;
+      try {
+        await api.post('/api/ipd/beds/bulk', { roomId: open ? null : r.id, wardId: open ? w.id : null, count: Number($('#d-count', d).value), labelStyle: $('#d-labelStyle', d).value, bedTypeId: Number($('#d-bedTypeId', d).value) || null });
+        ui.toast('Beds added'); await refreshWard(); return true;
+      } catch (ex) { showErrors(ex, d); ui.toast(ex.message, 'error'); return false; }
+    };
+    await d.result;
+  }
+
+  /* ---------------- dialog: bed */
+  async function openBed(b, r) {
+    const w = ward;
+    const mothers = (w.rooms || []).flatMap((x) => x.beds.map((y) => Object.assign({ roomNo: x.roomNo }, y))).filter((y) => y.id !== b.id && !y.parentBedId && y.status !== 'INACTIVE');
+    const d = dialog(`Bed ${b.code}`, `
+      ${field('label', 'Bed <span class="req">*</span>', 'w2', '<input id="d-label" maxlength="4" style="text-transform:uppercase">')}
+      ${field('roomId', 'Room', 'w2', `<select id="d-roomId"><option value="">No room (open ward)</option>${(w.rooms || []).filter((x) => !x.isOpenBay && (x.active || x.id === r.id)).map((x) => `<option value="${x.id}">${esc(x.roomNo)}</option>`).join('')}</select>`)}
+      ${field('bedTypeId', 'Bed type <span class="req">*</span>', 'w5', `<select id="d-bedTypeId">${typeOptions('')}</select>`)}
+      ${field('sortOrder', 'Order', 'w3', '<input id="d-sortOrder" type="number" min="0" max="10000">')}
+      <div class="preview" id="d-code-preview"></div>
+      <h4>Status</h4>
+      ${field('status', 'The bed is', 'w4', `<select id="d-status">${Object.entries(STATUS).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select>`, 'Occupied / vacant comes from admissions.')}
+      ${field('statusReason', 'Why', 'w5', '<input id="d-statusReason" maxlength="200" placeholder="e.g. Motor of the bed not working">')}
+      ${field('statusTill', 'Till (expected)', 'w3', '<input id="d-statusTill" type="date">')}
+      <h4>Equipment at this bed</h4>${ticks('equipment', lk('BED_EQUIPMENT'), b.equipment)}
+      ${field('deviceNo', 'Monitor / sensor device no.', 'w4', '<input id="d-deviceNo" maxlength="40">')}
+      ${field('parentBedId', "Cradle of the mother's bed", 'w8', `<select id="d-parentBedId"><option value="">— (not a cradle)</option>${mothers.map((y) => `<option value="${y.id}">${esc(y.code)} · ${esc(y.bedTypeName)}</option>`).join('')}</select>`, 'For a baby cradle or warmer kept next to the mother.')}`, 'Save changes');
+    $('#d-label', d).value = b.label; $('#d-roomId', d).value = r.isOpenBay ? '' : String(r.id); $('#d-bedTypeId', d).value = String(b.bedTypeId); $('#d-sortOrder', d).value = b.sortOrder;
+    $('#d-status', d).value = b.status; $('#d-statusReason', d).value = b.statusReason || ''; $('#d-statusTill', d).value = b.statusTill || '';
+    $('#d-deviceNo', d).value = b.deviceNo || ''; $('#d-parentBedId', d).value = b.parentBedId ? String(b.parentBedId) : '';
+    const upd = () => {
+      const st = $('#d-status', d).value, room = (w.rooms || []).find((x) => x.id === Number($('#d-roomId', d).value)) || null;
+      $('#d-statusReason', d).closest('.field').style.display = st === 'ACTIVE' ? 'none' : '';
+      $('#d-statusTill', d).closest('.field').style.display = ['MAINTENANCE', 'BLOCKED'].includes(st) ? '' : 'none';
+      $('#d-code-preview', d).innerHTML = `Bed code: <b>${esc(`${w.code}-${room ? room.roomNo + '-' : ''}${$('#d-label', d).value.trim().toUpperCase() || '?'}`)}</b>`;
+    };
+    $$('#d-status, #d-roomId, #d-label', d).forEach((el) => el.addEventListener('input', upd)); upd();
+    d.beforeClose = async (v) => {
+      if (v !== 'ok') return true;
+      try {
+        await api.put('/api/ipd/beds?id=' + b.id, { roomId: Number($('#d-roomId', d).value) || null, wardId: w.id, label: $('#d-label', d).value.trim().toUpperCase(), bedTypeId: Number($('#d-bedTypeId', d).value) || null,
+          status: $('#d-status', d).value, statusReason: $('#d-statusReason', d).value.trim() || null, statusTill: $('#d-statusTill', d).value || null,
+          parentBedId: Number($('#d-parentBedId', d).value) || null, equipment: ticked(d, 'equipment'), deviceNo: $('#d-deviceNo', d).value.trim() || null, sortOrder: Number($('#d-sortOrder', d).value) || null });
+        ui.toast('Bed saved'); await refreshWard(); return true;
+      } catch (ex) { showErrors(ex, d); ui.toast(ex.message, 'error'); return false; }
+    };
+    await d.result;
+  }
+
+  /* ---------------- start */
+  (async () => {
+    try {
+      [bedTypes, stations, deps] = await Promise.all([api.get('/api/ipd/bed-types'), api.get('/api/ipd/nursing-stations'), api.get('/api/departments?kind=CLINICAL').catch(() => [])]);
+      deps = (deps || []).filter((x) => x.active !== false).sort((a, b) => a.name.localeCompare(b.name));
+    } catch (e) { ui.toast(e.message, 'error'); }
+    await loadAll();
+    const h = /^#([bfw])(\d+)$/.exec(location.hash);
+    if (h) select(h[1], Number(h[2]));
+    else if (wards.length) select('w', wards[0].id);
+    else if (buildings.length) select('b', buildings[0].id);
+  })();
+  H.tools.attach({
+    info: { what: 'Where every bed is: Building › Floor › Ward › Room › Bed. Each ward has its code (which starts every bed code), kind, who it is for, departments, nursing station and the bed type of new beds. Use + Add rooms and beds to make many rooms at once.',
+      verify: 'Bed codes are made from ward code - room - bed (e.g. MW1-101-A) and are unique in the unit. A bed out of use needs a reason. A ward, room or floor with beds in use cannot be made inactive. Bed charges come from the bed type.' },
+    history: () => (ward && sel && sel.k === 'w' ? { entity: 'Ward', key: ward.code, title: ward.name } : null)
+  });
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Teams and categories · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<link rel="stylesheet" href="../assets/asset.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/opd-offline.js"></script>
+<script src="../assets/staff-offline.js"></script>
+<script src="../assets/emr-offline.js"></script>
+<script src="../assets/scm-offline.js"></script>
+<script src="../assets/asset.js"></script>
+</head>
+<body data-root="../" data-module="assets" data-title="Teams and categories">
+<main id="page">
+  <div class="page-head"><div><div class="crumbs"></div><h1 class="page-title">Asset set-up</h1></div></div>
+  <div class="page-body">
+    <div class="am-tabs" role="tablist">
+      <button type="button" data-tab="teams" aria-selected="true">Teams</button>
+      <button type="button" data-tab="cats" aria-selected="false">Categories</button>
+      <button type="button" data-tab="items" aria-selected="false">Stores items that are assets</button>
+    </div>
+    <section id="tab-teams">
+      <p class="help" style="margin:0 0 10px;max-width:85ch">Each team looks after its own assets and gets the complaints about them: Biomedical engineering, IT, Engineering and maintenance,
+        Housekeeping and furniture, Transport. Add a team for any other group (e.g. Civil, Kitchen). Members and response times are set in
+        <a href="../maint/setup.html">Complaints &amp; Maintenance › Team members and response times</a>.</p>
+      <div class="am-bar"><span class="spacer"></span><button class="btn btn-primary btn-sm" type="button" id="add-team">Add team</button></div>
+      <div class="table-wrap"><table class="data"><thead><tr><th style="width:90px">Code</th><th>Team</th><th class="num" style="width:90px">Assets</th><th class="num" style="width:110px">Open jobs</th><th style="width:100px">Status</th><th style="width:70px"></th></tr></thead><tbody id="teams"></tbody></table></div>
+    </section>
+    <section id="tab-cats" hidden>
+      <p class="help" style="margin:0 0 10px;max-width:85ch">What kind of asset it is. The category decides the team, how often preventive maintenance is due (each asset can differ),
+        the expected life and how critical it is (critical assets get P2 maintenance jobs).</p>
+      <div class="am-bar"><select id="cat-team" aria-label="Team"><option value="">Every team</option></select><span class="spacer"></span><button class="btn btn-primary btn-sm" type="button" id="add-cat">Add category</button></div>
+      <div class="table-wrap"><table class="data"><thead><tr><th>Category</th><th>Team</th><th class="num" style="width:150px">Maintenance every</th><th class="num" style="width:100px">Life</th><th style="width:100px">Criticality</th><th class="num" style="width:80px">Assets</th><th style="width:100px">Status</th><th style="width:70px"></th></tr></thead><tbody id="cats"></tbody></table></div>
+    </section>
+    <section id="tab-items" hidden>
+      <p class="help" style="margin:0 0 10px;max-width:85ch">Mark the Stores items that are equipment (a monitor, a printer, an AC unit). Every unit received into Stores
+        — opening stock now, goods receipts once purchase is live — then waits in <a href="intake.html">Register assets received</a> until it is put in the register, with its make, cost and supplier filled in.
+        Spares and consumables are not marked: they are issued against maintenance jobs.</p>
+      <div class="am-bar"><input type="search" id="item-q" placeholder="Find a Stores item to mark (name or code)"><span class="help" id="item-note">Showing items marked as assets</span></div>
+      <div class="table-wrap"><table class="data"><thead><tr><th style="width:120px">Item code</th><th>Item</th><th style="width:300px">Asset category</th><th class="num" style="width:100px">Registered</th></tr></thead><tbody id="items"></tbody></table>
+        <div class="empty" id="items-empty" hidden><strong>No items</strong>Type above to find Stores items.</div></div>
+    </section>
+  </div>
+</main>
+<script>
+(function () {
+  const H = HMIS;
+  const { $, $$, esc, api, ui } = H;
+  if (!H.shell.render()) return;
+  const A = H.assets;
+  let S = { verticals: [], categories: [] };
+  const tabs = $$('.am-tabs button');
+  const show = (t) => { tabs.forEach((x) => x.setAttribute('aria-selected', String(x.dataset.tab === t))); ['teams', 'cats', 'items'].forEach((k) => { $('#tab-' + k).hidden = k !== t; }); if (t === 'items') loadItems(); };
+  tabs.forEach((b) => b.addEventListener('click', () => show(b.dataset.tab)));
+
+  async function load() {
+    A.resetSetup();
+    try { S = await A.setup(); } catch (e) { ui.toast(e.message, 'error'); return; }
+    $('#teams').innerHTML = S.verticals.map((v) => `<tr><td><strong>${esc(v.code)}</strong></td><td>${esc(v.name)}<span class="sub">${esc(v.description || '')}</span></td>
+      <td class="num"><a href="register.html?vertical=${esc(v.code)}">${v.assets}</a></td><td class="num"><a href="../maint/queue.html">${v.openTickets}</a></td>
+      <td>${v.active ? '<span class="tag ok">In use</span>' : '<span class="tag">Switched off</span>'}</td><td><button class="btn btn-ghost btn-sm" type="button" data-team="${esc(v.code)}">Edit</button></td></tr>`).join('');
+    const sel = $('#cat-team'), keep = sel.value;
+    sel.innerHTML = '<option value="">Every team</option>' + S.verticals.map((v) => `<option value="${esc(v.code)}">${esc(v.name)}</option>`).join(''); sel.value = keep;
+    drawCats();
+  }
+  function drawCats() {
+    const t = $('#cat-team').value;
+    $('#cats').innerHTML = S.categories.filter((k) => !t || k.verticalCode === t).map((k) => `<tr><td>${esc(k.name)}</td><td>${esc(k.verticalName)}</td>
+      <td class="num">${k.ppmMonths ? esc(k.ppmMonths) + (k.ppmMonths === 1 ? ' month' : ' months') : '<span class="muted">none</span>'}</td><td class="num">${k.lifeYears ? esc(k.lifeYears) + ' years' : ''}</td>
+      <td>${esc(A.CRIT[k.criticality])}</td><td class="num">${k.assets}</td><td>${k.active ? '<span class="tag ok">In use</span>' : '<span class="tag">Switched off</span>'}</td>
+      <td><button class="btn btn-ghost btn-sm" type="button" data-cat="${k.id}">Edit</button></td></tr>`).join('');
+  }
+  $('#cat-team').addEventListener('change', drawCats);
+
+  function form(html, title, save) {
+    const body = document.createElement('div');
+    body.innerHTML = `<div class="fields" style="display:grid;grid-template-columns:repeat(12,1fr);gap:12px 14px">${html}</div>`;
+    const d = ui.dialog({ title, body, buttons: [{ label: 'Cancel', value: 'cancel' }, { label: 'Save', value: 'save', primary: true }] });
+    d.beforeClose = (b) => b !== 'save' ? true : save(body).then(() => { load(); return true; }).catch((e) => {
+      Object.keys(e.errors || {}).forEach((k) => { const el = $('#e-' + k, body); if (el) el.closest('.field').classList.add('invalid'); });
+      ui.toast(e.message, 'error'); return false;
+    });
+    return body;
+  }
+  function teamForm(v) {
+    const body = form(`<div class="field w3"><label for="e-code">Code<span class="req">*</span></label><input id="e-code" type="text" maxlength="10" style="text-transform:uppercase" ${v ? 'readonly' : 'placeholder="CIVIL"'}><span class="err">2 to 10 capital letters or digits</span></div>
+      <div class="field w9"><label for="e-name">Team<span class="req">*</span></label><input id="e-name" type="text" maxlength="80"><span class="err">Enter the name</span></div>
+      <div class="field w12"><label for="e-description">Looks after</label><input id="e-description" type="text" maxlength="200"></div>
+      <div class="field w3"><label for="e-sort">Order</label><input id="e-sort" type="number" min="0"></div>
+      <div class="field w9"><span class="label">Status</span><div class="checks"><label class="check"><input type="checkbox" id="e-active"> Takes complaints</label></div></div>`,
+    v ? 'Edit ' + v.name : 'Add team', (b) => {
+      const p = { code: $('#e-code', b).value.trim().toUpperCase(), name: $('#e-name', b).value.trim(), description: $('#e-description', b).value.trim() || null, sort: Number($('#e-sort', b).value) || 0, active: $('#e-active', b).checked };
+      return (v ? api.put('/api/assets/verticals?code=' + encodeURIComponent(v.code), p) : api.post('/api/assets/verticals', p)).then(() => ui.toast('Saved ' + p.name));
+    });
+    const x = v || { code: '', name: '', description: '', sort: (S.verticals.length + 1) * 10, active: true };
+    $('#e-code', body).value = x.code; $('#e-name', body).value = x.name; $('#e-description', body).value = x.description || ''; $('#e-sort', body).value = x.sort; $('#e-active', body).checked = x.active;
+  }
+  function catForm(k) {
+    const body = form(`<div class="field w8"><label for="e-name">Category<span class="req">*</span></label><input id="e-name" type="text" maxlength="100"><span class="err">Enter the name</span></div>
+      <div class="field w4"><label for="e-verticalCode">Team<span class="req">*</span></label><select id="e-verticalCode"></select><span class="err">Choose the team</span></div>
+      <div class="field w4"><label for="e-ppmMonths">Maintenance every (months)</label><input id="e-ppmMonths" type="number" min="1" max="60"><span class="help">Empty: no preventive maintenance</span><span class="err">1 to 60</span></div>
+      <div class="field w4"><label for="e-lifeYears">Expected life (years)</label><input id="e-lifeYears" type="number" min="1" max="50"></div>
+      <div class="field w4"><label for="e-criticality">Criticality</label><select id="e-criticality"><option value="HIGH">High</option><option value="MEDIUM">Medium</option><option value="LOW">Low</option></select></div>
+      <div class="field w12"><span class="label">Status</span><div class="checks"><label class="check"><input type="checkbox" id="e-active"> New assets can be put in this category</label></div></div>`,
+    k ? 'Edit ' + k.name : 'Add category', (b) => {
+      const num = (id) => $(id, b).value === '' ? null : Number($(id, b).value);
+      const p = { name: $('#e-name', b).value.trim(), verticalCode: $('#e-verticalCode', b).value, ppmMonths: num('#e-ppmMonths'), lifeYears: num('#e-lifeYears'), criticality: $('#e-criticality', b).value, active: $('#e-active', b).checked };
+      return (k ? api.put('/api/assets/categories?id=' + k.id, p) : api.post('/api/assets/categories', p)).then(() => ui.toast('Saved ' + p.name));
+    });
+    ui.fillSelect($('#e-verticalCode', body), S.verticals, { placeholder: 'Choose' });
+    const x = k || { name: '', verticalCode: $('#cat-team').value, ppmMonths: 12, lifeYears: null, criticality: 'MEDIUM', active: true };
+    $('#e-name', body).value = x.name; $('#e-verticalCode', body).value = x.verticalCode || ''; $('#e-ppmMonths', body).value = x.ppmMonths ?? '';
+    $('#e-lifeYears', body).value = x.lifeYears ?? ''; $('#e-criticality', body).value = x.criticality; $('#e-active', body).checked = x.active;
+  }
+  $('#teams').addEventListener('click', (e) => { const b = e.target.closest('[data-team]'); if (b) teamForm(S.verticals.find((v) => v.code === b.dataset.team)); });
+  $('#cats').addEventListener('click', (e) => { const b = e.target.closest('[data-cat]'); if (b) catForm(S.categories.find((k) => k.id === Number(b.dataset.cat))); });
+  $('#add-team').addEventListener('click', () => teamForm(null));
+  $('#add-cat').addEventListener('click', () => catForm(null));
+
+  async function loadItems() {
+    const q = $('#item-q').value.trim();
+    $('#item-note').textContent = q ? 'Search results: choose a category to mark an item' : 'Showing items marked as assets';
+    try {
+      const rows = await api.get('/api/assets/items' + (q ? '?q=' + encodeURIComponent(q) : ''));
+      const opts = (sel) => '<option value="">Not an asset</option>' + S.verticals.map((v) => `<optgroup label="${esc(v.name)}">${S.categories.filter((k) => k.verticalCode === v.code && (k.active || k.id === sel)).map((k) => `<option value="${k.id}" ${k.id === sel ? 'selected' : ''}>${esc(k.name)}</option>`).join('')}</optgroup>`).join('');
+      $('#items').innerHTML = rows.map((r) => `<tr><td>${esc(r.itemCode)}</td><td>${esc(r.itemName)}</td><td><select data-item="${r.itemId}" aria-label="Asset category of ${esc(r.itemName)}">${opts(r.categoryId)}</select></td><td class="num">${r.registered}</td></tr>`).join('');
+      $('#items-empty').hidden = rows.length > 0;
+    } catch (e) { ui.toast(e.message, 'error'); }
+  }
+  $('#item-q').addEventListener('input', H.debounce(loadItems, 300));
+  $('#items').addEventListener('change', async (e) => {
+    const s = e.target.closest('[data-item]'); if (!s) return;
+    try { await api.post('/api/assets/items', { itemId: Number(s.dataset.item), categoryId: s.value ? Number(s.value) : null }); ui.toast(s.value ? 'Marked as an asset' : 'No longer an asset'); }
+    catch (x) { ui.toast(x.message, 'error'); }
+  });
+  load().then(() => { const t = new URLSearchParams(location.search).get('tab'); if (t) show(t); });
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Payer types · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<style>
+  .pt-toolbar { display: flex; gap: 8px; align-items: center; margin-bottom: 10px; flex-wrap: wrap; }
+  .pt-toolbar h2 { margin: 0; font-size: var(--fs-xl); font-weight: 600; margin-right: auto; }
+  .pt-preview { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); padding: 12px 14px; margin-bottom: 16px; }
+  .pt-preview .label { display: block; color: var(--ink-2); font-size: var(--fs-sm); margin-bottom: 6px; }
+  tr.inactive td { color: var(--ink-3); }
+  td .sub { display: block; color: var(--ink-3); font-size: var(--fs-sm); }
+  .kind-help { color: var(--ink-2); font-size: var(--fs-sm); margin: 2px 0 0; }
+</style>
+</head>
+<body data-root="../" data-module="admin" data-title="Payer types">
+<main id="page">
+  <div class="page-head"><div><div class="crumbs"></div><h1 class="page-title">Payer types</h1></div></div>
+  <div class="page-body">
+    <p style="margin:0 0 16px;color:var(--ink-2);max-width:80ch">The buttons under <strong>Who pays</strong> at registration. Each type works in one of four ways:
+      the patient pays, an organisation pays (company, insurer, or a free-care organisation such as staff or a camp), a government scheme pays,
+      or the hospital gives free care. Organisations are added in <a href="payers.html">Companies and insurers</a> and listed under one of these types.</p>
+    <div class="pt-preview"><span class="label">At registration the buttons look like this</span><div class="seg" id="preview"></div></div>
+    <div class="pt-toolbar">
+      <h2>Types</h2>
+      <label class="check"><input type="checkbox" id="show-inactive"> Show switched off</label>
+      <button class="btn btn-primary btn-sm" type="button" id="add">Add payer type</button>
+    </div>
+    <div class="table-wrap">
+      <table class="data">
+        <thead><tr><th style="width:90px">Code</th><th>Name and button</th><th>Works as</th><th>Asks for</th><th class="num" style="width:70px">Order</th>
+          <th class="num" style="width:90px">Organisations</th><th class="num" style="width:80px">Patients</th><th style="width:110px">Status</th><th style="width:70px"></th></tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+      <div class="empty" id="empty" hidden><strong>No payer types</strong>Run database change 034.</div>
+    </div>
+  </div>
+</main>
+<script>
+(function () {
+  const H = HMIS;
+  const { $, $$, esc, api, ui } = H;
+  if (!H.shell.render()) return;
+
+  const KINDS = {
+    SELF: ['The patient pays', 'Cash bill. Nothing else is asked.'],
+    ORG: ['An organisation pays', 'Pick the organisation at registration. It is billed as that organisation is set up in Companies and insurers: credit (with any co-payment) or free.'],
+    SCHEME: ['A government scheme pays', 'Pick the scheme (Lists and codes › Government schemes). Credit bill to the scheme.'],
+    FREE: ['The hospital gives free care', 'Free bill: nothing is collected. Use for free OPD, poor patient care and the like; the bill and reports show it as free care.']
+  };
+  let rows = [];
+
+  async function load() {
+    try { rows = await api.get('/api/billing/payer-types?all=1'); draw(); }
+    catch (e) { ui.toast(e.message, 'error'); }
+  }
+  function asks(r) {
+    const a = [];
+    if (r.kind === 'ORG') a.push(r.orgLabel || 'Organisation');
+    if (r.askPolicy) a.push('policy / member ID, valid till');
+    if (r.askEmployeeCode) a.push('employee code');
+    if (r.kind === 'SCHEME') a.push('scheme');
+    if (r.askMemberId) a.push('beneficiary ID');
+    if (r.kind === 'FREE') a.push((r.reasonRequired ? 'reason (compulsory)' : 'reason (optional)') + (r.defaultReason ? ', default: ' + r.defaultReason : ''));
+    return a.join(', ') || '—';
+  }
+  function draw() {
+    const showOff = $('#show-inactive').checked;
+    const list = rows.filter((r) => showOff || r.active);
+    $('#rows').innerHTML = list.map((r) => `<tr class="${r.active ? '' : 'inactive'}">
+      <td><strong>${esc(r.code)}</strong>${r.system ? '<span class="sub">built in</span>' : ''}</td>
+      <td>${esc(r.name)}<span class="sub">Button: ${esc(r.buttonLabel || r.name)}</span></td>
+      <td>${r.kind ? esc(KINDS[r.kind][0]) : '<span class="tag danger">Not set up</span>'}</td>
+      <td>${esc(asks(r))}</td>
+      <td class="num">${esc(r.sort)}</td>
+      <td class="num">${r.kind === 'ORG' ? `<a href="payers.html">${r.orgCount || 0}</a>` : ''}</td>
+      <td class="num">${r.patientCount || 0}</td>
+      <td>${!r.kind ? '<span class="tag">Hidden</span>' : r.active ? '<span class="tag ok">In use</span>' : '<span class="tag">Switched off</span>'}</td>
+      <td><button class="btn btn-ghost btn-sm" type="button" data-edit="${esc(r.code)}">Edit</button></td></tr>`).join('');
+    $('#empty').hidden = list.length > 0;
+    $('#preview').innerHTML = rows.filter((r) => r.active && r.kind).map((r, i) =>
+      `<label><input type="radio" name="pv" ${i === 0 ? 'checked' : ''}><span>${esc(r.buttonLabel || r.name)}</span></label>`).join('');
+  }
+
+  function editor(row) {
+    const isNew = !row, lockKind = !!row && (row.system || (row.kind && row.patientCount > 0));
+    const body = document.createElement('div');
+    body.innerHTML = `<div class="fields" style="display:grid;grid-template-columns:repeat(12,1fr);gap:14px">
+      <div class="field w3"><label for="e-code">Code<span class="req">*</span></label><input id="e-code" type="text" maxlength="10" style="text-transform:uppercase" ${isNew ? 'placeholder="STAFF"' : 'readonly'}>
+        <span class="help">${isNew ? 'Cannot change later' : 'Codes cannot change'}</span><span class="err">2 to 10 capital letters, digits or _</span></div>
+      <div class="field w5"><label for="e-name">Name<span class="req">*</span></label><input id="e-name" type="text" maxlength="60" placeholder="e.g. Staff and dependants"><span class="err">Enter the name</span></div>
+      <div class="field w4"><label for="e-btn">Button text</label><input id="e-btn" type="text" maxlength="20" placeholder="Short, e.g. Staff"><span class="help">Name is used when empty</span></div>
+      <div class="field w12"><label for="e-kind">How it works<span class="req">*</span></label>
+        <select id="e-kind" ${lockKind ? 'disabled' : ''}><option value="">Choose</option>${Object.entries(KINDS).map(([k, v]) => `<option value="${k}">${esc(v[0])}</option>`).join('')}</select>
+        <p class="kind-help" id="kind-help"></p>
+        ${lockKind ? `<span class="help">${row.system ? 'A built-in type cannot change how it works.' : 'Patients are registered under it, so this cannot change. Add a new type instead.'}</span>` : ''}
+        <span class="err">Choose how this type works</span></div>
+      <div class="field w5 k-org"><label for="e-orglabel">Name of the organisation box</label><input id="e-orglabel" type="text" maxlength="40" placeholder="e.g. Company, Insurer or TPA, Department"></div>
+      <div class="field w7 k-org"><span class="label">Also ask for</span><div class="checks">
+        <label class="check"><input type="checkbox" id="e-policy"> Policy / member ID and valid till</label>
+        <label class="check"><input type="checkbox" id="e-emp"> Employee code</label></div></div>
+      <div class="field w12 k-scheme"><span class="label">Also ask for</span><div class="checks"><label class="check"><input type="checkbox" id="e-member"> Beneficiary ID</label></div></div>
+      <div class="field w5 k-free"><span class="label">Reason</span><div class="checks"><label class="check"><input type="checkbox" id="e-reason"> The reason for free care must be entered</label></div></div>
+      <div class="field w7 k-free"><label for="e-defreason">Default reason</label><input id="e-defreason" type="text" maxlength="200" placeholder="e.g. Free OPD as per hospital policy">
+        <span class="help">Filled in at registration; staff can change it for the patient</span></div>
+      <div class="field w12"><label for="e-note">Note for the registration desk</label><input id="e-note" type="text" maxlength="200" placeholder="e.g. Collect the referral letter and a copy of the ID card"></div>
+      <div class="field w3"><label for="e-sort">Order</label><input id="e-sort" type="number" min="0" max="9999"></div>
+      <div class="field w9"><span class="label">Status</span><div class="checks"><label class="check"><input type="checkbox" id="e-active"> Show this button at registration</label></div>
+        <span class="help">Patients already under a switched-off type keep it until their details are changed.</span></div>
+    </div>`;
+    const v = row || { code: '', name: '', kind: '', sort: Math.max(0, ...rows.map((r) => r.sort)) + 10, active: true };
+    $('#e-code', body).value = v.code; $('#e-name', body).value = v.name; $('#e-btn', body).value = v.buttonLabel || '';
+    $('#e-kind', body).value = v.kind || ''; $('#e-orglabel', body).value = v.orgLabel || '';
+    $('#e-policy', body).checked = !!v.askPolicy; $('#e-emp', body).checked = !!v.askEmployeeCode; $('#e-member', body).checked = !!v.askMemberId;
+    $('#e-reason', body).checked = isNew ? true : !!v.reasonRequired;
+    $('#e-note', body).value = v.note || ''; $('#e-defreason', body).value = v.defaultReason || ''; $('#e-sort', body).value = v.sort; $('#e-active', body).checked = v.active;
+    if (row && row.code === 'CASH') $('#e-active', body).disabled = true;
+    const onKind = () => {
+      const k = $('#e-kind', body).value;
+      $$('.k-org', body).forEach((f) => { f.hidden = k !== 'ORG'; });
+      $$('.k-scheme', body).forEach((f) => { f.hidden = k !== 'SCHEME'; });
+      $$('.k-free', body).forEach((f) => { f.hidden = k !== 'FREE'; });
+      $('#kind-help', body).textContent = k ? KINDS[k][1] : '';
+    };
+    $('#e-kind', body).addEventListener('change', onKind); onKind();
+
+    const d = ui.dialog({ title: isNew ? 'Add payer type' : 'Edit ' + row.name, body,
+      buttons: [{ label: 'Cancel', value: 'cancel' }, { label: isNew ? 'Add payer type' : 'Save changes', value: 'save', primary: true }] });
+    d.beforeClose = (btn) => {
+      if (btn !== 'save') return true;
+      const code = $('#e-code', body).value.trim().toUpperCase(), name = $('#e-name', body).value.trim(), kind = $('#e-kind', body).value;
+      const mark = (id, ok) => { $(id, body).closest('.field').classList.toggle('invalid', !ok); return ok; };
+      const ok = [mark('#e-code', /^[A-Z][A-Z0-9_]{1,9}$/.test(code)), mark('#e-name', name.length >= 2), mark('#e-kind', !!kind)].every(Boolean);
+      if (!ok) return false;
+      const payload = { code, name, buttonLabel: $('#e-btn', body).value.trim() || null, kind, orgLabel: $('#e-orglabel', body).value.trim() || null,
+        askPolicy: $('#e-policy', body).checked, askEmployeeCode: $('#e-emp', body).checked, askMemberId: $('#e-member', body).checked,
+        reasonRequired: $('#e-reason', body).checked, defaultReason: $('#e-defreason', body).value.trim() || null, note: $('#e-note', body).value.trim() || null,
+        sort: Number($('#e-sort', body).value) || 0, active: $('#e-active', body).checked };
+      return (isNew ? api.post('/api/billing/payer-types', payload) : api.put('/api/billing/payer-types?code=' + encodeURIComponent(code), payload))
+        .then(() => {
+          ui.toast(isNew ? `Added ${name}` : `Saved ${name}`);
+          H.store.set('hmis.lookupsCache', null);
+          if (isNew && kind === 'ORG') ui.toast(`Now add or move organisations under ${name} in Companies and insurers`);
+          load();
+          return true;
+        })
+        .catch((e) => {
+          Object.keys(e.errors || {}).forEach((k) => { const el = $('#e-' + k, body); if (el) el.closest('.field').classList.add('invalid'); });
+          ui.toast(e.message, 'error');
+          return false;
+        });
+    };
+  }
+
+  $('#rows').addEventListener('click', (e) => { const b = e.target.closest('[data-edit]'); if (b) editor(rows.find((r) => r.code === b.dataset.edit)); });
+  $('#add').addEventListener('click', () => editor(null));
+  $('#show-inactive').addEventListener('change', draw);
+  load();
+})();
+</script>
+</body>
+</html>

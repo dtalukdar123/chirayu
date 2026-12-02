@@ -1,0 +1,404 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Appointments · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/opd-offline.js"></script>
+<script src="../assets/opd.js"></script>
+<style>
+  .appt-cols { grid-template-columns: 270px minmax(0, 1fr) 320px; }
+  .doc-filter { display: grid; gap: 6px; margin-bottom: 6px; }
+  .day-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: 6px; }
+  .day-head h2 { margin: 0; font-size: var(--fs-lg); font-weight: 600; }
+  .day-head .sub { color: var(--ink-2); font-size: var(--fs-sm); }
+  .day-head .date-nav { margin-left: auto; }
+  .day-head .date-nav input { width: 140px; flex: none; }
+  .counts { display: flex; gap: 10px; flex-wrap: wrap; font-size: var(--fs-sm); color: var(--ink-2); margin-bottom: 6px; align-items: center; }
+  .counts strong { color: var(--ink); }
+  .counts .slot-legend { margin-left: auto; }
+  .doc-item .fee { margin-left: auto; font-weight: 400; color: var(--ink-2); font-size: var(--fs-xs); }
+  .detail-empty { color: var(--ink-2); font-size: var(--fs-sm); }
+  .appt-name { font-size: var(--fs-lg); font-weight: 600; margin-top: 2px; }
+  @media (max-width: 1100px) { .appt-cols { grid-template-columns: 1fr; } .cols > .card { max-height: none; } }
+</style>
+</head>
+<body data-root="../" data-module="front-office" data-title="Appointments" class="fill-page">
+<main id="page">
+  <div class="page-head">
+    <div><div class="crumbs"></div><h1 class="page-title">Appointments</h1></div>
+    <div class="page-actions">
+      <a class="btn" href="appointment-list.html">Appointment list</a>
+      <a class="btn" href="appointment-list.html?tab=bulk">Book in bulk</a>
+      <a class="btn" href="opd-queue.html">Consultation queue</a>
+      <button class="btn btn-primary" type="button" id="walkin">Walk-in visit</button>
+    </div>
+  </div>
+  <div class="page-body">
+    <div class="cols appt-cols grow">
+      <section class="card" aria-label="Doctors">
+        <div class="doc-filter grid-auto">
+          <div class="field"><label for="f-dep">Department</label><select id="f-dep"></select></div>
+          <div class="field"><label for="f-doc">Find doctor</label><input id="f-doc" type="search" autocomplete="off" placeholder="Name or code"></div>
+        </div>
+        <div class="doc-list-items col-scroll" id="doc-list" role="listbox" aria-label="Doctors"></div>
+      </section>
+
+      <section class="card" aria-label="Slots" id="day">
+        <div class="day-head">
+          <div><h2 id="day-doc">Choose a doctor</h2><div class="sub" id="day-sub"></div></div>
+          <div class="date-nav">
+            <button class="btn btn-sm" type="button" id="d-prev" aria-label="Previous day">‹</button>
+            <label class="visually-hidden" for="d-date">Date</label><input id="d-date" type="date">
+            <button class="btn btn-sm" type="button" id="d-next" aria-label="Next day">›</button>
+            <button class="btn btn-sm btn-ghost" type="button" id="d-today">Today</button>
+          </div>
+        </div>
+        <div class="counts" id="counts"></div>
+        <div id="day-alert"></div>
+        <div class="col-scroll" id="slots" style="flex:1"><div class="empty"><strong>No doctor chosen</strong>Pick a doctor on the left to see the day’s slots.</div></div>
+      </section>
+
+      <aside class="card" aria-label="Appointment" id="side">
+        <div class="col-scroll" id="side-body" style="flex:1"></div>
+      </aside>
+    </div>
+  </div>
+</main>
+<script>
+(function () {
+  const H = HMIS, O = H.opd;
+  const { $, $$, esc, api, ui, store } = H;
+  if (!H.shell.render()) return;
+  const params = new URLSearchParams(location.search);
+  const canBook = H.auth.can('opd.book');
+  if (!canBook) $('#walkin').hidden = true;
+
+  let deps = [], docs = [], doctor = null, day = null, selected = null;
+  const prefs = store.get('hmis.appt.prefs', {});
+  const forUhid = params.get('uhid');   // from Find patient: "Book appointment"
+
+  /* ---------------- doctors */
+  function drawDoctors() {
+    const dep = Number($('#f-dep').value) || null;
+    const q = $('#f-doc').value.trim().toLowerCase();
+    const d = $('#d-date').value || H.today();
+    const wd = O.isoDay(d);
+    const list = docs.filter((x) => (!dep || x.departmentId === dep) && (!q || x.name.toLowerCase().includes(q) || x.code.toLowerCase().includes(q)));
+    $('#doc-list').innerHTML = list.length ? list.map((x) => {
+      const t = O.sessionsText(x.sessions, wd);
+      return `<button type="button" role="option" class="doc-item ${doctor && doctor.id === x.id ? 'active' : ''}" data-id="${x.id}" aria-selected="${!!(doctor && doctor.id === x.id)}">
+        <span class="n">Dr ${esc(x.name)}<span class="fee">${esc(O.money(x.newVisitFee))}</span></span>
+        <span class="m">${esc(x.departmentName)}${x.roomNo ? ' · Room ' + esc(x.roomNo) : ''}</span>
+        <span class="m">${t ? esc(t) : 'No OPD on ' + esc(O.DAYS_LONG[wd])}</span></button>`;
+    }).join('') : `<div class="empty" style="padding:12px"><strong>No doctor</strong>${docs.length ? 'Nothing matches.' : 'Add doctors in Doctors and OPD schedules.'}</div>`;
+  }
+  $('#f-dep').addEventListener('change', () => { prefs.dep = $('#f-dep').value; store.set('hmis.appt.prefs', prefs); drawDoctors(); });
+  $('#f-doc').addEventListener('input', drawDoctors);
+  $('#doc-list').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-id]');
+    if (!b) return;
+    pickDoctor(Number(b.dataset.id));
+  });
+
+  function pickDoctor(id) {
+    doctor = docs.find((x) => x.id === id) || null;
+    prefs.doc = doctor ? doctor.id : null;
+    store.set('hmis.appt.prefs', prefs);
+    selected = null;
+    drawDoctors();
+    loadDay();
+  }
+
+  /* ---------------- day and slots */
+  async function loadDay(keepSelection) {
+    if (!doctor) return;
+    const date = $('#d-date').value || H.today();
+    $('#day-doc').textContent = 'Dr ' + doctor.name;
+    $('#day-sub').textContent = [doctor.departmentName, doctor.qualification, doctor.roomNo ? 'Room ' + doctor.roomNo : ''].filter(Boolean).join(' · ');
+    try {
+      day = await api.get(`/api/opd/slots?doctorId=${doctor.id}&date=${date}`);
+    } catch (e) { ui.toast(e.message, 'error'); return; }
+    if (!keepSelection) selected = null;
+    else if (selected) selected = day.slots.find((s) => s.time === selected.time) || null;
+    drawDay();
+    drawSide();
+  }
+
+  function drawDay() {
+    const c = { free: 0, booked: 0, arrived: 0, noshow: 0 };
+    day.slots.forEach((s) => { if (c[s.status] != null) c[s.status]++; });
+    $('#counts').innerHTML = day.slots.length
+      ? `<span>${esc(O.dayLabel(day.date))}</span><span><strong>${c.free}</strong> free</span><span><strong>${c.booked}</strong> booked</span><span><strong>${c.arrived}</strong> arrived</span>${c.noshow ? `<span><strong>${c.noshow}</strong> did not come</span>` : ''}
+        <span class="slot-legend"><span><i class="lg-free"></i>Free</span><span><i class="lg-booked"></i>Booked</span><span><i class="lg-arrived"></i>Arrived</span><span><i class="lg-noshow"></i>Did not come</span><span><i class="lg-past"></i>Past</span></span>`
+      : `<span>${esc(O.dayLabel(day.date))}</span>`;
+    $('#day-alert').innerHTML = day.onLeave
+      ? `<div class="alert alert-warn" style="margin:0 0 6px"><div><p><strong>Dr ${esc(doctor.name)} is on leave this day${day.leaveReason ? ' (' + esc(day.leaveReason) + ')' : ''}.</strong> ${day.slots.some((s) => s.status === 'booked') ? 'Call the booked patients to move or cancel their appointments.' : 'No new bookings can be made.'}</p></div></div>` : '';
+    if (!day.slots.length) {
+      $('#slots').innerHTML = `<div class="empty"><strong>No OPD this day</strong>Dr ${esc(doctor.name)} has no session on ${esc(O.DAYS_LONG[O.isoDay(day.date)])}. ${esc(O.sessionsText(doctor.sessions) || 'No weekly timings are set yet.')}</div>`;
+      return;
+    }
+    // Group slots under their session.
+    const html = [];
+    let lastSession = null;
+    day.slots.forEach((s) => {
+      const sess = day.sessions.find((x) => s.time >= x.startTime && s.time < x.endTime);
+      const key = s.offSchedule || !sess ? 'off' : sess.startTime;
+      if (key !== lastSession) {
+        if (lastSession !== null) html.push('</div>');
+        html.push(`<div class="session-label">${key === 'off' ? 'Outside the current timings' : esc(O.time(sess.startTime) + ' – ' + O.time(sess.endTime) + ' · ' + sess.slotMinutes + ' min slots' + (sess.roomNo ? ' · Room ' + sess.roomNo : ''))}</div><div class="slot-grid">`);
+        lastSession = key;
+      }
+      const a = s.appointment;
+      const label = a ? (a.tokenNo ? `#${a.tokenNo} ` : '') + a.patientName : s.status === 'free' ? 'Free' : s.status === 'leave' ? 'On leave' : '';
+      const clickable = a || s.status === 'free';
+      html.push(`<button type="button" class="slot s-${s.status}${s.offSchedule ? ' off' : ''}${selected && selected.time === s.time ? ' selected' : ''}" data-time="${s.time}" ${clickable ? '' : 'tabindex="-1" aria-disabled="true"'}
+        title="${esc(O.time(s.time) + (a ? ' · ' + a.patientName + ' · ' + O.APPT_STATUS[a.status] : ''))}"><span class="t">${esc(O.time(s.time))}</span><span class="n">${esc(label)}${a && a.provisional ? ' (not registered)' : ''}</span></button>`);
+    });
+    html.push('</div>');
+    $('#slots').innerHTML = html.join('');
+  }
+
+  $('#slots').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-time]');
+    if (!b) return;
+    const s = day.slots.find((x) => x.time === b.dataset.time);
+    if (!s) return;
+    if (s.appointment) { selected = s; drawDay(); drawSide(); return; }
+    if (s.status === 'free') {
+      if (!canBook) { ui.toast('Your role can view appointments but not book them'); return; }
+      selected = s; drawDay(); book(s);
+    }
+  });
+
+  /* ---------------- side panel */
+  function drawSide() {
+    const box = $('#side-body');
+    if (!doctor || !day) { box.innerHTML = '<p class="detail-empty">Choose a doctor and a day. Click a free slot to book it, or a booked slot to see the appointment.</p>'; return; }
+    const a = selected && selected.appointment;
+    if (!a) {
+      const booked = day.slots.filter((s) => s.appointment);
+      box.innerHTML = `<h3 class="panel-title">Bookings <span class="help-inline">${esc(H.fmtDate(day.date))}</span></h3>
+        ${booked.length ? `<div class="mini-list">${booked.map((s) => `<div class="row" data-time="${s.time}"><span class="tm">${esc(O.time(s.time))}</span><span>${esc(s.appointment.patientName)}${s.appointment.provisional ? ' <span class="tag muted">not registered</span>' : ''}</span><span class="tag ${s.status === 'arrived' ? 'ok' : s.status === 'noshow' ? 'warn' : 'info'}">${esc(s.appointment.tokenNo ? 'Token ' + s.appointment.tokenNo : O.APPT_STATUS[s.appointment.status])}</span></div>`).join('')}</div>`
+          : '<p class="detail-empty">No bookings yet for this day.</p>'}
+        ${canBook ? '<p class="help" style="margin-top:10px">Click a free slot to book it.</p>' : ''}`;
+      return;
+    }
+    const today = H.today();
+    const st = a.status;
+    const past = day.date < today || (day.date === today && a.startTime < new Date().toTimeString().slice(0, 5));
+    box.innerHTML = `<h3 class="panel-title">Appointment <span class="spacer"></span><button type="button" class="btn btn-ghost btn-sm" id="side-close">Back to list</button></h3>
+      <div class="appt-name">${esc(a.patientName)}</div>
+      <div style="color:var(--ink-2);font-size:var(--fs-sm)">${a.provisional ? '<span class="tag warn">Not registered yet</span>' : esc(a.uhid) + (a.gender || a.dob ? ' · ' + esc(O.ageSex(a)) : '')}</div>
+      <dl class="kv-tight">
+        <dt>Time</dt><dd>${esc(O.time(a.startTime))} – ${esc(O.time(a.endTime))}, ${esc(H.fmtDate(a.date))}</dd>
+        <dt>Doctor</dt><dd>Dr ${esc(a.doctorName)}<br><small>${esc(a.departmentName || '')}</small></dd>
+        <dt>Status</dt><dd><span class="tag ${st === 'ARRIVED' ? 'ok' : st === 'NOSHOW' ? 'warn' : 'info'}">${esc(O.APPT_STATUS[st])}</span>${a.tokenNo ? ' Token <strong>' + esc(a.tokenNo) + '</strong>' : ''}</dd>
+        <dt>Visit type</dt><dd>${esc(O.VT[a.visitType] || a.visitType)}${st === 'BOOKED' && !a.provisional ? ' <span class="help-inline">(checked again on arrival)</span>' : ''}</dd>
+        ${a.mobile ? `<dt>Mobile</dt><dd>${esc(a.mobile)}</dd>` : ''}
+        <dt>Booked</dt><dd>${esc((O.SOURCES.find((x) => x.code === a.source) || {}).name || a.source)} · ${esc(H.fmtDateTime(a.createdAt))} by ${esc(a.createdBy)}</dd>
+        ${a.remarks ? `<dt>Remarks</dt><dd>${esc(a.remarks)}</dd>` : ''}
+        ${selected.offSchedule ? '<dt>Note</dt><dd>This time is outside the doctor’s current timings.</dd>' : ''}
+      </dl>
+      <div class="btn-row">
+        ${canBook && st === 'BOOKED' && day.date === today ? '<button class="btn btn-primary btn-sm" type="button" data-act="arrive">Patient arrived: issue token</button>' : ''}
+        ${st === 'ARRIVED' && a.visitId ? '<button class="btn btn-sm" type="button" data-act="slip">Reprint token</button>' : ''}
+        ${canBook && st === 'BOOKED' ? '<button class="btn btn-sm" type="button" data-act="move">Reschedule</button>' : ''}
+        ${canBook && st === 'BOOKED' && past ? '<button class="btn btn-sm" type="button" data-act="noshow">Did not come</button>' : ''}
+        ${canBook && st === 'BOOKED' ? '<button class="btn btn-sm btn-danger" type="button" data-act="cancel">Cancel appointment</button>' : ''}
+        ${a.uhid ? `<a class="btn btn-ghost btn-sm" href="patient-search.html?uhid=${encodeURIComponent(a.uhid)}">Patient details</a>` : ''}
+      </div>`;
+  }
+
+  $('#side-body').addEventListener('click', async (e) => {
+    const row = e.target.closest('.mini-list .row');
+    if (row) { selected = day.slots.find((s) => s.time === row.dataset.time) || null; drawDay(); drawSide(); return; }
+    if (e.target.closest('#side-close')) { selected = null; drawDay(); drawSide(); return; }
+    const b = e.target.closest('[data-act]');
+    if (!b || !selected) return;
+    const a = selected.appointment;
+    try {
+      if (b.dataset.act === 'arrive') {
+        const v = await O.issueVisit({ appointment: a });
+        if (v) loadDay(true);
+      } else if (b.dataset.act === 'slip') {
+        O.slip(await api.get('/api/opd/visits/one?id=' + a.visitId));
+      } else if (b.dataset.act === 'cancel') {
+        const why = await O.askReason('Cancel appointment', `Why is ${a.patientName}’s appointment being cancelled?`, 'Cancel appointment');
+        if (!why) return;
+        await api.put('/api/opd/appointments/cancel?id=' + a.id, { reason: why });
+        ui.toast('Appointment cancelled. The slot is free again.');
+        selected = null; loadDay();
+      } else if (b.dataset.act === 'noshow') {
+        if (!(await ui.confirm('Did not come', `Mark ${a.patientName} as not attended? The slot stays used.`, 'Mark as did not come'))) return;
+        await api.put('/api/opd/appointments/noshow?id=' + a.id);
+        loadDay(true);
+      } else if (b.dataset.act === 'move') {
+        reschedule(a);
+      }
+    } catch (ex) { ui.toast(ex.message, 'error'); if (ex.status === 409) loadDay(true); }
+  });
+
+  /* ---------------- book */
+  function book(slot) {
+    const body = document.createElement('div');
+    body.innerHTML = `
+      <div class="alert alert-info" style="margin:0 0 8px"><div><p><strong>${esc(O.time(slot.time))}, ${esc(O.dayLabel(day.date))}</strong> with Dr ${esc(doctor.name)} · ${esc(doctor.departmentName)}${slot.roomNo ? ' · Room ' + esc(slot.roomNo) : ''}</p></div></div>
+      <div class="fields">
+        <div class="field w12"><span class="label">Who is the appointment for?</span>
+          <div class="seg" role="radiogroup"><label><input type="radio" name="bk-who" value="reg" checked><span>Registered patient</span></label><label><input type="radio" name="bk-who" value="prov"><span>Caller, not registered yet</span></label></div></div>
+        <div class="pp-host" style="grid-column:1/-1"></div>
+        <div class="field w7" data-prov hidden><label for="bk-name">Caller’s name <span class="req">*</span></label><input id="bk-name" type="text" maxlength="120" autocomplete="off"><span class="err" role="alert"></span></div>
+        <div class="field w5" data-prov hidden><label for="bk-mobile">Mobile <span class="req">*</span></label><input id="bk-mobile" type="tel" inputmode="numeric" maxlength="10" autocomplete="off"><span class="err" role="alert"></span></div>
+        <div class="field w12" data-reg><span class="label">Visit type (expected)</span><div class="iv-type" id="bk-type"><span class="help">Choose the patient</span></div></div>
+        <div class="field w4"><label for="bk-src">Booked by</label><select id="bk-src"></select></div>
+        <div class="field w8"><label for="bk-rem">Remarks</label><input id="bk-rem" type="text" maxlength="250" autocomplete="off" placeholder="Optional"></div>
+      </div>`;
+    const d = ui.dialog({ title: 'Book appointment', body, buttons: [{ label: 'Cancel', value: 'cancel' }, { label: 'Book', value: 'ok', primary: true }] });
+    d.classList.add('dlg-md');
+    ui.fillSelect($('#bk-src', body), O.SOURCES, { placeholder: null, value: 'DESK' });
+    let seq = 0;
+    const picker = O.patientPicker($('.pp-host', body), {
+      initial: forUhid,
+      onChange: async (p) => {
+        const box = $('#bk-type', body);
+        if (!p) { box.innerHTML = '<span class="help">Choose the patient</span>'; return; }
+        const my = ++seq;
+        try {
+          const info = await api.get(`/api/opd/visit-type?uhid=${encodeURIComponent(p.uhid)}&doctorId=${doctor.id}&date=${day.date}`);
+          if (my === seq) box.innerHTML = O.visitTypeHtml(info);
+        } catch (ex) { box.innerHTML = `<span class="help">${esc(ex.message)}</span>`; }
+      }
+    });
+    const mode = () => $('input[name="bk-who"]:checked', body).value;
+    $$('input[name="bk-who"]', body).forEach((r) => r.addEventListener('change', () => {
+      const prov = mode() === 'prov';
+      $('.pp-host', body).hidden = prov;
+      $$('[data-prov]', body).forEach((x) => { x.hidden = !prov; });
+      $$('[data-reg]', body).forEach((x) => { x.hidden = prov; });
+      if (prov) { $('#bk-src', body).value = 'PHONE'; $('#bk-name', body).focus(); } else picker.focus();
+    }));
+    $('#bk-mobile', body).addEventListener('input', (e) => { e.target.value = e.target.value.replace(/\D/g, ''); });
+    setTimeout(() => picker.focus(), 30);
+
+    const setErr = (id, msg) => { const f = $(id, body).closest('.field'); f.classList.toggle('invalid', !!msg); $('.err', f).textContent = msg || ''; };
+    d.beforeClose = (v) => {
+      if (v !== 'ok') { selected = null; drawDay(); return true; }
+      (async () => {
+        const req = { doctorId: doctor.id, date: day.date, startTime: slot.time, source: $('#bk-src', body).value, remarks: $('#bk-rem', body).value.trim() || null };
+        if (mode() === 'reg') {
+          if (!picker.value) { picker.error('Choose the patient, or switch to “Caller, not registered yet”'); return; }
+          req.uhid = picker.value.uhid;
+        } else {
+          req.provisionalName = $('#bk-name', body).value.trim();
+          req.provisionalMobile = $('#bk-mobile', body).value.trim();
+          setErr('#bk-name', req.provisionalName.length < 2 ? 'Enter the caller’s name' : '');
+          setErr('#bk-mobile', H.valid.mobileIN(req.provisionalMobile) ? '' : 'Enter a 10-digit mobile number');
+          if (req.provisionalName.length < 2 || !H.valid.mobileIN(req.provisionalMobile)) return;
+        }
+        const btn = $('[data-v="ok"]', d);
+        btn.disabled = true;
+        try {
+          const a = await api.post('/api/opd/appointments', req);
+          d.close('done');
+          ui.toast(`Booked ${O.time(a.startTime)} with Dr ${a.doctorName} for ${a.patientName}`);
+          await loadDay();
+          selected = day.slots.find((s) => s.appointment && s.appointment.id === a.id) || null;
+          drawDay(); drawSide();
+        } catch (ex) {
+          btn.disabled = false;
+          if (ex.errors && ex.errors.uhid) picker.error(ex.errors.uhid[0]);
+          else if (ex.errors && ex.errors.provisionalName) setErr('#bk-name', ex.errors.provisionalName[0]);
+          else if (ex.errors && ex.errors.provisionalMobile) setErr('#bk-mobile', ex.errors.provisionalMobile[0]);
+          else ui.toast(ex.message, 'error');
+          if (ex.status === 409) loadDay(true);
+        }
+      })();
+      return false;
+    };
+  }
+
+  /* ---------------- reschedule */
+  function reschedule(a) {
+    const body = document.createElement('div');
+    const sameDep = docs.filter((x) => x.departmentId === doctor.departmentId);
+    body.innerHTML = `<p style="margin:0 0 8px">Move <strong>${esc(a.patientName)}</strong> from ${esc(O.time(a.startTime))}, ${esc(H.fmtDate(a.date))}.</p>
+      <div class="fields">
+        <div class="field w6"><label for="rs-doc">Doctor</label><select id="rs-doc">${sameDep.map((x) => `<option value="${x.id}">Dr ${esc(x.name)}</option>`).join('')}</select></div>
+        <div class="field w3"><label for="rs-date">Date</label><input id="rs-date" type="date" min="${H.today()}"></div>
+        <div class="field w3"><label for="rs-time">Time</label><select id="rs-time"></select><span class="err" role="alert"></span></div>
+      </div>`;
+    const d = ui.dialog({ title: 'Reschedule appointment', body, buttons: [{ label: 'Back', value: 'cancel' }, { label: 'Move appointment', value: 'ok', primary: true }] });
+    d.classList.add('dlg-md');
+    $('#rs-doc', body).value = String(a.doctorId);
+    $('#rs-date', body).value = a.date >= H.today() ? a.date : H.today();
+    const loadTimes = async () => {
+      const sel = $('#rs-time', body);
+      sel.innerHTML = '<option value="">Loading…</option>';
+      try {
+        const sd = await api.get(`/api/opd/slots?doctorId=${$('#rs-doc', body).value}&date=${$('#rs-date', body).value}`);
+        const free = sd.slots.filter((s) => s.status === 'free');
+        sel.innerHTML = free.length ? '<option value="">Select</option>' + free.map((s) => `<option value="${s.time}">${esc(O.time(s.time))}</option>`).join('')
+          : `<option value="">${sd.onLeave ? 'On leave' : sd.slots.length ? 'No free slot' : 'No OPD that day'}</option>`;
+      } catch (ex) { sel.innerHTML = '<option value="">—</option>'; ui.toast(ex.message, 'error'); }
+    };
+    $('#rs-doc', body).addEventListener('change', loadTimes);
+    $('#rs-date', body).addEventListener('change', loadTimes);
+    loadTimes();
+    d.beforeClose = (v) => {
+      if (v !== 'ok') return true;
+      (async () => {
+        const t = $('#rs-time', body).value;
+        const f = $('#rs-time', body).closest('.field');
+        if (!t) { f.classList.add('invalid'); $('.err', f).textContent = 'Choose a free time'; return; }
+        try {
+          const moved = await api.put('/api/opd/appointments/reschedule?id=' + a.id, { doctorId: Number($('#rs-doc', body).value), date: $('#rs-date', body).value, startTime: t });
+          d.close('done');
+          ui.toast(`Moved to ${O.time(moved.startTime)}, ${H.fmtDate(moved.date)} with Dr ${moved.doctorName}`);
+          if (moved.doctorId !== doctor.id) pickDoctor(moved.doctorId);
+          $('#d-date').value = moved.date;
+          await loadDay();
+          selected = day.slots.find((s) => s.appointment && s.appointment.id === moved.id) || null;
+          drawDay(); drawSide();
+        } catch (ex) { ui.toast(ex.message, 'error'); if (ex.status === 409) loadTimes(); }
+      })();
+      return false;
+    };
+  }
+
+  /* ---------------- date navigation */
+  const setDate = (iso) => { $('#d-date').value = iso; drawDoctors(); loadDay(); };
+  $('#d-date').addEventListener('change', () => { drawDoctors(); loadDay(); });
+  $('#d-prev').addEventListener('click', () => setDate(O.addDays($('#d-date').value || H.today(), -1)));
+  $('#d-next').addEventListener('click', () => setDate(O.addDays($('#d-date').value || H.today(), 1)));
+  $('#d-today').addEventListener('click', () => setDate(H.today()));
+
+  $('#walkin').addEventListener('click', async () => {
+    const v = await O.issueVisit({ uhid: forUhid, doctorId: doctor && doctor.id, departmentId: Number($('#f-dep').value) || null });
+    if (v && doctor && v.doctorId === doctor.id) loadDay(true);
+  });
+
+  /* ---------------- start */
+  (async () => {
+    $('#d-date').value = params.get('date') || H.today();
+    try {
+      await O.loadLookups();
+      [deps, docs] = await Promise.all([O.departments(), O.doctors()]);
+    } catch (e) { ui.toast(e.message, 'error'); return; }
+    ui.fillSelect($('#f-dep'), deps.filter((x) => docs.some((y) => y.departmentId === x.id)), { placeholder: 'All departments', valueKey: 'id' });
+    if (prefs.dep && deps.some((x) => String(x.id) === String(prefs.dep))) $('#f-dep').value = prefs.dep;
+    drawDoctors();
+    drawSide();
+    const want = Number(params.get('doctorId')) || prefs.doc;
+    if (want && docs.some((x) => x.id === want)) pickDoctor(want);
+    if (forUhid) ui.toast(`Booking for ${forUhid}: choose the doctor, then a free slot`);
+  })();
+})();
+</script>
+</body>
+</html>

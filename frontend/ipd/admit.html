@@ -1,0 +1,650 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Admit patient · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<link rel="stylesheet" href="../assets/scm.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/tools.js"></script>
+<script src="../assets/staff-offline.js"></script>
+<script src="../assets/opd-offline.js"></script>
+<script src="../assets/emr-offline.js"></script>
+<script src="../assets/billing-offline.js"></script>
+<script src="../assets/scm-offline.js"></script>
+<script src="../assets/ipd-offline.js"></script>
+<script src="../assets/adt-offline.js"></script>
+<script src="../assets/opd.js"></script>
+<script src="../assets/billing.js"></script>
+<script src="../assets/patient-card.js"></script>
+<style>
+  .ad-tabs { margin-bottom: 10px; }
+  .ad-tabs .n { display: inline-block; min-width: 18px; padding: 0 5px; margin-left: 4px; border-radius: 9px; background: var(--primary-tint); color: var(--primary); font-size: 11px; line-height: 18px; text-align: center; }
+  .ad-tabs .n.urgent { background: var(--danger-tint); color: var(--danger); }
+  .ad { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; padding-bottom: 70px; }
+  .ad .card { padding: 12px 14px; margin: 0; }
+  .ad .card h3 { margin: 0 0 8px; font-size: 14px; display: flex; align-items: center; gap: 8px; }
+  .ad .card h3 .step { width: 20px; height: 20px; border-radius: 50%; background: var(--primary); color: var(--on-primary); font-size: 11px; display: inline-grid; place-items: center; }
+  .ad .full { grid-column: 1 / -1; }
+  .ad .fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 0 12px; }
+  .ad .fields .field { grid-column: span 1; }
+  .ad .fields .field.wide { grid-column: span 2; }
+  .ad .alert.upgrade { display: block; }
+  .muted { color: var(--ink-3); }
+  .warn-line { color: var(--warn); font-size: var(--fs-sm); }
+
+  /* patient summary */
+  .pt { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 14px; font-size: var(--fs-sm); margin-top: 6px; }
+  .pt dt { color: var(--ink-3); }
+  .pt dd { margin: 0; }
+  .allergy { color: var(--danger); font-weight: 600; }
+  .paybox { display: flex; gap: 10px; align-items: center; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface-2, var(--surface)); margin-bottom: 8px; }
+  .paybox .k { font-family: var(--font-cond); font-weight: 700; font-size: 18px; color: var(--primary); }
+
+  /* bed picker */
+  .bp-filters { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 8px; }
+  .bp-filters .chip { cursor: pointer; }
+  .bp-filters .chip.on { background: var(--primary); color: var(--on-primary); border-color: var(--primary); }
+  .bp { max-height: 320px; overflow: auto; border: 1px solid var(--line); border-radius: var(--r-md); }
+  .bp-ward { padding: 6px 10px; border-bottom: 1px solid var(--line); }
+  .bp-ward:last-child { border-bottom: 0; }
+  .bp-ward .wh { display: flex; gap: 8px; align-items: baseline; font-size: var(--fs-sm); margin-bottom: 4px; }
+  .bp-ward .wh b { font-size: 13px; }
+  .bp-beds { display: flex; flex-wrap: wrap; gap: 5px; }
+  .bp-bed { border: 1px solid #1C7343; background: #E9F6EE; color: #1C7343; border-radius: 6px; padding: 3px 8px; font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; min-width: 52px; }
+  .bp-bed:hover { box-shadow: 0 2px 8px -3px var(--shadow); }
+  .bp-bed.on { background: #1C7343; color: #fff; }
+  .bp-bed.iso::after { content: ' ☣'; font-weight: 400; }
+  .bed-pick { margin-top: 8px; padding: 8px 10px; border: 1px dashed var(--line-strong); border-radius: var(--r-md); font-size: var(--fs-sm); }
+  .bed-pick b { font-size: 14px; }
+  .upgrade { margin-top: 8px; }
+
+  /* lists */
+  .tbl { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); }
+  .tbl th, .tbl td { padding: 6px 8px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+  .tbl th { font-weight: 600; color: var(--ink-2); background: var(--surface); position: sticky; top: 0; }
+  .tbl td.n, .tbl th.n { text-align: right; white-space: nowrap; }
+  .tbl tr.cancelled td { color: var(--ink-3); text-decoration: line-through; }
+  .tbl .acts { white-space: nowrap; text-align: right; }
+  .list-bar { display: flex; gap: 8px; align-items: end; flex-wrap: wrap; margin-bottom: 8px; }
+  .list-bar .field { margin: 0; }
+  .done-ip { font-family: var(--font-cond); font-size: 34px; font-weight: 700; color: var(--primary); line-height: 1.1; }
+  @media (max-width: 900px) { .ad { grid-template-columns: 1fr; } .ad .fields .field.wide { grid-column: auto; } }
+</style>
+</head>
+<body data-root="../" data-module="adt" data-title="Admit patient">
+<main id="page">
+  <div class="page-head">
+    <div><div class="crumbs"></div><h1 class="page-title">Admit patient</h1></div>
+    <div class="page-actions">
+      <a class="btn" href="bed-board.html">Bed board</a>
+    </div>
+  </div>
+  <div class="page-body">
+    <div class="tabs ad-tabs" role="tablist">
+      <button type="button" role="tab" data-tab="new" aria-selected="true">New admission</button>
+      <button type="button" role="tab" data-tab="advice">Advised from OPD <span class="n" id="n-advice" hidden></span></button>
+      <button type="button" role="tab" data-tab="list">Admitted patients <span class="n" id="n-list" hidden></span></button>
+    </div>
+
+    <!-- ================================================= new admission -->
+    <section id="tab-new">
+      <div class="ad">
+        <section class="card" aria-label="Patient">
+          <h3><span class="step">1</span> Patient</h3>
+          <div id="pt-pick"></div>
+          <div id="pt-info" hidden></div>
+        </section>
+
+        <section class="card" aria-label="Admission">
+          <h3><span class="step">2</span> Admission</h3>
+          <div class="fields">
+            <div class="field wide"><label>Type <span class="req">*</span></label><div class="seg" id="type"></div></div>
+            <div class="field"><label for="source">Comes from <span class="req">*</span></label><select id="source"></select><span class="err" role="alert"></span></div>
+            <div class="field"><label for="days">Expected stay (days)</label><input id="days" type="number" min="0" max="365" inputmode="numeric"><span class="err" role="alert"></span></div>
+            <div class="field wide"><label for="doctor">Admitting consultant <span class="req">*</span></label><select id="doctor"></select><span class="err" role="alert"></span></div>
+            <div class="field wide"><label for="dept">Department</label><select id="dept"></select><span class="err" role="alert"></span></div>
+            <div class="field wide"><label for="dx">Provisional diagnosis</label><input id="dx" type="text" maxlength="300" autocomplete="off"><span class="err" role="alert"></span></div>
+            <div class="field"><label class="check" style="margin-top:22px"><input type="checkbox" id="mlc"> Medico-legal case (MLC)</label></div>
+            <div class="field" id="w-mlcno" hidden><label for="mlcno">MLC number <span class="req">*</span></label><input id="mlcno" type="text" maxlength="40" autocomplete="off"><span class="err" role="alert"></span></div>
+          </div>
+        </section>
+
+        <section class="card full" aria-label="Bed">
+          <h3><span class="step">3</span> Bed <span class="muted" id="bed-count" style="font-weight:400;font-size:12px"></span></h3>
+          <div class="bp-filters" id="bp-filters"></div>
+          <div class="bp" id="bp"><div class="empty" style="padding:14px">Choose the patient first: the list shows only beds they can go to.</div></div>
+          <div class="bed-pick" id="bed-pick" hidden></div>
+          <div class="field" id="w-bed" style="margin:0"><span class="err" role="alert"></span></div>
+        </section>
+
+        <section class="card" aria-label="Who pays">
+          <h3><span class="step">4</span> Who pays</h3>
+          <div class="paybox" id="paybox"><span class="k">—</span><span class="muted">Choose the patient</span></div>
+          <div class="fields" id="w-entitled" hidden>
+            <div class="field wide"><label for="entitled">Ward class covered <span class="req" id="ent-req">*</span></label><select id="entitled"></select>
+              <span class="help" id="ent-help">The class the scheme or company pays for. A higher room is an upgrade the patient pays the difference for.</span><span class="err" role="alert"></span></div>
+          </div>
+          <div class="alert alert-warn upgrade" id="w-upgrade" hidden>
+            <div id="upgrade-text"></div>
+            <label class="check" style="margin-top:6px;white-space:normal"><input type="checkbox" id="consent"> The patient (or attendant) has signed the upgrade consent and will pay the difference.</label>
+            <div class="field" style="margin:0"><span class="err" role="alert"></span></div>
+          </div>
+        </section>
+
+        <section class="card" aria-label="Attendant and deposit">
+          <h3><span class="step">5</span> Attendant and deposit</h3>
+          <div class="fields">
+            <div class="field"><label for="att">Attendant</label><input id="att" type="text" maxlength="100" autocomplete="off"><span class="err" role="alert"></span></div>
+            <div class="field"><label for="att-rel">Relation</label><select id="att-rel"></select><span class="err" role="alert"></span></div>
+            <div class="field"><label for="att-mob">Attendant's mobile</label><input id="att-mob" type="tel" inputmode="numeric" maxlength="10" autocomplete="off"><span class="err" role="alert"></span></div>
+          </div>
+          <div class="fields" style="margin-top:4px">
+            <div class="field"><label for="dep-amt">Advance deposit (₹)</label><input id="dep-amt" type="number" min="0" step="1" inputmode="decimal"><span class="help" id="dep-help"></span><span class="err" role="alert"></span></div>
+            <div class="field"><label>Paid by</label><div class="seg" id="dep-mode"></div></div>
+            <div class="field" id="w-dep-ref" hidden><label for="dep-ref">Reference <span class="req">*</span></label><input id="dep-ref" type="text" maxlength="60" autocomplete="off"><span class="err" role="alert"></span></div>
+            <div class="field wide"><label for="remarks">Remarks</label><input id="remarks" type="text" maxlength="300" autocomplete="off"></div>
+          </div>
+        </section>
+      </div>
+      <div class="action-bar" id="actions">
+        <span class="status" id="status">Choose the patient</span>
+        <span class="spacer"></span>
+        <span class="hint"><kbd>F9</kbd> admit</span>
+        <button class="btn btn-ghost" type="button" id="clear">Clear</button>
+        <button class="btn btn-primary" type="button" id="admit">Admit patient</button>
+      </div>
+    </section>
+
+    <!-- ================================================= advice from OPD -->
+    <section id="tab-advice" hidden>
+      <div class="list-bar">
+        <div class="field"><label for="adv-st">Show</label><select id="adv-st"><option value="OPEN">Waiting for admission</option><option value="ADMITTED">Admitted</option><option value="CANCELLED">Cancelled</option><option value="ALL">All</option></select></div>
+        <div class="field"><label for="adv-days">From the last</label><select id="adv-days"><option value="7">7 days</option><option value="30" selected>30 days</option><option value="90">90 days</option></select></div>
+      </div>
+      <div class="card" style="padding:0;overflow:auto"><table class="tbl"><thead><tr><th>Advised</th><th>Patient</th><th>Consultant</th><th>Reason</th><th>Class wanted</th><th>Stay</th><th>Status</th><th></th></tr></thead><tbody id="adv-rows"></tbody></table></div>
+    </section>
+
+    <!-- ================================================= admitted patients -->
+    <section id="tab-list" hidden>
+      <div class="list-bar">
+        <div class="field"><label for="ls-q">Search</label><input id="ls-q" type="search" placeholder="IP no, UHID, name or mobile" autocomplete="off" style="width:240px"></div>
+        <div class="field"><label for="ls-st">Status</label><select id="ls-st"><option value="ADMITTED">In hospital now</option><option value="ALL">All (dates below)</option><option value="CANCELLED">Cancelled</option><option value="DISCHARGED">Discharged</option></select></div>
+        <div class="field"><label for="ls-from">Admitted from</label><input id="ls-from" type="date"></div>
+        <div class="field"><label for="ls-to">to</label><input id="ls-to" type="date"></div>
+        <span class="muted" id="ls-sum" style="margin-left:auto;padding-bottom:6px"></span>
+      </div>
+      <div class="card" style="padding:0;overflow:auto"><table class="tbl"><thead><tr><th>IP no</th><th>Patient</th><th>Admitted</th><th>Bed</th><th>Consultant</th><th>Who pays</th><th class="n">Deposit</th><th></th></tr></thead><tbody id="ls-rows"></tbody></table></div>
+    </section>
+  </div>
+</main>
+<script>
+(function () {
+  const H = HMIS, O = H.opd;
+  const { $, $$, esc, api, ui } = H;
+  if (!H.shell.render()) return;
+  const params = new URLSearchParams(location.search);
+  const L = () => window.HMIS_LOOKUPS.lookups;
+  const money = (n) => '₹' + Number(n || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 });
+  const PAY = { CASH: 'Self pay', CORP: 'Corporate', INS: 'Insurance / TPA', GOV: 'Government scheme', FREE: 'Free care' };
+  const MODES = [['CASH', 'Cash'], ['CARD', 'Card'], ['UPI', 'UPI'], ['CHEQUE', 'Cheque'], ['NEFT', 'NEFT']];
+  const ROOM_CLASSES = ['GENERAL', 'SEMI_PVT', 'PRIVATE', 'DELUXE', 'SUITE'];   // above these are clinical units (HDU, ICU …): never an upgrade
+  const rankOf = (c) => ROOM_CLASSES.indexOf(c);
+  const ageSex = (p) => { const a = p.dateOfBirth ? H.ageFrom(p.dateOfBirth) : null; return [a ? a.text : '', H.lookupName('GENDER', p.genderCode)].filter(Boolean).join(' · '); };
+  const when = (iso) => H.fmtDateTime(iso);
+
+  let doctors = [], depts = [], beds = [], bedFilter = '', patient = null, advice = null, bed = null, depTouched = false, saving = false;
+  H.shell.isDirty = () => !!patient && !saving;
+
+  /* ================================================================ tabs */
+  function showTab(t) {
+    $$('.ad-tabs [data-tab]').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.tab === t)));
+    ['new', 'advice', 'list'].forEach((x) => { $('#tab-' + x).hidden = x !== t; });
+    if (t === 'advice') loadAdvice(); else if (t === 'list') loadList();
+    if (location.hash.slice(1) !== (t === 'new' ? '' : t)) history.replaceState(null, '', t === 'new' ? location.pathname + location.search : '#' + t);
+  }
+  $$('.ad-tabs [data-tab]').forEach((b) => b.addEventListener('click', () => showTab(b.dataset.tab)));
+  window.addEventListener('hashchange', () => showTab(location.hash.slice(1) || 'new'));
+
+  /* ================================================================ form helpers */
+  const fieldOf = (el) => el.closest('.field') || el.closest('.alert');
+  function setErr(el, msg) { const f = fieldOf(el); if (!f) return; f.classList.toggle('invalid', !!msg); const e = $('.err', f); if (e) e.textContent = msg || ''; }
+  function clearErrs() { $$('#tab-new .invalid').forEach((f) => { f.classList.remove('invalid'); const e = $('.err', f); if (e) e.textContent = ''; }); }
+  const FIELD = { uhid: '#pt-pick input', admissionTypeCode: '#type', sourceCode: '#source', doctorId: '#doctor', departmentId: '#dept', diagnosis: '#dx', expectedDays: '#days',
+    mlcNo: '#mlcno', bedId: '#w-bed', entitledClassCode: '#entitled', upgradeConsent: '#consent', attendantName: '#att', attendantRelation: '#att-rel', attendantMobile: '#att-mob',
+    amount: '#dep-amt', reference: '#dep-ref', mode: '#dep-mode' };
+  function showServerErrors(e) {
+    const errs = e.errors || {};
+    let first = null;
+    Object.keys(errs).forEach((k) => { const sel = FIELD[k] || FIELD[k.replace(/^deposit\./, '')]; const el = sel && $(sel); if (el) { setErr(el.matches('.field') ? $('.err', el) || el : el, errs[k][0]); first = first || el; } });
+    if (first && first.scrollIntoView) first.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    ui.toast(e.message, 'error');
+  }
+  const seg = (el, name, items, value) => {
+    el.innerHTML = items.map(([c, n]) => `<label><input type="radio" name="${name}" value="${esc(c)}" ${c === value ? 'checked' : ''}><span>${esc(n)}</span></label>`).join('');
+  };
+  const segVal = (el) => { const x = $('input:checked', el); return x ? x.value : null; };
+
+  /* ================================================================ masters */
+  async function loadMasters() {
+    await O.loadLookups();
+    try { [doctors, depts] = await Promise.all([O.doctors(), O.departments()]); } catch (e) { ui.toast(e.message, 'error'); }
+    doctors = (doctors || []).filter((d) => d.active !== false);
+    seg($('#type'), 'type', (L().ADMISSION_TYPE || []).map((x) => [x.code, x.name]), 'PLANNED');
+    ui.fillSelect($('#source'), L().ADMISSION_SOURCE || [], { placeholder: null, value: 'DIRECT' });
+    $('#doctor').innerHTML = '<option value="">Choose the consultant</option>' + doctors.map((d) => `<option value="${d.id}">${esc(d.name)}${d.departmentName ? ' · ' + esc(d.departmentName) : ''}</option>`).join('');
+    ui.fillSelect($('#dept'), depts || [], { placeholder: 'As the consultant', valueKey: 'id' });
+    ui.fillSelect($('#att-rel'), L().RELATION || [], { placeholder: '—' });
+    ui.fillSelect($('#entitled'), (L().WARD_CLASS || []).filter((x) => ROOM_CLASSES.includes(x.code)), { placeholder: 'No limit (as per policy)' });
+    seg($('#dep-mode'), 'dmode', MODES, 'CASH');
+  }
+  $('#doctor').addEventListener('change', () => { const d = doctors.find((x) => String(x.id) === $('#doctor').value); if (d && d.departmentId) $('#dept').value = String(d.departmentId); setErr($('#doctor'), ''); status(); });
+  $('#type').addEventListener('change', () => { const t = segVal($('#type')); if (t === 'EMERGENCY' && $('#source').value === 'DIRECT') $('#source').value = 'EMERGENCY'; });
+  $('#mlc').addEventListener('change', () => { $('#w-mlcno').hidden = !$('#mlc').checked; if ($('#mlc').checked) $('#mlcno').focus(); });
+  $('#dep-mode').addEventListener('change', () => { const m = segVal($('#dep-mode')); $('#w-dep-ref').hidden = m === 'CASH'; $('#dep-ref').placeholder = ({ CARD: 'Card slip no', UPI: 'UPI transaction id', CHEQUE: 'Cheque no and bank', NEFT: 'UTR number' })[m] || ''; });
+  $('#dep-amt').addEventListener('input', () => { depTouched = true; setErr($('#dep-amt'), ''); status(); });
+  $('#entitled').addEventListener('change', () => { setErr($('#entitled'), ''); checkUpgrade(); });
+  $('#consent').addEventListener('change', () => { setErr($('#consent'), ''); status(); });
+
+  /* ================================================================ patient */
+  const picker = O.patientPicker($('#pt-pick'), { label: 'UHID, mobile or name', onChange: (p) => { if (p) { const a = pendingAdvice; pendingAdvice = null; choosePatient(p.uhid, a); } else clearPatient(); } });
+
+  async function choosePatient(uhid, adviceId) {
+    let r;
+    try { r = await api.get('/api/ipd/admit-patient?uhid=' + encodeURIComponent(uhid)); } catch (e) { ui.toast(e.message, 'error'); return; }
+    patient = r.patient;
+    advice = (adviceId ? r.advice.find((a) => a.id === Number(adviceId)) : null) || r.advice[0] || null;
+    const p = patient;
+    const info = $('#pt-info');
+    info.hidden = false;
+    info.innerHTML = `
+      ${p.openIpNo ? `<div class="alert alert-danger" style="margin:8px 0 0">Already admitted: <b>${esc(p.openIpNo)}</b>. Use bed transfer to move the patient. <a href="#list" data-open="${p.openAdmissionId}">Open the admission</a></div>` : ''}
+      ${p.isDeceased ? '<div class="alert alert-danger" style="margin:8px 0 0">This patient is recorded as deceased.</div>' : ''}
+      <dl class="pt">
+        <dt>Age / sex</dt><dd>${esc(ageSex(p) || '—')}${p.isDobEstimated ? ' <span class="muted">(estimated)</span>' : ''}</dd>
+        <dt>Mobile</dt><dd>${esc(p.mobile || '—')}</dd>
+        <dt>Allergies</dt><dd>${p.allergies ? `<span class="allergy">${esc(p.allergies)}</span>` : '<span class="muted">None recorded</span>'}</dd>
+        ${advice ? `<dt>OPD advice</dt><dd><span class="tag ${advice.urgency === 'URGENT' ? 'danger' : 'info'}">${advice.urgency === 'URGENT' ? 'Urgent' : 'Routine'}</span>
+          ${esc(advice.doctorName || '')} · ${esc(H.fmtDate(advice.createdAt))}${advice.diagnosis ? ' · ' + esc(advice.diagnosis) : ''}${advice.wardClassName ? ' · wants ' + esc(advice.wardClassName) : ''}</dd>` : ''}
+      </dl>`;
+    const open = $('[data-open]', info); if (open) open.addEventListener('click', (e) => { e.preventDefault(); showTab('list'); openAdmission(Number(open.dataset.open)); });
+
+    // from the advice
+    if (advice) {
+      $('#source').value = 'OPD';
+      if (advice.urgency === 'URGENT') $$('#type input').forEach((x) => { x.checked = x.value === 'EMERGENCY'; });
+      $('#doctor').value = String(advice.doctorId); $('#dept').value = String(advice.departmentId);
+      if (advice.diagnosis) $('#dx').value = advice.diagnosis;
+      if (advice.expectedDays != null) $('#days').value = advice.expectedDays;
+      if (advice.wardClassCode) bedFilter = advice.wardClassCode;
+    }
+    // attendant: next of kin
+    if (!$('#att').value && p.kinName) { $('#att').value = p.kinName; $('#att-rel').value = p.kinRelation || ''; $('#att-mob').value = (p.kinPhone || '').replace(/\D/g, '').slice(-10); }
+    // who pays
+    const sub = p.payerType === 'GOV' ? (p.schemeName || p.schemeCode) : p.payerName;
+    $('#paybox').innerHTML = `<span class="k">${esc(PAY[p.payerType] || p.payerType)}</span><span>${esc(sub || '')}${p.memberId ? ' · Member ' + esc(p.memberId) : ''}${p.policyNumber ? ' · Policy ' + esc(p.policyNumber) : ''}
+      ${p.validTill && p.validTill < H.today() ? ' <span class="tag danger">Expired ' + esc(H.fmtDate(p.validTill)) + '</span>' : ''}</span>`;
+    $('#w-entitled').hidden = p.payerType === 'CASH';
+    $('#ent-req').hidden = p.payerType !== 'GOV';
+    $('#entitled').options[0].textContent = p.payerType === 'GOV' ? 'Choose the class' : 'No limit (as per policy)';
+    if (p.payerType === 'GOV' && !$('#entitled').value) $('#entitled').value = 'GENERAL';
+    setErr($('#pt-pick input'), '');
+    await loadBeds();
+    status();
+  }
+  function clearPatient() {
+    patient = null; advice = null; bed = null; beds = []; bedFilter = '';
+    $('#pt-info').hidden = true;
+    $('#paybox').innerHTML = '<span class="k">—</span><span class="muted">Choose the patient</span>';
+    $('#w-entitled').hidden = true; $('#w-upgrade').hidden = true;
+    drawBeds(); status();
+  }
+
+  /* ================================================================ beds */
+  async function loadBeds() {
+    try { beds = await api.get('/api/ipd/free-beds?gender=' + encodeURIComponent(patient && /^[MF]$/.test(patient.genderCode || '') ? patient.genderCode : '')); }
+    catch (e) { ui.toast(e.message, 'error'); beds = []; }
+    const want = Number(params.get('bedId')) || (bed && bed.bedId);
+    bed = beds.find((b) => b.bedId === want) || null;
+    if (params.get('bedId') && !bed && patient) ui.toast('The bed you came with is not free for this patient. Choose another.', 'error');
+    if (bed) bedFilter = '';
+    drawBeds();
+  }
+  function drawBeds() {
+    const classes = [...new Set(beds.map((b) => b.wardClassCode).filter(Boolean))];
+    if (bedFilter && !classes.includes(bedFilter)) bedFilter = '';
+    $('#bed-count').textContent = patient ? `${beds.length} free${patient.genderCode === 'M' ? ' for a man' : patient.genderCode === 'F' ? ' for a woman' : ''}` : '';
+    $('#bp-filters').innerHTML = patient && beds.length ? `<span class="chip ${bedFilter ? '' : 'on'}" data-c="">All classes</span>` + classes.map((c) => {
+      const n = beds.filter((b) => b.wardClassCode === c).length;
+      return `<span class="chip ${bedFilter === c ? 'on' : ''}" data-c="${esc(c)}">${esc(H.lookupName('WARD_CLASS', c))} · ${n}</span>`;
+    }).join('') : '';
+    const box = $('#bp');
+    if (!patient) { box.innerHTML = '<div class="empty" style="padding:14px">Choose the patient first: the list shows only beds they can go to.</div>'; drawPick(); return; }
+    const list = beds.filter((b) => !bedFilter || b.wardClassCode === bedFilter);
+    if (!list.length) { box.innerHTML = `<div class="empty" style="padding:14px">No free bed${bedFilter ? ' of this class' : ''}. See the <a href="bed-board.html">bed board</a>.</div>`; drawPick(); return; }
+    const wards = [];
+    list.forEach((b) => { let w = wards.find((x) => x.id === b.wardId); if (!w) wards.push(w = { id: b.wardId, name: b.wardName, floor: b.floorName, gender: b.genderPolicy, age: b.ageGroup, beds: [] }); w.beds.push(b); });
+    box.innerHTML = wards.map((w) => `<div class="bp-ward"><div class="wh"><b>${esc(w.name)}</b><span class="muted">${esc(w.floor || '')}${w.gender !== 'ANY' ? ' · ' + (w.gender === 'MALE' ? 'Male' : 'Female') : ''}${w.age !== 'ALL' ? ' · ' + esc(w.age.toLowerCase()) : ''} · ${w.beds.length} free</span></div>
+      <div class="bp-beds">${w.beds.map((b) => `<button type="button" class="bp-bed ${b.isIsolation ? 'iso' : ''} ${bed && bed.bedId === b.bedId ? 'on' : ''}" data-id="${b.bedId}"
+        title="${esc(b.code)} · ${esc(b.bedTypeName)}${b.minimumAdvance ? ' · advance ' + money(b.minimumAdvance) : ''}">${esc(b.roomNo ? b.roomNo + '-' + b.label : b.label)}</button>`).join('')}</div></div>`).join('');
+    drawPick();
+  }
+  $('#bp-filters').addEventListener('click', (e) => { const c = e.target.closest('[data-c]'); if (!c) return; bedFilter = c.dataset.c; drawBeds(); });
+  $('#bp').addEventListener('click', (e) => {
+    const b = e.target.closest('.bp-bed'); if (!b) return;
+    bed = beds.find((x) => x.bedId === Number(b.dataset.id)) || null;
+    setErr($('#w-bed'), '');
+    $$('.bp-bed').forEach((x) => x.classList.toggle('on', x === b));
+    drawPick();
+  });
+  function ageOk(b) {
+    if (!patient || !patient.dateOfBirth || b.ageGroup === 'ALL') return '';
+    const a = H.ageFrom(patient.dateOfBirth); const y = a ? a.years : null; if (y == null) return '';
+    if (b.ageGroup === 'ADULT' && y < 14) return `${b.wardName} is an adult ward and the patient is a child.`;
+    if (b.ageGroup === 'CHILD' && y >= 18) return `${b.wardName} is a children's ward.`;
+    if (b.ageGroup === 'NEONATE' && (Date.now() - new Date(patient.dateOfBirth)) / 864e5 > 28) return `${b.wardName} is for newborns.`;
+    return '';
+  }
+  function drawPick() {
+    const el = $('#bed-pick');
+    el.hidden = !bed;
+    if (bed) {
+      const warn = ageOk(bed);
+      el.innerHTML = `Bed <b>${esc(bed.code)}</b> · ${esc(bed.wardName)}${bed.roomNo ? ', room ' + esc(bed.roomNo) : ''} · ${esc(bed.bedTypeName)}${bed.wardClassName && bed.wardClassName !== bed.bedTypeName ? ' (' + esc(bed.wardClassName) + ')' : ''}
+        ${bed.minimumAdvance ? ` · minimum advance <b>${money(bed.minimumAdvance)}</b>` : ''}${bed.isIsolation ? ' · <span class="tag warn">Isolation room</span>' : ''}${bed.isCritical ? ' · <span class="tag info">Critical care</span>' : ''}
+        ${warn ? `<div class="warn-line">⚠ ${esc(warn)}</div>` : ''}`;
+    }
+    suggestDeposit(); checkUpgrade();
+  }
+  function suggestDeposit() {
+    const need = bed && patient && patient.payerType === 'CASH' ? bed.minimumAdvance : 0;
+    $('#dep-help').textContent = !bed ? '' : patient && patient.payerType !== 'CASH' ? 'Optional: the payer covers the stay' : need ? `Minimum for this bed: ${money(need)}` : 'No minimum for this bed';
+    if (!depTouched) $('#dep-amt').value = need ? need : '';
+    status();
+  }
+  function checkUpgrade() {
+    const ent = $('#entitled').value;
+    const up = !!(patient && patient.payerType !== 'CASH' && bed && ent && rankOf(bed.wardClassCode) > rankOf(ent) && rankOf(ent) >= 0);
+    $('#w-upgrade').hidden = !up;
+    if (up) $('#upgrade-text').innerHTML = `<b>Upgrade.</b> ${esc(PAY[patient.payerType])} covers <b>${esc(H.lookupName('WARD_CLASS', ent))}</b>; the bed is <b>${esc(bed.wardClassName || bed.wardClassCode)}</b>. The difference in room and related charges is the patient's to pay.`;
+    else $('#consent').checked = false;
+    status();
+  }
+
+  /* ================================================================ admit */
+  function status() {
+    const missing = [];
+    if (!patient) missing.push('the patient'); else {
+      if (!bed) missing.push('a bed');
+      if (!$('#doctor').value) missing.push('the consultant');
+    }
+    const dep = Number($('#dep-amt').value || 0);
+    $('#status').innerHTML = missing.length ? 'Still needed: ' + esc(missing.join(', ')) :
+      `<strong>${esc(patient.name)}</strong> → bed <strong>${esc(bed.code)}</strong>${dep ? ' · deposit <strong>' + money(dep) + '</strong>' : ''}`;
+    $('#admit').disabled = !!(patient && (patient.openIpNo || patient.isDeceased));
+  }
+  async function admit() {
+    if (saving) return;
+    clearErrs();
+    let bad = null;
+    const need = (cond, el, msg) => { if (!cond) { setErr(el, msg); bad = bad || el; } };
+    need(patient, $('#pt-pick input'), 'Choose the patient');
+    need(bed, $('#w-bed'), 'Choose a bed');
+    need($('#doctor').value, $('#doctor'), 'Choose the admitting consultant');
+    if ($('#mlc').checked) need($('#mlcno').value.trim(), $('#mlcno'), 'Enter the MLC number');
+    const mob = $('#att-mob').value.trim(); need(!mob || /^[6-9]\d{9}$/.test(mob), $('#att-mob'), '10-digit mobile number');
+    if (patient && patient.payerType === 'GOV') need($('#entitled').value, $('#entitled'), 'Choose the class the scheme covers');
+    if (!$('#w-upgrade').hidden) need($('#consent').checked, $('#consent'), 'Tick after the upgrade consent is signed');
+    const amt = Number($('#dep-amt').value || 0), mode = segVal($('#dep-mode'));
+    if (amt) need(mode === 'CASH' || $('#dep-ref').value.trim(), $('#dep-ref'), 'Enter the reference number');
+    if (bad) { (bad.focus ? bad : $('input', bad) || bad).focus && (bad.focus ? bad.focus() : null); bad.scrollIntoView({ block: 'center', behavior: 'smooth' }); return; }
+    if (patient.payerType === 'CASH' && bed.minimumAdvance && amt < bed.minimumAdvance &&
+        !(await ui.confirm('Deposit below the minimum', `The minimum advance for this bed is ${money(bed.minimumAdvance)}; ${amt ? money(amt) + ' is entered' : 'none is entered'}. Admit anyway?`, 'Admit anyway'))) return;
+    const body = {
+      uhid: patient.uhid, adviceId: advice ? advice.id : null, visitId: advice ? advice.visitId : null,
+      admissionTypeCode: segVal($('#type')), sourceCode: $('#source').value, doctorId: Number($('#doctor').value), departmentId: Number($('#dept').value) || null,
+      diagnosis: $('#dx').value.trim() || null, expectedDays: $('#days').value === '' ? null : Number($('#days').value), bedId: bed.bedId,
+      entitledClassCode: $('#entitled').value || null, upgradeConsent: $('#consent').checked, isMlc: $('#mlc').checked, mlcNo: $('#mlcno').value.trim() || null,
+      attendantName: $('#att').value.trim() || null, attendantRelation: $('#att-rel').value || null, attendantMobile: mob || null, remarks: $('#remarks').value.trim() || null,
+      deposit: amt ? { mode, amount: amt, reference: $('#dep-ref').value.trim() || null } : null
+    };
+    saving = true; $('#admit').disabled = true; $('#admit').textContent = 'Admitting…';
+    let a;
+    try { a = await api.post('/api/ipd/admissions', body); }
+    catch (e) { saving = false; $('#admit').disabled = false; $('#admit').textContent = 'Admit patient'; if (e.status === 409) { await loadBeds(); } showServerErrors(e); return; }
+    saving = false; $('#admit').textContent = 'Admit patient';
+    reset(true);
+    done(a);
+  }
+  $('#admit').addEventListener('click', admit);
+  document.addEventListener('keydown', (e) => { if (e.key === 'F9' && !$('#tab-new').hidden) { e.preventDefault(); admit(); } });
+  $('#clear').addEventListener('click', async () => { if (patient && !(await ui.confirm('Clear the form', 'Clear this admission without saving?', 'Clear'))) return; reset(); });
+
+  function reset(keepTab) {
+    picker.clear(); clearPatient(); clearErrs();
+    ['#dx', '#days', '#mlcno', '#att', '#att-mob', '#dep-amt', '#dep-ref', '#remarks'].forEach((s) => { $(s).value = ''; });
+    $('#mlc').checked = false; $('#w-mlcno').hidden = true; $('#consent').checked = false; $('#doctor').value = ''; $('#dept').value = ''; $('#att-rel').value = '';
+    $('#entitled').value = ''; $('#source').value = 'DIRECT';
+    $$('#type input').forEach((x) => { x.checked = x.value === 'PLANNED'; }); $$('#dep-mode input').forEach((x) => { x.checked = x.value === 'CASH'; }); $('#w-dep-ref').hidden = true;
+    depTouched = false;
+    if (params.get('bedId')) { params.delete('bedId'); history.replaceState(null, '', location.pathname + (params.toString() ? '?' + params : '') + location.hash); }
+    if (!keepTab) $('#pt-pick input').focus();
+  }
+
+  function done(a) {
+    const dep = a.deposits && a.deposits[0];
+    const d = ui.dialog({ title: 'Patient admitted', body: `<div style="text-align:center">
+        <div class="muted">IP number</div><div class="done-ip">${esc(a.ipNo)}</div>
+        <div style="margin:4px 0 10px"><b>${esc(a.name)}</b> · ${esc(a.uhid)} · bed <b>${esc(a.bedCode)}</b> (${esc(a.wardName)})</div>
+        ${dep ? `<div>Deposit <b>${money(dep.amount)}</b> · receipt ${esc(dep.receiptNo)}</div>` : ''}
+        ${a.upgradeConsent ? '<div class="warn-line">Upgrade: file the signed consent with the case sheet.</div>' : ''}</div>`,
+      buttons: [{ label: 'Admission slip', value: 'slip' }, { label: 'Wristband', value: 'band' }].concat(dep ? [{ label: 'Deposit receipt', value: 'rcpt' }] : []).concat([{ label: 'Admit another', value: 'close', primary: true }]) });
+    d.beforeClose = (v) => { if (v === 'slip') { printSlip(a); return false; } if (v === 'band') { printBand(a); return false; } if (v === 'rcpt') { printReceipt(a, dep); return false; } return true; };
+    d.result.then(() => { $('#pt-pick input').focus(); refreshCounts(); });
+  }
+
+  /* ================================================================ prints */
+  function printDoc(title, css, html) {
+    const f = document.createElement('iframe');
+    f.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0';
+    document.body.appendChild(f);
+    const doc = f.contentDocument;
+    doc.open();
+    doc.write(`<!doctype html><html><head><meta charset="utf-8"><title>${esc(title)}</title><style>body{font:10pt/1.35 Arial,sans-serif;color:#000;margin:0}${css}</style></head><body>${html}</body></html>`);
+    doc.close();
+    setTimeout(() => { f.contentWindow.focus(); f.contentWindow.print(); setTimeout(() => f.remove(), 1000); }, 150);
+  }
+  const hosp = () => H.config.hospitalName;
+  const ageText = (a) => { const x = a.dateOfBirth ? H.ageFrom(a.dateOfBirth) : null; return x ? x.text : ''; };
+  const sex = (a) => H.lookupName('GENDER', a.genderCode);
+  const payText = (a) => (PAY[a.payerType] || a.payerType) + (a.payerType === 'GOV' ? ' · ' + (a.schemeName || a.schemeCode || '') : a.payerName ? ' · ' + a.payerName : '');
+  const bar = (t, h) => { try { return H.card.barcodeSvg(t, h); } catch { return ''; } };
+
+  // Default print templates (Studio › Print templates) are used when set; otherwise the built-in layouts below.
+  function printSlip(a) { return H.print.run('ADMISSION_SLIP', a, () => builtInSlip(a)); }
+  function printReceipt(a, d) { return H.print.run('IP_DEPOSIT', { admission: a, deposit: d }, () => builtInReceipt(a, d)); }
+  function builtInSlip(a) {
+    const row = (k, v) => v ? `<tr><th>${esc(k)}</th><td>${esc(v)}</td></tr>` : '';
+    printDoc('Admission ' + a.ipNo, `@page{size:A5;margin:10mm}.h{text-align:center;border-bottom:2px solid #000;padding-bottom:4mm;margin-bottom:4mm}.h b{font-size:14pt}
+      .ip{display:flex;justify-content:space-between;align-items:center;margin-bottom:3mm}.ip .n{font-size:20pt;font-weight:700}.ip svg{width:55mm;height:13mm;display:block}table{width:100%;border-collapse:collapse}
+      th,td{text-align:left;padding:1.4mm 2mm;border-bottom:1px solid #bbb;vertical-align:top}th{width:38%;font-weight:600}.sig{display:flex;justify-content:space-between;margin-top:16mm}.sig div{border-top:1px solid #000;width:40%;text-align:center;padding-top:1mm}
+      .note{margin-top:4mm;padding:2mm;border:1px solid #000;font-size:9pt}`,
+      `<div class="h"><b>${esc(hosp())}</b><div>Admission slip</div></div>
+       <div class="ip"><div><div>IP number</div><div class="n">${esc(a.ipNo)}</div></div><div>${bar(a.ipNo, 40)}</div></div>
+       <table>
+        ${row('Patient', a.name)}${row('UHID', a.uhid)}${row('Age / sex', [ageText(a), sex(a)].filter(Boolean).join(' / '))}${row('Mobile', a.mobile)}${row('Address', a.address)}
+        ${row('Admitted on', when(a.admittedAt))}${row('Type', a.admissionTypeName || a.admissionTypeCode)}${row('Comes from', a.sourceName || a.sourceCode)}
+        ${row('Consultant', a.doctorName)}${row('Department', a.departmentName)}${row('Provisional diagnosis', a.diagnosis)}
+        ${row('Bed', `${a.bedCode} · ${a.wardName}${a.roomNo ? ', room ' + a.roomNo : ''} · ${a.bedTypeName || ''}`)}
+        ${row('Who pays', payText(a))}${row('Member / policy', [a.memberId, a.policyNumber].filter(Boolean).join(' · '))}
+        ${a.entitledClassCode ? row('Class covered', a.entitledClassName || a.entitledClassCode) : ''}
+        ${row('Attendant', [a.attendantName, a.attendantRelation ? H.lookupName('RELATION', a.attendantRelation) : '', a.attendantMobile].filter(Boolean).join(' · '))}
+        ${a.isMlc ? row('Medico-legal case', 'Yes · MLC no ' + (a.mlcNo || '')) : ''}
+        ${row('Allergies', a.allergies || 'None recorded')}
+        ${row('Deposit', a.depositTotal ? money(a.depositTotal) : '')}
+       </table>
+       ${a.upgradeConsent ? `<div class="note">Upgrade: the patient has chosen a ${esc(a.bedClassName || '')} bed above the covered class (${esc(a.entitledClassName || '')}) and agrees to pay the difference.</div>` : ''}
+       <div class="sig"><div>Patient / attendant</div><div>Admission desk (${esc(a.createdBy)})</div></div>`);
+  }
+  function printBand(a) {
+    printDoc('Wristband ' + a.ipNo, `@page{size:250mm 25mm;margin:0}body{width:250mm;height:25mm}.band{display:flex;align-items:center;gap:4mm;height:25mm;padding:0 6mm 0 40mm;box-sizing:border-box}
+      .t{flex:1;min-width:0;font-size:9pt;line-height:1.25}.t b{font-size:11pt}.al{color:#000;font-weight:700;border:1.5px solid #000;padding:0 1.5mm;margin-left:2mm}svg{height:16mm;width:55mm;flex:none}`,
+      `<div class="band"><div class="t"><b>${esc(a.name)}</b> · ${esc([ageText(a), sex(a)].filter(Boolean).join(' / '))}${a.dateOfBirth ? ' · DOB ' + esc(H.fmtDate(a.dateOfBirth)) : ''}
+        <br>UHID ${esc(a.uhid)} · IP ${esc(a.ipNo)} · ${esc(a.bedCode)}${a.bloodGroupCode ? ' · ' + esc(H.lookupName('BLOOD', a.bloodGroupCode)) : ''}${a.allergies ? '<span class="al">ALLERGY: ' + esc(a.allergies.slice(0, 40)) + '</span>' : ''}
+        <br>${esc(a.doctorName || '')} · ${esc(H.fmtDate(a.admittedAt))}</div>${bar(a.ipNo, 40)}</div>`);
+  }
+  function builtInReceipt(a, d) {
+    const words = (n) => { try { return H.billing ? H.billing.words(n) : ''; } catch { return ''; } };
+    printDoc('Deposit ' + d.receiptNo, `@page{size:A5 landscape;margin:10mm}.h{text-align:center;border-bottom:2px solid #000;padding-bottom:3mm;margin-bottom:4mm}.h b{font-size:14pt}
+      table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:1.5mm 2mm;border-bottom:1px solid #bbb}th{width:30%}.amt{font-size:18pt;font-weight:700}.sig{text-align:right;margin-top:14mm}`,
+      `<div class="h"><b>${esc(hosp())}</b><div>Advance deposit receipt</div></div>
+       <table><tr><th>Receipt no</th><td>${esc(d.receiptNo)}</td><th>Date</th><td>${esc(when(d.receivedAt))}</td></tr>
+        <tr><th>Patient</th><td>${esc(a.name)}</td><th>UHID / IP</th><td>${esc(a.uhid)} / ${esc(a.ipNo)}</td></tr>
+        <tr><th>Bed</th><td>${esc(a.bedCode || '')}</td><th>Consultant</th><td>${esc(a.doctorName || '')}</td></tr>
+        <tr><th>Paid by</th><td>${esc(d.mode)}${d.reference ? ' · ' + esc(d.reference) : ''}</td><th>Amount</th><td class="amt">${money(d.amount)}</td></tr>
+        ${words(d.amount) ? `<tr><th>In words</th><td colspan="3">${esc(words(d.amount))}</td></tr>` : ''}</table>
+       <p style="font-size:9pt">Advance against the in-patient bill; adjusted in the final bill. Keep this receipt for the refund of any balance.</p>
+       <div class="sig">Received by ${esc(d.receivedBy)}</div>`);
+  }
+
+  /* ================================================================ advice list */
+  async function loadAdvice() {
+    let list = [];
+    try { list = await api.get(`/api/ipd/advice?status=${$('#adv-st').value}&days=${$('#adv-days').value}`); } catch (e) { ui.toast(e.message, 'error'); }
+    $('#adv-rows').innerHTML = list.length ? list.map((x) => `<tr>
+        <td>${esc(when(x.createdAt))}<div class="muted">${esc(x.createdBy)}</div></td>
+        <td><b>${esc(x.name)}</b><div class="muted">${esc(x.uhid)} · ${esc(ageSex(x))}${x.mobile ? ' · ' + esc(x.mobile) : ''}</div></td>
+        <td>${esc(x.doctorName || '')}<div class="muted">${esc(x.departmentName || '')}</div></td>
+        <td>${x.urgency === 'URGENT' ? '<span class="tag danger">Urgent</span> ' : ''}${esc(x.diagnosis || '')}${x.notes ? `<div class="muted">${esc(x.notes)}</div>` : ''}</td>
+        <td>${esc(x.wardClassName || '—')}</td><td>${x.expectedDays != null ? esc(x.expectedDays) + ' d' : '—'}</td>
+        <td>${x.status === 'OPEN' ? '<span class="tag warn">Waiting</span>' : x.status === 'ADMITTED' ? `<span class="tag ok">${esc(x.ipNo || 'Admitted')}</span>` : '<span class="tag muted">Cancelled</span>'}</td>
+        <td class="acts">${x.status === 'OPEN' ? `<button class="btn btn-sm btn-primary" data-admit="${x.id}" data-uhid="${esc(x.uhid)}">Admit</button> <button class="btn btn-sm btn-ghost" data-cancel-adv="${x.id}">Cancel</button>` : ''}</td></tr>`).join('')
+      : '<tr><td colspan="8" class="empty" style="padding:16px">No admission advice here. Doctors advise admission from the OPD consultation screen.</td></tr>';
+  }
+  $('#adv-st').addEventListener('change', loadAdvice); $('#adv-days').addEventListener('change', loadAdvice);
+  $('#adv-rows').addEventListener('click', async (e) => {
+    const a = e.target.closest('[data-admit]');
+    if (a) { showTab('new'); reset(true); await pickByUhid(a.dataset.uhid, a.dataset.admit); return; }
+    const c = e.target.closest('[data-cancel-adv]');
+    if (c) {
+      const why = await O.askReason('Cancel admission advice', 'Why (patient declined, referred elsewhere …)', 'Cancel advice'); if (!why) return;
+      try { await api.post('/api/ipd/advice/cancel?id=' + c.dataset.cancelAdv, { reason: why }); ui.toast('Advice cancelled'); loadAdvice(); refreshCounts(); } catch (er) { ui.toast(er.message, 'error'); }
+    }
+  });
+  let pendingAdvice = null;
+  async function pickByUhid(uhid, adviceId) { pendingAdvice = adviceId || null; await picker.set(uhid); }
+
+  /* ================================================================ admitted patients */
+  let rows = [];
+  async function loadList() {
+    const st = $('#ls-st').value, f = $('#ls-from').value, t = $('#ls-to').value, q = $('#ls-q').value.trim();
+    const qs = new URLSearchParams({ status: st }); if (f) qs.set('from', f); if (t) qs.set('to', t); if (q) qs.set('q', q);
+    try { rows = await api.get('/api/ipd/admissions?' + qs); } catch (e) { ui.toast(e.message, 'error'); rows = []; }
+    $('#ls-sum').textContent = `${rows.length} admission${rows.length === 1 ? '' : 's'}${rows.length ? ' · deposits ' + money(rows.reduce((s, r) => s + Number(r.depositTotal || 0), 0)) : ''}`;
+    $('#ls-rows').innerHTML = rows.length ? rows.map((r) => `<tr class="${r.status === 'CANCELLED' ? 'cancelled' : ''}">
+        <td><b>${esc(r.ipNo)}</b>${r.isMlc ? ' <span class="tag danger">MLC</span>' : ''}${r.status !== 'ADMITTED' ? `<div class="muted">${esc(r.status.toLowerCase())}</div>` : ''}</td>
+        <td>${esc(r.name)}<div class="muted">${esc(r.uhid)} · ${esc(ageSex(r))}</div></td>
+        <td>${esc(when(r.admittedAt))}</td><td>${esc(r.bedCode || '')}<div class="muted">${esc(r.wardName || '')}</div></td>
+        <td>${esc(r.doctorName || '')}<div class="muted">${esc(r.departmentName || '')}</div></td>
+        <td>${esc(PAY[r.payerType] || r.payerType)}<div class="muted">${esc(r.payerType === 'GOV' ? H.lookupName('GOV_SCHEME', r.schemeCode) : r.payerName || '')}</div></td>
+        <td class="n">${r.depositTotal ? money(r.depositTotal) : '—'}</td>
+        <td class="acts"><button class="btn btn-sm" data-open="${r.id}">Open</button></td></tr>`).join('')
+      : '<tr><td colspan="8" class="empty" style="padding:16px">No admissions match.</td></tr>';
+  }
+  $('#ls-q').addEventListener('input', H.debounce(loadList, 300));
+  ['#ls-st', '#ls-from', '#ls-to'].forEach((s) => $(s).addEventListener('change', loadList));
+  $('#ls-rows').addEventListener('click', (e) => { const b = e.target.closest('[data-open]'); if (b) openAdmission(Number(b.dataset.open)); });
+
+  async function openAdmission(id) {
+    let a;
+    try { a = await api.get('/api/ipd/admissions/one?id=' + id); } catch (e) { ui.toast(e.message, 'error'); return; }
+    const live = a.status === 'ADMITTED';
+    const body = document.createElement('div');
+    const draw = () => {
+      body.innerHTML = `<div style="display:flex;gap:16px;flex-wrap:wrap;align-items:baseline;margin-bottom:8px"><span class="done-ip" style="font-size:24px">${esc(a.ipNo)}</span>
+          <span><b>${esc(a.name)}</b> · ${esc(a.uhid)} · ${esc([ageText(a), sex(a)].filter(Boolean).join(' / '))}</span>
+          <span class="tag ${live ? 'ok' : 'muted'}">${esc(a.status.toLowerCase())}</span></div>
+        ${a.cancelReason ? `<div class="alert alert-warn">Cancelled: ${esc(a.cancelReason)}</div>` : ''}
+        <dl class="pt" style="grid-template-columns:auto 1fr auto 1fr">
+          <dt>Admitted</dt><dd>${esc(when(a.admittedAt))} · ${esc(a.admissionTypeName || '')}</dd><dt>Bed</dt><dd>${esc(a.bedCode || '')} · ${esc(a.wardName || '')}</dd>
+          <dt>Consultant</dt><dd>${esc(a.doctorName || '')}</dd><dt>Who pays</dt><dd>${esc(payText(a))}</dd>
+          <dt>Diagnosis</dt><dd>${esc(a.diagnosis || '—')}</dd><dt>Class covered</dt><dd>${esc(a.entitledClassName || '—')}${a.upgradeConsent ? ' <span class="tag warn">Upgrade</span>' : ''}</dd>
+        </dl>
+        <h4 style="margin:14px 0 6px">Deposits · ${money(a.depositTotal)}${a.minimumAdvance && a.payerType === 'CASH' && a.depositTotal < a.minimumAdvance ? ` <span class="tag warn">below the minimum ${money(a.minimumAdvance)}</span>` : ''}</h4>
+        <table class="tbl"><thead><tr><th>Receipt</th><th>Date</th><th>Paid by</th><th class="n">Amount</th><th></th></tr></thead><tbody>
+          ${a.deposits.length ? a.deposits.map((d) => `<tr class="${d.status === 'CANCELLED' ? 'cancelled' : ''}"><td>${esc(d.receiptNo)}</td><td>${esc(when(d.receivedAt))}</td>
+            <td>${esc(d.mode)}${d.reference ? ' · ' + esc(d.reference) : ''}${d.cancelReason ? `<div class="muted">${esc(d.cancelReason)}</div>` : ''}</td><td class="n">${money(d.amount)}</td>
+            <td class="acts">${d.status === 'OK' ? `<button class="btn btn-sm btn-ghost" data-rcpt="${d.id}">Receipt</button>${live && H.fmtDate(d.receivedAt) === H.fmtDate(new Date().toISOString()) ? ` <button class="btn btn-sm btn-ghost" data-cdep="${d.id}">Cancel</button>` : ''}` : ''}</td></tr>`).join('')
+            : '<tr><td colspan="5" class="muted">No deposit yet</td></tr>'}</tbody></table>
+        ${live ? `<div class="list-bar" style="margin-top:10px" id="dep-add"><div class="field"><label for="nd-amt">New deposit (₹)</label><input id="nd-amt" type="number" min="1" style="width:120px"><span class="err"></span></div>
+          <div class="field"><label>Paid by</label><div class="seg" id="nd-mode"></div></div><div class="field"><label for="nd-ref">Reference</label><input id="nd-ref" type="text" maxlength="60" style="width:160px"><span class="err"></span></div>
+          <button class="btn btn-primary" type="button" id="nd-save">Take deposit</button></div>` : ''}`;
+      if (live) seg($('#nd-mode', body), 'ndmode', MODES, 'CASH');
+    };
+    draw();
+    const btns = [{ label: 'Admission slip', value: 'slip' }, { label: 'Wristband', value: 'band' }];
+    if (live) btns.push({ label: 'Cancel admission', value: 'cancel', danger: true });
+    btns.push({ label: 'Close', value: 'close', primary: true });
+    const dlg = ui.dialog({ title: 'Admission', body, buttons: btns, wide: true });
+    const reload = async () => { a = await api.get('/api/ipd/admissions/one?id=' + id); draw(); loadList(); };
+    body.addEventListener('click', async (e) => {
+      const r = e.target.closest('[data-rcpt]'); if (r) { printReceipt(a, a.deposits.find((d) => d.id === Number(r.dataset.rcpt))); return; }
+      const c = e.target.closest('[data-cdep]');
+      if (c) {
+        const why = await O.askReason('Cancel deposit', 'Why (money handed back, wrong patient …)', 'Cancel deposit'); if (!why) return;
+        try { await api.post('/api/ipd/deposits/cancel?id=' + c.dataset.cdep, { reason: why }); ui.toast('Deposit cancelled'); await reload(); } catch (er) { ui.toast(er.message, 'error'); }
+        return;
+      }
+      if (e.target.id === 'nd-save') {
+        const amt = Number($('#nd-amt', body).value || 0), mode = segVal($('#nd-mode', body)), ref = $('#nd-ref', body).value.trim();
+        try {
+          const d = await api.post('/api/ipd/deposits?admissionId=' + a.id, { mode, amount: amt, reference: ref || null });
+          ui.toast('Deposit ' + d.receiptNo + ' taken'); await reload(); printReceipt(a, d);
+        } catch (er) { ui.toast(er.message, 'error'); }
+      }
+    });
+    dlg.beforeClose = (v) => {
+      if (v === 'slip') { printSlip(a); return false; }
+      if (v === 'band') { printBand(a); return false; }
+      if (v === 'cancel') {
+        return O.askReason('Cancel admission ' + a.ipNo, 'Why (admitted in error, wrong patient …)', 'Cancel admission').then(async (why) => {
+          if (!why) return false;
+          try { await api.post('/api/ipd/admissions/cancel?id=' + a.id, { reason: why }); ui.toast(a.ipNo + ' cancelled'); loadList(); refreshCounts(); return true; }
+          catch (er) { ui.toast(er.message, 'error'); return false; }
+        });
+      }
+      return true;
+    };
+  }
+
+  async function refreshCounts() {
+    try {
+      const [adv, cur] = await Promise.all([api.get('/api/ipd/advice?status=OPEN&days=30'), api.get('/api/ipd/admissions')]);
+      const n = $('#n-advice'); n.hidden = !adv.length; n.textContent = adv.length; n.classList.toggle('urgent', adv.some((x) => x.urgency === 'URGENT'));
+      const m = $('#n-list'); m.hidden = !cur.length; m.textContent = cur.length;
+    } catch { /* counts are a convenience */ }
+  }
+
+  /* ================================================================ start */
+  (async () => {
+    await loadMasters();
+    refreshCounts();
+    const tab = location.hash.slice(1);
+    showTab(['advice', 'list'].includes(tab) ? tab : 'new');
+    if (params.get('admissionId')) { showTab('list'); openAdmission(Number(params.get('admissionId'))); }
+    else if (params.get('uhid')) await pickByUhid(params.get('uhid').toUpperCase(), params.get('adviceId'));
+    else if (params.get('bedId')) {
+      try { const all = await api.get('/api/ipd/free-beds'); const b = all.find((x) => x.bedId === Number(params.get('bedId')));
+        if (b) $('#status').innerHTML = `Bed <strong>${esc(b.code)}</strong> (${esc(b.wardName)}) is chosen. Now choose the patient.`;
+        else ui.toast('That bed is not free any more', 'error'); } catch { /* ignore */ }
+      $('#pt-pick input').focus();
+    } else $('#pt-pick input').focus();
+  })();
+})();
+</script>
+</body>
+</html>

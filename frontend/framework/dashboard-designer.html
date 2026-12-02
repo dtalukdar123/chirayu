@@ -1,0 +1,496 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dashboard designer · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/opd-offline.js"></script>
+<script src="../assets/billing-offline.js"></script>
+<script src="../assets/fx.js"></script>
+<script src="../assets/fx-offline.js"></script>
+<script src="../assets/report-offline.js"></script>
+<script src="../assets/fx-dash.js"></script>
+<style>
+  .dd-cols { grid-template-columns: 200px minmax(0, 1fr) 380px; }
+  .dd-list { flex: 1; margin-top: 6px; }
+  .dd-main { padding: 0; display: flex; flex-direction: column; min-height: 0; }
+  .dd-bar { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+  .dd-bar .sp { flex: 1; }
+  .dd-bar select { height: 30px; }
+  .dd-scroll { flex: 1; overflow: auto; padding: 12px; background: #eef1f1; }
+  .dd-canvas { position: relative; min-height: 400px;
+    background-image: linear-gradient(to right, rgba(0,0,0,.045) 1px, transparent 1px), linear-gradient(to bottom, rgba(0,0,0,.045) 1px, transparent 1px); }
+  .dd-canvas .dash-tile { position: absolute; transition: box-shadow .12s; }
+  .dd-canvas .dash-tile.sel { outline: 2px solid var(--primary); outline-offset: 1px; z-index: 3; }
+  .dd-canvas .dash-tile.dragging { opacity: .85; box-shadow: 0 10px 28px rgba(0,0,0,.22); z-index: 10; transition: none; }
+  .dd-canvas .dash-tile-h { cursor: move; user-select: none; }
+  .dd-canvas .rz { position: absolute; right: 0; bottom: 0; width: 16px; height: 16px; cursor: nwse-resize; z-index: 4;
+    background: linear-gradient(135deg, transparent 50%, var(--ink-3) 50%, var(--ink-3) 58%, transparent 58%, transparent 70%, var(--ink-3) 70%, var(--ink-3) 78%, transparent 78%); }
+  .dd-ghost { position: absolute; border: 2px dashed var(--primary); border-radius: var(--r-lg); background: rgba(13,110,100,.07); pointer-events: none; z-index: 1; }
+  .dd-size { font-size: 10.5px; color: var(--ink-3); margin-left: 4px; }
+  .dd-side { padding: 0; display: flex; flex-direction: column; min-height: 0; }
+  .dd-tabs { display: flex; border-bottom: 1px solid var(--line); }
+  .dd-tabs button { flex: 1; border: 0; background: none; padding: 8px 4px; cursor: pointer; font-weight: 600; color: var(--ink-2); border-bottom: 2px solid transparent; }
+  .dd-tabs button[aria-selected="true"] { color: var(--primary); border-bottom-color: var(--primary); }
+  .dd-pane { padding: 8px 10px 16px; overflow: auto; flex: 1; }
+  .dd-pane h3 { margin: 10px 0 5px; font-size: 12px; font-weight: 700; color: var(--ink-2); text-transform: uppercase; letter-spacing: .04em; display: flex; align-items: center; gap: 6px; }
+  .dd-pane h3 .btn { margin-left: auto; text-transform: none; letter-spacing: 0; }
+  .dd-pane .fields { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 8px 10px; }
+  .dd-pane .note { font-size: var(--fs-xs); color: var(--ink-3); margin: 2px 0 0; }
+  .dd-pane select, .dd-pane input[type=text], .dd-pane input[type=number] { width: 100%; }
+  .vis-pick { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
+  .vis-pick button { border: 1px solid var(--line-strong); background: var(--surface); border-radius: var(--r-sm); padding: 5px 2px 4px; font-size: 11px; cursor: pointer; color: var(--ink-2); display: flex; flex-direction: column; align-items: center; gap: 2px; }
+  .vis-pick button svg { width: 26px; height: 18px; }
+  .vis-pick button[aria-pressed="true"] { border-color: var(--primary); background: var(--primary-tint); color: var(--primary); font-weight: 600; }
+  .well { border: 1px solid var(--line); border-radius: var(--r-md); padding: 6px; background: var(--surface-2); margin-bottom: 8px; }
+  .well > .wl { font-size: 11.5px; font-weight: 600; color: var(--ink-2); margin-bottom: 4px; display: flex; align-items: center; }
+  .well > .wl .btn { margin-left: auto; height: 22px; padding: 0 6px; font-size: 11px; }
+  .wrow { display: flex; gap: 4px; align-items: center; margin-top: 4px; }
+  .wrow select, .wrow input { height: 28px; min-width: 0; }
+  .wrow .f { flex: 1.6; } .wrow .a { flex: 1; } .wrow .x { flex: none; height: 26px; padding: 0 6px; }
+  .roles-box { display: flex; flex-wrap: wrap; gap: 2px 12px; }
+  .dd-blank { display: grid; place-items: center; height: 100%; color: var(--ink-2); text-align: center; padding: 30px; }
+  .dd-blank strong { display: block; font-size: var(--fs-lg); color: var(--ink); }
+  .seg-src { display: flex; gap: 0; border: 1px solid var(--line-strong); border-radius: var(--r-sm); overflow: hidden; }
+  .seg-src button { flex: 1; border: 0; background: var(--surface); padding: 5px; cursor: pointer; font-size: 12px; }
+  .seg-src button[aria-pressed="true"] { background: var(--primary); color: #fff; font-weight: 600; }
+</style>
+</head>
+<body data-root="../" data-module="studio" data-title="Dashboard designer" class="fill-page">
+<main id="page">
+  <div class="page-head">
+    <div><div class="crumbs"></div><h1 class="page-title">Dashboard designer</h1></div>
+    <div class="page-actions"><a class="btn" href="dashboard.html">Dashboards</a><button class="btn btn-primary" type="button" id="btn-new">New dashboard</button></div>
+  </div>
+  <div class="page-body">
+    <div class="cols dd-cols grow">
+      <section class="card" aria-label="Dashboards"><div class="dd-list col-scroll" id="list" role="listbox"></div></section>
+      <section class="card dd-main" aria-label="Canvas">
+        <div class="dd-bar" id="bar" hidden>
+          <strong id="d-name"></strong><span id="d-tag"></span>
+          <button class="btn btn-sm" type="button" id="btn-add">+ Add tile</button>
+          <button class="btn btn-ghost btn-sm" type="button" id="btn-tidy" title="Move tiles up to close the gaps">Tidy up</button>
+          <span class="sp"></span>
+          <span style="font-size:var(--fs-sm);color:var(--ink-2)">Preview dates</span><select id="p-range" aria-label="Preview dates"></select>
+          <a class="btn btn-sm" id="btn-open" target="_blank" rel="noopener" hidden>Open ↗</a>
+          <button class="btn btn-primary btn-sm" type="button" id="btn-save" title="Save (Ctrl+S)">Save</button>
+        </div>
+        <div class="dd-scroll" id="scroll"><div class="dd-blank" id="blank"><div><strong>No dashboard open</strong>Pick one on the left, or start a new one.
+          Drag a tile by its title to move it and by its bottom-right corner to resize it.</div></div>
+          <div class="dd-canvas" id="canvas" hidden tabindex="0" aria-label="Dashboard canvas. With a tile selected, arrow keys move it and Shift + arrow keys resize it."></div></div>
+      </section>
+      <section class="card dd-side" aria-label="Settings">
+        <div class="dd-tabs" role="tablist"><button type="button" data-tab="build" aria-selected="true">Data</button><button type="button" data-tab="format" aria-selected="false">Format</button><button type="button" data-tab="dash" aria-selected="false">Dashboard</button></div>
+        <div class="dd-pane" id="pane-build"><p class="note">Open a dashboard and pick a tile.</p></div>
+        <div class="dd-pane" id="pane-format" hidden></div>
+        <div class="dd-pane" id="pane-dash" hidden></div>
+      </section>
+    </div>
+  </div>
+</main>
+<script>
+(function () {
+  const H = HMIS, D = H.dash;
+  const { $, $$, esc, ui } = H;
+  if (!H.shell.render()) return;
+  const ICON = {
+    card: '<text x="13" y="14" text-anchor="middle" font-size="12" font-weight="700" fill="currentColor">123</text>',
+    column: '<rect x="3" y="8" width="5" height="9" rx="1"/><rect x="10.5" y="3" width="5" height="14" rx="1"/><rect x="18" y="10" width="5" height="7" rx="1"/>',
+    scolumn: '<rect x="3" y="8" width="5" height="4"/><rect x="3" y="13" width="5" height="4" opacity=".5"/><rect x="10.5" y="3" width="5" height="7"/><rect x="10.5" y="11" width="5" height="6" opacity=".5"/><rect x="18" y="10" width="5" height="3"/><rect x="18" y="14" width="5" height="3" opacity=".5"/>',
+    bar: '<rect x="2" y="2" width="16" height="4" rx="1"/><rect x="2" y="7.5" width="22" height="4" rx="1"/><rect x="2" y="13" width="10" height="4" rx="1"/>',
+    sbar: '<rect x="2" y="2" width="9" height="4"/><rect x="12" y="2" width="6" height="4" opacity=".5"/><rect x="2" y="7.5" width="13" height="4"/><rect x="16" y="7.5" width="8" height="4" opacity=".5"/><rect x="2" y="13" width="6" height="4"/><rect x="9" y="13" width="4" height="4" opacity=".5"/>',
+    line: '<polyline points="2,15 8,9 13,12 18,5 24,7" fill="none" stroke="currentColor" stroke-width="2"/>',
+    area: '<polygon points="2,15 8,9 13,12 18,5 24,7 24,17 2,17" opacity=".35"/><polyline points="2,15 8,9 13,12 18,5 24,7" fill="none" stroke="currentColor" stroke-width="2"/>',
+    table: '<rect x="2" y="2" width="22" height="15" fill="none" stroke="currentColor"/><line x1="2" y1="7" x2="24" y2="7" stroke="currentColor"/><line x1="2" y1="12" x2="24" y2="12" stroke="currentColor"/><line x1="10" y1="2" x2="10" y2="17" stroke="currentColor"/>'
+  };
+  const OPS = [['eq', 'is'], ['ne', 'is not'], ['in', 'is one of (a, b)'], ['contains', 'contains'], ['gt', '>'], ['ge', '≥'], ['lt', '<'], ['le', '≤'], ['between', 'between (a~b)'], ['notEmpty', 'has a value'], ['empty', 'is empty']];
+  let list = [], library = [], sources = [], roles = [], dash = null, saved = '', sel = -1, results = [], infos = {};
+  const state = () => JSON.stringify(dash);
+  H.shell.isDirty = () => !!dash && state() !== saved;
+  const tiles = () => dash.definition.tiles;
+  const cur = () => tiles()[sel];
+  $('#p-range').innerHTML = D.PRESETS.map(([k, l]) => `<option value="${k}">${esc(l)}</option>`).join('');
+  const opt = (pairs, v) => pairs.map(([k, l]) => `<option value="${esc(k)}" ${String(v ?? '') === String(k) ? 'selected' : ''}>${esc(l)}</option>`).join('');
+
+  /* ================================================================ list / open */
+  async function loadList() {
+    try { list = await D.api.list(true); } catch (e) { ui.toast(e.message, 'error'); list = []; }
+    $('#list').innerHTML = list.length ? list.map((d) => `<button type="button" role="option" class="doc-item ${dash && dash.id === d.id ? 'active' : ''} ${d.active === false ? 'inactive' : ''}" data-id="${d.id}">
+        <span class="n">${esc(d.name)}</span><span class="m">${esc(d.code)} · ${d.tiles} tiles</span></button>`).join('')
+      : '<div class="empty"><strong>No dashboards yet</strong>Start with “New dashboard”.</div>';
+  }
+  async function open(id) {
+    if (H.shell.isDirty() && !(await ui.confirm('Unsaved changes', 'Leave this dashboard without saving?', 'Leave without saving'))) return;
+    try { const d = await D.api.one({ id }); show({ id: d.id, code: d.code, name: d.name, description: d.description || '', roles: d.roles || [], sort: d.sort || 0, active: d.active !== false, definition: D.normalize(d.definition || {}) }); }
+    catch (e) { ui.toast(e.message, 'error'); }
+  }
+  function show(d) {
+    dash = d; saved = d.id ? state() : ''; sel = tiles().length ? 0 : -1; results = [];
+    $('#bar').hidden = false; $('#blank').hidden = true; $('#canvas').hidden = false;
+    $('#p-range').value = dash.definition.range || 'today';
+    $('#btn-open').hidden = !d.code; if (d.code) $('#btn-open').href = 'dashboard.html?d=' + encodeURIComponent(d.code);
+    head(); loadList(); drawDash(); layout(true); runAll(); drawPanels();
+  }
+  function head() { $('#d-name').textContent = dash.name || 'New dashboard'; $('#d-tag').innerHTML = !dash.id ? '<span class="tag warn">Not saved</span>' : H.shell.isDirty() ? '<span class="tag warn">Changed</span>' : ''; }
+  $('#btn-new').addEventListener('click', async () => {
+    if (H.shell.isDirty() && !(await ui.confirm('Unsaved changes', 'Leave this dashboard without saving?', 'Leave without saving'))) return;
+    show({ id: null, code: '', name: 'New dashboard', description: '', roles: [], sort: 0, active: true, definition: { range: 'mtd', refresh: 0, tiles: [] } });
+    tab('dash');
+  });
+
+  /* ================================================================ canvas: place, drag, resize */
+  const cv = $('#canvas');
+  const cell = () => { const cw = (cv.clientWidth - D.GAP * (D.COLS - 1)) / D.COLS; return { cw, sx: cw + D.GAP, sy: D.ROW + D.GAP }; };
+  const box = (t) => { const { cw, sx, sy } = cell(); return { left: t.x * sx, top: t.y * sy, width: t.w * cw + (t.w - 1) * D.GAP, height: t.h * D.ROW + (t.h - 1) * D.GAP }; };
+  const setBox = (el, b) => Object.assign(el.style, { left: b.left + 'px', top: b.top + 'px', width: b.width + 'px', height: b.height + 'px' });
+  function canvasHeight(extra) {
+    const rows = Math.max(12, ...tiles().map((t) => t.y + t.h)) + (extra || 6);
+    cv.style.height = rows * (D.ROW + D.GAP) + 'px';
+    const { sx, sy } = cell(); cv.style.backgroundSize = `${sx}px ${sy}px`;
+  }
+  /** Draws every tile frame (full = rebuild elements). */
+  function layout(full) {
+    if (full) {
+      cv.innerHTML = tiles().map((t, i) => `<section class="dash-tile ${i === sel ? 'sel' : ''}" data-i="${i}">
+        <div class="dash-tile-h" data-drag="${i}"><h3>${esc(t.title || 'Untitled tile')}</h3><span class="dd-size" data-size></span></div>
+        <div class="dash-body"><div class="dash-skel"></div></div><div class="rz" data-rz="${i}" title="Drag to resize"></div></section>`).join('');
+    }
+    tiles().forEach((t, i) => { const el = cv.querySelector(`.dash-tile[data-i="${i}"]`); if (el) { setBox(el, box(t)); el.classList.toggle('sel', i === sel); $('[data-size]', el).textContent = `${t.w}×${t.h}`; } });
+    canvasHeight();
+    if (full) results.forEach((r, i) => drawResult(i));
+  }
+  function drawResult(i) {
+    const el = cv.querySelector(`.dash-tile[data-i="${i}"] .dash-body`), r = results[i];
+    if (!el) return;
+    if (r && r.error) { el.innerHTML = `<div class="dash-err">${esc(r.error)}</div>`; return; }
+    if (r) D.drawTile(el, tiles()[i], r, {});
+  }
+  let runTimers = {};
+  function runOne(i, wait) {
+    clearTimeout(runTimers[i]);
+    runTimers[i] = setTimeout(async () => {
+      const t = tiles()[i]; if (!t) return;
+      const el = cv.querySelector(`.dash-tile[data-i="${i}"] .dash-body`);
+      if (!t.report && !(t.data && t.data.source)) { results[i] = { error: 'Pick the data in the panel on the right' }; drawResult(i); return; }
+      if (el) el.innerHTML = '<div class="dash-skel"></div>';
+      try { results[i] = await D.runTile(t, D.rangeDates($('#p-range').value), { preview: true }); }
+      catch (e) { results[i] = { error: e.message }; }
+      if (tiles()[i] === t) drawResult(i);
+      if (i === sel && t.report) drawPanels();
+    }, wait || 0);
+  }
+  const runAll = () => tiles().forEach((_, i) => runOne(i));
+  $('#p-range').addEventListener('change', runAll);
+
+  let drag = null;
+  cv.addEventListener('pointerdown', (e) => {
+    const rz = e.target.closest('[data-rz]'), hd = e.target.closest('[data-drag]');
+    const tileEl = e.target.closest('.dash-tile');
+    if (tileEl) select(Number(tileEl.dataset.i));
+    if (!rz && !hd) return;
+    if (e.target.closest('button,a,input,select')) return;
+    const i = Number((rz || hd).dataset.rz ?? (rz || hd).dataset.drag), t = tiles()[i];
+    e.preventDefault();
+    const el = cv.querySelector(`.dash-tile[data-i="${i}"]`);
+    const ghost = document.createElement('div'); ghost.className = 'dd-ghost'; cv.appendChild(ghost); setBox(ghost, box(t));
+    drag = { i, t, el, ghost, mode: rz ? 'size' : 'move', mx: e.clientX, my: e.clientY, x: t.x, y: t.y, w: t.w, h: t.h, b: box(t) };
+    el.classList.add('dragging'); el.setPointerCapture(e.pointerId);
+  });
+  cv.addEventListener('pointermove', (e) => {
+    if (!drag) return;
+    const { sx, sy } = cell(), dx = e.clientX - drag.mx, dy = e.clientY - drag.my, t = drag.t;
+    if (drag.mode === 'move') {
+      Object.assign(drag.el.style, { left: drag.b.left + dx + 'px', top: Math.max(0, drag.b.top + dy) + 'px' });
+      t.x = Math.max(0, Math.min(D.COLS - t.w, drag.x + Math.round(dx / sx)));
+      t.y = Math.max(0, drag.y + Math.round(dy / sy));
+    } else {
+      Object.assign(drag.el.style, { width: Math.max(60, drag.b.width + dx) + 'px', height: Math.max(60, drag.b.height + dy) + 'px' });
+      t.w = Math.max(2, Math.min(D.COLS - t.x, drag.w + Math.round(dx / sx)));
+      t.h = Math.max(2, drag.h + Math.round(dy / sy));
+    }
+    setBox(drag.ghost, box(t)); $('[data-size]', drag.el).textContent = `${t.w}×${t.h}`;
+    canvasHeight(8);
+  });
+  const endDrag = () => {
+    if (!drag) return;
+    const d = drag; drag = null;
+    d.ghost.remove(); d.el.classList.remove('dragging');
+    D.resolve(tiles(), d.t);
+    layout(false);
+    if (d.mode === 'size' || d.t.w !== d.w) drawResult(d.i);
+    head();
+  };
+  cv.addEventListener('pointerup', endDrag); cv.addEventListener('pointercancel', endDrag);
+  cv.addEventListener('keydown', (e) => {
+    const t = cur(); if (!t || !['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)) return;
+    if (e.target.closest('input,select,textarea')) return;
+    e.preventDefault();
+    const dx = e.key === 'ArrowLeft' ? -1 : e.key === 'ArrowRight' ? 1 : 0, dy = e.key === 'ArrowUp' ? -1 : e.key === 'ArrowDown' ? 1 : 0;
+    if (e.shiftKey) { t.w = Math.max(2, Math.min(D.COLS - t.x, t.w + dx)); t.h = Math.max(2, t.h + dy); }
+    else { t.x = Math.max(0, Math.min(D.COLS - t.w, t.x + dx)); t.y = Math.max(0, t.y + dy); }
+    D.resolve(tiles(), t); layout(false); if (e.shiftKey) drawResult(sel); head();
+  });
+  $('#btn-tidy').addEventListener('click', () => {
+    const order = tiles().slice().sort((a, b) => a.y - b.y || a.x - b.x), done = [];
+    order.forEach((t) => { while (t.y > 0 && !done.some((o) => D.overlap({ x: t.x, y: t.y - 1, w: t.w, h: t.h }, o))) t.y--; done.push(t); });
+    layout(false); head();
+  });
+  let rs = null;
+  window.addEventListener('resize', () => { clearTimeout(rs); rs = setTimeout(() => { if (dash) layout(true); }, 150); });
+
+  function select(i) {
+    if (i === sel) return;
+    sel = i; layout(false); drawPanels();
+  }
+  function addTile(visual) {
+    const v = visual || 'column', [w, h] = D.sizeFor(v);
+    const t = Object.assign({ id: D.uid(), title: 'New tile', visual: v, data: { source: '', values: [] } }, D.place(tiles(), w, h));
+    tiles().push(t); sel = tiles().length - 1; results[sel] = null;
+    layout(true); runOne(sel); drawPanels(); tab('build'); head();
+    const el = cv.querySelector(`.dash-tile[data-i="${sel}"]`); if (el) el.scrollIntoView({ block: 'nearest' });
+  }
+  $('#btn-add').addEventListener('click', () => addTile());
+
+  /* ================================================================ panels */
+  function tab(name) {
+    $$('.dd-tabs button').forEach((x) => x.setAttribute('aria-selected', String(x.dataset.tab === name)));
+    ['build', 'format', 'dash'].forEach((p) => { $('#pane-' + p).hidden = p !== name; });
+  }
+  $$('.dd-tabs button').forEach((b) => b.addEventListener('click', () => tab(b.dataset.tab)));
+  const src = (key) => sources.find((s) => s.key === key);
+  const colsOf = (key) => (src(key) || { columns: [] }).columns;
+  const colType = (sk, k) => (colsOf(sk).find((c) => c.key === k) || {}).type;
+  const isDate = (sk, k) => ['date', 'datetime'].includes(colType(sk, k));
+  function fieldOpts(sk, v, blank, filter) {
+    const cols = colsOf(sk).filter((c) => !filter || filter(c));
+    return (blank ? `<option value="">${esc(blank)}</option>` : '') + cols.map((c) => `<option value="${esc(c.key)}" ${c.key === v ? 'selected' : ''}>${esc(c.label)}${c.type === 'money' ? ' (₹)' : ''}</option>`).join('');
+  }
+  async function info(code) {
+    if (!code) return null;
+    if (!infos[code]) { try { infos[code] = await H.api.get('/api/fx/reports/run-info?code=' + encodeURIComponent(code)); } catch { infos[code] = { params: [] }; } }
+    return infos[code];
+  }
+
+  async function drawPanels() {
+    if (!dash) return;
+    const t = cur();
+    if (!t) {
+      $('#pane-build').innerHTML = '<p class="note">Pick a tile on the canvas, or add one.</p><button class="btn btn-sm" type="button" data-act="add">+ Add tile</button>';
+      $('#pane-format').innerHTML = '<p class="note">Pick a tile first.</p>';
+      return;
+    }
+    const mode = t.data ? 'data' : 'report';
+    const vis = t.visual || 'column', needsAxis = vis !== 'card', canLegend = !['card', 'table'].includes(vis);
+    let h = `<div class="fields"><div class="field w12"><label for="t-title">Title</label><input id="t-title" type="text" maxlength="80" data-k="title" value="${esc(t.title || '')}"></div></div>
+      <h3>Visual</h3><div class="vis-pick">${D.VISUALS.map(([k, l]) => `<button type="button" data-vis="${k}" aria-pressed="${vis === k}" title="${esc(l)}"><svg viewBox="0 0 26 19" fill="currentColor">${ICON[k]}</svg>${esc(l.replace(' (one number)', ''))}</button>`).join('')}</div>
+      <h3>Data from</h3><div class="seg-src"><button type="button" data-mode="data" aria-pressed="${mode === 'data'}">Fields (query, view, form)</button><button type="button" data-mode="report" aria-pressed="${mode === 'report'}">A saved report</button></div>`;
+    if (mode === 'data') {
+      const d = t.data, sk = d.source || '';
+      const groups = [['SQL queries', sources.filter((s) => s.isQuery)], ['Views', sources.filter((s) => !s.isQuery && !s.key.startsWith('form:'))], ['Forms', sources.filter((s) => s.key.startsWith('form:'))]];
+      h += `<div class="fields" style="margin-top:8px"><div class="field w12"><label for="w-src">Data</label><select id="w-src" data-w="source"><option value="">Choose a query, view or form</option>${groups.filter((g) => g[1].length).map(([g, l]) =>
+        `<optgroup label="${g}">${l.map((s) => `<option value="${esc(s.key)}" ${s.key === sk ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</optgroup>`).join('')}</select>
+        ${sources.some((s) => s.isQuery) ? '' : '<p class="note">SQL queries appear here for users with the SQL queries permission. Write them in Studio › SQL queries.</p>'}</div></div>`;
+      if (sk) {
+        const dateBucket = (well, f) => (f && isDate(sk, f.key) ? `<select class="a" data-wb="${well}" aria-label="Group dates by">${opt(D.BUCKETS.filter((b) => b[0] !== 'hour' || colType(sk, f.key) === 'datetime'), f.bucket || '')}</select>` : '');
+        if (needsAxis) h += `<div class="well"><div class="wl">${['bar', 'sbar'].includes(vis) ? 'Categories (down the side)' : vis === 'table' ? 'Rows' : 'Axis (along the bottom)'}</div>
+          <div class="wrow"><select class="f" data-wf="axis">${fieldOpts(sk, d.axis && d.axis.key, 'None')}</select>${dateBucket('axis', d.axis)}</div></div>`;
+        if (canLegend) h += `<div class="well"><div class="wl">Legend (split into series)</div>
+          <div class="wrow"><select class="f" data-wf="legend">${fieldOpts(sk, d.legend && d.legend.key, 'None')}</select>${dateBucket('legend', d.legend)}</div>
+          ${d.legend && d.legend.key ? '<p class="note">With a legend, the first value is split by it (up to 60 series; the 8 largest are drawn).</p>' : ''}</div>`;
+        const maxV = vis === 'card' || (d.legend && d.legend.key) ? 1 : 4;
+        h += `<div class="well"><div class="wl">Values${(d.values || []).length < maxV ? '<button class="btn btn-ghost" type="button" data-vadd="1">+ Add</button>' : ''}</div>
+          ${(d.values || []).map((v, i) => `<div class="wrow" data-vi="${i}"><select class="f" data-vk="key"><option value="*" ${v.key === '*' ? 'selected' : ''}>Number of rows</option>${fieldOpts(sk, v.key)}</select>
+            ${v.key === '*' ? '' : `<select class="a" data-vk="agg">${opt(D.AGGS.filter(([a]) => ['count', 'min', 'max'].includes(a) || ['number', 'money'].includes(colType(sk, v.key))), v.agg || 'sum')}</select>`}
+            <button class="btn btn-ghost x" type="button" data-vdel="${i}" title="Remove">✕</button></div>
+            <div class="wrow" data-vi="${i}"><input type="text" data-vk="label" maxlength="60" value="${esc(v.label || '')}" placeholder="Name shown (optional)"></div>`).join('') || '<p class="note">Add what to count or add up.</p>'}</div>`;
+        h += `<div class="well"><div class="wl">Filters<button class="btn btn-ghost" type="button" data-fadd="1">+ Add</button></div>
+          ${(d.filters || []).map((f, i) => `<div class="wrow" data-fi="${i}"><select class="f" data-fk="key">${fieldOpts(sk, f.key)}</select><select class="a" data-fk="op">${opt(OPS, f.op || 'eq')}</select><button class="btn btn-ghost x" type="button" data-fdel="${i}">✕</button></div>
+            ${['empty', 'notEmpty'].includes(f.op) ? '' : `<div class="wrow" data-fi="${i}"><input type="text" data-fk="value" value="${esc(f.op === 'in' || f.op === 'between' ? (f.values || []).join(f.op === 'between' ? '~' : ', ') : f.value || '')}" placeholder="${f.op === 'in' ? 'a, b, c' : f.op === 'between' ? 'low~high' : 'Value'}"></div>`}`).join('') || '<p class="note">None: every row of the dates chosen.</p>'}</div>`;
+        const qp = (src(sk) || {}).queryParams || [];
+        if (qp.length) h += `<h3>Query questions</h3><div class="fields">${qp.map((q) => `<div class="field w12"><label>${esc(q.label || q.name)}${q.required ? '<span class="req">*</span>' : ''}</label><input type="text" data-param="$${esc(q.name)}" value="${esc((t.params || {})['$' + q.name] || '')}" placeholder="${q.type === 'date' ? 'YYYY-MM-DD' : ''}"></div>`).join('')}</div>`;
+        if (!(src(sk) || {}).dateKey && !(src(sk) || {}).usesDates) h += '<p class="note">This data has no date, so the dashboard dates do not filter it.</p>';
+      }
+    } else {
+      const res = results[sel], cols = (res && res.columns) || [], numCols = cols.filter((c) => c.type === 'number' || c.type === 'money');
+      const inf = await info(t.report), qs = (inf && inf.params) || [];
+      h += `<div class="fields" style="margin-top:8px"><div class="field w12"><label for="t-report">Report</label><select id="t-report" data-k="report"><option value="">Choose a report</option>${library.map((r) => `<option value="${esc(r.code)}" ${r.code === t.report ? 'selected' : ''}>${esc(r.name)}</option>`).join('')}</select></div>`;
+      if (res && !res.error && vis !== 'card') h += `<div class="field w12"><label>${vis === 'table' ? 'First column' : 'Names / dates'}</label><select data-k="label">${opt(cols.map((c) => [c.key, c.label]), t.label || (cols[0] || {}).key)}</select></div>
+          <div class="field w12"><span class="label">${vis === 'table' ? 'Other columns (none = all)' : 'Values (up to 4)'}</span><div class="well" style="margin:0">${(vis === 'table' ? cols : numCols).map((c) => `<label class="check"><input type="checkbox" data-val="${esc(c.key)}" ${(t.values || []).includes(c.key) ? 'checked' : ''}> ${esc(c.label)}</label>`).join('<br>') || '<span class="note">No number columns.</span>'}</div></div>`;
+      if (res && !res.error && vis === 'card') h += `<div class="field w12"><label>Number from</label><select data-k="values1">${opt([['', 'Row count']].concat(numCols.map((c) => [c.key, c.label])), (t.values || [])[0] || '')}</select></div>`;
+      h += qs.map((q) => `<div class="field w12"><label>${esc(q.label)}</label><input type="text" data-param="${esc(q.key)}" value="${esc((t.params || {})[q.key] || '')}" placeholder="Any"></div>`).join('') + '</div>';
+    }
+    $('#pane-build').innerHTML = h;
+    drawFormat(t);
+  }
+
+  async function drawFormat(t) {
+    const dr = t.data ? t.drillReport : t.report, inf = await info(dr), qs = ((inf && inf.params) || []).filter((q) => !q.key.startsWith('$'));
+    $('#pane-format').innerHTML = `<div class="fields">
+      <div class="field w12"><label>Dates</label><select data-k="range">${opt([['', 'As chosen on the dashboard']].concat(D.PRESETS.map(([k, l]) => [k, 'Always ' + l.toLowerCase()])), t.range || '')}</select></div>
+      ${t.visual === 'card' ? `<div class="field w12"><label>Small text under the number</label><input type="text" data-k="note" maxlength="60" value="${esc(t.note || '')}" placeholder="e.g. new patients"></div>` : `
+      <div class="field w6"><label>Order</label><select data-k="sort">${opt([['', 'As the data comes'], ['desc', 'Largest first'], ['asc', 'Smallest first'], ['label', 'By name / date']], t.sort || '')}</select></div>
+      <div class="field w6"><label>${['line', 'area'].includes(t.visual) ? 'Points (most)' : t.visual === 'table' ? 'Rows (most)' : 'Bars (most)'}</label><input type="number" min="1" max="500" data-k="top" value="${esc(t.top || '')}" placeholder="${['line', 'area'].includes(t.visual) ? '60' : t.visual === 'table' ? '500' : '12'}"></div>
+      ${['column', 'scolumn', 'bar', 'sbar'].includes(t.visual) ? `<div class="field w12"><label class="check"><input type="checkbox" data-k="noOther" ${t.other === false ? 'checked' : ''}> Leave out the rest (no “Other” bar)</label></div>` : ''}`}
+      ${t.data ? `<div class="field w12"><label>Clicking it opens the report</label><select data-k="drillReport"><option value="">Nothing</option>${library.map((r) => `<option value="${esc(r.code)}" ${r.code === t.drillReport ? 'selected' : ''}>${esc(r.name)}</option>`).join('')}</select></div>` : ''}
+      ${dr && t.visual !== 'card' && t.visual !== 'table' ? `<div class="field w12"><label>…filtered to the bar or point clicked by</label><select data-k="drillParam">${opt([['', 'No filter']].concat(qs.map((q) => [q.key, q.label])), t.drillParam || '')}</select>
+        <p class="note">Pick the report question that matches the names on the axis, e.g. Department.</p></div>` : ''}
+      <div class="field w12"><span class="label">Place and size</span><span class="note">Column ${t.x + 1}, row ${t.y + 1} · ${t.w} of ${D.COLS} wide, ${t.h} rows high. Drag on the canvas, or use the arrow keys (Shift to resize).</span></div>
+      <div class="field w12" style="display:flex;gap:6px"><button class="btn btn-sm" type="button" data-act="copy">Copy tile</button><button class="btn btn-sm" type="button" data-act="del">Remove tile</button></div>
+    </div>`;
+  }
+
+  /* ---- edits */
+  const changed = (rerun, redrawPanel) => {
+    head();
+    if (rerun) runOne(sel, 350); else drawResult(sel);
+    if (redrawPanel) drawPanels();
+  };
+  function onPane(e) {
+    const t = cur(); if (!t) return;
+    const x = e.target, d = t.data;
+    if (x.dataset.k) {
+      const k = x.dataset.k;
+      if (k === 'title') { t.title = x.value; const hh = cv.querySelector(`.dash-tile[data-i="${sel}"] h3`); if (hh) hh.textContent = x.value || 'Untitled tile'; head(); return; }
+      if (k === 'values1') t.values = x.value ? [x.value] : [];
+      else if (k === 'noOther') { if (x.checked) t.other = false; else delete t.other; }
+      else if (k === 'top') { if (x.value === '') delete t.top; else t.top = Number(x.value); }
+      else if (x.value === '') delete t[k]; else t[k] = x.value;
+      const rerun = ['report', 'range'].includes(k);
+      if (k === 'report') { t.values = []; delete t.label; t.params = {}; delete t.drillParam; }
+      if (k === 'drillReport') delete t.drillParam;
+      return changed(rerun, ['report', 'drillReport'].includes(k) && e.type === 'change');
+    }
+    if (x.dataset.val) {
+      const v = new Set(t.values || []); if (x.checked) v.add(x.dataset.val); else v.delete(x.dataset.val);
+      t.values = [...v].slice(0, t.visual === 'table' ? 20 : 4); return changed(false);
+    }
+    if (x.dataset.param) { t.params = t.params || {}; if (x.value.trim()) t.params[x.dataset.param] = x.value.trim(); else delete t.params[x.dataset.param]; return changed(true); }
+    if (!d) return;
+    if (x.dataset.w === 'source') {
+      d.source = x.value; d.axis = null; d.legend = null; d.filters = []; t.params = {};
+      const s = src(x.value), dateCol = s && (s.columns.find((c) => c.key === s.dateKey) || s.columns.find((c) => ['date', 'datetime'].includes(c.type)));
+      d.values = [{ key: '*', agg: 'count' }];
+      d.countKey = s && s.columns.length ? s.columns[0].key : null;   // what "number of rows" counts when there is no axis
+      if (t.visual !== 'card' && dateCol && ['line', 'area', 'column'].includes(t.visual)) d.axis = { key: dateCol.key, bucket: 'month' };
+      return changed(true, true);
+    }
+    if (x.dataset.wf) {
+      const well = x.dataset.wf;
+      d[well] = x.value ? { key: x.value, bucket: isDate(d.source, x.value) ? 'month' : null } : null;
+      if (well === 'legend' && d.legend) d.values = (d.values || []).slice(0, 1);
+      return changed(true, true);
+    }
+    if (x.dataset.wb) { d[x.dataset.wb].bucket = x.value || null; return changed(true); }
+    const vr = x.closest('[data-vi]');
+    if (vr && x.dataset.vk) {
+      const v = d.values[Number(vr.dataset.vi)], k = x.dataset.vk;
+      if (k === 'label') { v.label = x.value.trim() || undefined; return changed(true); }
+      v[k] = x.value;
+      if (k === 'key') v.agg = x.value === '*' ? 'count' : ['number', 'money'].includes(colType(d.source, x.value)) ? 'sum' : 'count';
+      return changed(true, k === 'key');
+    }
+    const fr = x.closest('[data-fi]');
+    if (fr && x.dataset.fk) {
+      const f = d.filters[Number(fr.dataset.fi)], k = x.dataset.fk;
+      if (k === 'value') {
+        if (f.op === 'in') { f.values = x.value.split(',').map((s) => s.trim()).filter(Boolean); delete f.value; }
+        else if (f.op === 'between') { f.values = x.value.split('~').map((s) => s.trim()); delete f.value; }
+        else { f.value = x.value; delete f.values; }
+        return changed(true);
+      }
+      f[k] = x.value; if (k === 'op') { delete f.value; delete f.values; }
+      return changed(true, true);
+    }
+  }
+  ['#pane-build', '#pane-format'].forEach((p) => {
+    $(p).addEventListener('change', onPane);
+    $(p).addEventListener('input', (e) => { if (e.target.matches('input[type=text]')) onPane(e); });
+    $(p).addEventListener('click', (e) => {
+      const b = e.target.closest('button'); if (!b) return;
+      const t = cur();
+      if (b.dataset.act === 'add') return addTile();
+      if (!t) return;
+      if (b.dataset.vis) {
+        const old = t.visual; t.visual = b.dataset.vis;
+        if (t.visual === 'card' && t.data) { t.data.axis = null; t.data.legend = null; t.data.values = (t.data.values || []).slice(0, 1); }
+        if (t.visual === 'card' && old !== 'card') { [t.w, t.h] = D.sizeFor('card'); layout(false); }
+        if (t.visual === 'table' && t.data) t.data.legend = null;
+        if (old === 'card' && t.visual !== 'card' && t.h < 7) { t.h = 9; t.w = Math.max(t.w, 10); D.resolve(tiles(), t); layout(false); }
+        return changed(old === 'card' || t.visual === 'card' || ((old === 'table') !== (t.visual === 'table') && !!t.data), true);
+      }
+      if (b.dataset.mode) {
+        if (b.dataset.mode === 'data' && !t.data) { t.data = { source: '', values: [] }; delete t.report; delete t.values; delete t.label; t.params = {}; }
+        if (b.dataset.mode === 'report' && t.data) { delete t.data; delete t.drillReport; t.params = {}; }
+        results[sel] = null; return changed(true, true);
+      }
+      const d = t.data;
+      if (b.dataset.vadd) { d.values.push({ key: '*', agg: 'count' }); return changed(true, true); }
+      if (b.dataset.vdel) { d.values.splice(Number(b.dataset.vdel), 1); return changed(true, true); }
+      if (b.dataset.fadd) { d.filters = d.filters || []; d.filters.push({ key: (colsOf(d.source)[0] || {}).key, op: 'eq', value: '' }); return changed(false, true); }
+      if (b.dataset.fdel) { d.filters.splice(Number(b.dataset.fdel), 1); return changed(true, true); }
+      if (b.dataset.act === 'copy') {
+        const c = JSON.parse(JSON.stringify(t)); c.id = D.uid(); Object.assign(c, D.place(tiles(), t.w, t.h));
+        tiles().push(c); results.push(results[sel]); sel = tiles().length - 1; layout(true); drawPanels(); head(); return;
+      }
+      if (b.dataset.act === 'del') { tiles().splice(sel, 1); results.splice(sel, 1); sel = Math.min(sel, tiles().length - 1); layout(true); drawPanels(); head(); }
+    });
+  });
+
+  /* ================================================================ dashboard settings */
+  function drawDash() {
+    const def = dash.definition;
+    $('#pane-dash').innerHTML = `<div class="fields">
+      <div class="field w12"><label for="d-nm">Name<span class="req">*</span></label><input id="d-nm" type="text" maxlength="100" data-d="name" value="${esc(dash.name)}"></div>
+      <div class="field w12"><label for="d-ds">About</label><input id="d-ds" type="text" maxlength="300" data-d="description" value="${esc(dash.description || '')}" placeholder="Shown under the title"></div>
+      <div class="field w7"><label for="d-rg">Dates when opened</label><select id="d-rg" data-def="range">${opt(D.PRESETS.map(([k, l]) => [k, l]), def.range || 'today')}</select></div>
+      <div class="field w5"><label for="d-rf">Refresh</label><select id="d-rf" data-def="refresh">${opt([[0, 'By hand'], [5, 'Every 5 min'], [15, 'Every 15 min'], [30, 'Every 30 min'], [60, 'Every hour']], def.refresh || 0)}</select></div>
+      <div class="field w5"><label for="d-so">Order in the list</label><input id="d-so" type="number" min="0" max="9999" data-d="sort" value="${esc(dash.sort || 0)}"></div>
+      <div class="field w7"><span class="label">Status</span><label class="check"><input type="checkbox" data-d="active" ${dash.active ? 'checked' : ''}> In use</label></div>
+      <div class="field w12"><span class="label">Who sees it (none ticked = everyone)</span><div class="roles-box">${roles.map((r) => `<label class="check"><input type="checkbox" data-role="${esc(r.code)}" ${dash.roles.includes(r.code) ? 'checked' : ''}> ${esc(r.name)}</label>`).join('')}</div>
+        <p class="note">Tiles on SQL queries show their data to everyone who may open the dashboard, like a report on a query. Tiles on views, forms and reports still check each viewer's own permissions.</p></div>
+    </div>`;
+  }
+  $('#pane-dash').addEventListener('input', (e) => {
+    const x = e.target;
+    if (x.dataset.d) { const k = x.dataset.d; dash[k] = x.type === 'checkbox' ? x.checked : k === 'sort' ? Number(x.value) || 0 : x.value; }
+    else if (x.dataset.def) dash.definition[x.dataset.def] = x.dataset.def === 'refresh' ? Number(x.value) : x.value;
+    else if (x.dataset.role) { const s = new Set(dash.roles); if (x.checked) s.add(x.dataset.role); else s.delete(x.dataset.role); dash.roles = [...s]; }
+    if (x.dataset.def === 'range') { $('#p-range').value = x.value; runAll(); }
+    head();
+  });
+
+  async function save() {
+    if (!dash) return;
+    if ((dash.name || '').trim().length < 2) { ui.toast('Enter a name for the dashboard', 'error'); tab('dash'); return; }
+    const bad = tiles().findIndex((t) => (t.data ? !t.data.source || !(t.data.values || []).length : !t.report));
+    if (bad >= 0) { ui.toast(`“${tiles()[bad].title || 'Tile ' + (bad + 1)}” has no data yet`, 'error'); select(bad); tab('build'); return; }
+    $('#btn-save').disabled = true;
+    try {
+      const r = await D.api.save(dash.id, { name: dash.name.trim(), description: dash.description || null, roles: dash.roles, sort: dash.sort || 0, active: dash.active, definition: dash.definition });
+      dash.id = r.id; dash.code = r.code; saved = state();
+      $('#btn-open').hidden = false; $('#btn-open').href = 'dashboard.html?d=' + encodeURIComponent(r.code);
+      ui.toast('Saved ' + dash.name); head(); loadList();
+    } catch (e) { ui.toast(e.message, 'error'); }
+    finally { $('#btn-save').disabled = false; }
+  }
+  $('#btn-save').addEventListener('click', save);
+  document.addEventListener('keydown', (e) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's' && dash) { e.preventDefault(); save(); } });
+  $('#list').addEventListener('click', (e) => { const b = e.target.closest('[data-id]'); if (b) open(Number(b.dataset.id)); });
+
+  (async () => {
+    if (!H.auth.can('fx.dashboards.design')) $('#btn-new').hidden = true;
+    const [lib, srcs, rl] = await Promise.all([H.api.get('/api/fx/reports/library').catch(() => []), H.api.get('/api/fx/report-sources').catch(() => []), H.api.get('/api/fx/roles').catch(() => [])]);
+    library = (lib || []).slice().sort((a, b) => a.name.localeCompare(b.name)); sources = srcs || []; roles = rl || [];
+    await loadList();
+    const id = Number(new URLSearchParams(location.search).get('id'));
+    if (id) open(id);
+  })();
+})();
+</script>
+</body>
+</html>

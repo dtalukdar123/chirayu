@@ -1,0 +1,454 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Companies and insurers · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/opd-offline.js"></script>
+<script src="../assets/billing-offline.js"></script>
+<script src="../assets/tools.js"></script>
+<style>
+  .org-cols { grid-template-columns: 320px minmax(0, 1fr); }
+  .list-tools { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 8px; margin-bottom: 6px; }
+  .list-tools .wide { grid-column: 1 / -1; }
+  .org-list { flex: 1; }
+  .org-list .doc-item .n { justify-content: space-between; gap: 6px; }
+  .count { color: var(--ink-3); font-size: var(--fs-xs); }
+  .org-main { padding: 0; }
+  .org-head { display: flex; align-items: center; gap: 8px; padding: 6px var(--pad-x); border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+  .org-head strong { font-size: var(--fs-lg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 45%; }
+  .org-head .code { color: var(--ink-3); font-size: var(--fs-sm); }
+  .org-head .sp { flex: 1; }
+  .org-body { flex: 1; display: grid; grid-template-columns: 180px minmax(0, 1fr); min-height: 0; }
+  .org-tabs { border-right: 1px solid var(--line); background: var(--surface-2); padding: 6px; display: flex; flex-direction: column; gap: 2px; }
+  .org-tabs button { text-align: left; border: 1px solid transparent; background: none; border-radius: var(--r-md); padding: 6px 8px; cursor: pointer; font: inherit; color: var(--ink); display: flex; justify-content: space-between; align-items: center; }
+  .org-tabs button:hover { background: var(--surface); }
+  .org-tabs button[aria-selected="true"] { background: var(--surface); border-color: var(--info-line); color: var(--primary); font-weight: 600; }
+  .org-tabs button .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--danger); display: none; }
+  .org-tabs button.has-err .dot { display: inline-block; }
+  .org-tabs .note { margin-top: auto; font-size: var(--fs-xs); color: var(--ink-3); padding: 4px; }
+  .org-pane { padding: 8px var(--pad-x); }
+  .org-pane .fields { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: var(--gap-y) var(--gap-x); align-items: start; }
+  .org-pane h3 { grid-column: 1 / -1; margin: 6px 0 0; font-size: var(--fs-sm); font-weight: 600; color: var(--ink-2); border-top: 1px solid var(--line); padding-top: 6px; }
+  .org-pane h3:first-child { border-top: 0; margin-top: 0; padding-top: 0; }
+  .org-pane .checks { min-height: 0; gap: 4px 16px; display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
+  .rule { grid-column: 1 / -1; padding: 6px 10px; border-radius: var(--r-md); font-size: var(--fs-sm); background: var(--primary-tint); color: var(--info-ink); border: 1px solid var(--info-line); }
+  .rule.free { background: var(--ok-tint, #e8f6ee); border-color: var(--ok-line, #9fd3b4); color: var(--ok-ink, #1d6b3f); }
+  .rule.cash { background: var(--warn-tint, #fff6e0); border-color: var(--warn-line, #f0d28c); color: var(--warn-ink, #7a5300); }
+  table.grid-edit { width: 100%; }
+  table.grid-edit input, table.grid-edit select { width: 100%; }
+  table.grid-edit input.n { text-align: right; }
+  table.grid-edit td { padding: 3px 4px; vertical-align: middle; }
+  .phone-row { display: grid; grid-template-columns: 92px minmax(0, 1fr); gap: 4px; }
+  .form-foot { display: flex; gap: 8px; align-items: center; padding: 8px var(--pad-x); border-top: 1px solid var(--line); background: var(--surface-2); border-radius: 0 0 var(--r-lg) var(--r-lg); }
+  .form-foot .status { margin-right: auto; color: var(--ink-2); font-size: var(--fs-sm); }
+  .tag.free { background: var(--ok-tint, #e8f6ee); color: var(--ok-ink, #1d6b3f); }
+  @media (max-width: 1100px) { .org-cols { grid-template-columns: 1fr; } .org-body { grid-template-columns: 1fr; } .org-tabs { flex-direction: row; flex-wrap: wrap; } }
+</style>
+</head>
+<body data-root="../" data-module="admin" data-title="Companies and insurers" class="fill-page">
+<main id="page">
+  <div class="page-head">
+    <div><div class="crumbs"></div><h1 class="page-title">Companies and insurers</h1></div>
+    <div class="page-actions"><button class="btn btn-primary" type="button" id="btn-new">New organisation</button></div>
+  </div>
+  <div class="page-body">
+    <div class="cols org-cols grow">
+      <section class="card" aria-label="Organisations">
+        <div class="list-tools">
+          <div class="field"><label for="f-type">Type</label><select id="f-type"><option value="">All</option><option value="CORP">Company</option><option value="INS">Insurer / TPA</option></select></div>
+          <div class="field"><label for="f-bill">Billing</label><select id="f-bill"><option value="">All</option><option value="CREDIT">Credit</option><option value="FREE">Free</option></select></div>
+          <div class="field wide"><label for="f-q">Find</label><input id="f-q" type="search" autocomplete="off" placeholder="Name, code, contact or GSTIN"></div>
+          <label class="check"><input type="checkbox" id="f-inactive"> Show inactive</label>
+          <span class="count" id="count" style="justify-self:end;align-self:center"></span>
+        </div>
+        <div class="org-list col-scroll" id="list" role="listbox" aria-label="Organisations"></div>
+      </section>
+
+      <form class="card org-main" id="form" novalidate>
+        <div class="org-head"><strong id="form-title">New organisation</strong><span class="code" id="form-code"></span><span id="form-tag"></span><span class="sp"></span>
+          <label class="check"><input type="checkbox" id="o-active" checked> Active</label></div>
+        <div class="org-body">
+          <nav class="org-tabs" role="tablist" aria-label="Organisation sections">
+            <button type="button" role="tab" data-tab="details" aria-selected="true">Organisation details<span class="dot"></span></button>
+            <button type="button" role="tab" data-tab="billing">Billing and credit<span class="dot"></span></button>
+            <button type="button" role="tab" data-tab="policies">Policies<span class="dot"></span></button>
+            <button type="button" role="tab" data-tab="address">Address and contacts<span class="dot"></span></button>
+            <button type="button" role="tab" data-tab="docs">Documents and doctor fees<span class="dot"></span></button>
+            <button type="button" role="tab" data-tab="finance">Finance (GL mapping)<span class="dot"></span></button>
+            <span class="note">The code is given on save. Prices for this organisation come from its tariff (Tariffs screen).</span>
+          </nav>
+          <div class="org-pane col-scroll">
+
+            <div class="fields" data-pane="details">
+              <h3>Organisation</h3>
+              <div class="field w8"><label for="o-name">Name <span class="req">*</span></label><input id="o-name" type="text" maxlength="200" autocomplete="off"><span class="err" role="alert"></span></div>
+              <div class="field w4"><label for="o-shortName">Short name</label><input id="o-shortName" type="text" maxlength="40" autocomplete="off" placeholder="On bills and lists"><span class="err" role="alert"></span></div>
+              <div class="field w4"><span class="label">Type <span class="req">*</span></span><div class="seg" id="o-type"><label><input type="radio" name="otype" value="CORP"><span>Company</span></label><label><input type="radio" name="otype" value="INS"><span>Insurer / TPA</span></label></div><span class="err" role="alert"></span></div>
+              <div class="field w4"><label for="o-payerTypeCode">Listed at registration under</label><select id="o-payerTypeCode"></select><span class="help">The <a href="payer-types.html">Who pays</a> button that shows it</span><span class="err" role="alert"></span></div>
+              <div class="field w4"><label for="o-classification">Classification</label><select id="o-classification"></select><span class="err" role="alert"></span></div>
+              <div class="field w4"><label for="o-category">Organisation category</label><select id="o-category"></select><span class="err" role="alert"></span></div>
+              <div class="field w12"><div class="checks"><label class="check"><input type="checkbox" id="o-isInternational"> International organisation</label></div></div>
+              <h3>Contact</h3>
+              <div class="field w4"><label for="o-contactPerson">Contact person</label><input id="o-contactPerson" type="text" maxlength="100" autocomplete="off"><span class="err" role="alert"></span></div>
+              <div class="field w4"><label for="o-designation">Designation</label><input id="o-designation" type="text" maxlength="80" autocomplete="off"></div>
+              <div class="field w4"><label for="o-mobile">Mobile</label><div class="phone-row"><select id="o-mobileCode" aria-label="Country code"></select><input id="o-mobile" type="tel" inputmode="numeric" maxlength="15" autocomplete="off"></div><span class="err" role="alert"></span></div>
+              <div class="field w3"><label for="o-phone1">Phone 1</label><input id="o-phone1" type="tel" maxlength="20" autocomplete="off"><span class="err" role="alert"></span></div>
+              <div class="field w3"><label for="o-phone2">Phone 2</label><input id="o-phone2" type="tel" maxlength="20" autocomplete="off"><span class="err" role="alert"></span></div>
+              <div class="field w3"><label for="o-fax">Fax</label><input id="o-fax" type="tel" maxlength="20" autocomplete="off"><span class="err" role="alert"></span></div>
+              <div class="field w3"><label for="o-email">E-mail</label><input id="o-email" type="email" maxlength="120" autocomplete="off"><span class="err" role="alert"></span></div>
+              <div class="field w4"><label for="o-website">Website / portal</label><input id="o-website" type="text" maxlength="150" autocomplete="off" placeholder="https://"></div>
+              <div class="field w4"><label for="o-gstNo">GSTIN</label><input id="o-gstNo" type="text" maxlength="15" class="upper" autocomplete="off"><span class="err" role="alert"></span></div>
+              <div class="field w4"><label for="o-panNo">PAN</label><input id="o-panNo" type="text" maxlength="10" class="upper" autocomplete="off"><span class="err" role="alert"></span></div>
+              <h3>Agreement (MOU)</h3>
+              <div class="field w4"><label for="o-mouNumber">MOU / agreement number</label><input id="o-mouNumber" type="text" maxlength="50" autocomplete="off"></div>
+              <div class="field w4"><label for="o-mouStart">MOU from</label><input id="o-mouStart" type="date"><span class="err" role="alert"></span></div>
+              <div class="field w4"><label for="o-mouEnd">MOU to</label><input id="o-mouEnd" type="date"><span class="err" role="alert"></span><span class="help">After this date its patients are billed as cash.</span></div>
+              <div class="field w12"><label for="o-remarks">Remarks</label><textarea id="o-remarks" rows="2" maxlength="500"></textarea></div>
+            </div>
+
+            <div class="fields" data-pane="billing" hidden>
+              <h3>How its patients are billed</h3>
+              <div class="rule" id="rule"></div>
+              <div class="field w3"><span class="label">Billing type <span class="req">*</span></span><div class="seg" id="o-billingType"><label><input type="radio" name="obill" value="CREDIT"><span>Credit</span></label><label><input type="radio" name="obill" value="FREE"><span>Free</span></label></div>
+                <span class="help">Credit: the organisation pays. Free: nobody pays (staff, students, camps).</span><span class="err" role="alert"></span></div>
+              <div class="field w5"><span class="label">Credit applies to</span><div class="seg" id="o-creditScope"><label><input type="radio" name="oscope" value="BOTH"><span>OPD and IPD</span></label><label><input type="radio" name="oscope" value="OPD"><span>OPD only</span></label><label><input type="radio" name="oscope" value="IPD"><span>IPD only</span></label></div><span class="err" role="alert"></span></div>
+              <div class="field w4" id="w-copay"><label for="o-copayPercent">Patient co-payment (%)</label><input id="o-copayPercent" type="text" inputmode="decimal" maxlength="6" placeholder="0"><span class="help">The patient pays this share of each credit bill.</span><span class="err" role="alert"></span></div>
+              <div class="field w12"><span class="label">Bill as cash even for this organisation</span><div class="checks">
+                <label class="check"><input type="checkbox" id="o-cashBillOpd"> Cash bill for OPD</label>
+                <label class="check"><input type="checkbox" id="o-cashBillIpd"> Cash bill for IPD</label>
+                <label class="check"><input type="checkbox" id="o-cashBillPharmacy"> Cash bill for pharmacy</label></div></div>
+              <h3>Credit terms</h3>
+              <div class="field w3"><label for="o-creditDays">Credit days</label><input id="o-creditDays" type="text" inputmode="numeric" maxlength="3"><span class="err" role="alert"></span></div>
+              <div class="field w3"><label for="o-creditLimit">Credit limit (₹)</label><input id="o-creditLimit" type="text" inputmode="decimal" maxlength="14" placeholder="No limit"><span class="err" role="alert"></span></div>
+              <div class="field w3"><label for="o-dispatchBillDays">Send bills within (days)</label><input id="o-dispatchBillDays" type="text" inputmode="numeric" maxlength="3"><span class="err" role="alert"></span></div>
+              <div class="field w3"><label for="o-securityDepositPercent">Deposit on approval (%)</label><input id="o-securityDepositPercent" type="text" inputmode="decimal" maxlength="6"><span class="err" role="alert"></span></div>
+              <div class="field w4"><label for="o-claimSubmission">Claims sent by</label><select id="o-claimSubmission"><option value="">—</option><option value="PORTAL">Portal</option><option value="MAIL">Mail / courier</option></select><span class="err" role="alert"></span></div>
+              <h3>Pharmacy</h3>
+              <div class="field w5"><span class="label">Sale price for its patients</span><div class="seg" id="o-pharmacySaleBasis"><label><input type="radio" name="osale" value="MRP"><span>On MRP</span></label><label><input type="radio" name="osale" value="PURCHASE"><span>On purchase price</span></label></div><span class="err" role="alert"></span></div>
+              <div class="field w3" id="w-addon"><label for="o-purchaseAddOnPercent">Add-on on purchase (%)</label><input id="o-purchaseAddOnPercent" type="text" inputmode="decimal" maxlength="6"><span class="err" role="alert"></span></div>
+              <div class="field w4"><div class="checks" style="grid-template-columns:1fr"><label class="check"><input type="checkbox" id="o-lowCostBrand"> Low-cost brands to be given</label></div></div>
+            </div>
+
+            <div class="fields" data-pane="policies" hidden>
+              <h3>Registration and OPD</h3>
+              <div class="field w12"><div class="checks">
+                <label class="check"><input type="checkbox" id="o-registrationFeeWaived"> No registration charges</label>
+                <label class="check"><input type="checkbox" id="o-consultFeeFromOrg"> OPD consultation fee from organisation</label>
+                <label class="check"><input type="checkbox" id="o-employeeDetailsOptional"> Employee details not mandatory</label>
+                <label class="check"><input type="checkbox" id="o-ccnRequired"> CCN number mandatory</label>
+                <label class="check"><input type="checkbox" id="o-caseNoRequired"> Case number mandatory</label>
+                <label class="check"><input type="checkbox" id="o-validityApplies"> Free follow-up validity applies</label></div>
+                <span class="help">With "consultation fee from organisation", set the fees under Documents and doctor fees.</span></div>
+              <div class="field w3" id="w-ffd"><label for="o-freeFollowUpDays">Free follow-up within (days)</label><input id="o-freeFollowUpDays" type="text" inputmode="numeric" maxlength="3"><span class="err" role="alert"></span></div>
+              <div class="field w3" id="w-ffv"><label for="o-freeFollowUpVisits">Free follow-up visits</label><input id="o-freeFollowUpVisits" type="text" inputmode="numeric" maxlength="2"><span class="err" role="alert"></span></div>
+              <h3>Approvals and in-patients</h3>
+              <div class="field w12"><div class="checks">
+                <label class="check"><input type="checkbox" id="o-approvalRequired"> Approval (pre-authorisation) mandatory</label>
+                <label class="check"><input type="checkbox" id="o-depositNotRequired"> Deposit not required</label>
+                <label class="check"><input type="checkbox" id="o-estimateNotRequired"> Estimate not required</label>
+                <label class="check"><input type="checkbox" id="o-noDischargeIndent"> No discharge medicines on indent</label>
+                <label class="check"><input type="checkbox" id="o-kycRequired"> KYC required</label></div></div>
+              <div class="field w3" id="w-kyc"><label for="o-kycLimit">KYC needed above (₹)</label><input id="o-kycLimit" type="text" inputmode="decimal" maxlength="14"><span class="err" role="alert"></span></div>
+              <h3>Reports and bills</h3>
+              <div class="field w12"><div class="checks">
+                <label class="check"><input type="checkbox" id="o-sendLabReports"> Send lab reports to the organisation</label>
+                <label class="check"><input type="checkbox" id="o-hideBillsFromPatient"> Hide bills from the patient app</label></div></div>
+              <div class="field w12"><label for="o-coverLetterHeader">Header for the claim covering letter</label><textarea id="o-coverLetterHeader" rows="3" maxlength="2000" placeholder="To, The Claims Manager, …"></textarea></div>
+            </div>
+
+            <div class="fields" data-pane="address" hidden>
+              <h3>Address</h3>
+              <div class="field w12"><label for="o-addressLine">Address</label><textarea id="o-addressLine" rows="2" maxlength="300"></textarea></div>
+              <div class="field w3"><label for="o-city">City</label><input id="o-city" type="text" maxlength="60" autocomplete="off"></div>
+              <div class="field w3"><label for="o-district">District</label><input id="o-district" type="text" maxlength="60" autocomplete="off"></div>
+              <div class="field w3"><label for="o-stateCode">State</label><select id="o-stateCode"></select><span class="err" role="alert"></span></div>
+              <div class="field w3"><label for="o-countryCode">Country</label><select id="o-countryCode"></select><span class="err" role="alert"></span></div>
+              <div class="field w3"><label for="o-pinCode">PIN code</label><input id="o-pinCode" type="text" inputmode="numeric" maxlength="10" autocomplete="off"><span class="err" role="alert"></span></div>
+              <h3>Other contacts and e-mail IDs</h3>
+              <div class="field w12"><table class="data edit grid-edit"><thead><tr><th style="width:24%">Name</th><th style="width:18%">For</th><th style="width:15%">Mobile</th><th style="width:15%">Phone</th><th>E-mail</th><th style="width:36px"></th></tr></thead><tbody id="contacts"></tbody></table>
+                <button type="button" class="btn btn-sm" id="add-contact" style="margin-top:4px">Add contact</button><span class="err" role="alert" id="contacts-err"></span>
+                <span class="help">e.g. claims desk, approvals, accounts. Their e-mails get claim mails and reports.</span></div>
+            </div>
+
+            <div class="fields" data-pane="docs" hidden>
+              <h3>Documents the patient must show</h3>
+              <div class="field w8"><table class="data edit grid-edit"><thead><tr><th>Document</th><th style="width:110px">Mandatory</th><th style="width:36px"></th></tr></thead><tbody id="docs"></tbody></table>
+                <button type="button" class="btn btn-sm" id="add-doc" style="margin-top:4px">Add document</button><span class="err" role="alert" id="documents-err"></span>
+                <span class="help">Front office is reminded to collect these at registration. Document names come from Lists and codes › Identity documents.</span></div>
+              <h3>OPD consultation fees set by the organisation</h3>
+              <div class="field w12"><table class="data edit grid-edit"><thead><tr><th>Doctor</th><th class="n" style="width:150px">New visit fee (₹)</th><th class="n" style="width:150px">Follow-up fee (₹)</th><th style="width:36px"></th></tr></thead><tbody id="fees"></tbody></table>
+                <button type="button" class="btn btn-sm" id="add-fee" style="margin-top:4px">Add fee</button><span class="err" role="alert" id="doctorFees-err"></span>
+                <span class="help">Used only when "OPD consultation fee from organisation" is ticked under Policies. A row for one doctor wins over the "All doctors" row.</span></div>
+            </div>
+
+            <div class="fields" data-pane="finance" hidden>
+              <h3>Ledger codes for the accounts interface</h3>
+              <div class="field w4"><label for="o-glOpd">OPD GL code</label><input id="o-glOpd" type="text" maxlength="50" class="upper" autocomplete="off"></div>
+              <div class="field w4"><label for="o-glIpd">IPD GL code</label><input id="o-glIpd" type="text" maxlength="50" class="upper" autocomplete="off"></div>
+              <div class="field w4"><label for="o-glPharmacy">Pharmacy GL code</label><input id="o-glPharmacy" type="text" maxlength="50" class="upper" autocomplete="off"></div>
+              <div class="field w4"><label for="o-glTdsReceivable">TDS receivable GL</label><input id="o-glTdsReceivable" type="text" maxlength="50" class="upper" autocomplete="off"></div>
+              <div class="field w4"><label for="o-glDisallowed">Disallowed (deductions) GL</label><input id="o-glDisallowed" type="text" maxlength="50" class="upper" autocomplete="off"></div>
+              <div class="field w4"><label for="o-glMou">MOU GL code</label><input id="o-glMou" type="text" maxlength="50" class="upper" autocomplete="off"></div>
+              <div class="field w4"><label for="o-glMouDiscount">MOU discount GL</label><input id="o-glMouDiscount" type="text" maxlength="50" class="upper" autocomplete="off"></div>
+              <div class="field w4"><label for="o-glCashDiscount">Cash discount GL</label><input id="o-glCashDiscount" type="text" maxlength="50" class="upper" autocomplete="off"></div>
+              <div class="field w4"><label for="o-glPortalFees">Portal fees GL</label><input id="o-glPortalFees" type="text" maxlength="50" class="upper" autocomplete="off"></div>
+              <div class="field w6"><label for="o-tallyLedger">Tally ledger name</label><input id="o-tallyLedger" type="text" maxlength="100" autocomplete="off"></div>
+              <div class="field w6"><label for="o-costCenter">Cost centre</label><input id="o-costCenter" type="text" maxlength="100" autocomplete="off"></div>
+              <p class="help" style="grid-column:1/-1;margin:0">These are kept for posting to accounts (Tally or the finance module) and are not used by billing.</p>
+            </div>
+          </div>
+        </div>
+        <div class="form-foot"><span class="status" id="status"></span><button class="btn" type="button" id="btn-discard">Discard</button><button class="btn btn-primary" type="submit" id="btn-save">Save organisation</button></div>
+      </form>
+    </div>
+  </div>
+</main>
+<script>
+(function () {
+  const H = HMIS;
+  const { $, $$, esc, api, ui } = H;
+  if (!H.shell.render()) return;
+  const canEdit = H.auth.can('masters.billing');
+  let rows = [], current = null, dirty = false, lists = {}, doctors = [];
+  let payerTypes = [];   // "Who pays" types that work through an organisation (change 034)
+  const ptName = (c) => (payerTypes.find((t) => t.code === c) || {}).name || c;
+  H.shell.isDirty = () => dirty;
+  const status = (t) => { $('#status').textContent = t; };
+  const lname = (t, c) => ((lists[t] || []).find((x) => x.code === c) || {}).name || c || '';
+
+  const TEXT = ['name', 'shortName', 'contactPerson', 'designation', 'phone1', 'phone2', 'mobile', 'email', 'fax', 'website', 'gstNo', 'panNo', 'mouNumber', 'remarks',
+    'addressLine', 'city', 'district', 'pinCode', 'coverLetterHeader',
+    'glOpd', 'glIpd', 'glPharmacy', 'glTdsReceivable', 'glDisallowed', 'glMou', 'glMouDiscount', 'glCashDiscount', 'glPortalFees', 'tallyLedger', 'costCenter'];
+  const SELECTS = ['payerTypeCode', 'classification', 'category', 'mobileCode', 'stateCode', 'countryCode', 'claimSubmission'];
+  const DATES = ['mouStart', 'mouEnd'];
+  const NUMS = ['copayPercent', 'creditDays', 'creditLimit', 'dispatchBillDays', 'securityDepositPercent', 'purchaseAddOnPercent', 'kycLimit', 'freeFollowUpDays', 'freeFollowUpVisits'];
+  const CHECKS = ['active', 'isInternational', 'cashBillOpd', 'cashBillIpd', 'cashBillPharmacy', 'lowCostBrand', 'registrationFeeWaived', 'consultFeeFromOrg',
+    'employeeDetailsOptional', 'ccnRequired', 'caseNoRequired', 'validityApplies', 'approvalRequired', 'depositNotRequired', 'estimateNotRequired',
+    'noDischargeIndent', 'kycRequired', 'sendLabReports', 'hideBillsFromPatient'];
+  const SEGS = { type: 'o-type', billingType: 'o-billingType', creditScope: 'o-creditScope', pharmacySaleBasis: 'o-pharmacySaleBasis' };
+  const PANE_OF = {};
+  $$('[data-pane]').forEach((p) => $$('[id^="o-"]', p).forEach((el) => { PANE_OF[el.id.slice(2)] = p.dataset.pane; }));
+  Object.assign(PANE_OF, { contacts: 'address', documents: 'docs', doctorFees: 'docs', mobile: 'details', type: 'details' });
+
+  function tab(name) {
+    $$('.org-tabs [data-tab]').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.tab === name)));
+    $$('[data-pane]').forEach((p) => { p.hidden = p.dataset.pane !== name; });
+  }
+  $('.org-tabs').addEventListener('click', (e) => { const b = e.target.closest('[data-tab]'); if (b) tab(b.dataset.tab); });
+
+  /* ------------------------------------------------------------ list */
+  async function fetchRows() {
+    try { rows = await api.get('/api/billing/payers?all=1'); draw(); } catch (e) { ui.toast(e.message, 'error'); }
+  }
+  const billTag = (o) => o.billingType === 'FREE' ? '<span class="tag free">Free</span>'
+    : `<span class="tag info">Credit${o.copayPercent > 0 ? ' · ' + Number(o.copayPercent) + '% co-pay' : ''}</span>`;
+  function draw() {
+    const t = $('#f-type').value, bt = $('#f-bill').value, inact = $('#f-inactive').checked, q = $('#f-q').value.trim().toLowerCase();
+    const list = rows.filter((o) => (inact || o.active) && (!t || o.type === t) && (!bt || o.billingType === bt) &&
+      (!q || [o.name, o.code, o.shortName, o.contactPerson, o.gstNo].some((x) => x && String(x).toLowerCase().includes(q))));
+    const today = H.today();
+    $('#list').innerHTML = list.length ? list.map((o) => {
+      const mouOver = o.mouEnd && o.mouEnd < today;
+      return `<button type="button" role="option" class="doc-item ${current && current.id === o.id ? 'active' : ''} ${o.active ? '' : 'inactive'}" data-id="${o.id}">
+        <span class="n"><span>${esc(o.name)}</span>${billTag(o)}</span>
+        <span class="m">${esc(o.code)} · ${o.type === 'CORP' ? 'Company' : 'Insurer / TPA'}${o.payerTypeCode && o.payerTypeCode !== o.type ? ' · under ' + esc(ptName(o.payerTypeCode)) : ''}${o.classification ? ' · ' + esc(lname('ORG_CLASS', o.classification)) : ''}${o.category && o.category !== 'NONE' ? ' · ' + esc(lname('ORG_CATEGORY', o.category)) : ''}${mouOver ? ' · <b style="color:var(--danger)">MOU ended</b>' : ''}${o.tariffCount ? '' : ' · no tariff'}</span></button>`;
+    }).join('') : `<div class="empty"><strong>${rows.length ? 'Nothing matches' : 'None yet'}</strong>${rows.length ? 'Change the filters.' : 'Add the companies and insurers the hospital bills.'}</div>`;
+    $('#count').textContent = `${list.length} of ${rows.length}`;
+  }
+  ['#f-type', '#f-bill', '#f-inactive'].forEach((s) => $(s).addEventListener('change', draw));
+  $('#f-q').addEventListener('input', draw);
+  $('#list').addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-id]'); if (!b) return;
+    if (dirty && !(await ui.confirm('Unsaved changes', 'Leave this organisation without saving?', 'Leave without saving'))) return;
+    try { fill(await api.get('/api/billing/payers/one?id=' + b.dataset.id)); } catch (ex) { ui.toast(ex.message, 'error'); }
+  });
+
+  /* ------------------------------------------------------------ grids */
+  const opt = (list, v, ph) => (ph ? `<option value="">${esc(ph)}</option>` : '') + list.map((x) => `<option value="${esc(x.code ?? x.id)}" ${String(x.code ?? x.id) === String(v ?? '') ? 'selected' : ''}>${esc(x.name)}</option>`).join('');
+  const ro = () => (canEdit ? '' : 'disabled');
+  function drawContacts(list) {
+    $('#contacts').innerHTML = (list || []).map((c) => `<tr>
+      <td><input data-k="name" maxlength="100" value="${esc(c.name || '')}" aria-label="Name" ${ro()}></td>
+      <td><input data-k="role" maxlength="80" value="${esc(c.role || '')}" aria-label="For" placeholder="Claims, approvals …" ${ro()}></td>
+      <td><input data-k="mobile" maxlength="15" inputmode="tel" value="${esc(c.mobile || '')}" aria-label="Mobile" ${ro()}></td>
+      <td><input data-k="phone" maxlength="20" inputmode="tel" value="${esc(c.phone || '')}" aria-label="Phone" ${ro()}></td>
+      <td><input data-k="email" maxlength="120" type="email" value="${esc(c.email || '')}" aria-label="E-mail" ${ro()}></td>
+      <td>${canEdit ? '<button type="button" class="btn btn-ghost btn-sm" data-del aria-label="Remove">×</button>' : ''}</td></tr>`).join('');
+  }
+  const readContacts = () => $$('#contacts tr').map((tr) => Object.fromEntries($$('[data-k]', tr).map((i) => [i.dataset.k, i.value.trim()])));
+  function drawDocs(list) {
+    $('#docs').innerHTML = (list || []).map((d) => `<tr><td><select data-k="docTypeCode" aria-label="Document" ${ro()}>${opt(lists.ID_TYPE || [], d.docTypeCode, 'Choose')}</select></td>
+      <td><label class="check"><input type="checkbox" data-k="mandatory" ${d.mandatory !== false ? 'checked' : ''} ${ro()}> Yes</label></td>
+      <td>${canEdit ? '<button type="button" class="btn btn-ghost btn-sm" data-del aria-label="Remove">×</button>' : ''}</td></tr>`).join('');
+  }
+  const readDocs = () => $$('#docs tr').map((tr) => ({ docTypeCode: $('[data-k="docTypeCode"]', tr).value, mandatory: $('[data-k="mandatory"]', tr).checked }));
+  function drawFees(list) {
+    const docs = [{ id: '', name: 'All doctors' }, ...doctors];
+    $('#fees').innerHTML = (list || []).map((f) => `<tr><td><select data-k="doctorId" aria-label="Doctor" ${ro()}>${docs.map((d) => `<option value="${esc(d.id)}" ${String(d.id) === String(f.doctorId ?? '') ? 'selected' : ''}>${esc(d.name)}${d.departmentName ? ' · ' + esc(d.departmentName) : ''}</option>`).join('')}</select></td>
+      <td><input class="n" data-k="newVisitFee" inputmode="decimal" value="${f.newVisitFee == null ? '' : esc(f.newVisitFee)}" aria-label="New visit fee" ${ro()}></td>
+      <td><input class="n" data-k="followUpFee" inputmode="decimal" value="${f.followUpFee == null ? '' : esc(f.followUpFee)}" aria-label="Follow-up fee" ${ro()}></td>
+      <td>${canEdit ? '<button type="button" class="btn btn-ghost btn-sm" data-del aria-label="Remove">×</button>' : ''}</td></tr>`).join('');
+  }
+  const readFees = () => $$('#fees tr').map((tr) => ({ doctorId: Number($('[data-k="doctorId"]', tr).value) || null,
+    newVisitFee: Number($('[data-k="newVisitFee"]', tr).value || 0), followUpFee: Number($('[data-k="followUpFee"]', tr).value || 0) }));
+  const touched = () => { dirty = true; status('Unsaved changes'); };
+  $('#add-contact').addEventListener('click', () => { drawContacts([...readContacts(), {}]); $('#contacts tr:last-child input').focus(); touched(); });
+  $('#add-doc').addEventListener('click', () => { drawDocs([...readDocs(), { mandatory: true }]); $('#docs tr:last-child select').focus(); touched(); });
+  $('#add-fee').addEventListener('click', () => { const l = readFees(); drawFees([...l, { doctorId: l.some((x) => !x.doctorId) ? (doctors[0] || {}).id : null }]); $('#fees tr:last-child input').focus(); touched(); });
+  ['#contacts', '#docs', '#fees'].forEach((s) => $(s).addEventListener('click', (e) => { if (e.target.closest('[data-del]')) { e.target.closest('tr').remove(); touched(); } }));
+
+  /* ------------------------------------------------------------ form */
+  const seg = (id) => { const x = $(`#${id} input:checked`); return x ? x.value : null; };
+  const setSeg = (id, v) => { $$(`#${id} input`).forEach((r) => { r.checked = r.value === v; }); };
+  const val = (k) => { const el = $('#o-' + k); return el ? el.value.trim() : ''; };
+  const num = (k) => { const t = val(k).replace(/,/g, ''); return t === '' ? null : Number(t); };
+
+  function rule() {
+    const bt = seg('o-billingType'), scope = seg('o-creditScope'), copay = num('copayPercent') || 0;
+    const cash = $('#o-cashBillOpd').checked, cashIp = $('#o-cashBillIpd').checked;
+    const opdCash = cash || scope === 'IPD', ipdCash = cashIp || scope === 'OPD';
+    const what = bt === 'FREE' ? 'Free bill (nothing collected)' : `Credit bill (organisation pays${copay > 0 ? `, patient pays ${copay}%` : ''})`;
+    $('#rule').className = 'rule ' + (opdCash && ipdCash ? 'cash' : bt === 'FREE' ? 'free' : '');
+    $('#rule').innerHTML = `<b>OPD:</b> ${opdCash ? 'Cash bill (the patient pays)' : what} &nbsp;·&nbsp; <b>IPD:</b> ${ipdCash ? 'Cash bill (the patient pays)' : what}
+      &nbsp;·&nbsp; <b>Pharmacy:</b> ${$('#o-cashBillPharmacy').checked ? 'Cash' : what.split(' (')[0]}<br>
+      <span style="font-size:var(--fs-xs)">Self-pay patients always get a cash bill. An inactive organisation or an ended MOU also makes the bill cash.</span>`;
+  }
+  function dependents() {
+    const free = seg('o-billingType') === 'FREE';
+    $('#w-copay').hidden = free;
+    if (free) $('#o-copayPercent').value = '';
+    $('#w-addon').hidden = seg('o-pharmacySaleBasis') !== 'PURCHASE';
+    $('#w-kyc').hidden = !$('#o-kycRequired').checked;
+    $('#w-ffd').hidden = $('#w-ffv').hidden = !$('#o-validityApplies').checked;
+    rule();
+  }
+  function clearErrors() {
+    $$('#form .field.invalid').forEach((f) => f.classList.remove('invalid'));
+    $$('.org-tabs .has-err').forEach((b) => b.classList.remove('has-err'));
+    ['#contacts-err', '#documents-err', '#doctorFees-err'].forEach((x) => { $(x).textContent = ''; });
+  }
+  function fill(o) {
+    current = o || null;
+    clearErrors();
+    const d = o || { type: 'CORP', billingType: 'CREDIT', creditScope: 'BOTH', pharmacySaleBasis: 'MRP', category: 'NONE', mobileCode: '+91', countryCode: 'IN', active: true };
+    $('#form-title').textContent = o ? o.name : 'New organisation';
+    $('#form-code').textContent = o ? o.code : '';
+    $('#form-tag').innerHTML = o && o.updatedBy ? `<span class="tag muted" title="Last change">${esc(o.updatedBy)}, ${esc(H.fmtDateTime(o.updatedAt))}</span>` : '';
+    TEXT.forEach((k) => { $('#o-' + k).value = d[k] || ''; });
+    SELECTS.forEach((k) => { $('#o-' + k).value = d[k] || (k === 'mobileCode' ? '+91' : k === 'countryCode' ? 'IN' : k === 'category' ? 'NONE' : ''); });
+    DATES.forEach((k) => { $('#o-' + k).value = d[k] || ''; });
+    NUMS.forEach((k) => { $('#o-' + k).value = d[k] == null || (k === 'copayPercent' && !d[k]) ? '' : String(d[k]); });
+    CHECKS.forEach((k) => { $('#o-' + k).checked = k === 'active' ? d.active !== false : !!d[k]; });
+    Object.entries(SEGS).forEach(([k, id]) => setSeg(id, d[k]));
+    drawContacts(d.contacts || []); drawDocs(d.documents || []); drawFees(d.doctorFees || []);
+    $$('#form input, #form select, #form textarea').forEach((el) => { el.disabled = !canEdit; });
+    ['#add-contact', '#add-doc', '#add-fee'].forEach((s) => { $(s).hidden = !canEdit; });
+    dependents();
+    dirty = false; status('');
+    draw();
+    if (tools) tools.refresh();
+  }
+  $('#form').addEventListener('input', (e) => { touched(); if (['o-copayPercent'].includes(e.target.id)) rule(); });
+  $('#form').addEventListener('change', (e) => { touched(); if (e.target.type === 'radio' || e.target.type === 'checkbox') dependents(); });
+
+  const fieldError = (k, m) => {
+    const tn = PANE_OF[k];
+    if (tn) { const b = $(`.org-tabs [data-tab="${tn}"]`); if (b) b.classList.add('has-err'); }
+    const grid = $(`#${k}-err`);
+    if (grid) { grid.textContent = m; grid.style.display = 'block'; return true; }
+    const el = k === 'type' ? $('#o-type') : $('#o-' + k); if (!el) return false;
+    const f = el.closest('.field'); f.classList.add('invalid'); const er = $('.err', f); if (er) er.textContent = m; return true;
+  };
+  function body() {
+    const o = {};
+    TEXT.forEach((k) => { o[k] = val(k) || null; });
+    SELECTS.forEach((k) => { o[k] = val(k) || null; });
+    DATES.forEach((k) => { o[k] = val(k) || null; });
+    NUMS.forEach((k) => { o[k] = num(k); });
+    CHECKS.forEach((k) => { o[k] = $('#o-' + k).checked; });
+    Object.entries(SEGS).forEach(([k, id]) => { o[k] = seg(id); });
+    o.name = o.name || '';
+    o.copayPercent = o.copayPercent || 0;
+    o.category = o.category || 'NONE';
+    o.contacts = readContacts().filter((c) => Object.values(c).some(Boolean));
+    o.documents = readDocs().filter((x) => x.docTypeCode);
+    o.doctorFees = readFees();
+    return o;
+  }
+  $('#form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (!canEdit) return;
+    clearErrors();
+    const b = body();
+    let bad = false;
+    if (b.name.length < 2) bad = fieldError('name', 'Enter the organisation name') || bad;
+    if (!b.type) bad = fieldError('type', 'Choose company or insurer / TPA') || bad;
+    if (b.copayPercent != null && !(b.copayPercent >= 0 && b.copayPercent <= 100)) bad = fieldError('copayPercent', 'Co-payment must be 0 to 100 %') || bad;
+    if (b.mouStart && b.mouEnd && b.mouEnd < b.mouStart) bad = fieldError('mouEnd', 'The MOU ends before it starts') || bad;
+    NUMS.forEach((k) => { if (b[k] != null && Number.isNaN(b[k])) bad = fieldError(k, 'Enter a number') || bad; });
+    if (bad) { const first = $('.org-tabs .has-err'); if (first) tab(first.dataset.tab); return; }
+    $('#btn-save').disabled = true;
+    try {
+      const saved = current ? await api.put('/api/billing/payers?id=' + current.id, b) : await api.post('/api/billing/payers', b);
+      ui.toast(current ? `${saved.name} saved` : `${saved.name} added as ${saved.code}. Make its tariff in the Tariffs screen.`);
+      await fetchRows(); fill(saved);
+    } catch (ex) {
+      if (ex.errors) Object.entries(ex.errors).forEach(([k, m]) => fieldError(k, m[0]));
+      const first = $('.org-tabs .has-err'); if (first) tab(first.dataset.tab);
+      ui.toast(ex.message, 'error');
+    } finally { $('#btn-save').disabled = false; }
+  });
+  $('#btn-discard').addEventListener('click', () => fill(current));
+  $('#btn-new').addEventListener('click', async () => {
+    if (dirty && !(await ui.confirm('Unsaved changes', 'Start a new organisation without saving?', 'Discard and start new'))) return;
+    fill(null); tab('details'); $('#o-name').focus();
+  });
+  document.addEventListener('keydown', (e) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); $('#btn-save').click(); } });
+
+  /* ------------------------------------------------------------ Info, History, Excel */
+  let tools = null;
+  tools = H.tools.attach({
+    info: {
+      what: 'Companies, insurers and TPAs the hospital bills: who they are, how their patients are billed (credit or free, co-payment, where credit applies), policies, contacts, documents to collect, their own consultation fees and ledger codes.',
+      verify: 'The coloured line under Billing and credit shows what kind of bill an OPD or IPD patient of this organisation gets. History shows who changed what. Prices come from the organisation\'s tariff.'
+    },
+    history: () => (current ? { entity: 'Payer', key: current.code, title: current.name } : null),
+    exportCsv: async () => {
+      const list = await api.get('/api/billing/payers?all=1');
+      const cols = ['code', 'name', 'shortName', 'type', 'classification', 'category', 'billingType', 'creditScope', 'copayPercent', 'cashBillOpd', 'cashBillIpd', 'cashBillPharmacy',
+        'creditDays', 'creditLimit', 'mouNumber', 'mouStart', 'mouEnd', 'contactPerson', 'mobile', 'phone1', 'email', 'gstNo', 'panNo', 'city', 'stateCode', 'pinCode', 'tariffCount', 'active']
+        .map((k) => ({ key: k, get: (r) => (typeof r[k] === 'boolean' ? (r[k] ? 'Y' : 'N') : r[k]) }));
+      return { fileName: `organisations-${H.today()}.csv`, columns: cols, rows: list };
+    }
+  });
+
+  (async () => {
+    if (!canEdit) { $('#btn-new').hidden = true; $('#btn-save').hidden = true; $('#btn-discard').hidden = true; }
+    try {
+      lists = await api.get('/api/lookups');
+      Object.keys(lists).forEach((t) => { window.HMIS_LOOKUPS.lookups[t] = lists[t]; });
+    } catch (e) { lists = {}; ui.toast(e.message, 'error'); }
+    try { doctors = (await api.get('/api/opd/doctors')).filter((d) => d.active !== false).map((d) => ({ id: d.id, name: d.name, departmentName: d.departmentName })); } catch { doctors = []; }
+    try { payerTypes = (await api.get('/api/billing/payer-types?all=1')).filter((t) => t.kind === 'ORG'); } catch { payerTypes = []; }
+    ui.fillSelect($('#o-payerTypeCode'), payerTypes.map((t) => ({ code: t.code, name: t.name + (t.active ? '' : ' (switched off)') })), { placeholder: 'Same as the type' });
+    ui.fillSelect($('#o-classification'), lists.ORG_CLASS || [], { placeholder: 'Choose' });
+    ui.fillSelect($('#o-category'), lists.ORG_CATEGORY || [], { placeholder: null });
+    ui.fillSelect($('#o-stateCode'), lists.STATE || [], { placeholder: 'Choose' });
+    ui.fillSelect($('#o-countryCode'), lists.COUNTRY || [], { placeholder: 'Choose' });
+    const dial = [...new Set((window.HMIS_LOOKUPS.dialCodes || []).map((x) => (typeof x === 'string' ? x : x.code || x[0])).filter(Boolean))];
+    ui.fillSelect($('#o-mobileCode'), (dial.length ? dial : ['+91']).map((c) => ({ code: c, name: c })), { placeholder: null });
+    await fetchRows();
+    const id = Number(new URLSearchParams(location.search).get('id'));
+    if (id) { try { fill(await api.get('/api/billing/payers/one?id=' + id)); return; } catch { /* fall through */ } }
+    fill(null);
+  })();
+})();
+</script>
+</body>
+</html>

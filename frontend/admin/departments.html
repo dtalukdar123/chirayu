@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Departments · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/opd-offline.js"></script>
+<style>
+  .dep-tools { display: grid; grid-template-columns: 200px minmax(160px, 320px) auto 1fr; gap: var(--gap-x); align-items: end; }
+  .dep-table { flex: 1; min-height: 0; overflow: auto; padding: 0; }
+  tr.inactive td { color: var(--ink-3); }
+  .count { color: var(--ink-2); font-size: var(--fs-sm); justify-self: end; align-self: center; }
+</style>
+</head>
+<body data-root="../" data-module="admin" data-title="Departments" class="fill-page">
+<main id="page">
+  <div class="page-head">
+    <div><div class="crumbs"></div><h1 class="page-title">Departments</h1></div>
+    <div class="page-actions"><button class="btn btn-primary" type="button" id="add">Add department</button></div>
+  </div>
+  <div class="page-body">
+    <div class="card">
+      <div class="dep-tools grid-auto">
+        <div class="field"><label for="f-kind">Type</label><select id="f-kind"></select></div>
+        <div class="field"><label for="f-q">Find</label><input id="f-q" type="search" placeholder="Name or code" autocomplete="off"></div>
+        <label class="check" style="align-self:center"><input type="checkbox" id="f-inactive"> Show inactive</label>
+        <span class="count" id="count"></span>
+      </div>
+    </div>
+    <div class="card dep-table">
+      <table class="data">
+        <thead><tr><th style="width:150px">Code</th><th>Name</th><th style="width:140px">Type</th><th class="num" style="width:110px">Active doctors</th><th style="width:100px">Status</th><th style="width:70px"></th></tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+      <div class="empty" id="empty" hidden></div>
+    </div>
+  </div>
+</main>
+<script>
+(function () {
+  const H = HMIS;
+  const { $, esc, api, ui } = H;
+  if (!H.shell.render()) return;
+  const canEdit = H.auth.can('masters.facilities');
+  const KINDS = [{ code: 'CLINICAL', name: 'Clinical (OPD / IPD)' }, { code: 'DIAGNOSTIC', name: 'Diagnostic' }, { code: 'SUPPORT', name: 'Support service' }, { code: 'ADMIN', name: 'Administrative' }];
+  const kindName = (k) => (KINDS.find((x) => x.code === k) || {}).name || k;
+  let rows = [];
+  if (!canEdit) $('#add').hidden = true;
+  ui.fillSelect($('#f-kind'), KINDS, { placeholder: 'All types', value: '' });
+
+  async function load() {
+    try { rows = await api.get('/api/departments?all=1'); draw(); }
+    catch (e) { ui.toast(e.message, 'error'); }
+  }
+  function draw() {
+    const k = $('#f-kind').value, q = $('#f-q').value.trim().toLowerCase(), inact = $('#f-inactive').checked;
+    const list = rows.filter((d) => (!k || d.kind === k) && (inact || d.active) && (!q || d.name.toLowerCase().includes(q) || d.code.toLowerCase().includes(q)));
+    $('#rows').innerHTML = list.map((d) => `<tr class="${d.active ? '' : 'inactive'}">
+      <td><strong>${esc(d.code)}</strong></td><td>${esc(d.name)}</td><td>${esc(kindName(d.kind))}</td><td class="num">${esc(d.doctorCount || 0)}</td>
+      <td><span class="tag ${d.active ? 'ok' : 'muted'}">${d.active ? 'Active' : 'Inactive'}</span></td>
+      <td>${canEdit ? `<button class="btn btn-ghost btn-sm" type="button" data-id="${d.id}">Edit</button>` : ''}</td></tr>`).join('');
+    $('#empty').hidden = list.length > 0;
+    $('#empty').innerHTML = rows.length ? '<strong>Nothing matches</strong>Change the filters.' : '<strong>No departments yet</strong>Add the first one.';
+    $('#count').textContent = `${list.length} of ${rows.length}`;
+  }
+
+  function editor(d) {
+    const isNew = !d;
+    const body = document.createElement('div');
+    body.innerHTML = `<div class="fields">
+      <div class="field w12"><label for="e-name">Department name <span class="req">*</span></label><input id="e-name" type="text" maxlength="120" autocomplete="off"><span class="err" role="alert"></span></div>
+      <div class="field w6"><label for="e-kind">Type</label><select id="e-kind"></select></div>
+      <div class="field w6"><span class="label">Code</span><input type="text" readonly tabindex="-1" value="${isNew ? '' : esc(d.code)}" placeholder="Given on save"></div>
+      <div class="field w12"><label class="check"><input type="checkbox" id="e-active"> Active</label>
+        <span class="help">${isNew ? 'Clinical departments appear in the doctors master, appointments and the token display.' : 'An inactive department is hidden from new entries. Existing records keep it.'}</span></div></div>`;
+    const dlg = ui.dialog({ title: isNew ? 'Add department' : 'Edit ' + d.name, body, buttons: [{ label: 'Cancel', value: 'cancel' }, { label: isNew ? 'Add department' : 'Save', value: 'ok', primary: true }] });
+    dlg.classList.add('dlg-sm');
+    ui.fillSelect($('#e-kind', body), KINDS, { placeholder: null, value: isNew ? ($('#f-kind').value || 'CLINICAL') : d.kind });
+    $('#e-name', body).value = isNew ? '' : d.name;
+    $('#e-active', body).checked = isNew ? true : d.active;
+    setTimeout(() => $('#e-name', body).focus(), 30);
+    $('#e-name', body).addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); $('[data-v="ok"]', dlg).click(); } });
+    dlg.beforeClose = (v) => {
+      if (v !== 'ok') return true;
+      const name = $('#e-name', body).value.trim();
+      const f = $('#e-name', body).closest('.field');
+      if (name.length < 2) { f.classList.add('invalid'); $('.err', f).textContent = 'Enter the department name'; return false; }
+      const payload = { name, kind: $('#e-kind', body).value, active: $('#e-active', body).checked };
+      (isNew ? api.post('/api/departments', payload) : api.put('/api/departments?id=' + d.id, payload))
+        .then((saved) => { dlg.close('done'); ui.toast(isNew ? `${saved.name} added (code ${saved.code})` : `${saved.name} saved`); load(); })
+        .catch((ex) => { if (ex.errors && ex.errors.name) { f.classList.add('invalid'); $('.err', f).textContent = ex.errors.name[0]; } else ui.toast(ex.message, 'error'); });
+      return false;
+    };
+  }
+
+  $('#add').addEventListener('click', () => editor(null));
+  $('#rows').addEventListener('click', (e) => { const b = e.target.closest('[data-id]'); if (b) editor(rows.find((x) => x.id === Number(b.dataset.id))); });
+  ['#f-kind', '#f-inactive'].forEach((s) => $(s).addEventListener('change', draw));
+  $('#f-q').addEventListener('input', draw);
+  load();
+})();
+</script>
+</body>
+</html>

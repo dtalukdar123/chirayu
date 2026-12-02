@@ -1,0 +1,533 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Print templates · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/billing.js"></script>
+<script src="../assets/emr.js"></script>
+<script src="../assets/lab.js"></script>
+<script src="../assets/fx-print.js"></script>
+<style>
+  .pd-cols { grid-template-columns: 230px minmax(0, 1fr) 400px; }
+  .pd-list { flex: 1; margin-top: 6px; }
+  .pd-list .grp { font-size: var(--fs-xs); font-weight: 600; color: var(--ink-3); text-transform: uppercase; letter-spacing: .03em; margin: 10px 4px 2px; }
+  .pd-main { padding: 0; display: flex; flex-direction: column; min-height: 0; }
+  .pd-bar { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+  .pd-bar .sp { flex: 1; }
+  .pd-bar select, .pd-bar input[type=text] { height: 30px; border: 1px solid var(--line-strong); border-radius: var(--r-sm); padding: 0 6px; background: var(--surface); }
+  .pd-frame { flex: 1; width: 100%; border: 0; background: #9aa3ab; min-height: 420px; }
+  .pd-side { padding: 0; display: flex; flex-direction: column; min-height: 0; }
+  .pd-tabs { display: flex; border-bottom: 1px solid var(--line); }
+  .pd-tabs button { flex: 1; border: 0; background: none; padding: 8px; cursor: pointer; font-weight: 600; color: var(--ink-2); border-bottom: 2px solid transparent; }
+  .pd-tabs button[aria-selected="true"] { color: var(--primary); border-bottom-color: var(--primary); }
+  .pd-pane { padding: 8px 10px; overflow: auto; flex: 1; }
+  .pd-pane .fields { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 8px 10px; }
+  .pd-pane .note { font-size: var(--fs-xs); color: var(--ink-3); margin: 2px 0 0; }
+  .blk-list { display: flex; flex-direction: column; gap: 3px; margin-bottom: 8px; }
+  .blk { display: flex; align-items: center; gap: 4px; border: 1px solid var(--line); border-radius: var(--r-sm); padding: 3px 4px 3px 8px; background: var(--surface); cursor: pointer; font-size: var(--fs-sm); }
+  .blk[aria-current="true"] { border-color: var(--primary); background: var(--primary-tint); }
+  .blk .bt { font-size: var(--fs-xs); color: var(--ink-3); width: 74px; flex: none; }
+  .blk .bn { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .blk .btn { padding: 0 5px; min-width: 0; height: 22px; }
+  .blk.hidden-blk .bn { color: var(--ink-3); font-style: italic; }
+  .pd-props h3 { margin: 10px 0 6px; font-size: var(--fs-sm); font-weight: 600; display: flex; align-items: center; gap: 8px; }
+  table.pd-t { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); }
+  table.pd-t td { padding: 2px; vertical-align: middle; }
+  table.pd-t th { text-align: left; font-weight: 600; color: var(--ink-2); font-size: var(--fs-xs); padding: 0 2px; }
+  table.pd-t input, table.pd-t select { width: 100%; height: 26px; border: 1px solid var(--line-strong); border-radius: var(--r-sm); padding: 0 4px; background: var(--surface); }
+  table.pd-t input[type=checkbox] { width: auto; height: auto; }
+  table.pd-t .mv { white-space: nowrap; width: 1%; } table.pd-t .mv .btn { padding: 0 4px; min-width: 0; height: 24px; }
+  .ins { display: flex; gap: 4px; align-items: stretch; } .ins > :first-child { flex: 1; min-width: 0; }
+  .ins select { width: 104px; flex: none; font-size: var(--fs-xs); }
+  .pd-blank { display: grid; place-items: center; height: 100%; color: var(--ink-2); text-align: center; padding: 30px; }
+  .pd-blank strong { display: block; font-size: var(--fs-lg); color: var(--ink); }
+  @media (max-width: 1300px) { .pd-cols { grid-template-columns: 200px minmax(0, 1fr) 340px; } }
+</style>
+</head>
+<body data-root="../" data-module="studio" data-title="Print templates" class="fill-page">
+<main id="page">
+  <div class="page-head">
+    <div><div class="crumbs"></div><h1 class="page-title">Print templates</h1></div>
+    <div class="page-actions"><button class="btn btn-primary" type="button" id="btn-new">New template</button></div>
+  </div>
+  <div class="page-body">
+    <div class="cols pd-cols grow">
+      <section class="card" aria-label="Templates">
+        <p class="note" style="margin:0;font-size:var(--fs-xs);color:var(--ink-3)">A document prints with its <b>default</b> template. With none, the standard layout is used.</p>
+        <div class="pd-list col-scroll" id="list" role="listbox"></div>
+      </section>
+      <section class="card pd-main" aria-label="Preview">
+        <div class="pd-bar" id="bar" hidden>
+          <input type="text" id="t-name" maxlength="100" aria-label="Template name" style="width:220px;font-weight:600">
+          <span id="t-doc" class="tag"></span>
+          <select id="t-unit" aria-label="Unit"></select>
+          <label class="check"><input type="checkbox" id="t-active"> On</label>
+          <span id="t-tag"></span>
+          <span class="sp"></span>
+          <button class="btn btn-sm" type="button" id="btn-default"></button>
+          <button class="btn btn-sm" type="button" id="btn-copy">Copy</button>
+          <button class="btn btn-sm" type="button" id="btn-print">Test print</button>
+          <button class="btn btn-primary btn-sm" type="button" id="btn-save" title="Save (Ctrl+S)">Save</button>
+        </div>
+        <div class="pd-bar" id="bar2" hidden>
+          <span style="color:var(--ink-2);font-size:var(--fs-sm)">Preview with</span>
+          <select id="p-src" aria-label="Preview data"><option value="sample">Sample data</option><option value="real">A real record</option></select>
+          <input type="text" id="p-ref" placeholder="" hidden style="width:180px"><button class="btn btn-sm" type="button" id="p-load" hidden>Load</button>
+          <span id="p-note" style="font-size:var(--fs-xs);color:var(--ink-3)"></span>
+          <span class="sp"></span>
+          <select id="p-zoom" aria-label="Zoom"><option value="0.6">60 %</option><option value="0.8" selected>80 %</option><option value="1">100 %</option><option value="1.25">125 %</option></select>
+        </div>
+        <iframe class="pd-frame" id="frame" title="Preview" hidden></iframe>
+        <div class="pd-blank" id="blank"><div><strong>No template open</strong>Pick one on the left, or start a new one. A new template starts from the standard layout, so you only change what you need.</div></div>
+      </section>
+      <section class="card pd-side" aria-label="Layout">
+        <div class="pd-tabs" role="tablist"><button type="button" data-tab="blocks" aria-selected="true">Blocks</button><button type="button" data-tab="page" aria-selected="false">Page</button></div>
+        <div class="pd-pane" id="pane-blocks">
+          <div style="display:flex;gap:6px;margin-bottom:6px"><select id="add-type" aria-label="Block to add" style="flex:1;height:30px"></select><button class="btn btn-sm" type="button" id="add-blk">Add block</button></div>
+          <div class="blk-list" id="blocks"></div>
+          <div class="pd-props" id="props"></div>
+        </div>
+        <div class="pd-pane" id="pane-page" hidden></div>
+      </section>
+    </div>
+  </div>
+</main>
+<script>
+(function () {
+  const H = HMIS, P = H.print;
+  const { $, $$, esc, ui } = H;
+  if (!H.shell.render()) return;
+
+  const BLOCKS = {
+    letterhead: 'Letterhead', title: 'Heading', fields: 'Fields', text: 'Text', table: 'Table', totals: 'Totals',
+    code: 'Barcode / QR', signatures: 'Signatures', divider: 'Line', spacer: 'Space', pagebreak: 'New page'
+  };
+  const SPANS = [[12, 'Full width'], [9, '3/4'], [8, '2/3'], [6, 'Half'], [4, '1/3'], [3, '1/4']];
+  let list = [], tpl = null, saved = '', sel = -1, vm = null, realData = null;
+  const state = () => JSON.stringify(tpl);
+  H.shell.isDirty = () => !!tpl && state() !== saved;
+  const doc = () => P.DOCS[tpl.docType];
+  const fieldOpts = (blank) => (blank ? `<option value="">${esc(blank)}</option>` : '') +
+    `<optgroup label="${esc(doc().name)}">${doc().fields.map(([k, l]) => `<option value="${k}">${esc(l)}</option>`).join('')}</optgroup>` +
+    `<optgroup label="Hospital and printing">${P.COMMON_FIELDS.map(([k, l]) => `<option value="${k}">${esc(l)}</option>`).join('')}</optgroup>`;
+  const tableCols = (src) => ((doc().tables[src] || { cols: [] }).cols);
+
+  /* ------------------------------------------------------------ list */
+  async function loadList() {
+    try { list = await P.api.list(); } catch (e) { ui.toast(e.message, 'error'); list = []; }
+    drawList();
+  }
+  function drawList() {
+    $('#list').innerHTML = Object.entries(P.DOCS).map(([k, d]) => {
+      const mine = list.filter((t) => t.docType === k);
+      return `<div class="grp">${esc(d.name)}</div>` + (mine.length ? mine.map((t) => `<button type="button" role="option" class="doc-item ${tpl && tpl.id === t.id ? 'active' : ''} ${t.active === false ? 'inactive' : ''}" data-id="${t.id}">
+          <span class="n"><span>${esc(t.name)}</span>${t.isDefault ? '<span class="tag ok">Default</span>' : ''}</span>
+          <span class="m">${t.facilityId ? esc(t.facilityName || 'One unit') : 'All units'}${t.active === false ? ' · off' : ''} · v${t.version}</span></button>`).join('')
+        : '<div class="m" style="font-size:var(--fs-xs);color:var(--ink-3);padding:2px 6px">Standard layout</div>');
+    }).join('');
+  }
+
+  /* ------------------------------------------------------------ open / new */
+  async function open(id) {
+    if (H.shell.isDirty() && !(await ui.confirm('Unsaved changes', 'Leave this template without saving?', 'Leave without saving'))) return;
+    try { const t = await P.api.one(id); show({ id: t.id, docType: t.docType, name: t.name, facilityId: t.facilityId || null, active: t.active !== false, isDefault: !!t.isDefault, version: t.version, definition: t.definition }); }
+    catch (e) { ui.toast(e.message, 'error'); }
+  }
+  function show(t) {
+    tpl = t; saved = t.id ? state() : ''; sel = -1; realData = null;
+    $('#blank').hidden = true; $('#frame').hidden = false; $('#bar').hidden = false; $('#bar2').hidden = false;
+    $('#t-name').value = t.name; $('#t-doc').textContent = doc().name; $('#t-active').checked = t.active;
+    const units = H.brand.units() || [];
+    $('#t-unit').innerHTML = '<option value="">All units</option>' + units.map((u) => `<option value="${u.id}">${esc(u.name)}</option>`).join('');
+    $('#t-unit').value = t.facilityId ? String(t.facilityId) : '';
+    $('#p-src').value = 'sample'; $('#p-ref').hidden = true; $('#p-load').hidden = true; $('#p-note').textContent = '';
+    $('#p-ref').placeholder = doc().loadHint || '';
+    $('#add-type').innerHTML = Object.entries(BLOCKS).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join('');
+    tags(); drawList(); drawBlocks(); drawProps(); drawPage(); preview();
+  }
+  function tags() {
+    $('#t-tag').innerHTML = !tpl.id ? '<span class="tag warn">Not saved</span>' : tpl.isDefault ? '<span class="tag ok">Default</span>' : '';
+    $('#btn-default').textContent = tpl.isDefault ? 'Stop using' : 'Make default';
+    $('#btn-default').disabled = !tpl.id;
+    $('#btn-default').title = tpl.isDefault ? 'Go back to the standard layout for this document' : 'Print this document with this template';
+  }
+  async function newTemplate() {
+    if (H.shell.isDirty() && !(await ui.confirm('Unsaved changes', 'Leave this template without saving?', 'Leave without saving'))) return;
+    const body = document.createElement('div');
+    body.innerHTML = `<div class="fields" style="display:grid;grid-template-columns:repeat(12,1fr);gap:12px">
+      <div class="field w12"><label for="n-doc">Document</label><select id="n-doc">${Object.entries(P.DOCS).map(([k, d]) => `<option value="${k}">${esc(d.name)}</option>`).join('')}</select></div>
+      <div class="field w12"><label for="n-name">Name<span class="req">*</span></label><input id="n-name" type="text" maxlength="100" placeholder="e.g. OP bill – A5 with QR"><span class="err">Enter a name</span></div>
+      <div class="field w12"><span class="label">Start from</span><div class="checks"><label class="check"><input type="radio" name="n-from" value="std" checked> The standard layout</label><label class="check"><input type="radio" name="n-from" value="blank"> A blank page with the letterhead</label></div></div></div>`;
+    const d = ui.dialog({ title: 'New print template', body, buttons: [{ label: 'Cancel', value: 'cancel' }, { label: 'Create', value: 'ok', primary: true }] });
+    d.beforeClose = (v) => {
+      if (v !== 'ok') return true;
+      const name = $('#n-name', body).value.trim();
+      $('#n-name', body).closest('.field').classList.toggle('invalid', name.length < 2);
+      if (name.length < 2) return false;
+      const dt = $('#n-doc', body).value, blank = body.querySelector('input[name=n-from]:checked').value === 'blank';
+      const def = P.starter(dt);
+      if (blank) def.blocks = def.blocks.filter((b) => b.type === 'letterhead');
+      show({ id: null, docType: dt, name, facilityId: null, active: true, isDefault: false, version: 0, definition: def });
+      return true;
+    };
+  }
+
+  /* ------------------------------------------------------------ preview */
+  let timer = null;
+  function preview() { clearTimeout(timer); timer = setTimeout(drawPreview, 120); }
+  function drawPreview() {
+    if (!tpl) return;
+    try {
+      const data = realData || doc().sample();
+      vm = P.view(tpl.docType, data);
+      const z = Number($('#p-zoom').value) || 1;
+      $('#frame').srcdoc = P.render(tpl.definition, vm, { preview: true, title: tpl.name }).replace('</head>', `<style>@media screen{html{zoom:${z}}}</style></head>`);
+    } catch (e) { $('#frame').srcdoc = `<p style="font:14px sans-serif;padding:20px;color:#b00">Cannot show this layout: ${esc(e.message)}</p>`; }
+  }
+  $('#p-zoom').addEventListener('change', drawPreview);
+  $('#p-src').addEventListener('change', () => {
+    const real = $('#p-src').value === 'real';
+    $('#p-ref').hidden = !real; $('#p-load').hidden = !real;
+    if (!real) { realData = null; $('#p-note').textContent = ''; preview(); } else $('#p-ref').focus();
+  });
+  async function loadReal() {
+    const ref = $('#p-ref').value.trim();
+    if (!ref) return;
+    $('#p-note').textContent = 'Loading…';
+    try { realData = await doc().load(ref); $('#p-note').textContent = 'Showing ' + ref; drawPreview(); }
+    catch (e) { realData = null; $('#p-note').textContent = ''; ui.toast(e.status === 404 ? 'Not found: ' + ref : e.message, 'error'); }
+  }
+  $('#p-load').addEventListener('click', loadReal);
+  $('#p-ref').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); loadReal(); } });
+
+  /* ------------------------------------------------------------ blocks */
+  const blocks = () => tpl.definition.blocks;
+  function blockName(b) {
+    switch (b.type) {
+      case 'letterhead': return b.sub || 'Hospital letterhead';
+      case 'title': return b.text || '(empty)';
+      case 'text': return b.heading || b.body || '(empty)';
+      case 'fields': return (b.items || []).map((i) => P.labelOf(tpl.docType, i.key)).join(', ') || '(no fields)';
+      case 'table': return ((doc().tables[b.source] || {}).label || b.source || '?') + ' · ' + (b.cols || []).length + ' columns';
+      case 'totals': return (b.items || []).map((i) => P.labelOf(tpl.docType, i.key)).join(', ');
+      case 'code': return (b.kind === 'qr' ? 'QR · ' : 'Barcode · ') + P.labelOf(tpl.docType, b.key || '');
+      case 'signatures': return (b.labels || []).join(' | ');
+      case 'spacer': return (b.height || 4) + ' mm';
+      default: return '';
+    }
+  }
+  function drawBlocks() {
+    $('#blocks').innerHTML = blocks().map((b, i) => `<div class="blk ${b.when && b.when.key ? 'hidden-blk' : ''}" data-i="${i}" aria-current="${i === sel}">
+      <span class="bt">${esc(BLOCKS[b.type] || b.type)}${Number(b.span) && Number(b.span) < 12 ? ' · ' + esc((SPANS.find((s) => s[0] === Number(b.span)) || [0, ''])[1]) : ''}</span>
+      <span class="bn" title="${esc(blockName(b))}">${esc(blockName(b))}</span>
+      <button class="btn btn-ghost" type="button" data-up="${i}" title="Move up" ${i ? '' : 'disabled'}>↑</button>
+      <button class="btn btn-ghost" type="button" data-down="${i}" title="Move down" ${i < blocks().length - 1 ? '' : 'disabled'}>↓</button>
+      <button class="btn btn-ghost" type="button" data-dup="${i}" title="Copy">⧉</button>
+      <button class="btn btn-ghost" type="button" data-del="${i}" title="Remove">✕</button></div>`).join('') || '<div class="note">No blocks yet. Add one above.</div>';
+  }
+  $('#blocks').addEventListener('click', (e) => {
+    const t = e.target.closest('button');
+    const bl = blocks();
+    if (t) {
+      const i = Number(t.dataset.up ?? t.dataset.down ?? t.dataset.dup ?? t.dataset.del);
+      if (t.dataset.up != null) { [bl[i - 1], bl[i]] = [bl[i], bl[i - 1]]; sel = i - 1; }
+      else if (t.dataset.down != null) { [bl[i + 1], bl[i]] = [bl[i], bl[i + 1]]; sel = i + 1; }
+      else if (t.dataset.dup != null) { bl.splice(i + 1, 0, JSON.parse(JSON.stringify(bl[i]))); sel = i + 1; }
+      else if (t.dataset.del != null) { bl.splice(i, 1); sel = Math.min(sel, bl.length - 1); if (sel === i) sel = -1; }
+      changed(true); return;
+    }
+    const row = e.target.closest('[data-i]');
+    if (row) { sel = Number(row.dataset.i); drawBlocks(); drawProps(); }
+  });
+  $('#add-blk').addEventListener('click', () => {
+    const type = $('#add-type').value;
+    const firstTable = Object.keys(doc().tables)[0];
+    const b = { type };
+    if (type === 'title') b.text = 'New heading';
+    if (type === 'text') b.body = '';
+    if (type === 'fields') { b.items = []; b.cols = 2; }
+    if (type === 'table') { b.source = firstTable || ''; b.cols = tableCols(b.source).slice(0, 4).map(([k, l]) => ({ key: k, label: l })); }
+    if (type === 'totals') { b.items = []; b.width = 55; }
+    if (type === 'code') { b.kind = 'barcode'; b.key = doc().fields[0][0]; }
+    if (type === 'signatures') b.labels = ['Signature'];
+    if (type === 'table' && !firstTable) { ui.toast('This document has no tables', 'error'); return; }
+    const at = sel >= 0 ? sel + 1 : blocks().length;
+    blocks().splice(at, 0, b); sel = at; changed(true);
+  });
+
+  /* ------------------------------------------------------------ block properties */
+  const val = (b, k, d) => (b[k] == null ? d : b[k]);
+  const inp = (k, v, attrs) => `<input type="text" data-k="${k}" value="${esc(v == null ? '' : v)}" ${attrs || ''}>`;
+  const num = (k, v, min, max, step) => `<input type="number" data-k="${k}" data-num="1" value="${esc(v == null ? '' : v)}" min="${min}" max="${max}" step="${step || 1}">`;
+  const chk = (k, v, label) => `<label class="check"><input type="checkbox" data-k="${k}" ${v ? 'checked' : ''}> ${esc(label)}</label>`;
+  const sel_ = (k, v, opts) => `<select data-k="${k}">${opts.map(([o, l]) => `<option value="${esc(o)}" ${String(v) === String(o) ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`;
+  const withIns = (control) => `<div class="ins">${control}<select data-ins="1" aria-label="Insert a field">${fieldOpts('Insert field…')}</select></div>`;
+  const area = (k, v, rows) => `<textarea data-k="${k}" rows="${rows || 2}" style="width:100%">${esc(v == null ? '' : v)}</textarea>`;
+  const fld = (w, label, control, note) => `<div class="field w${w}"><span class="label">${esc(label)}</span>${control}${note ? `<p class="note">${esc(note)}</p>` : ''}</div>`;
+
+  function drawProps() {
+    const el = $('#props');
+    const b = blocks()[sel];
+    if (!b) { el.innerHTML = '<p class="note">Pick a block to change it. Text can show values: type <b>{{</b>field<b>}}</b> or use “Insert field”. A block whose fields are all empty is left out.</p>'; return; }
+    let h = `<h3>${esc(BLOCKS[b.type])}</h3><div class="fields">`;
+    switch (b.type) {
+      case 'letterhead':
+        h += fld(12, 'Line under the name', withIns(inp('sub', b.sub)), 'e.g. Out-patient department. The logo, unit name, address and registration numbers come from Organisation, logo and units.');
+        h += fld(12, 'On the right', withIns(area('right', b.right, 3)));
+        h += fld(4, 'Logo height (mm)', num('logoHeight', b.logoHeight, 6, 40));
+        h += fld(8, 'Show', chk('lab', b.lab, 'NABL no.') + ' ' + chk('pharmacy', b.pharmacy, 'Drug licence') + ' ' + chk('noLine', b.noLine, 'No line below'));
+        break;
+      case 'title':
+        h += fld(12, 'Text', withIns(area('text', b.text, 2)));
+        h += fld(6, 'Border', sel_('border', val(b, 'border', 'none'), [['none', 'None'], ['line', 'Lines above and below'], ['under', 'Line below'], ['box', 'Box']]));
+        h += fld(6, ' ', chk('uppercase', b.uppercase, 'Capitals') + ' ' + chk('hideEmpty', b.hideEmpty !== false, 'Leave out when empty'));
+        break;
+      case 'text':
+        h += fld(12, 'Heading', inp('heading', b.heading, 'placeholder="Optional, e.g. Advice"'));
+        h += fld(12, 'Text', withIns(area('body', b.body, 4)), 'New lines are kept.');
+        h += fld(12, '', chk('hideEmpty', b.hideEmpty !== false, 'Leave out when its fields are empty'));
+        break;
+      case 'fields':
+        h += `<div class="field w12"><table class="pd-t"><thead><tr><th>Field</th><th>Label (blank = standard; - = none)</th><th></th></tr></thead><tbody>${(b.items || []).map((it, i) =>
+          `<tr data-row="${i}"><td><select data-ik="key">${fieldOpts()}</select></td><td><input type="text" data-ik="label" value="${esc(it.label == null ? '' : (it.label === '' ? '-' : it.label))}" placeholder="${esc(P.labelOf(tpl.docType, it.key))}"></td>
+            <td class="mv"><button class="btn btn-ghost" data-iup="${i}" type="button">↑</button><button class="btn btn-ghost" data-idel="${i}" type="button">✕</button></td></tr>`).join('')}</tbody></table>
+          <button class="btn btn-sm" type="button" data-iadd="1" style="margin-top:4px">Add field</button></div>`;
+        h += fld(4, 'Columns', sel_('cols', val(b, 'cols', 2), [[1, '1'], [2, '2'], [3, '3'], [4, '4']]));
+        h += fld(8, 'Style', sel_('style', val(b, 'style', 'inline'), [['inline', 'Label: value'], ['table', 'Table with lines']]));
+        h += fld(12, '', chk('hideEmpty', b.hideEmpty, 'Leave out empty fields') + ' ' + chk('plainValues', b.plainValues, 'Values not bold') + ' ' + chk('noColon', b.noColon, 'No colon'));
+        break;
+      case 'table': {
+        const tables = Object.entries(doc().tables);
+        h += fld(6, 'Rows from', sel_('source', b.source, tables.map(([k, t]) => [k, t.label])));
+        h += fld(6, 'Heading', inp('heading', b.heading, 'placeholder="Optional"'));
+        const cols = tableCols(b.source);
+        h += `<div class="field w12"><table class="pd-t"><thead><tr><th>Column</th><th>Heading</th><th style="width:52px">Width %</th><th style="width:70px">Align</th><th></th></tr></thead><tbody>${(b.cols || []).map((c, i) =>
+          `<tr data-row="${i}"><td><select data-ck="key">${cols.map(([k, l]) => `<option value="${k}" ${k === c.key ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></td>
+            <td><input type="text" data-ck="label" value="${esc(c.label == null ? '' : c.label)}"></td><td><input type="number" data-ck="width" min="0" max="100" value="${esc(c.width || '')}"></td>
+            <td><select data-ck="align">${[['', 'Auto'], ['left', 'Left'], ['center', 'Centre'], ['right', 'Right']].map(([o, l]) => `<option value="${o}" ${(c.align || '') === o ? 'selected' : ''}>${l}</option>`).join('')}</select></td>
+            <td class="mv"><button class="btn btn-ghost" data-cup="${i}" type="button">↑</button><button class="btn btn-ghost" data-cdel="${i}" type="button">✕</button></td></tr>`).join('')}</tbody></table>
+          <button class="btn btn-sm" type="button" data-cadd="1" style="margin-top:4px">Add column</button></div>`;
+        const colOpts = [['', 'None']].concat(cols.map(([k, l]) => [k, l]));
+        h += fld(6, 'Group rows by', sel_('groupBy', b.groupBy || '', colOpts));
+        h += fld(6, 'Then by', sel_('groupBy2', b.groupBy2 || '', colOpts));
+        h += fld(6, 'Lines', sel_('border', val(b, 'border', 'lines'), [['lines', 'Under each row'], ['grid', 'Full grid'], ['none', 'None']]));
+        h += fld(6, 'Total row label', inp('totalLabel', b.totalLabel, 'placeholder="Total"'));
+        const money = cols.filter(([, , t]) => t === 'money' || t === 'num');
+        if (money.length) h += fld(12, 'Add a total row for', money.map(([k, l]) => `<label class="check"><input type="checkbox" data-tot="${k}" ${(b.totals || []).some((t) => t.key === k) ? 'checked' : ''}> ${esc(l)}</label>`).join(' '));
+        h += fld(12, '', chk('numbered', b.numbered, 'Number the rows') + ' ' + chk('noHeader', b.noHeader, 'No heading row') + ' ' + chk('boldFlagged', b.boldFlagged, 'Bold abnormal results') + ' ' + chk('hideEmpty', b.hideEmpty !== false, 'Leave out when there are no rows'));
+        break;
+      }
+      case 'totals':
+        h += `<div class="field w12"><table class="pd-t"><thead><tr><th>Amount</th><th>Label</th><th title="Bold, with a line above">Bold</th><th title="Show even when zero">Always</th><th></th></tr></thead><tbody>${(b.items || []).map((it, i) =>
+          `<tr data-row="${i}"><td><select data-ik="key">${fieldOpts()}</select></td><td><input type="text" data-ik="label" value="${esc(it.label == null ? '' : it.label)}" placeholder="${esc(P.labelOf(tpl.docType, it.key))}"></td>
+            <td><input type="checkbox" data-ik="bold" ${it.bold ? 'checked' : ''}></td><td><input type="checkbox" data-ik="always" ${it.always ? 'checked' : ''}></td>
+            <td class="mv"><button class="btn btn-ghost" data-iup="${i}" type="button">↑</button><button class="btn btn-ghost" data-idel="${i}" type="button">✕</button></td></tr>`).join('')}</tbody></table>
+          <button class="btn btn-sm" type="button" data-iadd="1" style="margin-top:4px">Add amount</button><p class="note">Zero amounts are left out unless “Always” is ticked.</p></div>`;
+        h += fld(6, 'Width (%)', num('width', val(b, 'width', 55), 30, 100));
+        break;
+      case 'code':
+        h += fld(6, 'Kind', sel_('kind', val(b, 'kind', 'barcode'), [['barcode', 'Barcode (Code 128)'], ['qr', 'QR code']]));
+        h += fld(6, 'Value', `<select data-k="key">${fieldOpts()}</select>`);
+        h += fld(4, 'Width (mm)', num('width', b.width, 8, 180));
+        h += fld(4, 'Height (mm)', num('height', b.height, 5, 120));
+        h += fld(4, ' ', chk('showText', b.showText, 'Text below'));
+        break;
+      case 'signatures':
+        h += fld(12, 'Signatures (one per line)', area('labels', (b.labels || []).join('\n'), 3), 'Fields work here too, e.g. Billed by: {{billedBy}}');
+        h += fld(6, 'Space above (mm)', num('gap', val(b, 'gap', 12), 0, 60));
+        break;
+      case 'divider':
+        h += fld(6, 'Thickness (px)', num('thickness', val(b, 'thickness', 1), 1, 4));
+        h += fld(6, 'Style', sel_('style', val(b, 'style', 'solid'), [['solid', 'Solid'], ['dashed', 'Dashed']]));
+        break;
+      case 'spacer': h += fld(6, 'Height (mm)', num('height', val(b, 'height', 4), 1, 100)); break;
+      case 'pagebreak': h += '<p class="note w12">What follows starts on a new page.</p>'; break;
+    }
+    if (b.type !== 'pagebreak') {
+      h += `</div><h3>Position and look</h3><div class="fields">`;
+      h += fld(6, 'Width', sel_('span', val(b, 'span', 12), SPANS));
+      h += fld(6, 'Align', sel_('align', b.align || '', [['', 'Standard'], ['left', 'Left'], ['center', 'Centre'], ['right', 'Right']]));
+      h += fld(4, 'Text size (pt)', num('size', b.size, 5, 30, 0.5));
+      h += fld(4, 'Space above (mm)', num('mt', b.mt, 0, 50, 0.5));
+      h += fld(4, ' ', chk('bold', b.bold, 'Bold') + ' ' + chk('italic', b.italic, 'Italic') + ' ' + chk('box', b.box, 'Box'));
+      const w = b.when || {};
+      h += fld(12, 'Print only when', `<div style="display:flex;gap:4px"><select data-w="key" style="flex:1">${fieldOpts('Always')}${Object.entries(doc().tables).map(([k, t]) => `<option value="${k}">${esc(t.label)} (has rows)</option>`).join('')}</select>
+        <select data-w="op" style="width:110px">${[['filled', 'has a value'], ['empty', 'is empty'], ['eq', 'is'], ['ne', 'is not']].map(([o, l]) => `<option value="${o}" ${(w.op || 'filled') === o ? 'selected' : ''}>${l}</option>`).join('')}</select>
+        <input type="text" data-w="value" value="${esc(w.value || '')}" style="width:90px" ${w.op === 'eq' || w.op === 'ne' ? '' : 'hidden'}></div>`, 'e.g. a “CANCELLED” box only when Cancelled has a value.');
+    }
+    h += '</div>';
+    el.innerHTML = h;
+    // selects that need the current value set after drawing
+    $$('select[data-k="key"]', el).forEach((s) => { s.value = b.key || ''; });
+    $$('tr[data-row] select[data-ik="key"]', el).forEach((s) => { s.value = (b.items[Number(s.closest('tr').dataset.row)] || {}).key || ''; });
+    const wk = $('select[data-w="key"]', el); if (wk) wk.value = (b.when && b.when.key) || '';
+  }
+
+  // edits in the properties panel
+  function onProp(e) {
+    const b = blocks()[sel]; if (!b) return;
+    const t = e.target;
+    if (t.dataset.ins) {   // insert {{field}} into the control next to it
+      const target = t.parentElement.querySelector('[data-k]');
+      if (t.value && target) {
+        const s = target.selectionStart ?? target.value.length, en = target.selectionEnd ?? s;
+        target.value = target.value.slice(0, s) + '{{' + t.value + '}}' + target.value.slice(en);
+        t.value = ''; target.dispatchEvent(new Event('input', { bubbles: true })); target.focus();
+      }
+      return;
+    }
+    if (t.dataset.k) {
+      const k = t.dataset.k;
+      let v = t.type === 'checkbox' ? t.checked : t.value;
+      if (t.dataset.num) v = t.value === '' ? undefined : Number(t.value);
+      if (k === 'labels') v = t.value.split('\n');
+      if (k === 'span' || k === 'cols') v = Number(t.value);
+      if (k === 'hideEmpty' && (b.type === 'title' || b.type === 'text' || b.type === 'table')) v = t.checked ? undefined : false;
+      if (v === '' || v === undefined || v === false) delete b[k]; else b[k] = v;
+      if (k === 'source') { b.cols = tableCols(b.source).slice(0, 4).map(([c, l]) => ({ key: c, label: l })); delete b.groupBy; delete b.groupBy2; b.totals = []; drawProps(); }
+      return changed(false, e.type === 'change' && t.tagName === 'SELECT');
+    }
+    const row = t.closest('tr[data-row]');
+    if (row && (t.dataset.ik || t.dataset.ck)) {
+      const i = Number(row.dataset.row);
+      if (t.dataset.ik) {
+        const it = b.items[i], k = t.dataset.ik;
+        if (t.type === 'checkbox') { if (t.checked) it[k] = true; else delete it[k]; }
+        else if (k === 'label') { if (t.value === '') delete it.label; else it.label = t.value === '-' ? '' : t.value; }
+        else it[k] = t.value;
+      } else {
+        const c = b.cols[i], k = t.dataset.ck;
+        if (t.value === '') delete c[k]; else c[k] = k === 'width' ? Number(t.value) : t.value;
+        if (k === 'key') { c.label = (tableCols(b.source).find((x) => x[0] === t.value) || [0, t.value])[1]; drawProps(); }
+      }
+      return changed(false, t.dataset.ik === 'key');
+    }
+    if (t.dataset.tot) {
+      b.totals = (b.totals || []).filter((x) => x.key !== t.dataset.tot);
+      if (t.checked) b.totals.push({ key: t.dataset.tot });
+      return changed(false);
+    }
+    if (t.dataset.w) {
+      const w = b.when || {}; w[t.dataset.w] = t.value;
+      if (!w.key) delete b.when; else b.when = w;
+      if (t.dataset.w === 'op') { const vi = $('input[data-w="value"]', $('#props')); if (vi) vi.hidden = !(t.value === 'eq' || t.value === 'ne'); }
+      return changed(false, true);
+    }
+  }
+  $('#props').addEventListener('input', onProp);
+  $('#props').addEventListener('change', (e) => { if (e.target.tagName === 'SELECT' || e.target.type === 'checkbox') onProp(e); });
+  $('#props').addEventListener('click', (e) => {
+    const b = blocks()[sel]; const t = e.target.closest('button'); if (!b || !t) return;
+    if (t.dataset.iadd) { b.items = b.items || []; b.items.push({ key: b.type === 'totals' ? (doc().fields.find((f) => f[2] === 'money') || doc().fields[0])[0] : doc().fields[0][0] }); }
+    else if (t.dataset.iup) { const i = Number(t.dataset.iup); if (i) [b.items[i - 1], b.items[i]] = [b.items[i], b.items[i - 1]]; }
+    else if (t.dataset.idel) b.items.splice(Number(t.dataset.idel), 1);
+    else if (t.dataset.cadd) { const c = tableCols(b.source)[0]; b.cols.push({ key: c[0], label: c[1] }); }
+    else if (t.dataset.cup) { const i = Number(t.dataset.cup); if (i) [b.cols[i - 1], b.cols[i]] = [b.cols[i], b.cols[i - 1]]; }
+    else if (t.dataset.cdel) b.cols.splice(Number(t.dataset.cdel), 1);
+    else return;
+    changed(false, true); drawProps();
+  });
+
+  /* ------------------------------------------------------------ page */
+  function drawPage() {
+    const pg = tpl.definition.page;
+    $('#pane-page').innerHTML = `<div class="fields">
+      ${fld(8, 'Paper', `<select data-p="size">${Object.entries(P.PAGE_NAMES).map(([k, l]) => `<option value="${k}" ${pg.size === k ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`)}
+      ${fld(4, ' ', `<label class="check"><input type="checkbox" data-p="landscape" ${pg.landscape ? 'checked' : ''}> Landscape</label>`)}
+      <div class="field w6" ${pg.size === 'CUSTOM' ? '' : 'hidden'}><span class="label">Width (mm)</span><input type="number" data-p="width" min="20" max="600" value="${esc(pg.width || '')}"></div>
+      <div class="field w6" ${pg.size === 'CUSTOM' ? '' : 'hidden'}><span class="label">Height (mm)</span><input type="number" data-p="height" min="20" max="900" value="${esc(pg.height || '')}"></div>
+      ${['mt', 'mr', 'mb', 'ml'].map((k, i) => fld(3, ['Top', 'Right', 'Bottom', 'Left'][i] + ' (mm)', `<input type="number" data-p="${k}" min="0" max="60" step="0.5" value="${esc(pg[k] == null ? '' : pg[k])}" placeholder="auto">`)).join('')}
+      ${fld(8, 'Font', `<select data-p="font">${Object.keys(P.FONTS).map((k) => `<option value="${k}" ${(pg.font || 'arial') === k ? 'selected' : ''}>${esc({ arial: 'Arial', times: 'Times New Roman', georgia: 'Georgia', verdana: 'Verdana', calibri: 'Calibri', mono: 'Courier' }[k])}</option>`).join('')}</select>`)}
+      ${fld(4, 'Size (pt)', `<input type="number" data-p="fontSize" min="5" max="16" step="0.5" value="${esc(pg.fontSize || '')}" placeholder="auto">`)}
+      ${fld(12, 'Footer on the last line', `<div class="ins"><textarea data-p="footer" rows="2" style="width:100%">${esc(pg.footer || '')}</textarea><select data-ins="1" aria-label="Insert a field">${fieldOpts('Insert field…')}</select></div>`, 'e.g. {{printFooter}} or Printed {{printedAt}} by {{printedBy}}')}
+    </div>
+    <p class="note" style="margin-top:12px">For thermal printers, choose the roll width and set the printer's own paper size to match. Browsers add their own header and footer unless “Headers and footers” is switched off in the print dialog.</p>`;
+  }
+  function onPage(e) {
+    const t = e.target, pg = tpl.definition.page;
+    if (t.dataset.ins) {
+      const ta = t.parentElement.querySelector('textarea');
+      if (t.value) { ta.value += '{{' + t.value + '}}'; t.value = ''; pg.footer = ta.value; changed(false); }
+      return;
+    }
+    const k = t.dataset.p; if (!k) return;
+    let v = t.type === 'checkbox' ? t.checked : t.type === 'number' ? (t.value === '' ? undefined : Number(t.value)) : t.value;
+    if (v === undefined || v === '' || v === false) delete pg[k]; else pg[k] = v;
+    if (k === 'size') drawPage();
+    changed(false);
+  }
+  $('#pane-page').addEventListener('input', onPage);
+  $('#pane-page').addEventListener('change', (e) => { if (e.target.tagName === 'SELECT' || e.target.type === 'checkbox') onPage(e); });
+  $$('.pd-tabs button').forEach((b) => b.addEventListener('click', () => {
+    $$('.pd-tabs button').forEach((x) => x.setAttribute('aria-selected', String(x === b)));
+    $('#pane-blocks').hidden = b.dataset.tab !== 'blocks'; $('#pane-page').hidden = b.dataset.tab !== 'page';
+  }));
+
+  function changed(redraw) {
+    if (redraw) { drawBlocks(); drawProps(); }
+    else { const cur = $(`#blocks [data-i="${sel}"] .bn`); if (cur && blocks()[sel]) cur.textContent = blockName(blocks()[sel]); }
+    tags(); preview();
+  }
+
+  /* ------------------------------------------------------------ header controls */
+  $('#t-name').addEventListener('input', () => { tpl.name = $('#t-name').value; tags(); });
+  $('#t-unit').addEventListener('change', () => { tpl.facilityId = Number($('#t-unit').value) || null; });
+  $('#t-active').addEventListener('change', () => { tpl.active = $('#t-active').checked; });
+
+  async function save() {
+    if (!tpl) return;
+    const name = tpl.name.trim();
+    if (name.length < 2) { ui.toast('Enter a name for the template', 'error'); $('#t-name').focus(); return; }
+    $('#btn-save').disabled = true;
+    try {
+      const r = await P.api.save(tpl.id, { docType: tpl.docType, name, facilityId: tpl.facilityId, active: tpl.active, definition: tpl.definition });
+      tpl.id = r.id; tpl.version = r.version; tpl.isDefault = !!r.isDefault; tpl.name = name;
+      saved = state(); P.clearCache(); ui.toast('Saved ' + name + (tpl.isDefault ? '. It is printing now.' : '. Use “Make default” to print with it.'));
+      await loadList(); tags();
+    } catch (e) { ui.toast(e.message, 'error'); }
+    finally { $('#btn-save').disabled = false; }
+  }
+  $('#btn-save').addEventListener('click', save);
+  document.addEventListener('keydown', (e) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's' && tpl) { e.preventDefault(); save(); } });
+  $('#btn-default').addEventListener('click', async () => {
+    if (!tpl || !tpl.id) return;
+    if (H.shell.isDirty()) { ui.toast('Save the template first', 'error'); return; }
+    const on = !tpl.isDefault;
+    if (!on && !(await ui.confirm('Stop using this template?', `${doc().name} will print with the standard layout again.`, 'Stop using it'))) return;
+    try {
+      const r = await P.api.setDefault(tpl.id, on);
+      tpl.isDefault = !!r.isDefault; saved = state(); P.clearCache();
+      ui.toast(on ? `${doc().name} now prints with ${tpl.name}${tpl.facilityId ? ' in this unit' : ''}` : 'Back to the standard layout');
+      await loadList(); tags();
+    } catch (e) { ui.toast(e.message, 'error'); }
+  });
+  $('#btn-copy').addEventListener('click', () => {
+    if (!tpl) return;
+    const c = JSON.parse(JSON.stringify(tpl));
+    show(Object.assign(c, { id: null, name: tpl.name + ' (copy)', isDefault: false, version: 0 }));
+    ui.toast('Copied. Change it and save.');
+  });
+  $('#btn-print').addEventListener('click', () => {
+    if (!tpl || !vm) return;
+    P.printHtml(P.render(tpl.definition, vm, { title: tpl.name }));
+  });
+  $('#btn-new').addEventListener('click', newTemplate);
+  $('#list').addEventListener('click', (e) => { const b = e.target.closest('[data-id]'); if (b) open(Number(b.dataset.id)); });
+
+  (async () => {
+    if (!H.auth.can('fx.prints.design')) $('#btn-new').hidden = true;
+    try { const l = await H.api.get('/api/lookups'); Object.keys(l).forEach((t) => { window.HMIS_LOOKUPS.lookups[t] = l[t]; }); } catch { /* names fall back to codes */ }
+    await loadList();
+    const id = Number(new URLSearchParams(location.search).get('id'));
+    if (id) open(id);
+  })();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Work queue · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<link rel="stylesheet" href="../assets/asset.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/opd-offline.js"></script>
+<script src="../assets/staff-offline.js"></script>
+<script src="../assets/emr-offline.js"></script>
+<script src="../assets/scm-offline.js"></script>
+<script src="../assets/asset.js"></script>
+</head>
+<body data-root="../" data-module="maint" data-title="Work queue">
+<main id="page">
+  <div class="page-head"><div><div class="crumbs"></div><h1 class="page-title">Work queue</h1></div></div>
+  <div class="page-body">
+    <div class="am-kpis" id="kpis"></div>
+    <div class="am-bar">
+      <div class="seg" id="f-scope">
+        <label><input type="radio" name="f-scope" value="team" checked><span>My teams</span></label>
+        <label><input type="radio" name="f-scope" value="assigned"><span>Given to me</span></label>
+        <label id="f-scope-all" hidden><input type="radio" name="f-scope" value="all"><span>All teams</span></label>
+      </div>
+      <select id="f-status" aria-label="Status">
+        <option value="OPEN_ALL">Open (not fixed yet)</option><option value="OPEN">Not assigned</option><option value="IN_PROGRESS">In progress</option>
+        <option value="ON_HOLD">On hold</option><option value="RESOLVED">Fixed, waiting to be closed</option><option value="CLOSED">Closed</option><option value="">Everything (90 days)</option>
+      </select>
+      <select id="f-vertical" aria-label="Team"><option value="">Every team</option></select>
+      <select id="f-kind" aria-label="Kind"><option value="">Complaints and maintenance</option><option value="BREAKDOWN">Breakdowns</option><option value="SERVICE">Service requests</option><option value="PPM">Preventive maintenance</option></select>
+      <input type="search" id="f-q" placeholder="Job no., asset, place or words">
+      <span class="spacer"></span>
+      <button class="btn" type="button" id="refresh">Refresh</button>
+      <button class="btn btn-primary" type="button" id="raise">Raise a complaint</button>
+    </div>
+    <div class="table-wrap">
+      <table class="data">
+        <thead><tr><th style="width:150px">Job</th><th>What</th><th>Where</th><th style="width:110px">Status</th><th>Being done by</th><th style="width:130px">Fix by</th><th style="width:140px">Raised</th></tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+      <div class="empty" id="empty" hidden><strong>Nothing here</strong>No jobs match. New complaints for your teams appear here.</div>
+    </div>
+    <p class="help" style="margin-top:8px">Jobs are listed by status, then priority (P1 first). The list refreshes every minute.</p>
+  </div>
+</main>
+<script>
+(function () {
+  const H = HMIS;
+  const { $, $$, esc, api, ui } = H;
+  if (!H.shell.render()) return;
+  const A = H.assets;
+  const P = new URLSearchParams(location.search);
+  let rows = [];
+  if (H.auth.can('mnt.manage')) $('#f-scope-all').hidden = false;
+  if (P.get('scope')) { const r = $(`input[name="f-scope"][value="${P.get('scope')}"]`); if (r) r.checked = true; }
+  if (P.get('kind')) $('#f-kind').value = P.get('kind');
+
+  const KPIS = [['openJobs', 'Open jobs', { status: 'OPEN_ALL' }], ['unassigned', 'Not assigned', { status: 'OPEN' }], ['late', 'Past fix time', { late: 1 }],
+    ['mine', 'Given to me', { scope: 'assigned' }], ['assetsDown', 'Assets down', { down: 1 }], ['ppmOpen', 'Preventive maintenance', { kind: 'PPM' }]];
+  let extra = {};
+  async function kpis() {
+    try {
+      const s = await api.get('/api/mnt/summary');
+      $('#kpis').innerHTML = KPIS.map(([k, l]) => `<button type="button" class="am-kpi ${(k === 'late' || k === 'assetsDown') && s[k] ? 'am-alert' : ''}" data-k="${k}" aria-pressed="${extra.k === k}"><span class="n">${s[k] || 0}</span><span class="l">${esc(l)}</span></button>`).join('');
+    } catch (e) { $('#kpis').hidden = true; }
+  }
+  async function load() {
+    const scope = $('input[name="f-scope"]:checked').value;
+    const qs = new URLSearchParams({ scope, status: $('#f-status').value, vertical: $('#f-vertical').value, kind: $('#f-kind').value, q: $('#f-q').value.trim(), days: 90 });
+    try {
+      rows = await api.get('/api/mnt/tickets?' + qs);
+      if (extra.late) rows = rows.filter((r) => r.late);
+      if (extra.down) rows = rows.filter((r) => r.assetDown);
+      draw();
+    } catch (e) { ui.toast(e.message, 'error'); }
+    kpis();
+  }
+  function draw() {
+    $('#rows').innerHTML = rows.map((r) => `<tr class="clickable" data-id="${r.id}">
+      <td><strong>${esc(r.ticketNo)}</strong> ${A.priTag(r.priority)}<span class="sub">${esc(A.KIND[r.kind])} · ${esc(r.verticalName)}</span></td>
+      <td>${esc(r.title)}${r.assetNo ? `<span class="sub">${esc(r.assetNo)} · ${esc(r.assetName)}${r.assetDown ? ' · <span class="late">down</span>' : ''}</span>` : ''}</td>
+      <td>${esc([r.departmentName, r.location].filter(Boolean).join(', '))}</td>
+      <td>${A.ticketTag(r.status)}</td>
+      <td>${r.assignedName ? esc(r.assignedName) : '<span class="muted">Not assigned</span>'}</td>
+      <td class="${r.late ? 'late' : ''}">${['RESOLVED', 'CLOSED'].includes(r.status) ? (r.late ? 'Fixed late' : 'Fixed on time') : r.status === 'CANCELLED' ? '' : esc(A.dueText(r.resolveBy))}<span class="sub">${esc(H.fmtDateTime(r.resolveBy))}</span></td>
+      <td>${esc(H.fmtDateTime(r.raisedAt))}<span class="sub">${esc(r.raisedByName || r.raisedBy)}</span></td></tr>`).join('');
+    $('#empty').hidden = rows.length > 0;
+  }
+  $('#kpis').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-k]'); if (!b) return;
+    const k = b.dataset.k, def = KPIS.find((x) => x[0] === k)[2];
+    if (extra.k === k) { extra = {}; $('#f-status').value = 'OPEN_ALL'; $('#f-kind').value = ''; load(); return; }
+    extra = { k, late: def.late, down: def.down };
+    $('#f-status').value = def.status || 'OPEN_ALL';
+    $('#f-kind').value = def.kind || '';
+    if (def.scope) $(`input[name="f-scope"][value="${def.scope}"]`).checked = true;
+    load();
+  });
+  ['#f-scope', '#f-status', '#f-vertical', '#f-kind'].forEach((s) => $(s).addEventListener('change', () => { extra = {}; load(); }));
+  $('#f-q').addEventListener('input', H.debounce(load, 300));
+  $('#refresh').addEventListener('click', load);
+  $('#rows').addEventListener('click', (e) => { const tr = e.target.closest('tr[data-id]'); if (tr) A.openTicket(Number(tr.dataset.id), load); });
+  $('#raise').addEventListener('click', async () => { if (await A.raise()) load(); });
+  A.setup().then((s) => { s.verticals.filter((v) => v.active).forEach((v) => $('#f-vertical').insertAdjacentHTML('beforeend', `<option value="${esc(v.code)}">${esc(v.name)}</option>`)); }).catch(() => {});
+  load().then(() => { if (P.get('id')) A.openTicket(Number(P.get('id')), load); });
+  setInterval(() => { if (!document.querySelector('dialog[open]') && document.visibilityState === 'visible') load(); }, 60000);
+})();
+</script>
+</body>
+</html>

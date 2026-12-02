@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Register assets received · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<link rel="stylesheet" href="../assets/asset.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/opd-offline.js"></script>
+<script src="../assets/staff-offline.js"></script>
+<script src="../assets/emr-offline.js"></script>
+<script src="../assets/scm-offline.js"></script>
+<script src="../assets/asset.js"></script>
+</head>
+<body data-root="../" data-module="assets" data-title="Register assets received">
+<main id="page">
+  <div class="page-head"><div><div class="crumbs"></div><h1 class="page-title">Register assets received</h1></div></div>
+  <div class="page-body">
+    <p style="margin:0 0 14px;color:var(--ink-2);max-width:85ch">Units of <a href="setup.html?tab=items">Stores items marked as assets</a> that came into Stores (opening stock now; goods receipts once purchase is live)
+      and are not in the asset register yet. Register each unit with its serial number and where it is installed; the item, make, cost and date come from Stores.</p>
+    <div class="table-wrap">
+      <table class="data">
+        <thead><tr><th style="width:140px">Received</th><th>Item</th><th>Asset category</th><th>Store · receipt</th><th class="num" style="width:110px">Unit cost</th><th class="num" style="width:120px">Registered</th><th style="width:110px"></th></tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+      <div class="empty" id="empty" hidden><strong>Nothing waiting</strong>Every asset received into Stores is in the register.</div>
+    </div>
+  </div>
+</main>
+<script>
+(function () {
+  const H = HMIS;
+  const { $, esc, api, ui } = H;
+  if (!H.shell.render()) return;
+  const A = H.assets;
+  (async () => {
+    try {
+      const rows = await api.get('/api/assets/intake');
+      $('#rows').innerHTML = rows.map((r) => `<tr><td>${esc(H.fmtDateTime(r.txnAt))}</td><td>${esc(r.itemName)}${r.manufacturerName ? `<span class="sub">${esc(r.manufacturerName)}</span>` : ''}${r.batchNo ? `<span class="sub">Batch ${esc(r.batchNo)}</span>` : ''}</td>
+        <td>${esc(r.categoryName)}</td><td>${esc(r.storeName)}<span class="sub">${esc(r.refNo)}</span></td><td class="num">${esc(A.fmtMoney(r.unitCost))}</td>
+        <td class="num">${r.registered} of ${r.received}</td><td><a class="btn btn-primary btn-sm" href="register.html?intake=${r.txnId}">Register</a></td></tr>`).join('');
+      $('#empty').hidden = rows.length > 0;
+    } catch (e) { ui.toast(e.message, 'error'); }
+  })();
+})();
+</script>
+</body>
+</html>

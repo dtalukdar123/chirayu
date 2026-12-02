@@ -1,0 +1,383 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Users · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/tools.js"></script>
+<script src="../assets/opd-offline.js"></script>
+<script src="../assets/staff-offline.js"></script>
+<script src="../assets/org-offline.js"></script>
+<script src="../assets/emr-offline.js"></script>
+<script src="../assets/billing-offline.js"></script>
+<script src="../assets/scm-offline.js"></script>
+<script src="../assets/ipd-offline.js"></script>
+<script src="../assets/staff.js"></script>
+<style>
+  .usr-cols { grid-template-columns: 300px minmax(0, 1fr); }
+  .list-tools { display: grid; gap: 6px; margin-bottom: 6px; }
+  .form-card { padding: 0; display: flex; flex-direction: column; min-height: 0; }
+  .form-card .form-section { border: 0; border-radius: 0; margin: 0; border-bottom: 1px solid var(--line); }
+  .form-foot { display: flex; gap: 8px; align-items: center; padding: 8px var(--pad-x); border-top: 1px solid var(--line); background: var(--surface-2); border-radius: 0 0 var(--r-lg) var(--r-lg); }
+  .form-foot .status { margin-right: auto; color: var(--ink-2); font-size: var(--fs-sm); }
+  .roles { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 4px 12px; padding: 4px var(--pad-x) var(--pad-y); }
+  .role { display: grid; grid-template-columns: auto 1fr; gap: 0 8px; align-items: start; padding: 6px 8px; border: 1px solid var(--line); border-radius: var(--r-md); cursor: pointer; }
+  .role:has(input:checked) { background: var(--primary-tint); border-color: var(--info-line); }
+  .role input { margin-top: 3px; }
+  .role small { grid-column: 2; color: var(--ink-2); font-size: var(--fs-xs); }
+  .roles-wrap.invalid .role { border-color: var(--danger); }
+  .role-link { align-self: center; font-size: var(--fs-sm); }
+  .roles-err { color: var(--danger); font-size: var(--fs-xs); padding: 0 var(--pad-x); }
+  .unit-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 4px 12px; padding: 4px var(--pad-x) var(--pad-y); }
+  .unit-row { text-align: left; cursor: pointer; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 8px; align-items: center; padding: 6px 8px; border: 1px solid var(--line); border-radius: var(--r-md); }
+  .unit-row:has(input:checked) { background: var(--primary-tint); border-color: var(--info-line); }
+  .unit-row small { color: var(--ink-2); font-size: var(--fs-xs); display: block; }
+  .unit-row .def { font-size: var(--fs-xs); display: flex; gap: 4px; align-items: center; white-space: nowrap; }
+  .units-foot { display: flex; gap: 10px; align-items: center; padding: 0 var(--pad-x) var(--pad-y); }
+  .doc-item .n .tag { margin-left: 4px; }
+  .pw-box { display: flex; align-items: center; gap: 8px; justify-content: center; margin: 8px 0; }
+  .pw-box code { font-size: 24px; letter-spacing: .08em; padding: 6px 14px; border: 1px dashed var(--line-strong); border-radius: var(--r-md); background: var(--surface-2); user-select: all; }
+  @media (max-width: 1100px) { .usr-cols { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body data-root="../" data-module="admin" data-title="Users" class="fill-page">
+<main id="page">
+  <div class="page-head">
+    <div><div class="crumbs"></div><h1 class="page-title">Users</h1></div>
+    <div class="page-actions"><button class="btn btn-primary" type="button" id="btn-new">New login</button></div>
+  </div>
+  <div class="page-body">
+    <div class="cols usr-cols grow">
+      <section class="card" aria-label="Users">
+        <div class="list-tools grid-auto">
+          <div class="field"><label for="l-q">Find login</label><input id="l-q" type="search" autocomplete="off" placeholder="User name, name, employee or doctor code"></div>
+          <label class="check"><input type="checkbox" id="l-inactive"> Show inactive logins</label>
+        </div>
+        <div class="doc-list-items col-scroll" id="list" role="listbox" aria-label="Users"></div>
+      </section>
+
+      <form class="card form-card" id="form" novalidate>
+        <div class="col-scroll" style="flex:1">
+          <section class="form-section">
+            <header><h2 id="form-title">New login</h2><p id="form-sub">A temporary password is made when you save. The user changes it at first sign-in.</p></header>
+            <div class="fields">
+              <div class="field w12"><span class="label">This login belongs to</span>
+                <div class="seg" role="radiogroup" id="u-link">
+                  <label><input type="radio" name="link" value="EMPLOYEE" checked><span>An employee</span></label>
+                  <label><input type="radio" name="link" value="DOCTOR"><span>A visiting doctor (not on payroll)</span></label>
+                  <label><input type="radio" name="link" value="NONE"><span>Nobody (shared or system login)</span></label>
+                </div></div>
+              <div class="field w8" id="f-employee"><label for="u-emp">Employee <span class="req">*</span></label><div id="u-employeeId"></div><span class="help" id="emp-help"></span><span class="err" role="alert"></span></div>
+              <div class="field w8" id="f-doctor" hidden><label for="u-doctorId">Doctor <span class="req">*</span></label><select id="u-doctorId"></select><span class="help">Doctors on the payroll get their login through their employee record.</span><span class="err" role="alert"></span></div>
+              <div class="field w4"><span class="label">&nbsp;</span><label class="check"><input type="checkbox" id="u-active" checked> Active (can sign in)</label></div>
+              <div class="field w3"><label for="u-username">User name <span class="req">*</span></label><input id="u-username" type="text" maxlength="50" autocomplete="off" spellcheck="false" style="text-transform:lowercase"><span class="help" id="un-help">Small letters, digits, dot, - or _</span><span class="err" role="alert"></span></div>
+              <div class="field w4"><label for="u-displayName">Name shown on screen <span class="req">*</span></label><input id="u-displayName" type="text" maxlength="100"><span class="err" role="alert"></span></div>
+              <div class="field w2"><label for="u-mobile">Mobile</label><input id="u-mobile" type="tel" inputmode="numeric" maxlength="10"><span class="err" role="alert"></span></div>
+              <div class="field w3"><label for="u-email">Email</label><input id="u-email" type="email" maxlength="120"><span class="err" role="alert"></span></div>
+            </div>
+          </section>
+          <section class="form-section roles-wrap" id="roles-wrap">
+            <header><h2>Roles</h2><p>What this login may do. Choose one or more.</p></header>
+            <div class="roles" id="roles"></div>
+            <div class="roles-err" id="roles-err" role="alert"></div>
+          </section>
+          <section class="form-section" id="units-wrap" hidden>
+            <header><h2>Units and locations</h2><p>Where this login may work. With more than one, the user switches from the top bar. The default is where they land at sign-in.</p></header>
+            <div class="unit-grid" id="units"></div>
+            <div class="units-foot"><button type="button" class="btn btn-sm" id="btn-units">Save the units of this login</button><span class="sub" id="units-status"></span></div>
+          </section>
+          <section class="form-section" id="ns-wrap" hidden>
+            <header><h2>Nursing stations</h2><p>For nurses: the nursing stations of this unit this login works in. Their patients show on the ward screens.</p></header>
+            <div class="units-foot" style="padding-top:4px"><label class="check"><input type="checkbox" id="ns-all"> <b>All nursing stations</b> <span class="sub">float nurse, supervisor, nursing superintendent; includes stations added later</span></label></div>
+            <div class="unit-grid" id="ns-list"></div>
+            <div class="units-foot"><button type="button" class="btn btn-sm" id="btn-ns">Save the nursing stations of this login</button><span class="sub" id="ns-status"></span></div>
+          </section>
+          <div class="info-strip" id="state"></div>
+        </div>
+        <div class="form-foot">
+          <span class="status" id="status"></span>
+          <button class="btn" type="button" id="btn-unlock" hidden>Unlock</button>
+          <button class="btn" type="button" id="btn-reset" hidden>Reset password</button>
+          <button class="btn" type="button" id="btn-discard">Discard changes</button>
+          <button class="btn btn-primary" type="submit" id="btn-save">Create login</button>
+        </div>
+      </form>
+    </div>
+  </div>
+</main>
+<script>
+(function () {
+  const H = HMIS;
+  const { $, $$, esc, api, ui } = H;
+  if (!H.shell.render()) return;
+  let roles = [], doctors = [], list = [], current = null, dirty = false;
+  HMIS.shell.isDirty = () => dirty;   // Back and Close ask before leaving unsaved work
+  const status = (t) => { $('#status').textContent = t; };
+  const me = (H.auth.session().user.username || '').toLowerCase();
+  const linkType = () => $('input[name="link"]:checked').value;
+
+  const empPicker = H.staff.employeePicker($('#u-employeeId'), { id: 'u-emp', placeholder: 'Search by name, code or mobile', onChange: onEmployee });
+
+  /* ---------------- list */
+  async function fetchList() {
+    const qs = new URLSearchParams();
+    if ($('#l-q').value.trim()) qs.set('q', $('#l-q').value.trim());
+    if ($('#l-inactive').checked) qs.set('all', '1');
+    try { list = await api.get('/api/users?' + qs.toString()); drawList(); } catch (e) { ui.toast(e.message, 'error'); }
+  }
+  const loadList = H.debounce(fetchList, 200);
+  function drawList() {
+    $('#list').innerHTML = list.length ? list.map((u) => `<button type="button" role="option" class="doc-item ${current && current.id === u.id ? 'active' : ''} ${u.active ? '' : 'inactive'}" data-id="${u.id}">
+        <span class="n">${esc(u.displayName)}${u.active ? '' : '<span class="tag muted">inactive</span>'}${u.locked ? '<span class="tag danger">locked</span>' : ''}</span>
+        <span class="m">${esc(u.username)} · ${esc(u.roles.map(roleName).join(', '))}</span>
+        <span class="m">${u.employeeCode ? 'Employee ' + esc(u.employeeCode) : u.doctorCode ? 'Visiting doctor ' + esc(u.doctorCode) : 'Not linked'}${u.employeeCode && u.doctorCode ? ' · Doctor ' + esc(u.doctorCode) : ''}</span></button>`).join('')
+      : '<div class="empty" style="padding:12px"><strong>No login</strong>Nothing matches.</div>';
+  }
+  const roleName = (c) => (roles.find((r) => r.code === c) || { name: c }).name;
+  $('#l-q').addEventListener('input', loadList);
+  $('#l-inactive').addEventListener('change', loadList);
+  $('#list').addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-id]'); if (!b) return;
+    if (dirty && !(await ui.confirm('Unsaved changes', 'Leave this login without saving the changes?', 'Leave without saving'))) return;
+    open(Number(b.dataset.id));
+  });
+
+  /* ---------------- form */
+  function setLink(v) {
+    $(`input[name="link"][value="${v}"]`).checked = true;
+    $('#f-employee').hidden = v !== 'EMPLOYEE';
+    $('#f-doctor').hidden = v !== 'DOCTOR';
+  }
+  $$('input[name="link"]').forEach((r) => r.addEventListener('change', () => { setLink(linkType()); dirty = true; status('Unsaved changes'); }));
+
+  // Suggest a user name and fill the name, mobile and email from the employee or doctor, if empty.
+  function suggestUsername(name) {
+    const parts = String(name || '').toLowerCase().replace(/[^a-z\s]/g, '').split(/\s+/).filter(Boolean);
+    if (!parts.length) return '';
+    return parts.length === 1 ? parts[0] : parts[0] + '.' + parts[parts.length - 1];
+  }
+  function prefill(name, mobile, email) {
+    if (!current && !$('#u-username').value) $('#u-username').value = suggestUsername(name);
+    if (!$('#u-displayName').value) $('#u-displayName').value = name || '';
+    if (!$('#u-mobile').value && mobile) $('#u-mobile').value = mobile;
+    if (!$('#u-email').value && email) $('#u-email').value = email;
+  }
+  function onEmployee(e) {
+    dirty = true; status('Unsaved changes');
+    $('#f-employee').classList.remove('invalid');
+    $('#emp-help').textContent = e ? (e.username && (!current || e.userId !== current.id) ? `Already has the login '${e.username}'` : e.doctorCode ? `Also the login of doctor ${e.doctorCode}` : '') : '';
+    if (e) prefill(e.name, e.mobile, e.email);
+    if (e && e.staffCategoryCode === 'MEDICAL' && !$('#roles input:checked')) { const d = $('#roles input[value="DOCTOR"]'); if (d) d.checked = true; }
+  }
+  $('#u-doctorId').addEventListener('change', () => {
+    const d = doctors.find((x) => x.id === Number($('#u-doctorId').value));
+    if (d) { prefill('Dr ' + d.name, d.mobile, d.email); if (!$('#roles input:checked')) { const r = $('#roles input[value="DOCTOR"]'); if (r) r.checked = true; } }
+  });
+
+  function drawRoles(sel) {
+    // Inactive roles show only on a login that still holds one, so that saving does not drop it silently.
+    $('#roles').innerHTML = roles.filter((r) => r.active !== false || sel.includes(r.code)).map((r) => `<label class="role"><input type="checkbox" value="${esc(r.code)}" ${sel.includes(r.code) ? 'checked' : ''}><span><strong>${esc(r.name)}</strong>${r.active === false ? ' <span class="tag muted">inactive</span>' : ''}</span><small>${esc(r.description || '')}</small></label>`).join('')
+      + (H.auth.can('admin.users') ? '<a class="role-link" href="roles.html">Roles and permissions…</a>' : '');
+  }
+
+  function fill(u) {
+    current = u;
+    $$('#form .field.invalid').forEach((f) => f.classList.remove('invalid'));
+    $('#roles-wrap').classList.remove('invalid'); $('#roles-err').textContent = '';
+    $('#u-username').value = u ? u.username : '';
+    $('#u-username').readOnly = !!u;
+    $('#un-help').textContent = u ? 'User names cannot change' : 'Small letters, digits, dot, - or _';
+    $('#u-displayName').value = u ? u.displayName : '';
+    $('#u-mobile').value = u && u.mobile ? u.mobile : '';
+    $('#u-email').value = u && u.email ? u.email : '';
+    $('#u-active').checked = u ? u.active : true;
+    setLink(u ? (u.employeeId ? 'EMPLOYEE' : u.doctorId ? 'DOCTOR' : 'NONE') : 'EMPLOYEE');
+    empPicker.setFromRecord(u && u.employeeId ? { id: u.employeeId, code: u.employeeCode, name: u.employeeName } : null);
+    $('#emp-help').textContent = u && u.employeeId && u.doctorCode ? `Also the login of doctor ${u.doctorCode}` : '';
+    $('#u-doctorId').value = u && !u.employeeId && u.doctorId ? String(u.doctorId) : '';
+    drawRoles(u ? u.roles : []);
+    $('#form-title').textContent = u ? u.displayName : 'New login';
+    $('#form-sub').textContent = u ? u.username : 'A temporary password is made when you save. The user changes it at first sign-in.';
+    $('#btn-save').textContent = u ? 'Save changes' : 'Create login';
+    $('#btn-reset').hidden = !u; $('#btn-unlock').hidden = !(u && u.locked);
+    $('#state').innerHTML = u ? [
+      `<span>Last sign-in: <strong>${u.lastLoginAt ? esc(H.fmtDateTime(u.lastLoginAt)) : 'never'}</strong></span>`,
+      u.mustChangePassword ? '<span class="tag warn">Must set a new password at next sign-in</span>' : '',
+      u.locked ? '<span class="tag danger">Locked after wrong passwords</span>' : '',
+      `<span>Created ${esc(H.fmtDateTime(u.createdAt))} by ${esc(u.createdBy)}</span>`,
+      u.username === me ? '<span>This is your own login</span>' : ''].filter(Boolean).join('')
+      : '<span>Link the login to the employee so that leaving the hospital switches it off automatically.</span>';
+    dirty = false; status('');
+    drawList();
+    loadUnits();
+    loadStations();
+  }
+  /* ---------------- units / locations this login may work in */
+  let uunits = [];
+  const canUnits = H.auth.can('admin.users');
+  async function loadUnits() {
+    $('#units-wrap').hidden = !current || !canUnits;
+    if (!current || !canUnits) return;
+    $('#units').innerHTML = '<span class="sub">Loading…</span>'; $('#units-status').textContent = '';
+    try { uunits = await api.get('/api/org/user-units?userId=' + current.id); drawUnits(); }
+    catch (e) { $('#units').innerHTML = `<span class="sub">${esc(e.status === 404 ? 'Units come with database change 022.' : e.message)}</span>`; $('#btn-units').hidden = true; }
+  }
+  function drawUnits() {
+    $('#btn-units').hidden = false;
+    $('#units').innerHTML = uunits.map((u) => `<label class="unit-row"><input type="checkbox" data-u="${u.id}" ${u.assigned ? 'checked' : ''}>
+      <span><strong>${esc(u.name)}</strong>${u.active ? '' : ' <span class="tag muted">inactive</span>'}<small>${esc([u.code, u.parentName ? 'under ' + u.parentName : ''].filter(Boolean).join(' · '))}</small></span>
+      <span class="def"><input type="radio" name="def-unit" value="${u.id}" ${u.isDefault ? 'checked' : ''} ${u.assigned ? '' : 'disabled'}> default</span></label>`).join('') || '<span class="sub">No unit is set up.</span>';
+    const n = uunits.filter((u) => u.assigned).length;
+    $('#units-status').textContent = `${n} unit${n === 1 ? '' : 's'} given`;
+  }
+  $('#units').addEventListener('change', (e) => {
+    e.stopPropagation();
+    const id = Number(e.target.dataset.u);
+    if (id) {
+      const u = uunits.find((x) => x.id === id); u.assigned = e.target.checked;
+      if (!u.assigned && u.isDefault) u.isDefault = false;
+      if (!uunits.some((x) => x.isDefault && x.assigned)) { const f = uunits.find((x) => x.assigned); if (f) f.isDefault = true; }
+    } else if (e.target.name === 'def-unit') uunits.forEach((x) => { x.isDefault = x.id === Number(e.target.value); });
+    drawUnits(); $('#units-status').textContent = 'Not saved yet';
+  });
+  $('#units').addEventListener('input', (e) => e.stopPropagation());
+  $('#btn-units').addEventListener('click', async () => {
+    const ids = uunits.filter((u) => u.assigned).map((u) => u.id);
+    if (!ids.length) { ui.toast('Tick at least one unit', 'error'); return; }
+    const def = (uunits.find((u) => u.assigned && u.isDefault) || {}).id || ids[0];
+    try { uunits = await api.put('/api/org/user-units?userId=' + current.id, { facilityIds: ids, defaultFacilityId: def }); drawUnits(); ui.toast('Units saved'); }
+    catch (ex) { ui.toast(ex.message, 'error'); }
+  });
+
+  /* ---------------- nursing stations this login works in */
+  let nsv = null;
+  async function loadStations() {
+    $('#ns-wrap').hidden = !current || !canUnits;
+    if (!current || !canUnits) return;
+    $('#ns-list').innerHTML = '<span class="sub">Loading…</span>'; $('#ns-status').textContent = '';
+    try { nsv = await api.get('/api/ipd/user-stations?userId=' + current.id); drawStations(); }
+    catch (e) { nsv = null; $('#ns-list').innerHTML = `<span class="sub">${esc(e.status === 404 ? 'Nursing stations come with database changes 023 and 024.' : e.message)}</span>`; $('#btn-ns').hidden = true; }
+  }
+  function drawStations() {
+    $('#btn-ns').hidden = false;
+    $('#ns-all').checked = nsv.allStations;
+    $('#ns-list').innerHTML = nsv.stations.map((n) => `<label class="unit-row"><input type="checkbox" data-n="${n.id}" ${n.assigned || nsv.allStations ? 'checked' : ''} ${nsv.allStations ? 'disabled' : ''}>
+      <span><strong>${esc(n.name)}</strong>${n.active ? '' : ' <span class="tag muted">inactive</span>'}${n.isIncharge ? ' <span class="tag ok">in-charge</span>' : ''}<small>${esc([n.code, n.wardNames ? 'Wards: ' + n.wardNames : 'no ward yet'].join(' · '))}</small></span><span></span></label>`).join('')
+      || '<span class="sub">No nursing station in this unit yet. Add them on Bed types and nursing stations.</span>';
+    const k = nsv.allStations ? 'all' : nsv.stations.filter((n) => n.assigned).length;
+    $('#ns-status').textContent = k === 'all' ? 'Works in every nursing station' : `${k} nursing station${k === 1 ? '' : 's'} ticked`;
+  }
+  $('#ns-all').addEventListener('change', (e) => { e.stopPropagation(); nsv.allStations = e.target.checked; drawStations(); $('#ns-status').textContent = 'Not saved yet'; });
+  $('#ns-all').addEventListener('input', (e) => e.stopPropagation());
+  $('#ns-list').addEventListener('change', (e) => {
+    e.stopPropagation();
+    const n = nsv.stations.find((x) => x.id === Number(e.target.dataset.n)); if (!n) return;
+    n.assigned = e.target.checked; drawStations(); $('#ns-status').textContent = 'Not saved yet';
+  });
+  $('#ns-list').addEventListener('input', (e) => e.stopPropagation());
+  $('#btn-ns').addEventListener('click', async () => {
+    try {
+      nsv = await api.put('/api/ipd/user-stations?userId=' + current.id, { allStations: nsv.allStations, nursingStationIds: nsv.stations.filter((n) => n.assigned).map((n) => n.id) });
+      drawStations(); ui.toast('Nursing stations saved');
+    } catch (ex) { ui.toast(ex.message, 'error'); }
+  });
+
+  async function open(id) { try { fill(await api.get('/api/users/one?id=' + id)); } catch (e) { ui.toast(e.message, 'error'); } }
+  $('#form').addEventListener('input', () => { dirty = true; status('Unsaved changes'); });
+  $('#u-mobile').addEventListener('input', (e) => { e.target.value = e.target.value.replace(/\D/g, ''); });
+  $('#u-username').addEventListener('input', (e) => { e.target.value = e.target.value.toLowerCase().replace(/\s/g, ''); });
+
+  function fieldError(key, msg) {
+    if (key === 'roles') { $('#roles-wrap').classList.add('invalid'); $('#roles-err').textContent = msg; return true; }
+    const f = key === 'employeeId' ? $('#f-employee') : key === 'doctorId' ? $('#f-doctor') : ($('#u-' + key) || {}).closest ? $('#u-' + key).closest('.field') : null;
+    if (!f) return false;
+    f.classList.add('invalid'); const er = $('.err', f); if (er) er.textContent = msg;
+    return true;
+  }
+
+  function showPassword(title, u, pw) {
+    const body = `<p style="margin-top:0">Give this temporary password to <strong>${esc(u.displayName)}</strong> in person. It is shown only now. At first sign-in they must choose their own password.</p>
+      <div class="pw-box"><span>User name <strong>${esc(u.username)}</strong></span></div>
+      <div class="pw-box"><code id="pw">${esc(pw)}</code><button class="btn btn-sm" type="button" id="pw-copy">Copy</button></div>`;
+    const d = ui.dialog({ title, body, buttons: [{ label: 'Done', value: 'close', primary: true }] });
+    d.classList.add('dlg-sm');
+    $('#pw-copy', d).addEventListener('click', async () => { try { await navigator.clipboard.writeText(pw); ui.toast('Copied'); } catch { ui.toast('Select the password and copy it'); } });
+    return d.result;
+  }
+
+  $('#form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    $$('#form .field.invalid').forEach((f) => f.classList.remove('invalid'));
+    $('#roles-wrap').classList.remove('invalid'); $('#roles-err').textContent = '';
+    const link = linkType();
+    const body = {
+      username: $('#u-username').value.trim().toLowerCase(), displayName: $('#u-displayName').value.trim(),
+      mobile: $('#u-mobile').value.trim() || null, email: $('#u-email').value.trim() || null, linkType: link,
+      employeeId: link === 'EMPLOYEE' && empPicker.value ? empPicker.value.id : null,
+      doctorId: link === 'DOCTOR' ? Number($('#u-doctorId').value) || null : null,
+      roles: $$('#roles input:checked').map((x) => x.value), active: $('#u-active').checked
+    };
+    let bad = false;
+    if (!current && !/^[a-z0-9._-]{3,50}$/.test(body.username)) bad = fieldError('username', 'Use 3 to 50 small letters, digits, dot, - or _') || bad;
+    if (!body.displayName) bad = fieldError('displayName', 'Enter the name shown on screen') || bad;
+    if (link === 'EMPLOYEE' && !body.employeeId) bad = fieldError('employeeId', 'Choose the employee') || bad;
+    if (link === 'DOCTOR' && !body.doctorId) bad = fieldError('doctorId', 'Choose the doctor') || bad;
+    if (!body.roles.length) bad = fieldError('roles', 'Give the login at least one role') || bad;
+    if (bad) return;
+    const btn = $('#btn-save'); btn.disabled = true; status('Saving…');
+    try {
+      if (current) {
+        const saved = await api.put('/api/users?id=' + current.id, body);
+        ui.toast('Login saved');
+        fill(saved);
+      } else {
+        const r = await api.post('/api/users', body);
+        fill(r.user);
+        await showPassword('Login created', r.user, r.temporaryPassword);
+      }
+      fetchList();
+    } catch (ex) {
+      if (ex.errors) Object.entries(ex.errors).forEach(([k, m]) => fieldError(k, m[0]));
+      ui.toast(ex.message, 'error'); status('Not saved');
+    } finally { btn.disabled = false; }
+  });
+
+  $('#btn-reset').addEventListener('click', async () => {
+    if (!current || !(await ui.confirm('Reset password', `Make a new temporary password for ${current.displayName}? The current password stops working.`, 'Reset password'))) return;
+    try { const r = await api.post('/api/users/reset-password?id=' + current.id); fill(r.user); await showPassword('Password reset', r.user, r.temporaryPassword); }
+    catch (ex) { ui.toast(ex.message, 'error'); }
+  });
+  $('#btn-unlock').addEventListener('click', async () => {
+    try { fill(await api.post('/api/users/unlock?id=' + current.id)); ui.toast('Login unlocked'); fetchList(); } catch (ex) { ui.toast(ex.message, 'error'); }
+  });
+  $('#btn-discard').addEventListener('click', () => { if (current) open(current.id); else fill(null); });
+  $('#btn-new').addEventListener('click', async () => {
+    if (dirty && !(await ui.confirm('Unsaved changes', 'Start a new login without saving the changes?', 'Discard and start new'))) return;
+    fill(null); $('#u-emp').focus();
+  });
+
+  (async () => {
+    if (!H.auth.can('admin.users')) { ui.toast('Your role cannot manage logins', 'error'); return; }
+    try {
+      roles = await api.get('/api/roles?all=1');
+      doctors = await api.get('/api/opd/doctors').catch(() => []);
+    } catch (e) { ui.toast(e.message, 'error'); }
+    $('#u-doctorId').innerHTML = '<option value="">Select</option>' + doctors.filter((d) => !d.employeeId).map((d) => `<option value="${d.id}">Dr ${esc(d.name)} · ${esc(d.code)} · ${esc(d.departmentName)}</option>`).join('');
+    await fetchList();
+    const want = Number(new URLSearchParams(location.search).get('id'));
+    if (want) open(want); else if (list.length) open(list[0].id); else fill(null);
+  })();
+  // Info and History buttons in the header.
+  H.tools.attach({
+    info: { what: 'Sign-in accounts, their roles and their link to an employee or visiting doctor. Temporary passwords are shown once and never stored readable.', verify: 'Open History to see role and status changes. A locked account unlocks here; password resets are logged.' },
+    history: () => (current && current.id ? { entity: 'AppUser', key: current.username, title: current.username } : null)
+  });
+})();
+</script>
+</body>
+</html>

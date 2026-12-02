@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>My complaints · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<link rel="stylesheet" href="../assets/asset.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/opd-offline.js"></script>
+<script src="../assets/staff-offline.js"></script>
+<script src="../assets/emr-offline.js"></script>
+<script src="../assets/scm-offline.js"></script>
+<script src="../assets/asset.js"></script>
+</head>
+<body data-root="../" data-module="maint" data-title="My complaints">
+<main id="page">
+  <div class="page-head"><div><div class="crumbs"></div><h1 class="page-title">My complaints</h1></div></div>
+  <div class="page-body">
+    <p style="margin:0 0 14px;color:var(--ink-2);max-width:80ch">Anything not working, or a service you need: medical equipment, computers and printers, electrical, plumbing, air-conditioning,
+      furniture, beds, vehicles. The right team gets it with a response time set by how urgent it is. You can follow it here, and confirm when it is fixed.
+      The <strong>Raise complaint</strong> button at the top works from every screen.</p>
+    <div class="am-bar">
+      <div class="seg" id="f-open"><label><input type="radio" name="f-open" value="open" checked><span>Open</span></label><label><input type="radio" name="f-open" value="all"><span>All (last 90 days)</span></label></div>
+      <input type="search" id="f-q" placeholder="Complaint no., asset or words">
+      <span class="spacer"></span>
+      <button class="btn btn-primary" type="button" id="raise">Raise a complaint</button>
+    </div>
+    <div class="table-wrap">
+      <table class="data">
+        <thead><tr><th style="width:150px">Complaint</th><th>What</th><th>Team</th><th>Where</th><th style="width:110px">Status</th><th>Being done by</th><th style="width:150px">Raised</th></tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+      <div class="empty" id="empty" hidden><strong>No complaints</strong>Complaints you raise are listed here.</div>
+    </div>
+  </div>
+</main>
+<script>
+(function () {
+  const H = HMIS;
+  const { $, esc, api, ui } = H;
+  if (!H.shell.render()) return;
+  const A = H.assets;
+  let rows = [];
+
+  async function load() {
+    const open = $('input[name="f-open"]:checked').value === 'open';
+    try {
+      rows = await api.get(`/api/mnt/tickets?scope=mine${open ? '&status=OPEN_ALL' : ''}&q=${encodeURIComponent($('#f-q').value.trim())}&days=90`);
+      // Resolved jobs wait for the person who raised them: show them with the open ones.
+      if (open) rows = rows.concat((await api.get('/api/mnt/tickets?scope=mine&status=RESOLVED&days=90')).filter((r) => !rows.some((x) => x.id === r.id)));
+      draw();
+    } catch (e) { ui.toast(e.message, 'error'); }
+  }
+  function draw() {
+    $('#rows').innerHTML = rows.map((r) => `<tr class="clickable" data-id="${r.id}">
+      <td><strong>${esc(r.ticketNo)}</strong> ${A.priTag(r.priority)}<span class="sub">${esc(A.KIND[r.kind])}</span></td>
+      <td>${esc(r.title)}${r.assetNo ? `<span class="sub">${esc(r.assetNo)} · ${esc(r.assetName)}</span>` : ''}</td>
+      <td>${esc(r.verticalName)}</td>
+      <td>${esc([r.departmentName, r.location].filter(Boolean).join(', '))}</td>
+      <td>${A.ticketTag(r.status)}${r.status === 'RESOLVED' ? '<span class="sub">Please confirm</span>' : ''}</td>
+      <td>${esc(r.assignedName || '—')}</td>
+      <td>${esc(H.fmtDateTime(r.raisedAt))}</td></tr>`).join('');
+    $('#empty').hidden = rows.length > 0;
+  }
+  $('#rows').addEventListener('click', (e) => { const tr = e.target.closest('tr[data-id]'); if (tr) A.openTicket(Number(tr.dataset.id), load); });
+  $('#f-open').addEventListener('change', load);
+  $('#f-q').addEventListener('input', H.debounce(load, 300));
+  $('#raise').addEventListener('click', async () => { if (await A.raise()) load(); });
+  load().then(async () => {
+    const p = new URLSearchParams(location.search);
+    if (p.get('raise') === '1') { history.replaceState(null, '', location.pathname); if (await A.raise()) load(); }
+    if (p.get('id')) A.openTicket(Number(p.get('id')), load);
+  });
+})();
+</script>
+</body>
+</html>

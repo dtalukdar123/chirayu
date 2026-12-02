@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dashboards · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/opd-offline.js"></script>
+<script src="../assets/billing-offline.js"></script>
+<script src="../assets/fx.js"></script>
+<script src="../assets/fx-offline.js"></script>
+<script src="../assets/report-offline.js"></script>
+<script src="../assets/fx-dash.js"></script>
+<style>
+  .db-bar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 12px; }
+  .db-bar select { height: 32px; border: 1px solid var(--line-strong); border-radius: var(--r-sm); padding: 0 8px; background: var(--surface); }
+  .db-bar .sp { flex: 1; }
+  .db-bar .upd { font-size: var(--fs-xs); color: var(--ink-3); }
+  .db-about { color: var(--ink-2); margin: -6px 0 12px; font-size: var(--fs-sm); }
+</style>
+</head>
+<body data-root="../" data-module="studio" data-title="Dashboards">
+<main id="page">
+  <div class="page-head">
+    <div><div class="crumbs"></div><h1 class="page-title" id="title">Dashboards</h1></div>
+    <div class="page-actions"><a class="btn" id="btn-edit" hidden>Edit dashboard</a></div>
+  </div>
+  <div class="page-body">
+    <div class="db-bar">
+      <select id="pick" aria-label="Dashboard"></select>
+      <select id="range" aria-label="Dates"></select>
+      <button class="btn btn-sm" type="button" id="refresh">Refresh</button>
+      <span class="upd" id="upd"></span>
+      <span class="sp"></span>
+    </div>
+    <p class="db-about" id="about" hidden></p>
+    <div class="dash-canvas" id="grid"></div>
+    <div class="empty" id="none" hidden><strong>No dashboards yet</strong><span id="none-msg">Ask IT to make one in Studio › Dashboard designer.</span></div>
+  </div>
+</main>
+<script>
+(function () {
+  const H = HMIS, D = H.dash;
+  const { $, $$, esc, ui } = H;
+  if (!H.shell.render()) return;
+  const designer = H.auth.can('fx.dashboards.design');
+  const url = new URLSearchParams(location.search);
+  let list = [], dash = null, range = null, results = [], tableView = {}, timer = null;
+
+  $('#range').innerHTML = D.PRESETS.map(([k, l]) => `<option value="${k}">${esc(l)}</option>`).join('');
+
+  async function init() {
+    try { list = await D.api.list(false); } catch (e) { ui.toast(e.message, 'error'); list = []; }
+    if (!list.length) { $('#none').hidden = false; $('.db-bar').hidden = true; if (designer) $('#none-msg').innerHTML = 'Make one in <a href="dashboard-designer.html">Studio › Dashboard designer</a>.'; return; }
+    $('#pick').innerHTML = list.map((d) => `<option value="${esc(d.code)}">${esc(d.name)}</option>`).join('');
+    const want = url.get('d') || H.store.get('hmis.lastDashboard', null);
+    $('#pick').value = list.some((d) => d.code === want) ? want : list[0].code;
+    await open($('#pick').value, url.get('range'));
+  }
+
+  async function open(code, rangeKey) {
+    try { dash = await D.api.one({ code }); dash.definition = D.normalize(dash.definition || {}); } catch (e) { ui.toast(e.message, 'error'); return; }
+    H.store.set('hmis.lastDashboard', code);
+    history.replaceState(null, '', '?d=' + encodeURIComponent(code));
+    const def = dash.definition || {};
+    $('#title').textContent = dash.name; document.title = dash.name + ' · ' + H.config.hospitalShort;
+    $('#about').textContent = dash.description || ''; $('#about').hidden = !dash.description;
+    $('#range').value = rangeKey || def.range || 'today';
+    if (designer) { $('#btn-edit').hidden = false; $('#btn-edit').href = 'dashboard-designer.html?id=' + dash.id; }
+    tableView = {};
+    clearInterval(timer);
+    if (Number(def.refresh) > 0) timer = setInterval(() => { if (!document.hidden) load(); }, Number(def.refresh) * 60000);
+    await load();
+  }
+
+  function frame() {
+    const tiles = (dash.definition || {}).tiles || [];
+    $('#grid').innerHTML = tiles.map((t, i) => `<section class="dash-tile" style="grid-column:${t.x + 1} / span ${t.w};grid-row:${t.y + 1} / span ${t.h};--h-mobile:${Math.max(120, t.h * D.ROW + (t.h - 1) * D.GAP)}px" data-i="${i}" aria-label="${esc(t.title || '')}">
+      <div class="dash-tile-h"><h3 title="${esc(t.title || '')}">${esc(t.title || '')}</h3><span class="sub" data-sub></span>
+        ${t.visual !== 'card' && t.visual !== 'table' ? `<button class="btn btn-ghost" type="button" data-tv="${i}" title="Show as a table">Table</button>` : ''}
+        <a class="btn btn-ghost" data-open="${i}" title="Open the detail report" hidden>Detail ↗</a></div>
+      <div class="dash-body"><div class="dash-skel"></div></div></section>`).join('');
+  }
+
+  async function load() {
+    if (!dash) return;
+    range = D.rangeDates($('#range').value);
+    frame();
+    const tiles = (dash.definition || {}).tiles || [];
+    results = new Array(tiles.length).fill(null);
+    await Promise.all(tiles.map(async (t, i) => {
+      const box = $(`.dash-tile[data-i="${i}"]`);
+      $('[data-sub]', box).textContent = t.range ? D.presetName(t.range) : '';
+      const url = D.drillUrl(t, range, null);
+      if (url) { $('[data-open]', box).href = url; $('[data-open]', box).hidden = false; }
+      try { results[i] = await D.runTile(t, range, { code: dash.code }); draw(i); }
+      catch (e) { $('.dash-body', box).innerHTML = `<div class="dash-err">${esc(e.status === 403 ? 'You cannot see this data' : e.status === 404 ? 'Not found: ' + e.message : e.message)}</div>`; }
+    }));
+    $('#upd').textContent = 'Updated ' + H.fmtDateTime(new Date().toISOString());
+  }
+
+  function draw(i) {
+    const t = dash.definition.tiles[i], box = $(`.dash-tile[data-i="${i}"]`), res = results[i];
+    if (!box || !res) return;
+    const go = D.drillUrl(t, range, null) ? (v) => { location.href = D.drillUrl(t, range, v); } : null;
+    D.drawTile($('.dash-body', box), t, res, { tableView: !!tableView[i], onDrill: go });
+    const tv = $('[data-tv]', box); if (tv) tv.textContent = tableView[i] ? 'Chart' : 'Table';
+  }
+
+  $('#grid').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-tv]'); if (!b) return;
+    const i = Number(b.dataset.tv); tableView[i] = !tableView[i]; draw(i);
+  });
+  $('#pick').addEventListener('change', () => open($('#pick').value));
+  $('#range').addEventListener('change', load);
+  $('#refresh').addEventListener('click', load);
+  let rs = null;
+  window.addEventListener('resize', () => { clearTimeout(rs); rs = setTimeout(() => results.forEach((r, i) => r && draw(i)), 150); });
+  init();
+})();
+</script>
+</body>
+</html>

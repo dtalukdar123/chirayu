@@ -1,0 +1,55 @@
+using Hmis.Api.Auth;
+using Hmis.Api.Patients;
+
+namespace Hmis.Api.Endpoints;
+
+public static class PatientEndpoints
+{
+    public static void MapPatientEndpoints(this IEndpointRouteBuilder app)
+    {
+        var g = app.MapGroup("/api/patients");
+
+        // GET /api/patients/search?q=&mobile=&uhid=&name=&dob=&gender=&from=&to=&international=1&payerType=&payerId=&scheme=&limit=&page=&browse=1
+        // q accepts a UHID, mobile, ABHA number, passport number or name.
+        // payerType CASH / CORP / INS / GOV, payerId (company or insurer), scheme (GOV_SCHEME code): who pays by default.
+        // browse=1 lists every patient (newest first) when no filter is given; page is 1-based, limit rows a page.
+        g.MapGet("/search", async (string? q, string? mobile, string? uhid, string? name, DateOnly? dob, string? gender,
+                DateOnly? from, DateOnly? to, string? international, string? payerType, int? payerId, string? scheme,
+                int? limit, int? page, string? browse, PatientService svc) =>
+            Results.Ok(await svc.SearchAsync(q, mobile, uhid, name, dob, gender, from, to, international is "1" or "true", limit ?? 20,
+                new PayerFilter(payerType, payerId, scheme), page ?? 1, browse is "1" or "true")))
+            .RequireAuthorization(Permissions.PatientView);
+
+        g.MapPost("/duplicates", async (DuplicateQuery body, PatientService svc) =>
+            Results.Ok(await svc.FindDuplicatesAsync(body)))
+            .RequireAuthorization(Permissions.PatientRegister);
+
+        // The UHID goes in the query string (?uhid=JMCHRC:000000001): a colon in the URL path is refused by IIS.
+        g.MapGet("/record", async (string uhid, PatientService svc) =>
+            await svc.GetAsync(uhid) is { } p ? Results.Ok(p) : Results.Problem(title: $"No patient with UHID {uhid}", statusCode: 404))
+            .RequireAuthorization(Permissions.PatientView);
+
+        g.MapPost("", async (PatientDto body, PatientService svc, HttpContext http) =>
+        {
+            try
+            {
+                var fac = http.User.FacilityId();
+                if (fac == 0) return Results.Problem(title: "Your account has no facility. Ask IT to assign one.", statusCode: 403);
+                var (uhid, at) = await svc.RegisterAsync(body, http.User.Username(), fac);
+                return Results.Created($"/api/patients/record?uhid={Uri.EscapeDataString(uhid)}", new { uhid, registeredAt = at });
+            }
+            catch (ValidationFailed v) { return Results.ValidationProblem(v.Errors, title: v.Message); }
+        }).RequireAuthorization(Permissions.PatientRegister);
+
+        g.MapPut("/record", async (string uhid, PatientDto body, PatientService svc, HttpContext http) =>
+        {
+            try
+            {
+                await svc.UpdateAsync(uhid, body, http.User.Username());
+                return Results.Ok(new { uhid, updatedAt = DateTime.UtcNow });
+            }
+            catch (ValidationFailed v) { return Results.ValidationProblem(v.Errors, title: v.Message); }
+            catch (NotFound n) { return Results.Problem(title: n.Message, statusCode: 404); }
+        }).RequireAuthorization(Permissions.PatientEdit);
+    }
+}

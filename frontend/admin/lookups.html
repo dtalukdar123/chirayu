@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lists and codes · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<style>
+  .lk-layout { display: grid; grid-template-columns: 260px minmax(0, 1fr); gap: 16px; align-items: start; }
+  .lk-types { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); padding: 6px; position: sticky; top: calc(var(--header-h) + 16px); }
+  .lk-types button { display: flex; justify-content: space-between; width: 100%; text-align: left; border: 0; background: none; padding: 8px 10px; border-radius: var(--r-md); cursor: pointer; }
+  .lk-types button:hover { background: var(--surface-2); }
+  .lk-types button[aria-current="true"] { background: var(--primary-tint); color: var(--primary); font-weight: 600; }
+  .lk-types small { color: var(--ink-3); }
+  .lk-toolbar { display: flex; gap: 8px; align-items: center; margin-bottom: 10px; flex-wrap: wrap; }
+  .lk-toolbar h2 { margin: 0; font-size: var(--fs-xl); font-weight: 600; margin-right: auto; }
+  tr.inactive td { color: var(--ink-3); }
+  @media (max-width: 900px) { .lk-layout { grid-template-columns: 1fr; } .lk-types { position: static; display: flex; overflow-x: auto; } .lk-types button { white-space: nowrap; width: auto; } }
+</style>
+</head>
+<body data-root="../" data-module="admin" data-title="Lists and codes">
+<main id="page">
+  <div class="page-head"><div><div class="crumbs"></div><h1 class="page-title">Lists and codes</h1></div></div>
+  <div class="page-body">
+    <p style="margin:0 0 16px;color:var(--ink-2);max-width:70ch">The choices that appear in drop-downs across the system. Codes are permanent once used; to stop offering a choice, mark it inactive instead of deleting it.</p>
+    <div class="lk-layout">
+      <nav class="lk-types" id="types" aria-label="Lists"></nav>
+      <section>
+        <div class="lk-toolbar">
+          <h2 id="type-name"></h2>
+          <input id="filter" type="search" placeholder="Filter" class="input" style="width:200px;height:34px;border:1px solid var(--line-strong);border-radius:6px;padding:0 10px" aria-label="Filter this list">
+          <label class="check"><input type="checkbox" id="show-inactive"> Show inactive</label>
+          <button class="btn btn-primary btn-sm" type="button" id="add">Add choice</button>
+        </div>
+        <p id="locked-note" hidden style="margin:0 0 10px;color:var(--ink-2)">These are the <strong>Who pays</strong> buttons. Add and change them in <a href="payer-types.html">Payer types</a>, where you also say how each one works.</p>
+        <div class="table-wrap">
+          <table class="data">
+            <thead><tr><th style="width:120px">Code</th><th>Name</th><th class="num" style="width:90px">Order</th><th style="width:110px">Status</th><th style="width:80px"></th></tr></thead>
+            <tbody id="rows"></tbody>
+          </table>
+          <div class="empty" id="empty" hidden><strong>No choices</strong>Add the first one.</div>
+        </div>
+      </section>
+    </div>
+  </div>
+</main>
+<script>
+(function () {
+  const H = HMIS;
+  const { $, $$, esc, api, ui } = H;
+  if (!H.shell.render()) return;
+  const types = window.HMIS_LOOKUPS.lookupTypes;
+  let current = new URLSearchParams(location.search).get('type') || Object.keys(types)[0];
+  let rows = [];
+
+  function drawTypes() {
+    $('#types').innerHTML = Object.entries(types).map(([code, name]) =>
+      `<button type="button" data-type="${code}" aria-current="${code === current}">${esc(name)}</button>`).join('');
+  }
+  async function load() {
+    $('#type-name').textContent = types[current] || current;
+    // Payer types have their own screen (how each one works), so they are only shown here.
+    const locked = current === 'PAYER_TYPE';
+    $('#add').hidden = locked;
+    $('#locked-note').hidden = !locked;
+    try { rows = await api.get('/api/lookups/' + current); draw(); }
+    catch (e) { ui.toast(e.message, 'error'); }
+  }
+  function draw() {
+    const f = $('#filter').value.trim().toLowerCase();
+    const showInactive = $('#show-inactive').checked;
+    const list = rows.filter((r) => (showInactive || r.active) && (!f || r.code.toLowerCase().includes(f) || r.name.toLowerCase().includes(f)));
+    $('#rows').innerHTML = list.map((r) => `<tr class="${r.active ? '' : 'inactive'}">
+      <td><strong>${esc(r.code)}</strong></td><td>${esc(r.name)}</td><td class="num">${esc(r.sort)}</td>
+      <td>${r.active ? '<span class="tag ok">Active</span>' : '<span class="tag">Inactive</span>'}</td>
+      <td>${current === 'PAYER_TYPE' ? '' : `<button class="btn btn-ghost btn-sm" type="button" data-edit="${esc(r.code)}">Edit</button>`}</td></tr>`).join('');
+    $('#empty').hidden = list.length > 0;
+  }
+
+  function editor(row) {
+    const isNew = !row;
+    const body = document.createElement('div');
+    body.innerHTML = `<div class="fields" style="display:grid;grid-template-columns:repeat(12,1fr);gap:14px">
+      <div class="field w4"><label for="e-code">Code</label><input id="e-code" type="text" maxlength="20" style="text-transform:uppercase" ${isNew ? 'placeholder="Made from the name"' : 'readonly'}><span class="help">${isNew ? 'Leave blank and the system makes one' : 'Codes cannot change'}</span><span class="err">Use 1 to 20 letters, digits or _</span></div>
+      <div class="field w8"><label for="e-name">Name<span class="req">*</span></label><input id="e-name" type="text" maxlength="100"><span class="err">Enter the name shown to users</span></div>
+      <div class="field w4"><label for="e-sort">Display order</label><input id="e-sort" type="number" min="0" max="9999"></div>
+      <div class="field w8"><span class="label">Status</span><div class="checks"><label class="check"><input type="checkbox" id="e-active"> Offer this choice in forms</label></div></div>
+    </div>`;
+    $('#e-code', body).value = row ? row.code : '';
+    $('#e-name', body).value = row ? row.name : '';
+    $('#e-sort', body).value = row ? row.sort : (Math.max(0, ...rows.map((r) => r.sort)) + 10);
+    $('#e-active', body).checked = row ? row.active : true;
+    const d = ui.dialog({ title: isNew ? 'Add choice to ' + types[current] : 'Edit ' + row.code, body,
+      buttons: [{ label: 'Cancel', value: 'cancel' }, { label: isNew ? 'Add choice' : 'Save changes', value: 'save', primary: true }] });
+    d.beforeClose = (v) => {
+      if (v !== 'save') return true;
+      const code = $('#e-code', body).value.trim().toUpperCase(), name = $('#e-name', body).value.trim();
+      const okCode = (isNew && !code) || /^[A-Z0-9_]{1,20}$/.test(code), okName = !!name;
+      $('#e-code', body).closest('.field').classList.toggle('invalid', !okCode);
+      $('#e-name', body).closest('.field').classList.toggle('invalid', !okName);
+      if (!okCode || !okName) return false;
+      const payload = { code, name, sort: Number($('#e-sort', body).value) || 0, active: $('#e-active', body).checked };
+      (isNew ? api.post('/api/lookups/' + current, payload) : api.put('/api/lookups/' + current + '/' + encodeURIComponent(code), payload))
+        .then(() => { ui.toast(isNew ? `Added ${name}` : `Saved ${name}`); H.store.set('hmis.lookupsCache', null); load(); })
+        .catch((e) => ui.toast(e.message, 'error'));
+      return true;
+    };
+  }
+
+  $('#types').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-type]');
+    if (!b) return;
+    current = b.dataset.type;
+    history.replaceState(null, '', '?type=' + current);
+    drawTypes(); load();
+  });
+  $('#rows').addEventListener('click', (e) => { const b = e.target.closest('[data-edit]'); if (b) editor(rows.find((r) => r.code === b.dataset.edit)); });
+  $('#add').addEventListener('click', () => editor(null));
+  $('#filter').addEventListener('input', draw);
+  $('#show-inactive').addEventListener('change', draw);
+  drawTypes(); load();
+})();
+</script>
+</body>
+</html>

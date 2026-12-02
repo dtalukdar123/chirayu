@@ -1,0 +1,228 @@
+/* =====================================================================
+   HMIS reset: removes every HMIS table, view and procedure from THIS
+   database so 001_schema.sql and 002_seed.sql can be run fresh.
+
+   Use only on a test database. It refuses to run if any patient has
+   been registered, unless you change @allowPatientData to 1 below.
+   Other objects in the database are not touched.
+   ===================================================================== */
+SET NOCOUNT ON;
+
+DECLARE @allowPatientData bit = 0;
+
+IF OBJECT_ID('pat.Patient') IS NOT NULL AND @allowPatientData = 0
+   AND EXISTS (SELECT 1 FROM pat.Patient)
+BEGIN
+    RAISERROR('pat.Patient contains patients. Nothing was removed. Set @allowPatientData = 1 only if this is a test database.', 16, 1);
+    RETURN;
+END
+
+PRINT 'Removing HMIS objects from database ' + DB_NAME() + ' ...';
+
+-- Nursing (changes 043, 044); refers to admissions, drugs, services and doctors
+DROP TABLE IF EXISTS nur.FormEntryHistory;
+DROP TABLE IF EXISTS nur.FormEntry;
+DROP TABLE IF EXISTS nur.FormSetting;
+DROP TABLE IF EXISTS nur.Note;
+DROP TABLE IF EXISTS nur.Assessment;
+DROP TABLE IF EXISTS nur.IntakeOutput;
+DROP TABLE IF EXISTS nur.Vitals;
+DROP TABLE IF EXISTS nur.[Order];
+DROP TABLE IF EXISTS nur.MedAdmin;
+DROP TABLE IF EXISTS nur.MedOrderTime;
+DROP TABLE IF EXISTS nur.MedOrder;
+-- Asset Management, Complaints & Maintenance (change 039); refer to stores, items, vendors, units and users
+DROP TABLE IF EXISTS er.CaseSheet;
+DROP TABLE IF EXISTS er.Event;
+DROP TABLE IF EXISTS er.Visit;
+DROP TABLE IF EXISTS er.Bay;
+DROP TABLE IF EXISTS mnt.TicketPart;
+DROP TABLE IF EXISTS mnt.TicketEvent;
+DROP TABLE IF EXISTS mnt.Ticket;
+DROP TABLE IF EXISTS mnt.Sla;
+DROP TABLE IF EXISTS mnt.TeamMember;
+DROP TABLE IF EXISTS ast.AssetEvent;
+DROP TABLE IF EXISTS ast.AssetItem;
+DROP TABLE IF EXISTS ast.Asset;
+DROP TABLE IF EXISTS ast.Category;
+DROP TABLE IF EXISTS ast.Vertical;
+
+-- In-patient masters (change 023); refer to units, users, stores and services
+DROP TABLE IF EXISTS ipd.Deposit;             -- change 030
+DROP TABLE IF EXISTS ipd.AdmissionBed;
+DROP TABLE IF EXISTS emr.AdmissionAdvice;
+IF OBJECT_ID('bill.FK_BillBill_Admission') IS NOT NULL ALTER TABLE bill.Bill DROP CONSTRAINT FK_BillBill_Admission;   -- change 040
+DROP TABLE IF EXISTS ipd.Admission;
+DROP TABLE IF EXISTS ipd.UserNursingAccess;   -- change 024
+DROP TABLE IF EXISTS ipd.Bed;
+DROP TABLE IF EXISTS ipd.Room;
+DROP TABLE IF EXISTS ipd.WardDepartment;
+DROP TABLE IF EXISTS ipd.Ward;
+DROP TABLE IF EXISTS ipd.BedTypeCharge;
+DROP TABLE IF EXISTS ipd.BedType;
+DROP TABLE IF EXISTS ipd.NursingStationUser;
+DROP TABLE IF EXISTS ipd.NursingStation;
+DROP TABLE IF EXISTS ipd.Floor;
+DROP TABLE IF EXISTS ipd.Building;
+-- Laboratory (change 018); refers to bills, doctor's orders and patients
+DROP TABLE IF EXISTS scm.StockEntryLine;
+DROP TABLE IF EXISTS scm.StockEntry;
+DROP TABLE IF EXISTS scm.StockTxn;
+DROP TABLE IF EXISTS scm.StockBatch;
+DROP TABLE IF EXISTS scm.PoApprovalLevel;
+DROP TABLE IF EXISTS scm.Vendor;
+DROP TABLE IF EXISTS scm.ItemStoreLevel;
+DROP TABLE IF EXISTS scm.Item;
+DROP TABLE IF EXISTS scm.Generic;
+DROP TABLE IF EXISTS scm.ItemGroup;
+DROP FUNCTION IF EXISTS scm.fnItemGroupPath;
+DROP TABLE IF EXISTS scm.Manufacturer;
+DROP TABLE IF EXISTS scm.ItemCategory;
+DROP TABLE IF EXISTS scm.UserStore;
+DROP TABLE IF EXISTS scm.Store;
+DROP TABLE IF EXISTS lab.Result;
+DROP TABLE IF EXISTS lab.LabOrder;
+DROP TABLE IF EXISTS lab.Sample;
+DROP TABLE IF EXISTS lab.StdPanelItem;
+DROP TABLE IF EXISTS lab.StdPanel;
+DROP TABLE IF EXISTS lab.TestParameter;
+DROP TABLE IF EXISTS lab.ParameterRange;
+DROP TABLE IF EXISTS lab.Parameter;
+
+-- Doctor workbench (change 016); bill lines refer to its orders, its orders refer to bills
+IF OBJECT_ID('bill.BillLine') IS NOT NULL AND EXISTS (SELECT 1 FROM sys.foreign_keys WHERE name = 'FK_BillLine_Order')
+    ALTER TABLE bill.BillLine DROP CONSTRAINT FK_BillLine_Order;
+DROP TABLE IF EXISTS abdm.Message;        -- change 045
+DROP TABLE IF EXISTS abdm.ProfileShare;   -- change 045
+DROP TABLE IF EXISTS abdm.Counter;        -- change 045
+DROP TABLE IF EXISTS abdm.CallLog;        -- change 029
+DROP TABLE IF EXISTS emr.DrugSubstitute; -- change 028
+DROP TABLE IF EXISTS emr.AllergenRule;   -- change 027
+DROP TABLE IF EXISTS emr.Allergen;
+DROP TABLE IF EXISTS emr.Template;
+DROP TABLE IF EXISTS emr.Certificate;
+DROP TABLE IF EXISTS emr.Referral;
+DROP TABLE IF EXISTS emr.EncounterOrder;
+DROP TABLE IF EXISTS emr.EncounterMedicine;
+DROP TABLE IF EXISTS emr.EncounterDiagnosis;
+DROP TABLE IF EXISTS emr.Encounter;
+DROP TABLE IF EXISTS emr.PatientClinical;
+DROP TABLE IF EXISTS emr.IcdCode;
+DROP TABLE IF EXISTS emr.Drug;
+DROP TABLE IF EXISTS emr.Frequency;
+
+-- Organisation details (change 013); they refer to core.Payer and opd.Doctor
+DROP TABLE IF EXISTS core.PayerDoctorFee;
+DROP TABLE IF EXISTS core.PayerDocument;
+DROP TABLE IF EXISTS core.PayerContact;
+
+-- Studio framework (change 009)
+DROP PROCEDURE IF EXISTS fx.usp_NextNumber;
+DROP TABLE IF EXISTS fx.MenuHidden;
+DROP TABLE IF EXISTS fx.MenuItem;
+DROP TABLE IF EXISTS fx.DataList;       -- change 012
+DROP TABLE IF EXISTS fx.MessageOutbox;          -- change 038
+DROP TABLE IF EXISTS fx.MessageRule;
+DROP TABLE IF EXISTS fx.MessageTemplate;
+DROP TABLE IF EXISTS fx.Dashboard;              -- change 037
+DROP TABLE IF EXISTS fx.PrintTemplate;          -- change 036
+DROP TABLE IF EXISTS fx.ReportQuery;    -- change 031, and its functions in schema rpt
+DECLARE @rptSql nvarchar(max) = N'';
+SELECT @rptSql += N'DROP FUNCTION rpt.' + QUOTENAME(o.name) + N'; ' FROM sys.objects o WHERE o.schema_id = SCHEMA_ID('rpt') AND o.type IN ('IF', 'FN', 'TF');
+IF LEN(@rptSql) > 0 EXEC sp_executesql @rptSql;
+DROP TABLE IF EXISTS fx.Report;         -- change 011
+DROP TABLE IF EXISTS fx.FormRecord;
+DROP TABLE IF EXISTS fx.FormVersion;
+DROP TABLE IF EXISTS fx.Form;
+DROP TABLE IF EXISTS fx.Module;
+DROP TABLE IF EXISTS fx.Counter;
+
+-- Billing (change 007)
+DROP PROCEDURE IF EXISTS bill.usp_NextNumber;
+DROP TABLE IF EXISTS bill.Payment;
+DROP TABLE IF EXISTS bill.BillLine;
+DROP TABLE IF EXISTS bill.Bill;
+DROP TABLE IF EXISTS bill.DiscountRequest;
+DROP TABLE IF EXISTS bill.DiscountLimit;
+DROP TABLE IF EXISTS bill.Counter;
+DROP TABLE IF EXISTS bill.ServiceRate;        -- change 010
+DROP TABLE IF EXISTS bill.ServiceConsumable;  -- change 010
+DROP TABLE IF EXISTS bill.TariffItemRate;    -- change 025
+DROP TABLE IF EXISTS bill.TariffItem;
+DROP TABLE IF EXISTS bill.Tariff;
+DROP TABLE IF EXISTS bill.Service;
+DROP TABLE IF EXISTS bill.ServiceType;   -- change 008
+
+-- OPD (change 004)
+IF OBJECT_ID('opd.Appointment') IS NOT NULL AND EXISTS (SELECT 1 FROM sys.foreign_keys WHERE name = 'FK_Appointment_Visit')
+    ALTER TABLE opd.Appointment DROP CONSTRAINT FK_Appointment_Visit;
+DROP PROCEDURE IF EXISTS opd.usp_NextDailyNumber;
+DROP TABLE IF EXISTS opd.Visit;
+DROP TABLE IF EXISTS opd.Appointment;
+DROP TABLE IF EXISTS opd.DailyCounter;
+DROP TABLE IF EXISTS opd.DoctorLeave;
+DROP TABLE IF EXISTS opd.DoctorSession;
+DROP TABLE IF EXISTS opd.Doctor;
+
+DROP VIEW IF EXISTS pat.vPatientSummary;
+DROP PROCEDURE IF EXISTS pat.usp_NextUhid;
+
+DROP TABLE IF EXISTS audit.ChangeLog;
+
+DROP TABLE IF EXISTS pat.PatientDocument;
+DROP TABLE IF EXISTS pat.PatientPhoto;
+DROP TABLE IF EXISTS pat.PatientPassport;        -- from the first version
+DROP TABLE IF EXISTS pat.PatientAttendant;
+DROP TABLE IF EXISTS pat.PatientInternational;
+DROP TABLE IF EXISTS pat.PatientPayer;
+DROP TABLE IF EXISTS pat.PatientKin;
+DROP TABLE IF EXISTS pat.PatientIdentifier;
+DROP TABLE IF EXISTS pat.PatientAddress;
+DROP TABLE IF EXISTS geo.PinLocality;     -- changes 032, 033 (after the addresses that point to them)
+DROP TABLE IF EXISTS geo.PinCode;
+DROP TABLE IF EXISTS geo.City;
+DROP TABLE IF EXISTS geo.District;
+DROP TABLE IF EXISTS geo.State;
+DROP TABLE IF EXISTS pat.Patient;
+DROP TABLE IF EXISTS pat.UhidCounter;
+
+DROP TABLE IF EXISTS sec.LoginAudit;
+DROP TABLE IF EXISTS sec.UserFacility;
+DROP TABLE IF EXISTS sec.UserRole;
+DROP TABLE IF EXISTS sec.RolePermission;
+DROP TABLE IF EXISTS sec.Permission;
+DROP TABLE IF EXISTS sec.Role;
+DROP TABLE IF EXISTS sec.AppUser;
+
+DROP TABLE IF EXISTS hr.Employee;   -- change 006
+
+DROP TABLE IF EXISTS core.Payer;
+DROP TABLE IF EXISTS core.PayerType;          -- change 034
+DROP TABLE IF EXISTS core.LookupValue;
+DROP TABLE IF EXISTS core.LookupType;
+DROP TABLE IF EXISTS core.Department;
+DROP TABLE IF EXISTS core.Facility;
+DROP TABLE IF EXISTS core.Organisation;   -- change 022
+
+-- Schemas go last, and only if nothing else lives in them.
+IF SCHEMA_ID('geo')   IS NOT NULL AND NOT EXISTS (SELECT 1 FROM sys.objects WHERE schema_id = SCHEMA_ID('geo'))   EXEC('DROP SCHEMA geo');
+IF SCHEMA_ID('rpt')   IS NOT NULL AND NOT EXISTS (SELECT 1 FROM sys.objects WHERE schema_id = SCHEMA_ID('rpt'))   EXEC('DROP SCHEMA rpt');
+IF SCHEMA_ID('ast')   IS NOT NULL AND NOT EXISTS (SELECT 1 FROM sys.objects WHERE schema_id = SCHEMA_ID('ast'))   EXEC('DROP SCHEMA ast');
+IF SCHEMA_ID('nur')   IS NOT NULL AND NOT EXISTS (SELECT 1 FROM sys.objects WHERE schema_id = SCHEMA_ID('nur'))   EXEC('DROP SCHEMA nur');
+IF SCHEMA_ID('er')    IS NOT NULL AND NOT EXISTS (SELECT 1 FROM sys.objects WHERE schema_id = SCHEMA_ID('er'))    EXEC('DROP SCHEMA er');
+IF SCHEMA_ID('mnt')   IS NOT NULL AND NOT EXISTS (SELECT 1 FROM sys.objects WHERE schema_id = SCHEMA_ID('mnt'))   EXEC('DROP SCHEMA mnt');
+IF SCHEMA_ID('abdm')  IS NOT NULL AND NOT EXISTS (SELECT 1 FROM sys.objects WHERE schema_id = SCHEMA_ID('abdm'))  EXEC('DROP SCHEMA abdm');
+IF SCHEMA_ID('ipd')   IS NOT NULL AND NOT EXISTS (SELECT 1 FROM sys.objects WHERE schema_id = SCHEMA_ID('ipd'))   EXEC('DROP SCHEMA ipd');
+IF SCHEMA_ID('scm')   IS NOT NULL AND NOT EXISTS (SELECT 1 FROM sys.objects WHERE schema_id = SCHEMA_ID('scm'))   EXEC('DROP SCHEMA scm');
+IF SCHEMA_ID('lab')   IS NOT NULL AND NOT EXISTS (SELECT 1 FROM sys.objects WHERE schema_id = SCHEMA_ID('lab'))   EXEC('DROP SCHEMA lab');
+IF SCHEMA_ID('emr')   IS NOT NULL AND NOT EXISTS (SELECT 1 FROM sys.objects WHERE schema_id = SCHEMA_ID('emr'))   EXEC('DROP SCHEMA emr');
+IF SCHEMA_ID('fx')    IS NOT NULL AND NOT EXISTS (SELECT 1 FROM sys.objects WHERE schema_id = SCHEMA_ID('fx'))    EXEC('DROP SCHEMA fx');
+IF SCHEMA_ID('bill')  IS NOT NULL AND NOT EXISTS (SELECT 1 FROM sys.objects WHERE schema_id = SCHEMA_ID('bill'))  EXEC('DROP SCHEMA bill');
+IF SCHEMA_ID('hr')    IS NOT NULL AND NOT EXISTS (SELECT 1 FROM sys.objects WHERE schema_id = SCHEMA_ID('hr'))    EXEC('DROP SCHEMA hr');
+IF SCHEMA_ID('opd')   IS NOT NULL AND NOT EXISTS (SELECT 1 FROM sys.objects WHERE schema_id = SCHEMA_ID('opd'))   EXEC('DROP SCHEMA opd');
+IF SCHEMA_ID('audit') IS NOT NULL AND NOT EXISTS (SELECT 1 FROM sys.objects WHERE schema_id = SCHEMA_ID('audit')) EXEC('DROP SCHEMA audit');
+IF SCHEMA_ID('pat')   IS NOT NULL AND NOT EXISTS (SELECT 1 FROM sys.objects WHERE schema_id = SCHEMA_ID('pat'))   EXEC('DROP SCHEMA pat');
+IF SCHEMA_ID('sec')   IS NOT NULL AND NOT EXISTS (SELECT 1 FROM sys.objects WHERE schema_id = SCHEMA_ID('sec'))   EXEC('DROP SCHEMA sec');
+IF SCHEMA_ID('core')  IS NOT NULL AND NOT EXISTS (SELECT 1 FROM sys.objects WHERE schema_id = SCHEMA_ID('core'))  EXEC('DROP SCHEMA core');
+
+PRINT 'Done. Now run 001_schema.sql, 002_seed.sql, then the numbered change scripts (003_...) in order.';

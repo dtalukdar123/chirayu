@@ -1,0 +1,329 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Appointment list · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<link rel="stylesheet" href="../assets/scm.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/opd-offline.js"></script>
+<script src="../assets/opd.js"></script>
+<script src="../assets/patient-finder.js"></script>
+<style>
+  .al { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); display: flex; flex-direction: column; min-height: 0; flex: 1; }
+  .al-bar { display: flex; gap: 8px; align-items: end; flex-wrap: wrap; padding: 10px 12px; border-bottom: 1px solid var(--line); }
+  .al-bar label { display: block; font-size: var(--fs-xs); color: var(--ink-2); margin-bottom: 2px; }
+  .al-bar input, .al-bar select { width: auto; }
+  .al-bar .sp { flex: 1; }
+  .al-sum { display: flex; gap: 6px; flex-wrap: wrap; padding: 8px 12px; border-bottom: 1px solid var(--line); }
+  .al-sum button { border: 1px solid var(--line); background: var(--surface); border-radius: 999px; padding: 2px 12px; font: inherit; font-size: var(--fs-sm); color: var(--ink-2); cursor: pointer; }
+  .al-sum button b { color: var(--ink); }
+  .al-sum button.on { background: var(--primary-tint); border-color: var(--primary); color: var(--primary); }
+  .al-grid { overflow: auto; flex: 1; min-height: 0; }
+  table.al-t { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); }
+  .al-t th { position: sticky; top: 0; z-index: 1; background: var(--surface); text-align: left; font-size: var(--fs-xs); color: var(--ink-2); font-weight: 600; padding: 6px 8px; border-bottom: 1px solid var(--line-strong); white-space: nowrap; }
+  .al-t td { padding: 5px 8px; border-bottom: 1px solid var(--line); white-space: nowrap; vertical-align: middle; }
+  .al-t tbody tr:hover { background: var(--surface-2); }
+  .al-t tr.on { background: var(--primary-tint); }
+  .al-t .nm { font-weight: 600; }
+  .al-t .sub { color: var(--ink-3); font-size: 11px; }
+  .al-t select { width: auto; min-width: 110px; height: var(--ctl-h-sm); }
+  .al-t input[type=text] { height: var(--ctl-h-sm); }
+  .al-actions { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; padding: 8px 12px; border-top: 1px solid var(--line); background: var(--surface-2); }
+  .al-actions .sp { flex: 1; }
+  .st { font-weight: 600; font-size: 11.5px; }
+  .st.BOOKED { color: #1E4F8C; } .st.ARRIVED { color: var(--ok); } .st.CANCELLED { color: var(--ink-3); text-decoration: line-through; } .st.NOSHOW { color: var(--warn); }
+  .res-ok { color: var(--ok); font-weight: 600; } .res-err { color: var(--danger); white-space: normal; max-width: 280px; display: inline-block; }
+  .empty-main { padding: 40px 20px; text-align: center; color: var(--ink-2); }
+  .bk-info { padding: 8px 12px; font-size: var(--fs-sm); color: var(--ink-2); border-bottom: 1px solid var(--line); }
+  .bk-info b { color: var(--ink); }
+  @media print { .al-bar, .al-actions, .tabs, .page-actions, .al-sum { display: none !important; } .al-t th { position: static; } }
+</style>
+</head>
+<body data-root="../" data-module="front-office" data-title="Appointment list" class="fill-page">
+<main id="page">
+  <div class="page-head">
+    <div><div class="crumbs"></div><h1 class="page-title">Appointment list</h1></div>
+    <div class="page-actions">
+      <a class="btn" href="appointments.html">Appointments (by doctor)</a>
+      <a class="btn" href="opd-queue.html">Consultation queue</a>
+    </div>
+  </div>
+  <div class="page-body" style="display:flex;flex-direction:column;gap:8px">
+    <div class="tabs" role="tablist">
+      <button type="button" data-tab="list" aria-selected="true">Appointments</button>
+      <button type="button" data-tab="bulk" aria-selected="false">Book in bulk</button>
+    </div>
+
+    <!-- ============ list of appointments, all doctors -->
+    <section class="al" id="tab-list">
+      <div class="al-bar">
+        <div><label for="l-from">From</label><input type="date" id="l-from"></div>
+        <div><label for="l-to">To</label><input type="date" id="l-to"></div>
+        <div><label for="l-dep">Department</label><select id="l-dep"><option value="">All departments</option></select></div>
+        <div><label for="l-doc">Doctor</label><select id="l-doc"><option value="">All doctors</option></select></div>
+        <div><label for="l-q">Patient</label><input type="search" id="l-q" placeholder="Name, UHID or mobile" autocomplete="off" style="width:200px"></div>
+        <span class="sp"></span>
+        <button type="button" class="btn" id="l-print">Print list</button>
+        <button type="button" class="btn" id="l-refresh">⟳ Refresh</button>
+      </div>
+      <div class="al-sum" id="l-sum"></div>
+      <div class="al-grid" id="l-grid"></div>
+      <div class="al-actions" id="l-actions">
+        <span id="l-chosen">Tick appointments to act on several at once.</span><span class="sp"></span>
+        <button type="button" class="btn btn-primary" id="l-arrive" disabled title="Today's booked appointments of registered patients">Patients arrived: issue tokens</button>
+        <button type="button" class="btn" id="l-noshow" disabled>Did not come</button>
+        <button type="button" class="btn btn-danger" id="l-cancel" disabled>Cancel appointments</button>
+      </div>
+    </section>
+
+    <!-- ============ bulk booking -->
+    <section class="al" id="tab-bulk" hidden>
+      <div class="al-bar">
+        <div><label for="b-dep">Department</label><select id="b-dep"><option value="">All departments</option></select></div>
+        <div><label for="b-doc">Doctor <span class="req">*</span></label><select id="b-doc"><option value="">Choose</option></select></div>
+        <div><label for="b-date">Date <span class="req">*</span></label><input type="date" id="b-date"></div>
+        <div><label for="b-src">Booked by</label><select id="b-src"></select></div>
+        <div><label for="b-rem">Remarks for all</label><input type="text" id="b-rem" maxlength="250" placeholder="Optional" style="width:180px"></div>
+        <span class="sp"></span>
+        <button type="button" class="btn btn-primary" id="b-add">+ Add patients</button>
+      </div>
+      <div class="bk-info" id="b-info">Choose the doctor and date, then add patients. Each patient gets the next free slot; change any slot in the grid.</div>
+      <div class="al-grid" id="b-grid"></div>
+      <div class="al-actions">
+        <span id="b-count"></span><span class="sp"></span>
+        <button type="button" class="btn" id="b-clear">Clear the list</button>
+        <button type="button" class="btn btn-primary" id="b-book" disabled>Book appointments</button>
+      </div>
+    </section>
+  </div>
+</main>
+<script>
+(function () {
+  const H = HMIS, O = H.opd;
+  const { $, $$, esc, api, ui } = H;
+  if (!H.shell.render()) return;
+  const canBook = H.auth.can('opd.book'), canBill = H.auth.can('bill.create');
+  let deps = [], docs = [];
+
+  /* ---------------- tabs */
+  function showTab(t) {
+    $$('.tabs [data-tab]').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.tab === t)));
+    $('#tab-list').hidden = t !== 'list'; $('#tab-bulk').hidden = t !== 'bulk';
+    if (t === 'list') loadList();
+  }
+  $('.tabs').addEventListener('click', (e) => { const b = e.target.closest('[data-tab]'); if (b) showTab(b.dataset.tab); });
+  if (!canBook) $('.tabs [data-tab=bulk]').hidden = true;
+
+  const ageSex = (a) => { const x = H.ageFrom(a.dob); return [x ? x.text : '', a.gender].filter(Boolean).join(' / '); };
+  const docOptions = (sel, dep, blank) => {
+    const v = sel.value;
+    sel.innerHTML = `<option value="">${blank}</option>` + docs.filter((d) => !dep || d.departmentId === Number(dep)).map((d) => `<option value="${d.id}">Dr ${esc(d.name)}${dep ? '' : ' · ' + esc(d.departmentName || '')}</option>`).join('');
+    if ([...sel.options].some((o) => o.value === v)) sel.value = v;
+  };
+
+  /* ================================================================ list */
+  let appts = [], visits = new Map(), stFilter = 'ACTIVE', ticked = new Set();
+  const ST = { ACTIVE: 'Booked and arrived', BOOKED: 'Waiting to arrive', ARRIVED: 'Arrived', TOBILL: 'Arrived, not billed', NOSHOW: 'Did not come', CANCELLED: 'Cancelled', ALL: 'All' };
+  const toBill = (a) => { const v = a.visitId && visits.get(a.visitId); return !!v && v.billStatus === 'UNBILLED' && v.status !== 'CANCELLED' && Number(v.fee) > 0; };
+  const inSt = (a, s) => s === 'ALL' || (s === 'ACTIVE' ? ['BOOKED', 'ARRIVED'].includes(a.status) : s === 'TOBILL' ? toBill(a) : a.status === s);
+  async function loadList() {
+    const qs = new URLSearchParams({ from: $('#l-from').value, to: $('#l-to').value || $('#l-from').value });
+    if ($('#l-doc').value) qs.set('doctorId', $('#l-doc').value);
+    $('#l-grid').innerHTML = '<div class="empty-main">Loading…</div>';
+    try { appts = await api.get('/api/opd/appointments?' + qs); } catch (e) { appts = []; ui.toast(e.message, 'error'); }
+    // The consultations of arrived patients: bill status and fee.
+    visits = new Map();
+    const days = [...new Set(appts.filter((a) => a.visitId).map((a) => a.date))];
+    try { (await Promise.all(days.map((d) => api.get('/api/opd/visits?date=' + d)))).flat().forEach((v) => visits.set(v.id, v)); } catch { /* bill column stays empty */ }
+    const dep = Number($('#l-dep').value) || 0;
+    if (dep) { const ids = new Set(docs.filter((d) => d.departmentId === dep).map((d) => d.id)); appts = appts.filter((a) => ids.has(a.doctorId)); }
+    ticked = new Set([...ticked].filter((id) => appts.some((a) => a.id === id)));
+    drawList();
+  }
+  function shown() {
+    const q = $('#l-q').value.trim().toLowerCase();
+    return appts.filter((a) => inSt(a, stFilter)
+      && (!q || [a.patientName, a.uhid, a.mobile].some((x) => String(x || '').toLowerCase().includes(q))));
+  }
+  function drawList() {
+    const c = (s) => appts.filter((a) => inSt(a, s)).length;
+    $('#l-sum').innerHTML = Object.entries(ST).map(([k, v]) => `<button type="button" data-st="${k}" class="${stFilter === k ? 'on' : ''}"><b>${c(k)}</b> ${v}</button>`).join('');
+    const rows = shown(), today = H.today(), multiDay = $('#l-from').value !== ($('#l-to').value || $('#l-from').value);
+    const all = rows.length && rows.every((a) => ticked.has(a.id));
+    $('#l-grid').innerHTML = rows.length ? `<table class="al-t"><thead><tr>${canBook ? `<th><input type="checkbox" id="l-all" ${all ? 'checked' : ''} aria-label="Tick all"></th>` : ''}
+        ${multiDay ? '<th>Date</th>' : ''}<th>Time</th><th>Doctor</th><th>Patient</th><th>Age / sex</th><th>UHID</th><th>Mobile</th><th>Visit</th><th>Booked by</th><th>Status</th><th>Token</th><th>Bill</th><th>Remarks</th><th></th></tr></thead><tbody>
+      ${rows.map((a) => `<tr data-id="${a.id}" class="${ticked.has(a.id) ? 'on' : ''}">${canBook ? `<td><input type="checkbox" data-tick="${a.id}" ${ticked.has(a.id) ? 'checked' : ''}></td>` : ''}
+        ${multiDay ? `<td>${esc(H.fmtDate(a.date))}</td>` : ''}<td><b>${esc(O.time(a.startTime))}</b></td><td>Dr ${esc(a.doctorName)}<div class="sub">${esc(a.departmentName || '')}</div></td>
+        <td class="nm">${esc(a.patientName)}${a.provisional ? ' <span class="tag muted" title="Booked before registration">not registered</span>' : ''}</td><td>${esc(ageSex(a))}</td>
+        <td>${esc(a.uhid || '—')}</td><td>${esc(a.mobile || '')}</td><td>${esc(O.VT[a.visitType] || a.visitType || '')}</td><td class="sub">${esc((O.SOURCES.find((s) => s.code === a.source) || {}).name || a.source)}</td>
+        <td><span class="st ${a.status}">${esc(O.APPT_STATUS[a.status] || a.status)}</span></td><td>${a.tokenNo ? '<b>' + a.tokenNo + '</b>' : ''}</td><td>${billCell(a)}</td><td class="sub" title="${esc(a.cancelReason || a.remarks || '')}">${esc(a.cancelReason || a.remarks || '')}</td>
+        <td>${canBook && a.status === 'BOOKED' && a.date === today ? `<button type="button" class="btn btn-sm" data-arrive="${a.id}">Arrived</button>` : ''}${a.visitId ? `<button type="button" class="btn btn-sm btn-ghost" data-slip="${a.visitId}">Slip</button>` : ''}</td></tr>`).join('')}</tbody></table>`
+      : `<div class="empty-main">No appointment ${stFilter === 'ALL' ? '' : '(' + esc(ST[stFilter].toLowerCase()) + ') '}for these dates and doctors.</div>`;
+    drawActions();
+  }
+  function billCell(a) {
+    const v = a.visitId && visits.get(a.visitId);
+    if (!v) return '';
+    if (v.status === 'CANCELLED') return '<span class="sub">Visit cancelled</span>';
+    if (!Number(v.fee)) return '<span class="sub">No charge</span>';
+    if (v.billStatus === 'BILLED') return `<span class="res-ok" title="${esc(O.money(v.fee))}">✓ Billed</span>`;
+    return canBill ? `<a class="btn btn-sm btn-primary" href="op-bill.html?uhid=${encodeURIComponent(a.uhid)}&visitId=${v.id}" title="Make the bill for this consultation (${esc(O.money(v.fee))})">Bill ${esc(O.money(v.fee))}</a>`
+      : `<span class="sub">Not billed · ${esc(O.money(v.fee))}</span>`;
+  }
+  function drawActions() {
+    const sel = appts.filter((a) => ticked.has(a.id)), today = H.today();
+    const canArrive = sel.filter((a) => a.status === 'BOOKED' && a.date === today && !a.provisional);
+    const open = sel.filter((a) => a.status === 'BOOKED');
+    // Say why tokens cannot be issued for what is ticked.
+    let why = '';
+    if (sel.length && !canArrive.length) {
+      const booked = sel.filter((a) => a.status === 'BOOKED');
+      why = !booked.length ? 'none of them is waiting to arrive'
+        : !booked.some((a) => a.date === today) ? `tokens are issued only on the day of the appointment (today is ${H.fmtDate(today)})`
+        : 'the patients are not registered yet: register them, then mark them arrived';
+    } else if (sel.length && canArrive.length < sel.length) why = `tokens for ${canArrive.length}: the others are not today's, not waiting, or not registered`;
+    $('#l-chosen').innerHTML = sel.length ? `<b>${sel.length} ticked</b>${why ? ` · <span style="color:var(--warn-ink)">${esc(why)}</span>` : ''}`
+      : 'Tick today’s booked appointments, then <b>Patients arrived: issue tokens</b>.';
+    $('#l-arrive').disabled = !canArrive.length; $('#l-arrive').textContent = canArrive.length ? `Patients arrived: issue ${canArrive.length} token${canArrive.length === 1 ? '' : 's'}` : 'Patients arrived: issue tokens';
+    $('#l-noshow').disabled = !open.length; $('#l-cancel').disabled = !open.length;
+    $('#l-actions').hidden = !canBook;
+  }
+  $('#l-sum').addEventListener('click', (e) => { const b = e.target.closest('[data-st]'); if (b) { stFilter = b.dataset.st; drawList(); } });
+  $('#l-grid').addEventListener('click', async (e) => {
+    if (e.target.id === 'l-all') { shown().forEach((a) => { if (e.target.checked) ticked.add(a.id); else ticked.delete(a.id); }); drawList(); return; }
+    const t = e.target.closest('[data-tick]'); if (t) { const id = Number(t.dataset.tick); if (t.checked) ticked.add(id); else ticked.delete(id); t.closest('tr').classList.toggle('on', t.checked); drawActions(); return; }
+    const ar = e.target.closest('[data-arrive]');
+    if (ar) {
+      const v = await O.issueVisit({ appointment: appts.find((a) => a.id === Number(ar.dataset.arrive)) });
+      if (!v) return;
+      if (canBill && Number(v.fee) > 0 && v.billStatus !== 'BILLED' && await ui.confirm('Make the bill now?', `Token ${v.tokenNo} issued to ${v.patientName}. Make the consultation bill (${O.money(v.fee)}) now?`, 'Make the bill')) {
+        location.href = `op-bill.html?uhid=${encodeURIComponent(v.uhid)}&visitId=${v.id}`; return;
+      }
+      loadList(); return;
+    }
+    const sl = e.target.closest('[data-slip]'); if (sl) { try { O.slip(await api.get('/api/opd/visits/one?id=' + sl.dataset.slip)); } catch (ex) { ui.toast(ex.message, 'error'); } }
+  });
+
+  // Runs one call per appointment, shows how many worked and why the others did not.
+  async function each(list, label, fn) {
+    let ok = 0; const fails = [];
+    for (const a of list) { try { await fn(a); ok++; } catch (ex) { fails.push(`${a.patientName} (${O.time(a.startTime)}): ${ex.message}`); } }
+    ticked.clear(); await loadList();
+    if (!fails.length) ui.toast(`${ok} ${label}`);
+    else ui.dialog({ title: `${ok} ${label}, ${fails.length} not done`, body: `<ul style="margin:0;padding-left:18px">${fails.map((f) => `<li>${esc(f)}</li>`).join('')}</ul>` });
+  }
+  $('#l-arrive').addEventListener('click', async () => {
+    const list = appts.filter((a) => ticked.has(a.id) && a.status === 'BOOKED' && a.date === H.today() && !a.provisional);
+    if (!(await ui.confirm('Issue tokens', `Mark ${list.length} patient${list.length === 1 ? '' : 's'} as arrived and issue their OPD tokens? The visit type and fee are worked out for each one, as at the desk.`, 'Issue tokens'))) return;
+    await each(list, 'tokens issued', (a) => api.post('/api/opd/visits', { uhid: a.uhid, doctorId: a.doctorId, appointmentId: a.id, visitType: null }));
+  });
+  $('#l-noshow').addEventListener('click', async () => {
+    const list = appts.filter((a) => ticked.has(a.id) && a.status === 'BOOKED');
+    if (!(await ui.confirm('Did not come', `Mark ${list.length} appointment${list.length === 1 ? '' : 's'} as “did not come”?`, 'Mark'))) return;
+    await each(list, 'marked as did not come', (a) => api.put('/api/opd/appointments/noshow?id=' + a.id));
+  });
+  $('#l-cancel').addEventListener('click', async () => {
+    const list = appts.filter((a) => ticked.has(a.id) && a.status === 'BOOKED');
+    const why = await O.askReason('Cancel appointments', `Why are these ${list.length} appointments being cancelled? (e.g. doctor on leave)`, 'Cancel appointments');
+    if (!why) return;
+    await each(list, 'cancelled', (a) => api.put('/api/opd/appointments/cancel?id=' + a.id, { reason: why }));
+  });
+  $('#l-from').addEventListener('change', () => { if ($('#l-to').value < $('#l-from').value) $('#l-to').value = $('#l-from').value; loadList(); });
+  $('#l-to').addEventListener('change', loadList);
+  $('#l-dep').addEventListener('change', () => { docOptions($('#l-doc'), $('#l-dep').value, 'All doctors'); loadList(); });
+  $('#l-doc').addEventListener('change', loadList);
+  $('#l-q').addEventListener('input', H.debounce(drawList, 150));
+  $('#l-refresh').addEventListener('click', loadList);
+  $('#l-print').addEventListener('click', () => window.print());
+
+  /* ================================================================ bulk booking */
+  let plan = [], day = null;   // plan: [{ p, time, result, error }]
+  async function loadSlots() {
+    day = null;
+    const doc = $('#b-doc').value, date = $('#b-date').value;
+    if (!doc || !date) { drawPlan(); return; }
+    try { day = await api.get(`/api/opd/slots?doctorId=${doc}&date=${date}`); } catch (e) { ui.toast(e.message, 'error'); }
+    plan.forEach((r) => { if (!r.result) r.time = null; });
+    assign(); drawPlan();
+  }
+  const freeTimes = () => (day ? day.slots.filter((s) => s.status === 'free').map((s) => s.time) : []);
+  function assign() {   // next free slot for every row without one
+    const free = freeTimes().filter((t) => !plan.some((r) => r.time === t));
+    plan.forEach((r) => { if (!r.time && !r.result) r.time = free.shift() || null; });
+  }
+  function drawPlan() {
+    const doc = docs.find((d) => d.id === Number($('#b-doc').value));
+    const free = freeTimes();
+    $('#b-info').innerHTML = !doc || !$('#b-date').value ? 'Choose the doctor and date, then add patients. Each patient gets the next free slot; change any slot in the grid.'
+      : !day ? 'Loading slots…'
+      : day.onLeave ? `<b>Dr ${esc(doc.name)} is on leave on ${esc(O.dayLabel(day.date))}</b>${day.leaveReason ? ' (' + esc(day.leaveReason) + ')' : ''}. Choose another date.`
+      : !day.slots.length ? `Dr ${esc(doc.name)} has no OPD on ${esc(O.dayLabel(day.date))}.`
+      : `Dr <b>${esc(doc.name)}</b> · ${esc(O.dayLabel(day.date))} · <b>${free.length}</b> free slot${free.length === 1 ? '' : 's'} of ${day.slots.length}. Each patient gets the next free slot; change any slot in the grid.`;
+    const pending = plan.filter((r) => !r.result);
+    $('#b-grid').innerHTML = plan.length ? `<table class="al-t"><thead><tr><th>#</th><th>Slot</th><th>Patient</th><th>Age / sex</th><th>UHID</th><th>Mobile</th><th>Who pays</th><th>Result</th><th></th></tr></thead><tbody>
+      ${plan.map((r, i) => { const taken = new Set(plan.filter((x, j) => j !== i && x.time).map((x) => x.time));
+        return `<tr><td>${i + 1}</td><td>${r.result ? `<b>${esc(O.time(r.time))}</b>` : `<select data-slot="${i}" ${day ? '' : 'disabled'}><option value="">${free.length ? 'Choose' : 'No free slot'}</option>${free.filter((t) => !taken.has(t)).map((t) => `<option value="${t}" ${r.time === t ? 'selected' : ''}>${esc(O.time(t))}</option>`).join('')}</select>`}</td>
+        <td class="nm">${esc(H.fullName(r.p))}</td><td>${esc(ageSex(r.p))}</td><td>${esc(r.p.uhid)}</td><td>${esc(r.p.mobile || '')}</td>
+        <td class="sub">${esc(r.p.payerType === 'GOV' ? (H.lookupName('GOV_SCHEME', r.p.schemeCode) || r.p.schemeCode) : r.p.payerName || ({ CASH: 'Cash', CORP: 'Corporate', INS: 'Insurance / TPA' })[r.p.payerType || 'CASH'])}</td>
+        <td>${r.result ? '<span class="res-ok">✓ Booked</span>' : r.error ? `<span class="res-err">${esc(r.error)}</span>` : ''}</td>
+        <td>${r.result ? '' : `<button type="button" class="btn btn-sm btn-ghost" data-del="${i}" title="Take off the list">✕</button>`}</td></tr>`; }).join('')}</tbody></table>`
+      : '<div class="empty-main">No patients yet. Use <b>+ Add patients</b> to choose them from the patient list (filter by name, mobile, who pays or company).</div>';
+    const ready = pending.filter((r) => r.time).length;
+    $('#b-count').textContent = plan.length ? `${plan.length} patient${plan.length === 1 ? '' : 's'} · ${plan.filter((r) => r.result).length} booked · ${ready} ready to book${pending.length - ready ? ` · ${pending.length - ready} without a slot` : ''}` : '';
+    $('#b-book').disabled = !ready || !day || day.onLeave;
+    $('#b-book').textContent = ready ? `Book ${ready} appointment${ready === 1 ? '' : 's'}` : 'Book appointments';
+  }
+  $('#b-add').addEventListener('click', async () => {
+    if (!$('#b-doc').value || !$('#b-date').value) { ui.toast('Choose the doctor and date first'); return; }
+    const list = await H.patientFinder.pick({ multi: true, title: 'Choose patients to book', okLabel: 'Add to the list', exclude: plan.map((r) => r.p.uhid) });
+    if (!list) return;
+    list.forEach((p) => plan.push({ p, time: null }));
+    assign(); drawPlan();
+  });
+  $('#b-grid').addEventListener('change', (e) => { const s = e.target.closest('[data-slot]'); if (s) { plan[Number(s.dataset.slot)].time = s.value || null; plan[Number(s.dataset.slot)].error = null; drawPlan(); } });
+  $('#b-grid').addEventListener('click', (e) => { const x = e.target.closest('[data-del]'); if (x) { plan.splice(Number(x.dataset.del), 1); drawPlan(); } });
+  $('#b-clear').addEventListener('click', () => { plan = []; drawPlan(); });
+  $('#b-book').addEventListener('click', async () => {
+    const list = plan.filter((r) => !r.result && r.time);
+    const doc = docs.find((d) => d.id === Number($('#b-doc').value));
+    if (!(await ui.confirm('Book appointments', `Book ${list.length} appointment${list.length === 1 ? '' : 's'} with Dr ${doc.name} on ${O.dayLabel(day.date)}?`, 'Book'))) return;
+    $('#b-book').disabled = true;
+    let ok = 0;
+    for (const r of list) {
+      try {
+        r.result = await api.post('/api/opd/appointments', { doctorId: doc.id, date: day.date, startTime: r.time, uhid: r.p.uhid, source: $('#b-src').value, remarks: $('#b-rem').value.trim() || null });
+        r.error = null; ok++;
+      } catch (ex) { r.error = (ex.errors && Object.values(ex.errors)[0] && Object.values(ex.errors)[0][0]) || ex.message; }
+      drawPlan();
+    }
+    const failed = list.length - ok;
+    ui.toast(failed ? `${ok} booked, ${failed} not booked: see the Result column` : `${ok} appointments booked`, failed ? 'error' : undefined);
+    if (failed) { const keep = plan.filter((r) => r.result).map((r) => r.time); day = await api.get(`/api/opd/slots?doctorId=${doc.id}&date=${day.date}`).catch(() => day); plan.forEach((r) => { if (!r.result && r.error && !keep.includes(r.time) && !freeTimes().includes(r.time)) r.time = null; }); assign(); drawPlan(); }
+  });
+  $('#b-dep').addEventListener('change', () => { docOptions($('#b-doc'), $('#b-dep').value, 'Choose'); loadSlots(); });
+  $('#b-doc').addEventListener('change', loadSlots);
+  $('#b-date').addEventListener('change', loadSlots);
+
+  /* ---------------- start */
+  (async () => {
+    const t = H.today();
+    $('#l-from').value = t; $('#l-to').value = t; $('#b-date').value = t;
+    ui.fillSelect($('#b-src'), O.SOURCES, { placeholder: null, value: 'DESK' });
+    try { await O.loadLookups(); } catch { /* lists stay as shipped */ }
+    try { [deps, docs] = await Promise.all([O.departments(), O.doctors()]); } catch (e) { ui.toast(e.message, 'error'); }
+    const depOpts = deps.map((d) => `<option value="${d.id}">${esc(d.name)}</option>`).join('');
+    $('#l-dep').insertAdjacentHTML('beforeend', depOpts); $('#b-dep').insertAdjacentHTML('beforeend', depOpts);
+    docOptions($('#l-doc'), '', 'All doctors'); docOptions($('#b-doc'), '', 'Choose');
+    const p = new URLSearchParams(location.search);
+    if (p.get('tab') === 'bulk' && canBook) showTab('bulk'); else loadList();
+    drawPlan();
+  })();
+})();
+</script>
+</body>
+</html>

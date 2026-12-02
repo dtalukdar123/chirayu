@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NABH nursing forms · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<link rel="stylesheet" href="../assets/nursing.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/staff-offline.js"></script>
+<script src="../assets/nursing.js"></script>
+<script src="../assets/nursing-forms.js"></script>
+</head>
+<body data-root="../" data-module="nursing" data-title="NABH nursing forms">
+<main id="page">
+  <div class="page-head"><div><div class="crumbs"></div><h1 class="page-title">NABH nursing forms</h1></div></div>
+  <div class="page-body">
+    <p class="help" style="margin:0 0 10px;max-width:920px">Switch each nursing form on or off for this unit and set its time limit. A form switched on shows in every in-patient's nursing chart, and the station board and task board flag it when it is due or overdue. Switching a form off keeps everything already filled; it only stops new entries. References are to the NABH Accreditation Standards for Hospitals, 6th edition.</p>
+    <div class="ch-bar">
+      <div class="seg" id="filter"><label><input type="radio" name="flt" value="" checked><span>All</span></label><label><input type="radio" name="flt" value="on"><span>On</span></label><label><input type="radio" name="flt" value="off"><span>Off</span></label></div>
+      <input type="search" id="q" placeholder="Find a form or NABH clause" aria-label="Find a form">
+      <span class="spacer"></span>
+      <span class="help" id="count"></span>
+      <button type="button" class="btn" id="undo" disabled>Undo changes</button>
+      <button type="button" class="btn btn-primary" id="save" disabled>Save</button>
+    </div>
+    <div id="list"><span class="help">Loading…</span></div>
+  </div>
+</main>
+<script>
+(function () {
+  const H = HMIS;
+  const { $, $$, esc, api, ui } = H;
+  if (!H.shell.render()) return;
+  const canEdit = H.auth.can('nur.manage');
+  let rows = [], orig = {}, defs = null;
+  const ORDER = ['Admission and assessment', 'Risk screening', 'Monitoring charts', 'Medication', 'Procedures and special care', 'Communication and continuity', 'Safety and quality'];
+  const dueText = (r) => r.due === 'admission' ? 'within' : r.due === 'every' ? 'every' : null;
+  const key = (r) => JSON.stringify([r.enabled, r.hours]);
+
+  function draw() {
+    const flt = ($('input[name=flt]:checked') || {}).value, term = $('#q').value.trim().toLowerCase();
+    const shown = rows.filter((r) => (!flt || (flt === 'on') === r.enabled) && (!term || (r.name + ' ' + r.nabh + ' ' + r.code).toLowerCase().includes(term)));
+    const groups = ORDER.concat([...new Set(rows.map((r) => r.group))].filter((g) => !ORDER.includes(g)));
+    $('#list').innerHTML = groups.map((g) => {
+      const list = shown.filter((r) => r.group === g); if (!list.length) return '';
+      return `<div class="fm-group"><h3>${esc(g)}</h3>${list.map((r) => `<div class="cfg-row ${r.enabled ? '' : 'off'} ${key(r) !== orig[r.code] ? 'changed' : ''}" data-code="${esc(r.code)}">
+        <label class="sw" title="${r.enabled ? 'On' : 'Off'}"><input type="checkbox" data-on ${r.enabled ? 'checked' : ''} ${canEdit ? '' : 'disabled'} aria-label="${esc(r.name)} on or off"><span></span></label>
+        <div class="cfg-name"><b>${esc(r.name)}</b><small>NABH ${esc(r.nabh)}${r.builtin ? ' · part of the nursing chart' : ''}${r.countersign ? ' · ' + esc(r.countersign) : ''}</small></div>
+        <div class="cfg-hours">${dueText(r) ? `${dueText(r)} <input type="number" min="1" max="720" data-hours value="${r.hours ?? ''}" ${canEdit && r.enabled ? '' : 'disabled'} aria-label="Hours"> h${r.due === 'admission' ? ' of admission' : ''}` : '<span>when needed</span>'}</div>
+        <div class="cfg-hours">${r.updatedBy && r.updatedBy !== 'system' ? `${esc(r.updatedBy)}, ${esc(H.fmtDateTime(r.updatedAt))}` : r.hours !== r.defaultHours && dueText(r) ? `default ${r.defaultHours} h` : ''}</div>
+        <div>${r.builtin ? '' : `<button type="button" class="btn btn-sm" data-preview>Preview</button>`}</div></div>`).join('')}</div>`;
+    }).join('') || '<div class="empty">No form matches.</div>';
+    const changed = rows.filter((r) => key(r) !== orig[r.code]).length;
+    $('#count').textContent = `${rows.filter((r) => r.enabled).length} of ${rows.length} on` + (changed ? ` · ${changed} changed` : '');
+    $('#save').disabled = !changed || !canEdit; $('#undo').disabled = !changed;
+  }
+  async function load() {
+    try { rows = await api.get('/api/nursing/forms/config'); } catch (e) { $('#list').innerHTML = `<div class="alert alert-danger">${esc(e.message)}</div>`; return; }
+    orig = Object.fromEntries(rows.map((r) => [r.code, key(r)]));
+    draw();
+  }
+  $('#list').addEventListener('change', (e) => {
+    const row = e.target.closest('[data-code]'); if (!row) return;
+    const r = rows.find((x) => x.code === row.dataset.code);
+    if (e.target.matches('[data-on]')) r.enabled = e.target.checked;
+    if (e.target.matches('[data-hours]')) r.hours = e.target.value === '' ? r.defaultHours : Number(e.target.value);
+    draw();
+  });
+  $('#list').addEventListener('click', async (e) => {
+    if (!e.target.closest('[data-preview]')) return;
+    const code = e.target.closest('[data-code]').dataset.code;
+    if (!defs) defs = await fetch(H.root() + 'assets/nursing-forms.json').then((r) => r.json());
+    const d = defs.forms.find((x) => x.code === code); if (!d) return;
+    const body = document.createElement('div');
+    body.innerHTML = `<p class="help" style="margin:0 0 10px">NABH ${esc(d.nabh)} · ${d.mode === 'episode' ? 'stays open while rows are added, then closed' : 'filled and signed once'}${d.countersign ? ' · ' + esc(d.countersign.label) + (d.countersign.withinHours ? ' within ' + d.countersign.withinHours + ' h' : '') : ''}${d.score ? ' · scored: ' + d.score.bands.map((b) => `${b[0]}+ ${b[2]}`).join(', ') : ''}</p>`;
+    body.appendChild(H.nurForms.renderForm(d, {}, false));
+    ui.dialog({ title: 'Preview: ' + d.name, body, wide: true });
+  });
+  $('#filter').addEventListener('change', draw);
+  $('#q').addEventListener('input', draw);
+  $('#undo').addEventListener('click', load);
+  $('#save').addEventListener('click', async () => {
+    const changed = rows.filter((r) => key(r) !== orig[r.code]);
+    const off = changed.filter((r) => !r.enabled && JSON.parse(orig[r.code])[0]);
+    if (off.length && !await ui.confirm('Switch forms off', `${off.map((r) => r.name).join(', ')} will stop showing in the nursing chart. Entries already filled are kept.`, 'Switch off')) return;
+    try { rows = await api.put('/api/nursing/forms/config', changed.map((r) => ({ code: r.code, enabled: r.enabled, hours: r.hours }))); orig = Object.fromEntries(rows.map((r) => [r.code, key(r)])); ui.toast(`Saved ${changed.length} change${changed.length > 1 ? 's' : ''}`); draw(); }
+    catch (e) { ui.toast(e.message, 'error'); }
+  });
+  if (!canEdit) $('#save').title = 'Needs the permission nur.manage';
+  load();
+})();
+</script>
+</body>
+</html>

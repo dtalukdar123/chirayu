@@ -1,0 +1,255 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SQL queries · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/opd-offline.js"></script>
+<script src="../assets/billing-offline.js"></script>
+<script src="../assets/fx.js"></script>
+<script src="../assets/report-offline.js"></script>
+<script src="../assets/tools.js"></script>
+<script src="../assets/fx-report.js"></script>
+<style>
+  .sq-cols { grid-template-columns: 220px minmax(0, 1fr); }
+  .sq-list { flex: 1; margin-top: 6px; }
+  .sq-main { padding: 0; }
+  .sq-bar { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-bottom: 1px solid var(--line); }
+  .sq-bar .t { font-weight: 600; font-size: var(--fs-lg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .sq-bar .sp { flex: 1; }
+  .sq-body { flex: 1; display: grid; grid-template-columns: minmax(460px, 1.1fr) minmax(0, 1fr); min-height: 0; }
+  .sq-edit { border-right: 1px solid var(--line); padding: 8px 12px; display: flex; flex-direction: column; gap: 8px; }
+  .sq-edit .fields { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: var(--gap-y) 10px; }
+  .sq-code { position: relative; flex: 1; min-height: 260px; display: flex; }
+  .sq-code textarea { flex: 1; width: 100%; font: 12.5px/1.5 Consolas, 'Cascadia Mono', Menlo, monospace; padding: 8px 10px; border: 1px solid var(--line-strong); border-radius: var(--r-md);
+    resize: none; tab-size: 4; white-space: pre; overflow: auto; background: var(--surface); color: var(--ink); }
+  .sq-code textarea:focus { outline: 2px solid var(--primary); outline-offset: -1px; }
+  .sq-err { color: var(--danger); font-size: var(--fs-sm); white-space: pre-wrap; }
+  .sq-help { font-size: var(--fs-xs); color: var(--ink-2); background: var(--surface-2); border-radius: var(--r-md); padding: 6px 10px; }
+  .sq-help code { background: var(--surface); padding: 0 3px; border-radius: 3px; }
+  .sq-help ul { margin: 2px 0 0 16px; padding: 0; }
+  .sq-side { display: flex; flex-direction: column; min-height: 0; }
+  .sq-side section { padding: 6px 10px; border-bottom: 1px solid var(--line); }
+  .sq-side h3 { margin: 0 0 4px; font-size: var(--fs-sm); font-weight: 600; display: flex; gap: 8px; align-items: center; }
+  .sq-side .grow { flex: 1; min-height: 0; padding: 0; border-bottom: 0; display: flex; flex-direction: column; }
+  table.sq-t { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); }
+  table.sq-t th { text-align: left; font-weight: 600; color: var(--ink-2); font-size: var(--fs-xs); padding: 0 3px; }
+  table.sq-t td { padding: 2px 3px; vertical-align: middle; }
+  table.sq-t input[type=text], table.sq-t input[type=date], table.sq-t input[type=number], table.sq-t select { width: 100%; height: 26px; border: 1px solid var(--line-strong); border-radius: var(--r-sm); padding: 0 4px; background: var(--surface); }
+  table.sq-t code { font-size: 12px; }
+  .sq-res-head { padding: 6px 10px; border-bottom: 1px solid var(--line); font-size: var(--fs-sm); color: var(--ink-2); display: flex; gap: 8px; align-items: center; }
+  .sq-blank { display: grid; place-items: center; height: 100%; color: var(--ink-2); text-align: center; grid-column: 1 / -1; }
+  .sq-blank strong { display: block; font-size: var(--fs-lg); color: var(--ink); }
+  @media (max-width: 1250px) { .sq-body { grid-template-columns: 1fr; } .sq-edit { border-right: 0; border-bottom: 1px solid var(--line); } }
+</style>
+</head>
+<body data-root="../" data-module="studio" data-title="SQL queries" class="fill-page">
+<main id="page">
+  <div class="page-head">
+    <div><div class="crumbs"></div><h1 class="page-title">SQL queries for reports</h1></div>
+    <div class="page-actions"><a class="btn" href="report-designer.html">Report designer</a><button class="btn btn-primary" type="button" id="btn-new">New query</button></div>
+  </div>
+  <div class="page-body">
+    <div class="cols sq-cols grow">
+      <section class="card" aria-label="Queries">
+        <div class="field" style="grid-column:auto"><label for="l-q">Find query</label><input id="l-q" type="search" autocomplete="off" placeholder="Name or code"></div>
+        <div class="sq-list col-scroll" id="list" role="listbox"></div>
+      </section>
+      <section class="card sq-main" aria-label="Query">
+        <div class="sq-bar"><span class="t" id="d-name">No query open</span><span id="d-tag"></span><span class="sp"></span>
+          <a class="btn btn-sm" id="btn-report" hidden>New report from this query</a>
+          <button class="btn btn-sm" type="button" id="btn-test" disabled title="Run it without saving (Ctrl+Enter)">Test <kbd>Ctrl+Enter</kbd></button>
+          <button class="btn btn-primary btn-sm" type="button" id="btn-save" disabled title="Save (Ctrl+S)">Save</button></div>
+        <div class="sq-body" id="body"><div class="sq-blank"><div><strong>No query open</strong>Pick a query on the left, or start a new one.</div></div></div>
+      </section>
+    </div>
+  </div>
+</main>
+<script>
+(function () {
+  const H = HMIS, R = H.report;
+  const { $, $$, esc, api, ui } = H;
+  if (!H.shell.render()) return;
+  const TYPES = [['text', 'Text'], ['number', 'Number'], ['date', 'Date']];
+  const COLTYPES = { text: [['text', 'Text']], number: [['number', 'Number'], ['money', 'Money (₹)']], money: [['number', 'Number'], ['money', 'Money (₹)']], date: [['date', 'Date']], datetime: [['datetime', 'Date and time'], ['date', 'Date only']] };
+  const PICKS = [['', 'Type it'], ['doctor', 'Pick a doctor'], ['department', 'Pick a department'], ['payer', 'Pick a payer']];
+  const EXAMPLE = `-- Visits per doctor and visit type. Write one SELECT (WITH … is fine).
+-- @FromDate and @ToDate are the report's date range; @FacilityId is the user's unit.
+-- Your own @parameters (like @Department) are asked when the report runs; empty = NULL.
+SELECT d.FullName      AS Doctor,
+       dep.Name        AS Department,
+       v.VisitDate     AS VisitDate,
+       CASE v.VisitType WHEN 'NEW' THEN 'New' ELSE 'Follow-up' END AS VisitType,
+       v.Fee           AS Fee
+  FROM opd.Visit v
+  JOIN opd.Doctor d       ON d.DoctorId = v.DoctorId
+  JOIN core.Department dep ON dep.DepartmentId = v.DepartmentId
+ WHERE v.FacilityId = @FacilityId
+   AND v.VisitDate BETWEEN @FromDate AND @ToDate
+   AND (@Department IS NULL OR dep.Name = @Department)`;
+  let list = [], q = null, saved = '', test = null;
+  const state = () => JSON.stringify(q);
+  const dirty = () => !!q && state() !== saved;
+  H.shell.isDirty = dirty;
+
+  async function loadList() {
+    try { list = await api.get('/api/fx/report-queries'); drawList(); } catch (e) { ui.toast(e.message, 'error'); }
+  }
+  function drawList() {
+    const t = $('#l-q').value.trim().toLowerCase();
+    const hits = list.filter((x) => !t || x.name.toLowerCase().includes(t) || x.code.toLowerCase().includes(t));
+    $('#list').innerHTML = hits.length ? hits.map((x) => `<button type="button" role="option" class="doc-item ${q && q.id === x.id ? 'active' : ''} ${x.active ? '' : 'inactive'}" data-id="${x.id}">
+      <span class="n">${esc(x.name)}</span><span class="m">${esc(x.code)} · ${x.reports} report${x.reports === 1 ? '' : 's'}</span></button>`).join('')
+      : `<div class="empty"><strong>${list.length ? 'Nothing matches' : 'No queries yet'}</strong>${list.length ? '' : 'Start with “New query”.'}</div>`;
+  }
+  async function open(id) {
+    if (dirty() && !(await ui.confirm('Unsaved changes', 'Open another query without saving this one?', 'Discard changes'))) return;
+    try { set(await api.get('/api/fx/report-queries/one?id=' + id)); } catch (e) { ui.toast(e.message, 'error'); }
+  }
+  function set(x) {
+    q = JSON.parse(JSON.stringify(x)); test = null; saved = state();
+    history.replaceState(null, '', q.id ? '?id=' + q.id : location.pathname);
+    draw(); drawList();
+  }
+
+  function draw() {
+    $('#d-name').textContent = q ? q.name || 'New query' : 'No query open';
+    $('#d-tag').innerHTML = q ? (q.code ? `<span class="tag">${esc(q.code)}</span> ` : '<span class="tag warn">Not saved yet</span> ') + (q.active ? '' : '<span class="tag muted">Inactive</span>') + (dirty() ? ' <span class="tag warn">Not saved</span>' : '') : '';
+    $('#btn-test').disabled = !q; $('#btn-save').disabled = !q;
+    $('#btn-report').hidden = !(q && q.code && q.active);
+    if (q && q.code) $('#btn-report').href = 'report-designer.html?source=' + encodeURIComponent('sql:' + q.code);
+    if (!q) return;
+    $('#body').innerHTML = `<div class="sq-edit col-scroll">
+        <div class="fields">
+          <div class="field w6"><label for="q-name">Name <span class="req">*</span></label><input id="q-name" type="text" maxlength="100" value="${esc(q.name || '')}" placeholder="e.g. Visits by doctor and type"></div>
+          <div class="field w6"><label for="q-desc">What it returns</label><input id="q-desc" type="text" maxlength="300" value="${esc(q.description || '')}"></div>
+        </div>
+        <div class="field" style="margin:0"><label for="q-sql">SQL (one SELECT)</label></div>
+        <div class="sq-code"><textarea id="q-sql" spellcheck="false" autocapitalize="off" autocomplete="off" aria-label="SQL">${esc(q.sql || '')}</textarea></div>
+        <div class="sq-err" id="q-err" role="alert"></div>
+        <div class="sq-help"><b>Rules.</b> One <code>SELECT</code> (or <code>WITH … SELECT</code>), no semicolons, no <code>ORDER BY</code> (the report sorts) unless with <code>TOP</code>.
+          It may only read: INSERT, UPDATE, DELETE, EXEC, SELECT INTO, temporary tables and the <code>sec</code> / <code>sys</code> schemas are refused, and SQL Server itself only allows a reading query here.
+          <ul><li><code>@FromDate</code>, <code>@ToDate</code>: the report's date range (when used, the report always asks for dates).</li>
+            <li><code>@FacilityId</code>: the user's unit. Use it in WHERE so each unit sees its own data.</li>
+            <li>Any other <code>@Name</code> becomes a question when the report runs; it is NULL when left empty, so write <code>(@Name IS NULL OR col = @Name)</code>.</li>
+            <li>Give every column a name with <code>AS</code>. Names become the column headings (you can change the labels on the right).</li></ul></div>
+        <label class="check"><input type="checkbox" id="q-active" ${q.active !== false ? 'checked' : ''}> Active (reports can be built on it)</label>
+      </div>
+      <div class="sq-side">
+        <section><h3>Parameters</h3><div id="p-box"></div></section>
+        <section><h3>Columns</h3><div id="c-box" class="col-scroll" style="max-height:240px"></div></section>
+        <section class="grow"><div class="sq-res-head" id="r-head">Press Test to run the query (first 200 rows). Nothing is saved.</div><div class="col-scroll" id="r-out" style="flex:1"></div></section>
+      </div>`;
+    $('#q-name').addEventListener('input', (e) => { q.name = e.target.value; $('#d-name').textContent = q.name || 'New query'; });
+    $('#q-desc').addEventListener('input', (e) => { q.description = e.target.value; });
+    $('#q-active').addEventListener('change', (e) => { q.active = e.target.checked; });
+    const ta = $('#q-sql');
+    ta.addEventListener('input', () => { q.sql = ta.value; });
+    ta.addEventListener('keydown', (e) => {
+      if (e.key === 'Tab' && !e.shiftKey) { e.preventDefault(); const s = ta.selectionStart; ta.setRangeText('    ', s, ta.selectionEnd, 'end'); q.sql = ta.value; }
+    });
+    // Edits in the parameter and column tables (listeners once; the arrays are read at event time).
+    const arrOf = (box) => (box.id === 'p-box' ? q.params || [] : q.columns || []);
+    ['#p-box', '#c-box'].forEach((sel) => {
+      const box = $(sel);
+      box.addEventListener('change', (e) => {
+        const tr = e.target.closest('tr[data-i]');
+        if (!tr) { if (e.target.id === 't-from' || e.target.id === 't-to') testValues[e.target.id === 't-from' ? '$from' : '$to'] = e.target.value; return; }
+        const x = arrOf(box)[Number(tr.dataset.i)], f = e.target.dataset.f;
+        if (f === 'required') x.required = e.target.checked || undefined;
+        else if (f === 'test') testValues[x.name] = e.target.value;
+        else if (f === 'type' || f === 'pick') { x[f] = e.target.value || undefined; if (x.type !== 'text') delete x.pick; drawSide(); }
+      });
+      box.addEventListener('input', (e) => {
+        const tr = e.target.closest('tr[data-i]'); if (!tr) return;
+        const x = arrOf(box)[Number(tr.dataset.i)];
+        if (e.target.dataset.f === 'label') x.label = e.target.value;
+        if (e.target.dataset.f === 'test') testValues[x.name] = e.target.value;
+      });
+    });
+    drawSide();
+  }
+
+  const testValues = {};
+  function drawSide() {
+    const ps = q.params || [];
+    $('#p-box').innerHTML = (test ? test.usesDates : /@(fromdate|todate)\b/i.test(q.sql || ''))
+      ? `<div class="inline" style="margin-bottom:4px"><span class="help">Test dates</span><input type="date" id="t-from" value="${esc(testValues.$from || H.today())}" style="height:26px"><span>to</span><input type="date" id="t-to" value="${esc(testValues.$to || H.today())}" style="height:26px"></div>` : '';
+    $('#p-box').insertAdjacentHTML('beforeend', ps.length ? `<table class="sq-t"><thead><tr><th>Name</th><th>Asked as</th><th style="width:86px">Type</th><th style="width:130px">Pick list</th><th>Must</th><th>Test value</th></tr></thead><tbody>
+      ${ps.map((p, i) => `<tr data-i="${i}"><td><code>@${esc(p.name)}</code></td><td><input type="text" data-f="label" maxlength="60" value="${esc(p.label || '')}"></td>
+        <td><select data-f="type">${TYPES.map(([k, l]) => `<option value="${k}" ${p.type === k ? 'selected' : ''}>${l}</option>`).join('')}</select></td>
+        <td>${p.type === 'text' ? `<select data-f="pick">${PICKS.map(([k, l]) => `<option value="${k}" ${(p.pick || '') === k ? 'selected' : ''}>${l}</option>`).join('')}</select>` : ''}</td>
+        <td><input type="checkbox" data-f="required" ${p.required ? 'checked' : ''} aria-label="Must be answered"></td>
+        <td><input type="${p.type === 'number' ? 'number' : p.type === 'date' ? 'date' : 'text'}" data-f="test" value="${esc(testValues[p.name] || '')}" placeholder="empty = NULL"></td></tr>`).join('')}</tbody></table>`
+      : '<span class="help">None yet. Any <code>@Name</code> in the SQL (besides @FromDate, @ToDate, @FacilityId) appears here after Test.</span>');
+    const cs = q.columns || [];
+    $('#c-box').innerHTML = cs.length ? `<table class="sq-t"><thead><tr><th>Column</th><th>Heading</th><th style="width:120px">Type</th><th style="width:150px">Pick list</th></tr></thead><tbody>
+      ${cs.map((c, i) => `<tr data-i="${i}"><td><code>${esc(c.key)}</code></td><td><input type="text" data-f="label" maxlength="80" value="${esc(c.label || '')}"></td>
+        <td><select data-f="type">${(COLTYPES[c.type] || COLTYPES.text).map(([k, l]) => `<option value="${k}" ${c.type === k ? 'selected' : ''}>${l}</option>`).join('')}</select></td>
+        <td>${c.type === 'text' ? `<select data-f="pick">${PICKS.map(([k, l]) => `<option value="${k}" ${(c.pick || '') === k ? 'selected' : ''}>${k ? l.replace('Pick a', 'List of') : 'Values in the data'}</option>`).join('')}</select>` : ''}</td></tr>`).join('')}</tbody></table>`
+      : '<span class="help">Appear after Test.</span>';
+  }
+
+  const showErr = (e) => { $('#q-err').textContent = e ? (e.errors && e.errors.sql ? e.errors.sql[0] : e.message) : ''; };
+  async function runTest() {
+    if (!q) return;
+    showErr(null);
+    $('#r-head').textContent = 'Running…';
+    const values = {}; (q.params || []).forEach((p) => { if (testValues[p.name]) values[p.name] = testValues[p.name]; });
+    try {
+      test = await api.post('/api/fx/report-queries/test', { sql: q.sql, params: q.params, columns: q.columns, values, from: testValues.$from || H.today(), to: testValues.$to || testValues.$from || H.today() });
+      q.params = test.params; q.columns = test.columns;
+      drawSide();
+      const r = test.result;
+      $('#r-head').innerHTML = `<strong>${r.count} row(s)</strong>${r.truncated ? '<span class="tag warn">first 200 rows</span>' : ''}<span>${test.usesDates ? 'Takes the date range' : 'No date range'}</span><span style="margin-left:auto">${r.ms} ms</span>`;
+      $('#r-out').innerHTML = r.rows.length ? R.tableHtml(r) : '<div class="empty"><strong>No rows</strong>The query works but returns nothing for these values.</div>';
+      $('#d-tag').innerHTML = $('#d-tag').innerHTML.replace(/ <span class="tag warn">Not saved<\/span>/, '') + (dirty() ? ' <span class="tag warn">Not saved</span>' : '');
+    } catch (e) { showErr(e); $('#r-head').innerHTML = '<span style="color:var(--danger)">The query did not run. See the message under the SQL.</span>'; }
+  }
+  async function save() {
+    if (!q) return;
+    showErr(null);
+    const payload = { name: (q.name || '').trim(), description: (q.description || '').trim(), sql: q.sql, params: q.params, columns: q.columns, active: q.active !== false };
+    try {
+      const r = q.id ? await api.put('/api/fx/report-queries?id=' + q.id, payload) : await api.post('/api/fx/report-queries', payload);
+      const isNew = !q.id;
+      set(r); await loadList();
+      ui.toast(isNew ? `${r.name} saved as ${r.code}. Use “New report from this query” to build a report on it.` : `${r.name} saved`);
+    } catch (e) { showErr(e); ui.toast(e.message, 'error'); }
+  }
+
+  $('#btn-new').addEventListener('click', async () => {
+    if (dirty() && !(await ui.confirm('Unsaved changes', 'Start a new query without saving this one?', 'Discard changes'))) return;
+    set({ id: null, code: '', name: '', description: '', sql: EXAMPLE, params: [], columns: [], active: true });
+    saved = '';
+    draw();
+    $('#q-name').focus();
+  });
+  $('#btn-test').addEventListener('click', runTest);
+  $('#btn-save').addEventListener('click', save);
+  $('#list').addEventListener('click', (e) => { const b = e.target.closest('[data-id]'); if (b) open(Number(b.dataset.id)); });
+  $('#l-q').addEventListener('input', drawList);
+  document.addEventListener('keydown', (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); save(); }
+    if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); runTest(); }
+  });
+  window.addEventListener('beforeunload', (e) => { if (dirty()) { e.preventDefault(); e.returnValue = ''; } });
+  H.tools.attach({
+    info: { what: 'SQL queries for reports: IT writes a SELECT on the hospital database; it becomes a data source in the Report designer, with grouping, pivot, filters and questions like any other.',
+      verify: 'Test runs the query without saving (first 200 rows). Compare its totals with a known screen (e.g. the OPD visit list) before building reports on it. History shows who changed a query.' },
+    history: () => (q && q.code ? { entity: 'FxReportQuery', key: q.code, title: q.name } : null)
+  });
+  (async () => {
+    await loadList();
+    const id = Number(new URLSearchParams(location.search).get('id'));
+    if (id) open(id);
+  })();
+})();
+</script>
+</body>
+</html>

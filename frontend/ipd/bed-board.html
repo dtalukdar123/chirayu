@@ -1,0 +1,551 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bed board · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<link rel="stylesheet" href="../assets/scm.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/tools.js"></script>
+<script src="../assets/staff-offline.js"></script>
+<script src="../assets/opd-offline.js"></script>
+<script src="../assets/emr-offline.js"></script>
+<script src="../assets/billing-offline.js"></script>
+<script src="../assets/scm-offline.js"></script>
+<script src="../assets/ipd-offline.js"></script>
+<script src="../assets/adt-offline.js"></script>
+<script src="../assets/opd.js"></script>
+<style>
+  /* Bed states: one colour each, used on the tiles, the counters and the legend. */
+  :root {
+    --st-vacant: #1C7343;   --st-vacant-bg: #E9F6EE;
+    --st-occ: #4A5A70;      --st-occ-bg: #F3F5F8;
+    --st-dc: #B4580A;       --st-dc-bg: #FFF4E8;
+    --st-res: #8A6A00;      --st-res-bg: #FFF8DB;
+    --st-clean: #0E7C86;    --st-clean-bg: #E3F6F7;
+    --st-maint: #66707A;    --st-maint-bg: #F1F3F5;
+    --st-block: #B3261E;    --st-block-bg: #FBEAE8;
+  }
+  .bb { display: grid; grid-template-columns: 250px minmax(0, 1fr); gap: 10px; flex: 1; min-height: 0; }
+  .bb-side, .bb-main { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); min-height: 0; overflow: auto; }
+
+  /* counters */
+  .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(118px, 1fr)); gap: 8px; margin-bottom: 8px; }
+  .kpi { --c: var(--ink-2); border: 1px solid var(--line); border-left: 4px solid var(--c); background: var(--surface); border-radius: var(--r-lg); padding: 6px 10px; text-align: left; font: inherit; color: var(--ink); cursor: pointer; display: grid; gap: 1px; }
+  .kpi:hover { box-shadow: 0 4px 12px -6px var(--shadow); }
+  .kpi.on { background: color-mix(in srgb, var(--c) 9%, var(--surface)); outline: 2px solid var(--c); outline-offset: -1px; }
+  .kpi b { font-size: 22px; font-family: var(--font-cond); line-height: 1.1; color: var(--c); }
+  .kpi span { font-size: var(--fs-xs); color: var(--ink-2); white-space: nowrap; }
+  .kpi.occ-pct { cursor: default; grid-column: span 2; } .kpi.occ-pct:hover { box-shadow: none; }
+  .kpi .bar { height: 5px; border-radius: 3px; background: var(--surface-2); overflow: hidden; margin-top: 3px; }
+  .kpi .bar i { display: block; height: 100%; background: var(--c); }
+
+  /* filters */
+  .filters { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; padding: 8px 12px; border-bottom: 1px solid var(--line); position: sticky; top: 0; background: var(--surface); z-index: 2; }
+  .filters input[type=search] { width: 260px; }
+  .filters select { width: auto; max-width: 190px; }
+  .filters .sp { flex: 1; }
+  .upd { font-size: var(--fs-xs); color: var(--ink-3); white-space: nowrap; }
+
+  /* left: wards with occupancy */
+  .side-hd { padding: 8px 10px; font-size: var(--fs-xs); text-transform: uppercase; letter-spacing: .05em; color: var(--ink-2); border-bottom: 1px solid var(--line); position: sticky; top: 0; background: var(--surface); }
+  .wl { list-style: none; margin: 0; padding: 4px; }
+  .wl .fl { font-size: 11px; color: var(--ink-3); padding: 8px 6px 2px; }
+  .wl button { width: 100%; border: 0; background: none; font: inherit; color: var(--ink); text-align: left; padding: 5px 6px; border-radius: 6px; cursor: pointer; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 1px 6px; }
+  .wl button:hover { background: var(--surface-2); }
+  .wl button.sel { background: var(--primary-tint); }
+  .wl .nm { font-size: var(--fs-sm); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .wl .ct { font-size: 11px; color: var(--ink-2); }
+  .wl .ob { grid-column: 1 / -1; display: flex; height: 6px; border-radius: 3px; overflow: hidden; background: var(--st-vacant-bg); }
+  .wl .ob i { display: block; height: 100%; }
+
+  /* ward sections */
+  .ward { padding: 10px 12px 4px; border-bottom: 1px solid var(--line); }
+  .ward-hd { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; }
+  .ward-hd h2 { margin: 0; font-size: 16px; }
+  .ward-hd h2 small { font-size: var(--fs-sm); color: var(--ink-3); font-weight: 500; margin-left: 4px; }
+  .ward-hd .m { font-size: var(--fs-sm); color: var(--ink-2); }
+  .ward-hd .occ { margin-left: auto; font-size: var(--fs-sm); color: var(--ink-2); display: flex; gap: 10px; align-items: center; }
+  .ward-hd .occ b { color: var(--ink); }
+  .dots { display: flex; gap: 8px; font-size: 11px; color: var(--ink-2); }
+  .dots span::before { content: ''; display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--c); margin-right: 3px; }
+  .grp-l { font-size: 11px; color: var(--ink-3); text-transform: uppercase; letter-spacing: .05em; margin: 2px 0 4px; }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(206px, 1fr)); gap: 8px; margin-bottom: 10px; }
+  .rooms { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+  .room { border: 1px dashed var(--line-strong); border-radius: 10px; padding: 4px 6px 6px; }
+  .room > .rn { font-size: 11px; color: var(--ink-2); padding: 0 2px 4px; display: flex; gap: 6px; align-items: center; }
+  .room > .rn b { color: var(--ink); font-family: var(--font-cond); font-size: 13px; }
+  .room .tiles { margin: 0; grid-template-columns: repeat(var(--n), 206px); }
+
+  /* bed tile */
+  .bed { --c: var(--st-occ); --bg: var(--st-occ-bg); position: relative; border: 1px solid color-mix(in srgb, var(--c) 35%, var(--line)); border-top: 4px solid var(--c); background: var(--bg); border-radius: 8px; padding: 5px 8px 6px; font: inherit; color: var(--ink); text-align: left; cursor: pointer; min-height: 104px; display: flex; flex-direction: column; gap: 2px; }
+  .bed:hover { box-shadow: 0 6px 16px -8px var(--shadow); transform: translateY(-1px); }
+  .bed:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+  .bed .top { display: flex; align-items: center; gap: 5px; }
+  .bed .lb { font-family: var(--font-cond); font-weight: 700; font-size: 15px; color: var(--c); }
+  .bed .st { font-size: 10.5px; font-weight: 600; color: var(--c); text-transform: uppercase; letter-spacing: .03em; }
+  .bed .fl { margin-left: auto; display: flex; gap: 2px; font-size: 12px; }
+  .bed .pn { font-weight: 600; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .bed .l2, .bed .l3 { font-size: 11.5px; color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .bed .ft { margin-top: auto; display: flex; gap: 4px; align-items: center; font-size: 11px; color: var(--ink-2); }
+  .bed .ft .los { margin-left: auto; font-weight: 600; color: var(--ink); }
+  .pay { font-size: 10px; font-weight: 700; padding: 0 5px; border-radius: 4px; border: 1px solid; line-height: 15px; }
+  .pay.CASH { color: #3D4A56; border-color: #C6CFD8; background: #fff; }
+  .pay.TPA { color: #1E4F8C; border-color: #B9D3F2; background: #E6F0FB; }
+  .pay.CGHS, .pay.ECHS { color: #5B2E92; border-color: #D9C2F5; background: #F4EBFF; }
+  .pay.PMJAY { color: #0F4A29; border-color: #B8DEC6; background: #E4F4EA; }
+  .pay.CORP { color: #6E3B00; border-color: #F0D29B; background: #FFF3DD; }
+  .pay.FREE { color: #0B5563; border-color: #A9DCE4; background: #E3F5F8; }
+  .bed.VACANT { --c: var(--st-vacant); --bg: var(--surface); border-style: dashed; border-top-style: solid; }
+  .bed.VACANT .big { margin: auto 0; font-size: 12px; color: var(--ink-2); }
+  .bed.VACANT .admit { margin-top: auto; font-size: 11.5px; color: var(--st-vacant); font-weight: 600; }
+  .bed.DC { --c: var(--st-dc); --bg: var(--st-dc-bg); }
+  .bed.RESERVED { --c: var(--st-res); --bg: var(--st-res-bg); }
+  .bed.CLEANING { --c: var(--st-clean); --bg: var(--st-clean-bg); }
+  .bed.MAINTENANCE { --c: var(--st-maint); --bg: repeating-linear-gradient(135deg, var(--st-maint-bg) 0 8px, #fff 8px 16px); }
+  .bed.BLOCKED { --c: var(--st-block); --bg: repeating-linear-gradient(135deg, var(--st-block-bg) 0 8px, #fff 8px 16px); }
+  .bed.dim { opacity: .28; }
+  /* 3D bed: frame in the state colour, patient in blue (male) or pink (female) */
+  :root { --male: #2F74C8; --male-bg: #E7F0FB; --female: #D6448C; --female-bg: #FCE9F2; }
+  .b3d { width: 78px; height: 46px; flex: none; overflow: visible; filter: drop-shadow(0 2px 2px rgba(20,46,44,.18)); }
+  .g-m { --gc: var(--male); } .g-f { --gc: var(--female); }
+  .bed .mid { display: flex; gap: 8px; align-items: center; min-width: 0; }
+  .bed .mid > div { min-width: 0; flex: 1; }
+  .gi { width: 12px; height: 12px; vertical-align: -2px; flex: none; }
+  .gi.m { color: var(--male); } .gi.f { color: var(--female); }
+  .bed.g-m.OCCUPIED, .bed.g-m.DC { box-shadow: inset 3px 0 0 var(--male); } .bed.g-f.OCCUPIED, .bed.g-f.DC { box-shadow: inset 3px 0 0 var(--female); }
+  .bed.VACANT .mid .big { margin: 0; }
+
+  /* compact view: small squares */
+  .compact .tiles { grid-template-columns: repeat(auto-fill, 88px); gap: 6px; }
+  .compact .room .tiles { grid-template-columns: repeat(var(--n), 88px); }
+  .compact .bed { min-height: 0; padding: 3px 5px 4px; border-top-width: 3px; align-items: center; text-align: center; }
+  .compact .bed :is(.l2, .l3, .ft, .admit, .big, .st, .pn) { display: none; }
+  .compact .bed .top { width: 100%; }
+  .compact .bed .mid { flex-direction: column; gap: 0; }
+  .compact .bed .mid > div { display: none; }
+  .compact .b3d { width: 70px; height: 41px; }
+  .compact .bed .nm2 { display: block; font-size: 10.5px; color: var(--ink-2); max-width: 78px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .bed .nm2 { display: none; }
+  .compact .bed .fl { font-size: 10px; }
+
+  /* list view */
+  table.bl { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); }
+  table.bl th { text-align: left; font-size: var(--fs-xs); color: var(--ink-2); font-weight: 600; padding: 6px 8px; border-bottom: 1px solid var(--line); position: sticky; top: 47px; background: var(--surface); }
+  table.bl td { padding: 5px 8px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  table.bl tr { cursor: pointer; } table.bl tbody tr:hover { background: var(--surface-2); }
+  .sdot { display: inline-flex; align-items: center; gap: 5px; font-weight: 600; color: var(--c); }
+  .sdot::before { content: ''; width: 9px; height: 9px; border-radius: 50%; background: var(--c); }
+
+  .legend { display: flex; gap: 12px; flex-wrap: wrap; font-size: 11px; color: var(--ink-2); padding: 6px 12px; border-bottom: 1px solid var(--line); }
+  .legend span::before { content: ''; display: inline-block; width: 12px; height: 9px; border-radius: 2px; border-top: 3px solid var(--c); background: var(--bg); margin-right: 4px; vertical-align: -1px; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c) 35%, transparent); }
+  .legend em { font-style: normal; }
+  .banner { background: var(--warn-tint); border: 1px solid var(--warn-line); color: var(--warn-ink); border-radius: var(--r-lg); padding: 6px 12px; font-size: var(--fs-sm); margin-bottom: 8px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  .empty-main { padding: 40px 20px; text-align: center; color: var(--ink-2); }
+
+  /* bed details drawer */
+  .drawer { position: fixed; top: var(--header-h); right: 0; bottom: 0; width: min(420px, 100vw); background: var(--surface); border-left: 1px solid var(--line); box-shadow: -12px 0 30px -12px var(--shadow); z-index: 40; transform: translateX(105%); transition: transform .18s ease; display: flex; flex-direction: column; }
+  .drawer.open { transform: none; }
+  .drawer .dh { padding: 12px 14px; border-bottom: 1px solid var(--line); border-top: 5px solid var(--c, var(--primary)); display: flex; gap: 10px; align-items: flex-start; }
+  .drawer .dh h3 { margin: 0; font-size: 17px; }
+  .drawer .dh .sub { font-size: var(--fs-sm); color: var(--ink-2); }
+  .drawer .db { padding: 10px 14px; overflow: auto; flex: 1; }
+  .drawer dl { display: grid; grid-template-columns: 130px minmax(0, 1fr); gap: 5px 10px; margin: 0 0 12px; font-size: var(--fs-sm); }
+  .drawer dt { color: var(--ink-2); } .drawer dd { margin: 0; font-weight: 500; }
+  .drawer h4 { font-size: var(--fs-xs); text-transform: uppercase; letter-spacing: .05em; color: var(--ink-2); margin: 12px 0 6px; border-bottom: 1px solid var(--line); padding-bottom: 3px; }
+  .drawer .acts { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; padding: 10px 14px; border-top: 1px solid var(--line); }
+  .drawer .flags { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 8px; }
+  @media (max-width: 1000px) { .bb { grid-template-columns: 1fr; } .bb-side { display: none; } }
+  @media print { .bb-side, .filters, .drawer, .page-actions { display: none !important; } .bb { display: block; } }
+</style>
+</head>
+<body data-root="../" data-module="adt" data-title="Bed board" data-side="collapsed" class="fill-page">
+<main id="page">
+  <div class="page-head">
+    <div><div class="crumbs"></div><h1 class="page-title">Bed board</h1></div>
+    <div class="page-actions">
+      <div class="seg" role="radiogroup" aria-label="View">
+        <label><input type="radio" name="view" value="tiles" checked><span>▦ Tiles</span></label>
+        <label><input type="radio" name="view" value="compact"><span>▪ Compact</span></label>
+        <label><input type="radio" name="view" value="list"><span>☰ List</span></label>
+      </div>
+      <button class="btn" type="button" id="refresh" title="Refreshes by itself every minute">⟳ Refresh</button>
+      <a class="btn btn-primary" id="admit" href="admit.html">+ Admit patient</a>
+    </div>
+  </div>
+  <div class="page-body" style="display:flex;flex-direction:column">
+    <div class="banner" id="banner" hidden></div>
+    <div class="kpis" id="kpis"></div>
+    <div class="bb">
+      <nav class="bb-side" aria-label="Wards"><div class="side-hd">Wards · occupancy</div><ul class="wl" id="wl"></ul></nav>
+      <section class="bb-main" id="main-wrap">
+        <div class="filters">
+          <input type="search" id="q" placeholder="Patient, UHID, IP no. or bed" autocomplete="off">
+          <select id="f-floor" aria-label="Floor"><option value="">All floors</option></select>
+          <select id="f-ns" aria-label="Nursing station"><option value="">All nursing stations</option></select>
+          <select id="f-class" aria-label="Ward class"><option value="">All ward classes</option></select>
+          <select id="f-pay" aria-label="Payer"><option value="">All payers</option><option value="CASH">Cash</option><option value="TPA">Insurance (TPA)</option><option value="CORP">Corporate</option><option value="CGHS">CGHS</option><option value="ECHS">ECHS</option><option value="PMJAY">PM-JAY</option><option value="GOV">Other schemes</option></select>
+          <select id="f-g" aria-label="Gender"><option value="">Men and women</option><option value="M">Men</option><option value="F">Women</option></select>
+          <span class="sp"></span><span class="upd" id="upd"></span>
+        </div>
+        <div class="legend" id="legend"></div>
+        <div id="main"></div>
+      </section>
+    </div>
+  </div>
+</main>
+<aside class="drawer" id="drawer" aria-label="Bed details"></aside>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <!-- bed in oblique view: head on the left, foot on the right; length along x, depth up-right -->
+    <symbol id="b-base" viewBox="0 0 124 72">
+      <ellipse cx="64" cy="68" rx="54" ry="3.2" fill="rgba(20,46,44,.14)"/>
+      <rect style="fill:color-mix(in srgb, var(--c) 70%, #000)" x="112" y="46" width="3" height="14" rx="1"/>
+      <path style="fill:color-mix(in srgb, var(--c) 70%, #000)" d="M9 66 V30 L19 12 V48 Z"/><path style="fill:var(--c)" d="M12 66 V30 L22 12 V48 Z"/><path d="M12 30 L22 12 V18 L12 36 Z" fill="rgba(255,255,255,.35)"/>
+      <path style="fill:var(--c)" d="M15 58 H108 V63 H15 Z"/><path d="M15 61 H108 V63 H15 Z" fill="rgba(0,0,0,.18)"/>
+      <rect style="fill:color-mix(in srgb, var(--c) 70%, #000)" x="16" y="62" width="3.5" height="7" rx="1"/><rect style="fill:color-mix(in srgb, var(--c) 70%, #000)" x="102" y="62" width="3.5" height="7" rx="1"/>
+      <path d="M15 52 H108 V58 H15 Z" fill="#DCE3E8"/><path d="M108 52 L116 36 V42 L108 58 Z" fill="#C6CFD6"/>
+      <path d="M15 52 H108 L116 36 H23 Z" fill="#F8FAFB" stroke="#CBD4DA" stroke-width=".6"/>
+      <path d="M19 49 Q18 45 22 44 L30 41 Q34 40 35 43 Q36 47 32 48 L24 51 Q20 52 19 49 Z" fill="#fff" stroke="#C3CDD4" stroke-width=".7"/>
+    </symbol>
+    <symbol id="b-foot" viewBox="0 0 124 72">
+      <path style="fill:color-mix(in srgb, var(--c) 70%, #000)" d="M105 66 V48 L113 32 V50 Z"/><path style="fill:var(--c)" d="M108 66 V48 L116 32 V50 Z"/><path d="M108 48 L116 32 V36 L108 52 Z" fill="rgba(255,255,255,.35)"/>
+    </symbol>
+    <!-- made bed: sheet folded at the foot -->
+    <symbol id="b-sheet" viewBox="0 0 124 72">
+      <path style="fill:color-mix(in srgb, var(--c) 25%, #fff)" d="M72 52 H104 L112 36 H80 Z"/><path style="fill:color-mix(in srgb, var(--c) 25%, #fff)" d="M72 52 H104 V57 H72 Z" opacity=".85"/><path d="M76 49 H104" stroke="rgba(0,0,0,.12)" stroke-width="1"/>
+    </symbol>
+    <!-- patient: head on the pillow, blanket in the gender colour -->
+    <symbol id="b-pt-m" viewBox="0 0 124 72">
+      <circle cx="29" cy="40" r="6.2" fill="#E3AE86"/><path d="M23 39 Q23 32.5 29.5 33 Q35.5 33.5 35 39 Q32 35.5 29 36.5 Q26 37.5 23 39 Z" fill="#2E241D"/>
+      <path style="fill:var(--gc, #9AA5B1)" d="M34 52 H104 L112 36 H42 Z"/><path style="fill:color-mix(in srgb, var(--gc, #9AA5B1) 72%, #000)" d="M34 52 H104 V59 H34 Z"/><path d="M104 52 L112 36 V42 L104 59 Z" fill="rgba(0,0,0,.25)"/>
+      <path style="fill:color-mix(in srgb, var(--gc, #9AA5B1) 55%, #fff)" d="M36 48 Q60 41 100 42 Q101 46 99 49 Q66 47 38 51 Z" opacity=".55"/><path d="M42 36 L34 52" stroke="rgba(255,255,255,.7)" stroke-width="2.4"/>
+    </symbol>
+    <symbol id="b-pt-f" viewBox="0 0 124 72">
+      <path d="M21 44 Q19 33 29 32.5 Q38 32.5 37 42 Q36 48 32 49 L24 49 Q21 48 21 44 Z" fill="#2E241D"/>
+      <circle cx="29.5" cy="40.5" r="5.8" fill="#E3AE86"/><path d="M24 39 Q25 34 30 34.5 Q34.5 35 35 39 Q31 36.5 24 39 Z" fill="#2E241D"/><circle cx="36.5" cy="35.5" r="2.4" fill="#2E241D"/>
+      <path style="fill:var(--gc, #9AA5B1)" d="M34 52 H104 L112 36 H42 Z"/><path style="fill:color-mix(in srgb, var(--gc, #9AA5B1) 72%, #000)" d="M34 52 H104 V59 H34 Z"/><path d="M104 52 L112 36 V42 L104 59 Z" fill="rgba(0,0,0,.25)"/>
+      <path style="fill:color-mix(in srgb, var(--gc, #9AA5B1) 55%, #fff)" d="M36 48 Q60 41 100 42 Q101 46 99 49 Q66 47 38 51 Z" opacity=".55"/><path d="M42 36 L34 52" stroke="rgba(255,255,255,.7)" stroke-width="2.4"/>
+    </symbol>
+    <!-- badges at the top right of the bed -->
+    <symbol id="bd-clock" viewBox="0 0 124 72"><circle cx="104" cy="13" r="10" style="fill:var(--c)"/><circle cx="104" cy="13" r="6.5" fill="none" stroke="#fff" stroke-width="1.8"/><path d="M104 9 V13 L107 15" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round"/></symbol>
+    <symbol id="bd-clean" viewBox="0 0 124 72"><circle cx="104" cy="13" r="10" style="fill:var(--c)"/><path d="M104 6 L105.6 11.4 L111 13 L105.6 14.6 L104 20 L102.4 14.6 L97 13 L102.4 11.4 Z" fill="#fff"/><path d="M60 30 l1.2 3 3 1.2 -3 1.2 -1.2 3 -1.2 -3 -3 -1.2 3 -1.2 Z M84 26 l.9 2.2 2.2 .9 -2.2 .9 -.9 2.2 -.9 -2.2 -2.2 -.9 2.2 -.9 Z" style="fill:var(--c)"/></symbol>
+    <symbol id="bd-wrench" viewBox="0 0 124 72"><circle cx="104" cy="13" r="10" style="fill:var(--c)"/><path d="M99.5 17.5 L104.5 12.5 M105.5 8.5 a3.6 3.6 0 1 0 3.5 3.8" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round"/></symbol>
+    <symbol id="bd-block" viewBox="0 0 124 72"><circle cx="104" cy="13" r="10" style="fill:var(--c)"/><path d="M99 18 L109 8" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/><circle cx="104" cy="13" r="6.2" fill="none" stroke="#fff" stroke-width="2"/></symbol>
+    <symbol id="bd-out" viewBox="0 0 124 72"><circle cx="104" cy="13" r="10" style="fill:var(--c)"/><path d="M99 13 H108 M105 9.5 L108.5 13 L105 16.5" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <!-- gender symbols -->
+    <symbol id="gi-m" viewBox="0 0 16 16"><circle cx="6.5" cy="9.5" r="4.3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M9.6 6.4 L14 2 M10 2 H14 V6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="gi-f" viewBox="0 0 16 16"><circle cx="8" cy="6" r="4.3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8 10.3 V15 M5.5 12.8 H10.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+  </defs>
+</svg>
+<script>
+(function () {
+  const H = HMIS;
+  const { $, $$, esc, api, ui } = H;
+  if (!H.shell.render()) return;
+
+  const ST = {
+    VACANT: { name: 'Vacant', c: '--st-vacant', bg: '--st-vacant-bg' },
+    OCCUPIED: { name: 'Occupied', c: '--st-occ', bg: '--st-occ-bg' },
+    DC: { name: 'Discharge today', c: '--st-dc', bg: '--st-dc-bg' },
+    RESERVED: { name: 'Reserved', c: '--st-res', bg: '--st-res-bg' },
+    CLEANING: { name: 'Cleaning', c: '--st-clean', bg: '--st-clean-bg' },
+    MAINTENANCE: { name: 'Maintenance', c: '--st-maint', bg: '--st-maint-bg' },
+    BLOCKED: { name: 'Blocked', c: '--st-block', bg: '--st-block-bg' }
+  };
+  const PAY = { CASH: 'Cash', TPA: 'TPA', CORP: 'Corporate', CGHS: 'CGHS', ECHS: 'ECHS', PMJAY: 'PM-JAY', GOV: 'Scheme', FREE: 'Free' };
+  const FLAG = { ISO: ['☣', 'Isolation / infection control'], FALL: ['⚠', 'Fall risk'], ALLERGY: ['💊', 'Drug allergy'], CRIT: ['❤', 'Critical'], VIP: ['★', 'VIP'], MLC: ['⚖', 'Medico-legal case'], DUE: ['₹', 'Deposit due'] };
+  let wards = [], beds = [], filterSt = '', wardSel = null, sample = false, view = 'tiles', openBed = null;
+
+  /* ---------------- sample patients (until admissions are built). Same every time for the same bed. */
+  function rng(seed) { let s = seed >>> 0 || 1; return () => { s ^= s << 13; s ^= s >>> 17; s ^= s << 5; return ((s >>> 0) % 100000) / 100000; }; }
+  const hash = (t) => [...t].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) | 0, 7);
+  const MEN = ['Ramesh', 'Suresh', 'Mahesh', 'Rajendra', 'Mohan Lal', 'Gopal', 'Vikram', 'Arjun', 'Imran', 'Harish', 'Naresh', 'Dinesh', 'Prakash', 'Kailash', 'Anil', 'Sanjay', 'Bhanwar Lal', 'Jagdish', 'Rohit', 'Amit'];
+  const WOMEN = ['Sunita', 'Kamla', 'Geeta', 'Sushila', 'Pooja', 'Rekha', 'Anita', 'Shabnam', 'Kavita', 'Meena', 'Santosh', 'Priya', 'Neha', 'Lalita', 'Saroj', 'Manju', 'Bhawna', 'Asha', 'Rukmani', 'Divya'];
+  const LAST = ['Sharma', 'Meena', 'Gupta', 'Jain', 'Choudhary', 'Saini', 'Agarwal', 'Khan', 'Yadav', 'Rathore', 'Verma', 'Kumawat', 'Shekhawat', 'Joshi', 'Mathur', 'Bairwa'];
+  const DOCS = { MED: ['Dr. R. Mehta', 'Dr. S. Bansal', 'Dr. A. Khandelwal'], SUR: ['Dr. P. Singhal', 'Dr. N. Rao'], ORTHO: ['Dr. V. Jain', 'Dr. K. Purohit'], OBG: ['Dr. M. Kapoor', 'Dr. R. Tak'], PAED: ['Dr. H. Bhatia', 'Dr. S. Dadhich'], CARD: ['Dr. A. Bhargava'], NEURO: ['Dr. T. Nagar'], NEO: ['Dr. H. Bhatia'] };
+  const DEPT = { MED: 'General Medicine', SUR: 'General Surgery', ORTHO: 'Orthopaedics', OBG: 'Obstetrics and Gynaecology', PAED: 'Paediatrics', CARD: 'Cardiology', NEURO: 'Neurology', NEO: 'Neonatology' };
+  const DX = { MED: ['Dengue fever', 'Type 2 diabetes, uncontrolled', 'Pneumonia', 'Acute gastroenteritis', 'COPD exacerbation', 'Enteric fever'], SUR: ['Acute appendicitis', 'Cholecystitis', 'Inguinal hernia', 'Diabetic foot'],
+    ORTHO: ['Fracture neck of femur', 'Total knee replacement', 'Fracture both bones forearm'], OBG: ['LSCS', 'Normal delivery', 'Hysterectomy'], PAED: ['Bronchiolitis', 'Febrile seizure', 'Acute gastroenteritis'],
+    CARD: ['Acute MI', 'Heart failure', 'Unstable angina'], NEURO: ['Stroke', 'Seizure disorder'], NEO: ['Preterm, low birth weight', 'Neonatal jaundice', 'Birth asphyxia'] };
+  function deptOf(w) {
+    const n = (w.name + ' ' + (w.departments || []).map((d) => d.name).join(' ')).toLowerCase();
+    if (/nicu|neonat|newborn/.test(n)) return 'NEO'; if (/picu|paed|child/.test(n)) return 'PAED'; if (/ccu|cardi/.test(n)) return 'CARD';
+    if (/ortho/.test(n)) return 'ORTHO'; if (/obstet|gyn|labour|maternity/.test(n)) return 'OBG'; if (/surg|sicu/.test(n)) return 'SUR'; if (/neuro/.test(n)) return 'NEURO';
+    return 'MED';
+  }
+  function samplePatient(b, w) {
+    const r = rng(hash(b.code)), pick = (a) => a[Math.floor(r() * a.length)], x = r();
+    if (b.status === 'MAINTENANCE' || b.status === 'BLOCKED') return { state: b.status, reason: b.statusReason || (b.status === 'MAINTENANCE' ? 'Bed motor not working' : 'Kept for infection control'), till: b.statusTill };
+    const occ = w.critical ? 0.86 : w.census ? 0.78 : 0.55;
+    if (x > occ + 0.12) return { state: 'VACANT' };
+    if (x > occ + 0.06) return { state: 'CLEANING', since: 10 + Math.floor(r() * 50), by: pick(['Housekeeping: Ramdev', 'Housekeeping: Kishan', 'Housekeeping: Pinki']) };
+    const d = deptOf(w), neo = d === 'NEO';
+    const g = w.gender === 'MALE' ? 'M' : w.gender === 'FEMALE' || d === 'OBG' ? 'F' : r() < 0.5 ? 'M' : 'F';
+    const age = neo ? Math.floor(r() * 20) : d === 'PAED' ? 1 + Math.floor(r() * 12) : d === 'OBG' ? 22 + Math.floor(r() * 18) : 18 + Math.floor(r() * 68);
+    const name = neo ? `Baby of ${pick(WOMEN)} ${pick(LAST)}` : `${pick(g === 'M' ? MEN : WOMEN)} ${pick(LAST)}`;
+    const p = { name, g, age, ageText: neo ? `${age} days` : `${age} y`, uhid: 'JMC' + String(260000 + Math.floor(r() * 39999)), ipNo: 'IP/26/' + String(10000 + Math.floor(r() * 8999)),
+      doctor: pick(DOCS[d]), dept: DEPT[d], dx: pick(DX[d]), los: 1 + Math.floor(r() * (w.critical ? 9 : 7)), payer: pick(['CASH', 'CASH', 'CASH', 'TPA', 'TPA', 'CORP', 'CGHS', 'ECHS', 'PMJAY']),
+      flags: [] };
+    if (x > occ) return { state: 'RESERVED', p, at: pick(['2:30 PM', '4:00 PM', '6:15 PM', 'Tomorrow 9 AM']), from: pick(['OT 3', 'Emergency', 'OPD: ' + p.doctor, 'Transfer from ICU']) };
+    if (r() < 0.12) p.flags.push('ISO'); if (age > 65 && r() < 0.6) p.flags.push('FALL'); if (r() < 0.15) p.flags.push('ALLERGY');
+    if (w.critical && r() < 0.35) p.flags.push('CRIT'); if (r() < 0.05) p.flags.push('MLC'); if (p.payer === 'CASH' && r() < 0.25) p.flags.push('DUE'); if (/deluxe|suite/i.test(w.name) && r() < 0.3) p.flags.push('VIP');
+    p.admittedOn = new Date(Date.now() - p.los * 864e5);
+    p.deposit = p.payer === 'CASH' ? Math.round((5 + r() * 40)) * 1000 : 0;
+    p.billed = Math.round((p.los * (w.critical ? 14 : 4) + r() * 20)) * 1000;
+    return { state: !w.critical && p.los > 2 && r() < 0.18 ? 'DC' : 'OCCUPIED', p };
+  }
+
+  /* ---------------- a made-up hospital, for the preview when no wards are set up yet */
+  function sampleHospital() {
+    const W = []; let id = 0;
+    const ward = (code, name, floor, ns, cls, type, gender, critical, census, open, rooms) => {
+      const w = { id: ++id, code, name, floorName: floor, ns, wardClass: cls, bedType: type, gender, critical, census, groups: [] };
+      if (open) w.groups.push({ room: null, beds: Array.from({ length: open }, (_, i) => String(i + 1).padStart(2, '0')) });
+      (rooms || []).forEach(([no, n, iso]) => w.groups.push({ room: no, iso, beds: Array.from({ length: n }, (_, i) => String.fromCharCode(65 + i)) }));
+      W.push(w);
+    };
+    ward('ER', 'Emergency observation', 'Ground floor', 'Emergency', 'ER', 'Emergency bed', 'ANY', false, false, 12);
+    ward('GWM', 'General ward (male)', '1st floor', 'NS 1A', 'GENERAL', 'General ward bed', 'MALE', false, true, 30, [['ISO1', 1, true]]);
+    ward('GWF', 'General ward (female)', '1st floor', 'NS 1B', 'GENERAL', 'General ward bed', 'FEMALE', false, true, 30, [['ISO2', 1, true]]);
+    ward('SPW', 'Semi-private ward', '2nd floor', 'NS 2A', 'SEMI_PVT', 'Semi-private bed', 'ANY', false, true, 0, [201, 202, 203, 204, 205, 206].map((n) => [String(n), 2]));
+    ward('PVT', 'Private rooms', '2nd floor', 'NS 2A', 'PRIVATE', 'Private room', 'ANY', false, true, 0, [211, 212, 213, 214, 215, 216, 217, 218].map((n) => [String(n), 1]));
+    ward('DLX', 'Deluxe suites', '2nd floor', 'NS 2B', 'DELUXE', 'Deluxe room', 'ANY', false, true, 0, [221, 222, 223, 224].map((n) => [String(n), 1]));
+    ward('MICU', 'Medical ICU', '3rd floor', 'ICU station', 'ICU', 'ICU bed', 'ANY', true, true, 12);
+    ward('SICU', 'Surgical ICU', '3rd floor', 'ICU station', 'ICU', 'ICU bed', 'ANY', true, true, 8);
+    ward('NICU', 'NICU', '4th floor', 'Mother and child', 'NICU', 'NICU warmer', 'ANY', true, true, 10);
+    ward('OBG', 'Obstetrics ward', '4th floor', 'Mother and child', 'GENERAL', 'General ward bed', 'FEMALE', false, true, 20);
+    const B = [];
+    W.forEach((w) => w.groups.forEach((g) => g.beds.forEach((l, i) => {
+      const code = g.room ? `${w.code}-${g.room}-${l}` : `${w.code}-${l}`, h = Math.abs(hash(code)) % 97;
+      B.push({ id: B.length + 1, wardId: w.id, room: g.room, iso: !!g.iso, label: l, code, bedType: w.bedType, status: h === 3 ? 'MAINTENANCE' : h === 5 ? 'BLOCKED' : 'ACTIVE', statusReason: null, order: i });
+    })));
+    return { W, B };
+  }
+
+  /* ---------------- data: your wards when they have beds, else the made-up hospital */
+  async function loadReal() {
+    const list = (await api.get('/api/ipd/wards')).filter((w) => w.active && w.bedCount);
+    if (!list.length) return null;
+    const full = await Promise.all(list.map((w) => api.get('/api/ipd/wards/one?id=' + w.id)));
+    const W = [], B = [];
+    full.forEach((w) => {
+      const types = w.rooms.flatMap((r) => r.beds);
+      W.push({ id: w.id, code: w.code, name: w.name, floorName: `${w.buildingName} · ${w.floorName}`, ns: w.nursingStationName || '—', wardClass: w.categoryCode, bedType: w.defaultBedTypeName,
+        gender: w.genderPolicy, departments: w.departments, critical: types.length && types.every((b) => b.isCritical), census: types.some((b) => b.countsInCensus) });
+      w.rooms.filter((r) => r.active).forEach((r) => r.beds.filter((b) => b.status !== 'INACTIVE').forEach((b) => B.push({ id: b.id, wardId: w.id, room: r.isOpenBay ? null : r.roomNo, iso: r.isIsolation,
+        label: b.label, code: b.code, bedType: b.bedTypeName, status: b.status, statusReason: b.statusReason, statusTill: b.statusTill, order: b.sortOrder, crit: b.isCritical })));
+    });
+    return { W, B };
+  }
+  /* ---------------- real patients: who is in each bed (admissions) */
+  function realPatient(o) {
+    const a = o.dateOfBirth ? H.ageFrom(o.dateOfBirth) : null;
+    const since = new Date(o.admittedAt), los = Math.max(1, Math.floor((Date.now() - since.getTime()) / 864e5) + 1);
+    const payer = o.payerType === 'INS' ? 'TPA' : o.payerType === 'GOV' ? (PAY[o.schemeCode] ? o.schemeCode : 'GOV') : o.payerType;
+    const p = { name: o.name, g: o.genderCode === 'F' ? 'F' : 'M', ageText: a ? a.text : '', uhid: o.uhid, ipNo: o.ipNo, admissionId: o.admissionId,
+      doctor: o.doctorName || '', dept: o.departmentName || '', dx: o.diagnosis || '', los, payer, payerName: o.payerType === 'GOV' ? H.lookupName('GOV_SCHEME', o.schemeCode) : o.payerName,
+      flags: [], admittedOn: since, deposit: Number(o.depositTotal || 0), minimumAdvance: Number(o.minimumAdvance || 0), billed: null, real: true };
+    if (o.allergies && !/^\s*nkda\s*$/i.test(o.allergies)) p.flags.push('ALLERGY');
+    if (o.isMlc) p.flags.push('MLC'); if (o.isVip) p.flags.push('VIP');
+    if (o.payerType === 'CASH' && p.minimumAdvance && p.deposit < p.minimumAdvance) p.flags.push('DUE');
+    return p;
+  }
+  async function load() {
+    let d = null, occ = null;
+    if (!forceSample) { try { d = await loadReal(); if (d) occ = await api.get('/api/ipd/occupancy'); } catch (e) { ui.toast(e.message, 'error'); } }
+    sample = !d; if (!d) d = sampleHospital();
+    wards = d.W; beds = d.B;
+    if (occ) {
+      const byBed = new Map(occ.map((o) => [o.bedId, o]));
+      beds.forEach((b) => {
+        const o = byBed.get(b.id);
+        if (o) Object.assign(b, { state: 'OCCUPIED', p: realPatient(o) });
+        else if (b.status === 'MAINTENANCE' || b.status === 'BLOCKED') Object.assign(b, { state: b.status, reason: b.statusReason || '', till: b.statusTill });
+        else Object.assign(b, { state: 'VACANT' });
+      });
+    } else beds.forEach((b) => { const w = wards.find((x) => x.id === b.wardId); Object.assign(b, samplePatient(b, w), { sample: true }); });
+    $('#banner').hidden = false;
+    $('#banner').innerHTML = occ
+      ? `<b>Live.</b> Patients come from admissions (${occ.length} in hospital). Cleaning, reservations and planned discharges come with discharge and housekeeping.
+        <span style="flex:1"></span><label class="check"><input type="checkbox" id="force-sample" ${forceSample ? 'checked' : ''}> Show the made-up hospital</label>`
+      : `<b>Preview.</b> Patients on this board are samples. ${sample && !forceSample ? 'The wards are a made-up hospital because none of yours have beds yet.' : 'Untick to see your own wards with real admissions.'}
+        <span style="flex:1"></span><label class="check"><input type="checkbox" id="force-sample" ${forceSample ? 'checked' : ''}> Show the made-up hospital</label>`;
+    $('#force-sample').addEventListener('change', (e) => { forceSample = e.target.checked; load(); });
+    fillFilters(); draw();
+    $('#upd').textContent = 'Updated ' + new Date().toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' });
+  }
+  let forceSample = false;
+
+  function fillFilters() {
+    const keep = (id, opts) => { const el = $(id), v = el.value, first = el.options[0].outerHTML; el.innerHTML = first + opts.map((o) => `<option value="${esc(o)}">${esc(o)}</option>`).join(''); el.value = opts.includes(v) ? v : ''; };
+    keep('#f-floor', [...new Set(wards.map((w) => w.floorName))]);
+    keep('#f-ns', [...new Set(wards.map((w) => w.ns))].sort());
+    const cls = [...new Set(wards.map((w) => w.wardClass))];
+    const el = $('#f-class'), v = el.value;
+    el.innerHTML = '<option value="">All ward classes</option>' + cls.map((c) => `<option value="${esc(c)}">${esc(H.lookupName('WARD_CLASS', c) || H.lookupName('WARD_CATEGORY', c) || c)}</option>`).join('');
+    el.value = cls.includes(v) ? v : '';
+  }
+
+  /* ---------------- filters */
+  function wardPass(w) {
+    return (!$('#f-floor').value || w.floorName === $('#f-floor').value) && (!$('#f-ns').value || w.ns === $('#f-ns').value) && (!$('#f-class').value || w.wardClass === $('#f-class').value);
+  }
+  function bedPass(b) {
+    const q = $('#q').value.trim().toLowerCase(), p = b.p;
+    if (filterSt && b.state !== filterSt && !(filterSt === 'OCCUPIED' && b.state === 'DC')) return false;
+    if ($('#f-pay').value && (!p || b.state === 'RESERVED' || p.payer !== $('#f-pay').value)) return false;
+    if ($('#f-g').value && (!p || b.state === 'RESERVED' || p.g !== $('#f-g').value)) return false;
+    if (q && !(b.code.toLowerCase().includes(q) || (p && (p.name.toLowerCase().includes(q) || p.uhid.toLowerCase().includes(q) || p.ipNo.toLowerCase().includes(q))))) return false;
+    return true;
+  }
+  const filtering = () => !!(filterSt || $('#f-pay').value || $('#f-g').value || $('#q').value.trim());
+
+  /* ---------------- drawing */
+  const cssv = (n) => `var(${n})`;
+  const count = (list) => { const c = {}; Object.keys(ST).forEach((k) => { c[k] = 0; }); list.forEach((b) => { c[b.state]++; }); return c; };
+  function drawKpis(list) {
+    const c = count(list), census = list.filter((b) => wards.find((w) => w.id === b.wardId).census);
+    const cc = count(census), avail = census.length - cc.MAINTENANCE - cc.BLOCKED, occ = cc.OCCUPIED + cc.DC;
+    const pct = avail ? Math.round((occ * 100) / avail) : 0;
+    const k = (st, label, n) => `<button type="button" class="kpi ${filterSt === st ? 'on' : ''}" data-st="${st}" style="--c:${cssv(ST[st].c)}"><b>${n}</b><span>${label}</span></button>`;
+    $('#kpis').innerHTML = `<div class="kpi occ-pct" style="--c:var(--primary)"><b>${pct}%</b><span>Occupancy · ${occ} of ${avail} in-patient beds</span><div class="bar"><i style="width:${pct}%"></i></div></div>
+      <button type="button" class="kpi ${filterSt ? '' : 'on'}" data-st="" style="--c:var(--ink)"><b>${list.length}</b><span>All beds</span></button>
+      ${k('OCCUPIED', 'Occupied', c.OCCUPIED + c.DC)}${k('VACANT', 'Vacant, ready', c.VACANT)}${k('DC', 'Discharge today', c.DC)}${k('RESERVED', 'Reserved', c.RESERVED)}
+      ${k('CLEANING', 'Being cleaned', c.CLEANING)}${k('MAINTENANCE', 'Maintenance', c.MAINTENANCE)}${k('BLOCKED', 'Blocked', c.BLOCKED)}`;
+  }
+  function drawSide() {
+    let lastFloor = '';
+    $('#wl').innerHTML = wards.filter(wardPass).map((w) => {
+      const bs = beds.filter((b) => b.wardId === w.id), c = count(bs), occ = c.OCCUPIED + c.DC, n = bs.length || 1;
+      const seg = (st, v) => (v ? `<i style="width:${(v * 100) / n}%;background:${cssv(ST[st].c)}" title="${ST[st].name}: ${v}"></i>` : '');
+      const fl = w.floorName !== lastFloor ? `<li class="fl">${esc(w.floorName)}</li>` : ''; lastFloor = w.floorName;
+      return `${fl}<li><button type="button" data-w="${w.id}" class="${wardSel === w.id ? 'sel' : ''}"><span class="nm">${esc(w.name)}</span><span class="ct"><b>${occ}</b>/${bs.length} · ${c.VACANT} free</span>
+        <span class="ob">${seg('OCCUPIED', c.OCCUPIED)}${seg('DC', c.DC)}${seg('RESERVED', c.RESERVED)}${seg('CLEANING', c.CLEANING)}${seg('MAINTENANCE', c.MAINTENANCE)}${seg('BLOCKED', c.BLOCKED)}</span></button></li>`;
+    }).join('');
+  }
+  const gIcon = (g) => (g === 'M' ? '<svg class="gi m" role="img" aria-label="Male"><title>Male</title><use href="#gi-m"/></svg>' : '<svg class="gi f" role="img" aria-label="Female"><title>Female</title><use href="#gi-f"/></svg>');
+  const BADGE = { RESERVED: 'clock', CLEANING: 'clean', MAINTENANCE: 'wrench', BLOCKED: 'block', DC: 'out' };
+  function bed3d(s, g) {
+    const pt = (s === 'OCCUPIED' || s === 'DC') && g ? `<use href="#b-pt-${g === 'M' ? 'm' : 'f'}"/>` : s === 'VACANT' || s === 'RESERVED' ? '<use href="#b-sheet"/>' : '';
+    return `<svg class="b3d" viewBox="0 0 124 72" aria-hidden="true"><use href="#b-base"/>${pt}<use href="#b-foot"/>${BADGE[s] ? `<use href="#bd-${BADGE[s]}"/>` : ''}</svg>`;
+  }
+  const flags = (p) => (p ? p.flags.map((f) => `<span title="${esc(FLAG[f][1])}">${FLAG[f][0]}</span>`).join('') : '');
+  function tile(b) {
+    const s = b.state, p = b.p, dim = filtering() && !bedPass(b) ? 'dim' : '';
+    const g = p && (s === 'OCCUPIED' || s === 'DC' || s === 'RESERVED') ? p.g : null;
+    const head = (st) => `<div class="top"><span class="lb">${esc(b.label)}</span><span class="st">${esc(st)}</span><span class="fl">${b.iso ? '<span title="Isolation room">☣</span>' : ''}${s === 'OCCUPIED' || s === 'DC' ? flags(p) : ''}</span></div>`;
+    const mid = (lines, short) => `<div class="mid">${bed3d(s, g)}<div>${lines}</div><span class="nm2">${short || ''}</span></div>`;
+    const first = (n) => esc(n.replace(/^Baby of /, 'B/o ').split(' ').slice(0, 2).join(' '));
+    let inner;
+    if (s === 'VACANT') inner = `${head('Vacant')}${mid(`<div class="big">${esc(b.bedType || '')}</div><div class="admit">+ Admit here</div>`, 'Vacant')}`;
+    else if (s === 'CLEANING') inner = `${head('Cleaning')}${mid(`<div class="l2">${esc(b.by.replace('Housekeeping: ', ''))}</div><div class="l3">${b.since} min ago</div>`, 'Cleaning')}<div class="ft">Ready in ~${Math.max(5, 45 - b.since)} min</div>`;
+    else if (s === 'RESERVED') inner = `${head('Reserved')}${mid(`<div class="pn">${esc(p.name)}</div><div class="l2">${gIcon(p.g)} ${esc(p.ageText)}</div><div class="l3">from ${esc(b.from)}</div>`, esc(b.at))}<div class="ft"><span class="pay ${p.payer}">${PAY[p.payer]}</span><span class="los">${esc(b.at)}</span></div>`;
+    else if (s === 'MAINTENANCE' || s === 'BLOCKED') inner = `${head(ST[s].name)}${mid(`<div class="l2" style="white-space:normal">${esc(b.reason)}</div>`, ST[s].name)}${b.till ? `<div class="ft">Till ${esc(b.till)}</div>` : ''}`;
+    else inner = `${head(s === 'DC' ? 'Discharge today' : '')}${mid(`<div class="pn" title="${esc(p.name)}">${esc(p.name)}</div><div class="l2">${gIcon(p.g)} ${esc(p.ageText)} · ${esc(p.uhid)}</div>`, first(p.name))}
+      <div class="l3" title="${esc(p.dx)}">${esc(p.doctor)} · ${esc(p.dx)}</div><div class="ft"><span class="pay ${p.payer}">${PAY[p.payer]}</span><span class="los" title="Days since admission">Day ${p.los}</span></div>`;
+    const tip = `${b.code} · ${ST[s].name}${p && s !== 'RESERVED' ? ' · ' + p.name + (p.g === 'M' ? ' (male)' : ' (female)') : ''}`;
+    return `<button type="button" class="bed ${s} ${g ? 'g-' + g.toLowerCase() : ''} ${dim}" data-bed="${b.id}" title="${esc(tip)}">${inner}</button>`;
+  }
+  function drawBoard() {
+    const ws = wards.filter(wardPass);
+    if (view === 'list') return drawList(ws);
+    $('#main').className = view === 'compact' ? 'compact' : '';
+    $('#main').innerHTML = ws.map((w) => {
+      const bs = beds.filter((b) => b.wardId === w.id).sort((a, b) => a.order - b.order);
+      if (filtering() && !bs.some(bedPass)) return '';
+      const c = count(bs), occ = c.OCCUPIED + c.DC, open = bs.filter((b) => !b.room), rooms = [...new Set(bs.filter((b) => b.room).map((b) => b.room))];
+      const dot = (st, v) => (v ? `<span style="--c:${cssv(ST[st].c)}">${v} ${ST[st].name.toLowerCase()}</span>` : '');
+      return `<section class="ward" id="ward-${w.id}"><div class="ward-hd"><h2>${esc(w.name)}<small>${esc(w.code)}</small></h2>
+          <span class="m">${esc(w.floorName)} · ${esc(w.ns)}${w.gender === 'MALE' ? ' · men' : w.gender === 'FEMALE' ? ' · women' : ''}</span>
+          <span class="occ"><span class="dots">${dot('VACANT', c.VACANT)}${dot('DC', c.DC)}${dot('RESERVED', c.RESERVED)}${dot('CLEANING', c.CLEANING)}${dot('MAINTENANCE', c.MAINTENANCE)}${dot('BLOCKED', c.BLOCKED)}</span>
+          <span><b>${occ}</b> of ${bs.length} occupied</span></span></div>
+        ${open.length ? `${rooms.length ? '<div class="grp-l">Open ward</div>' : ''}<div class="tiles">${open.map(tile).join('')}</div>` : ''}
+        ${rooms.length ? `${open.length ? '<div class="grp-l">Rooms</div>' : ''}<div class="rooms">${rooms.map((r) => { const rb = bs.filter((b) => b.room === r);
+          return `<div class="room"><div class="rn"><b>${esc(r)}</b>${rb[0].iso ? '<span class="tag danger">isolation</span>' : ''}</div><div class="tiles" style="--n:${rb.length}">${rb.map(tile).join('')}</div></div>`; }).join('')}</div>` : ''}
+      </section>`;
+    }).join('') || '<div class="empty-main">No bed matches. Clear the search or the filters.</div>';
+  }
+  function drawList(ws) {
+    $('#main').className = '';
+    const rows = beds.filter((b) => ws.some((w) => w.id === b.wardId) && bedPass(b));
+    $('#main').innerHTML = `<table class="bl"><thead><tr><th>Bed</th><th>Ward</th><th>Status</th><th>Patient</th><th></th><th>UHID</th><th>IP no.</th><th>Consultant</th><th>Diagnosis</th><th>Payer</th><th>Day</th><th>Flags</th></tr></thead><tbody>
+      ${rows.map((b) => { const p = b.p, w = wards.find((x) => x.id === b.wardId), pat = p && b.state !== 'RESERVED' ? p : null;
+        return `<tr data-bed="${b.id}"><td><b>${esc(b.code)}</b></td><td>${esc(w.name)}</td><td><span class="sdot" style="--c:${cssv(ST[b.state].c)}">${ST[b.state].name}</span></td>
+          <td>${pat ? esc(pat.name) : b.state === 'RESERVED' ? `<span class="sub">for ${esc(p.name)} · ${esc(b.at)}</span>` : ''}</td><td>${pat ? `${pat.g} ${esc(pat.ageText)}` : ''}</td><td>${pat ? esc(pat.uhid) : ''}</td><td>${pat ? esc(pat.ipNo) : ''}</td>
+          <td>${pat ? esc(pat.doctor) : ''}</td><td>${pat ? esc(pat.dx) : ''}</td><td>${p ? `<span class="pay ${p.payer}">${PAY[p.payer]}</span>` : ''}</td><td>${pat ? pat.los : ''}</td><td>${flags(pat)}</td></tr>`; }).join('')
+        || '<tr><td colspan="12" class="empty-main">No bed matches.</td></tr>'}</tbody></table>`;
+  }
+  function drawLegend() {
+    $('#legend').innerHTML = Object.entries(ST).map(([k, v]) => `<span style="--c:${cssv(v.c)};--bg:${cssv(v.bg)}"><em>${v.name}</em></span>`).join('')
+      + `<em style="margin-left:14px">${gIcon('M')} Male</em><em>${gIcon('F')} Female</em>`
+      + '<span style="margin-left:auto"></span>' + Object.values(FLAG).map(([i, t]) => `<em title="${esc(t)}">${i} ${esc(t.split(' /')[0])}</em>`).join(' · ');
+  }
+  function draw() {
+    const shown = beds.filter((b) => wards.some((w) => w.id === b.wardId && wardPass(w)));
+    drawKpis(shown); drawSide(); drawBoard();
+  }
+
+  /* ---------------- bed details */
+  function showBed(id) {
+    const b = beds.find((x) => x.id === id); if (!b) return;
+    const w = wards.find((x) => x.id === b.wardId), p = b.p, s = b.state, d = $('#drawer');
+    openBed = id;
+    const money = (n) => '₹ ' + n.toLocaleString('en-IN');
+    const live = !b.sample;
+    const act = (label, primary, href) => live && href ? `<a class="btn ${primary ? 'btn-primary' : ''}" href="${href}">${label}</a>`
+      : `<button type="button" class="btn ${primary ? 'btn-primary' : ''}" disabled title="${live ? 'Comes with transfer, discharge and housekeeping' : 'Sample data'}">${label}</button>`;
+    let body = '', acts = '';
+    if (p && s !== 'RESERVED') {
+      body = `<div class="flags">${p.flags.map((f) => `<span class="tag ${f === 'CRIT' || f === 'ISO' ? 'danger' : f === 'VIP' ? 'vip' : ''}">${FLAG[f][0]} ${esc(FLAG[f][1])}</span>`).join('')}</div>
+        <dl><dt>UHID</dt><dd>${esc(p.uhid)}</dd><dt>IP no.</dt><dd>${esc(p.ipNo)}</dd><dt>Age, sex</dt><dd>${esc(p.ageText)}, ${p.g === 'M' ? 'male' : 'female'}</dd>
+          <dt>Admitted</dt><dd>${p.admittedOn.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })} · day ${p.los}</dd><dt>Consultant</dt><dd>${esc(p.doctor)}</dd><dt>Department</dt><dd>${esc(p.dept)}</dd>
+          <dt>Diagnosis</dt><dd>${esc(p.dx)}</dd>${s === 'DC' ? '<dt>Discharge</dt><dd style="color:var(--st-dc)">Planned today · summary pending</dd>' : ''}</dl>
+        <h4>Billing</h4><dl><dt>Payer</dt><dd><span class="pay ${p.payer}">${PAY[p.payer]}</span>${p.payerName ? ' ' + esc(p.payerName) : ''}</dd>${p.billed != null ? `<dt>Bill so far</dt><dd>${money(p.billed)}</dd>` : ''}
+          ${p.payer === 'CASH' || p.real ? `<dt>Deposit</dt><dd>${money(p.deposit)}${p.flags.includes('DUE') ? ` <span class="tag danger">below ${p.minimumAdvance ? money(p.minimumAdvance) : 'minimum'}</span>` : ''}</dd>` : `<dt>Approval</dt><dd>${p.payer === 'TPA' ? 'Pre-auth approved' : 'Scheme referral on file'}</dd>`}</dl>`;
+      acts = act('Transfer bed') + act('Discharge', true) + act('Open admission', false, p.admissionId ? 'admit.html?admissionId=' + p.admissionId : null) + act('Take deposit', false, p.admissionId ? 'admit.html?admissionId=' + p.admissionId : null);
+    } else if (s === 'RESERVED') {
+      body = `<dl><dt>Reserved for</dt><dd>${esc(p.name)} (${esc(p.ageText)}, ${p.g === 'M' ? 'male' : 'female'})</dd><dt>Coming from</dt><dd>${esc(b.from)}</dd><dt>Expected at</dt><dd>${esc(b.at)}</dd><dt>Payer</dt><dd>${PAY[p.payer]}</dd></dl>`;
+      acts = act('Admit now', true) + act('Release booking');
+    } else if (s === 'VACANT') { body = '<p class="sub">Clean and ready.</p>'; acts = act('Admit here', true, 'admit.html?bedId=' + b.id) + act('Reserve') + act('Block'); }
+    else if (s === 'CLEANING') { body = `<dl><dt>Cleaning</dt><dd>${esc(b.by)}</dd><dt>Started</dt><dd>${b.since} min ago</dd></dl>`; acts = act('Mark ready', true) + act('Block'); }
+    else { body = `<dl><dt>Why</dt><dd>${esc(b.reason)}</dd>${b.till ? `<dt>Till</dt><dd>${esc(b.till)}</dd>` : ''}</dl>`; acts = act('Make available', true); }
+    d.style.setProperty('--c', cssv(ST[s].c));
+    d.innerHTML = `<div class="dh"><div style="flex:1;min-width:0"><h3>${esc(b.code)} <span class="sdot" style="--c:${cssv(ST[s].c)};font-size:var(--fs-sm)">${ST[s].name}</span></h3>
+        <div class="sub">${esc(w.name)} · ${b.room ? 'room ' + esc(b.room) : 'open ward'} · ${esc(b.bedType || '')}</div>
+        ${p && s !== 'RESERVED' ? `<div style="font-size:16px;font-weight:600;margin-top:6px">${gIcon(p.g)} ${esc(p.name)}</div>` : ''}</div>
+        <div class="${p && s !== 'RESERVED' ? 'g-' + p.g.toLowerCase() : ''}" style="--c:${cssv(ST[s].c)}">${bed3d(s, p && s !== 'RESERVED' ? p.g : null).replace('class="b3d"', 'class="b3d" style="width:110px;height:64px"')}</div>
+        <button type="button" class="btn btn-ghost btn-sm" id="d-close" aria-label="Close">✕</button></div>
+      <div class="db">${body}${live ? '' : '<p class="help" style="margin-top:14px">Sample data: untick “Show the made-up hospital” for your own wards.</p>'}</div><div class="acts">${acts}</div>`;
+    d.classList.add('open');
+    $('#d-close').addEventListener('click', closeBed);
+  }
+  function closeBed() { $('#drawer').classList.remove('open'); openBed = null; }
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && openBed) closeBed(); });
+
+  /* ---------------- events */
+  $('#main').addEventListener('click', (e) => {
+    const t = e.target.closest('[data-bed]'); if (!t) return;
+    const b = beds.find((x) => x.id === Number(t.dataset.bed));
+    if (e.target.closest('.admit') && b && !b.sample) { location.href = 'admit.html?bedId=' + b.id; return; }
+    showBed(Number(t.dataset.bed));
+  });
+  $('#kpis').addEventListener('click', (e) => { const k = e.target.closest('[data-st]'); if (!k) return; filterSt = filterSt === k.dataset.st ? '' : k.dataset.st; draw(); });
+  $('#wl').addEventListener('click', (e) => {
+    const t = e.target.closest('[data-w]'); if (!t) return; wardSel = Number(t.dataset.w); drawSide();
+    const el = $('#ward-' + wardSel); if (el) $('#main-wrap').scrollTo({ top: el.offsetTop - 52, behavior: 'smooth' });
+  });
+  $$('#q, #f-floor, #f-ns, #f-class, #f-pay, #f-g').forEach((el) => el.addEventListener('input', draw));
+  $$('input[name=view]').forEach((el) => el.addEventListener('change', () => { view = el.value; drawBoard(); try { localStorage.setItem('hmis.bb.view', view); } catch { /* fine */ } }));
+  try { const v = localStorage.getItem('hmis.bb.view'); if (v) { view = v; const r = $(`input[name=view][value="${v}"]`); if (r) r.checked = true; } } catch { /* fine */ }
+  $('#refresh').addEventListener('click', load);
+  setInterval(() => { if (!document.hidden && !openBed) load(); }, 60000);
+  drawLegend(); load();
+})();
+</script>
+</body>
+</html>

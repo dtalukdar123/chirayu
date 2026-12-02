@@ -1,0 +1,339 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Roles and permissions · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/tools.js"></script>
+<script src="../assets/staff-offline.js"></script>
+<style>
+  .rl-cols { grid-template-columns: 300px minmax(0, 1fr); }
+  .list-tools { display: grid; gap: 6px; margin-bottom: 6px; }
+  .form-card { padding: 0; display: flex; flex-direction: column; min-height: 0; }
+  .form-card .form-section { border: 0; border-radius: 0; margin: 0; border-bottom: 1px solid var(--line); }
+  .form-foot { display: flex; gap: 8px; align-items: center; padding: 8px var(--pad-x); border-top: 1px solid var(--line); background: var(--surface-2); border-radius: 0 0 var(--r-lg) var(--r-lg); }
+  .form-foot .status { margin-right: auto; color: var(--ink-2); font-size: var(--fs-sm); }
+  .doc-item .n .tag { margin-left: 4px; }
+  .lock-note { margin: 6px var(--pad-x) 0; padding: 6px 10px; border: 1px solid var(--info-line); background: var(--primary-tint); color: var(--info-ink); border-radius: var(--r-md); font-size: var(--fs-sm); }
+  .perm-tools { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; padding: 0 var(--pad-x) 6px; }
+  .perm-tools .field { grid-column: auto; margin: 0; }
+  .perm-tools .count { margin-left: auto; font-size: var(--fs-sm); color: var(--ink-2); }
+  .perm-groups { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 8px; padding: 0 var(--pad-x) var(--pad-y); }
+  .pg { border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface); }
+  .pg > header { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-bottom: 1px solid var(--line); background: var(--surface-2); border-radius: var(--r-md) var(--r-md) 0 0; }
+  .pg > header label { display: flex; align-items: center; gap: 8px; font-weight: 600; cursor: pointer; flex: 1; }
+  .pg > header small { color: var(--ink-3); font-size: var(--fs-xs); }
+  .perm { display: grid; grid-template-columns: auto 1fr; gap: 0 8px; padding: 5px 10px; cursor: pointer; border-top: 1px solid var(--line); }
+  .perm:first-of-type { border-top: 0; }
+  .perm input { margin-top: 3px; }
+  .perm small { grid-column: 2; color: var(--ink-3); font-size: var(--fs-xs); font-family: var(--font-mono, monospace); }
+  .perm:has(input:checked) { background: var(--primary-tint); }
+  .perm.changed span::after { content: ' •'; color: var(--warn); }
+  .perm[hidden] { display: none; }
+  .holders { display: flex; flex-wrap: wrap; gap: 4px; padding: 0 var(--pad-x) var(--pad-y); }
+  .holders a.chip { text-decoration: none; }
+  .holders .chip.off { opacity: .6; text-decoration: line-through; }
+  .mx-wrap { overflow: auto; max-height: 70vh; }
+  table.mx { border-collapse: collapse; font-size: var(--fs-sm); }
+  table.mx th, table.mx td { border: 1px solid var(--line); padding: 4px 8px; }
+  table.mx thead th { position: sticky; top: 0; background: var(--surface-2); z-index: 1; vertical-align: bottom; white-space: nowrap; }
+  table.mx tbody th { text-align: left; font-weight: normal; position: sticky; left: 0; background: var(--surface); }
+  table.mx td { text-align: center; min-width: 70px; }
+  table.mx td.y { color: var(--ok); font-weight: 700; }
+  table.mx tr.mod th { background: var(--surface-2); font-weight: 600; }
+  @media (max-width: 1100px) { .rl-cols { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body data-root="../" data-module="admin" data-title="Roles and permissions" class="fill-page">
+<main id="page">
+  <div class="page-head">
+    <div><div class="crumbs"></div><h1 class="page-title">Roles and permissions</h1></div>
+    <div class="page-actions">
+      <button class="btn" type="button" id="btn-matrix">Compare roles</button>
+      <button class="btn btn-primary" type="button" id="btn-new">New role</button>
+    </div>
+  </div>
+  <div class="page-body">
+    <div class="cols rl-cols grow">
+      <section class="card" aria-label="Roles">
+        <div class="list-tools grid-auto">
+          <div class="field"><label for="l-q">Find role</label><input id="l-q" type="search" autocomplete="off" placeholder="Role name or code"></div>
+          <label class="check"><input type="checkbox" id="l-inactive"> Show inactive roles</label>
+        </div>
+        <div class="doc-list-items col-scroll" id="list" role="listbox" aria-label="Roles"></div>
+      </section>
+
+      <form class="card form-card" id="form" novalidate>
+        <div class="col-scroll" style="flex:1">
+          <section class="form-section">
+            <header><h2 id="form-title">New role</h2><p id="form-sub">Give the role a name, then tick what it may do. The code is made from the name.</p></header>
+            <div class="lock-note" id="lock-note" hidden>The Administrator role always has every permission and cannot be changed or switched off.</div>
+            <div class="fields">
+              <div class="field w4"><label for="r-name">Role name <span class="req">*</span></label><input id="r-name" type="text" maxlength="100" autocomplete="off"><span class="err" role="alert"></span></div>
+              <div class="field w2"><label for="r-code">Code</label><input id="r-code" type="text" readonly tabindex="-1" placeholder="Made on save"></div>
+              <div class="field w2"><label for="r-discountLimit">Discount limit %</label><input id="r-discountLimit" type="number" min="0" max="100" step="0.5" inputmode="decimal" placeholder="None"><span class="help">Largest bill discount without approval</span><span class="err" role="alert"></span></div>
+              <div class="field w2"><span class="label">Status</span><label class="check"><input type="checkbox" id="r-active" checked> Active</label></div>
+              <div class="field w12"><label for="r-description">What this role is for</label><input id="r-description" type="text" maxlength="300" placeholder="For example: Lab reception staff, register samples and collect payment"><span class="err" role="alert"></span></div>
+            </div>
+          </section>
+
+          <section class="form-section" id="perm-wrap">
+            <header><h2>Permissions</h2><p>Tick what people with this role may do. A screen the role cannot use is hidden from their menu. Changes apply when they next sign in.</p></header>
+            <div class="perm-tools">
+              <div class="field"><label for="p-q">Find permission</label><input id="p-q" type="search" autocomplete="off" placeholder="Word or code" style="width:220px"></div>
+              <div class="field"><label for="p-copy">Copy from role</label><select id="p-copy" style="width:220px"><option value="">Select a role</option></select></div>
+              <button class="btn btn-sm" type="button" id="p-all">Tick all</button>
+              <button class="btn btn-sm" type="button" id="p-none">Clear all</button>
+              <span class="count" id="p-count"></span>
+            </div>
+            <div class="perm-groups" id="perms"></div>
+            <div class="roles-err" id="perm-err" role="alert" style="color:var(--danger);font-size:var(--fs-xs);padding:0 var(--pad-x) 6px"></div>
+          </section>
+
+          <section class="form-section" id="holders-wrap">
+            <header><h2>Logins with this role</h2><p id="holders-sub">Give or take away the role in Users.</p></header>
+            <div class="holders" id="holders"></div>
+          </section>
+          <div class="info-strip" id="state"></div>
+        </div>
+        <div class="form-foot">
+          <span class="status" id="status"></span>
+          <button class="btn btn-danger" type="button" id="btn-delete" hidden>Delete role</button>
+          <button class="btn" type="button" id="btn-discard">Discard changes</button>
+          <button class="btn btn-primary" type="submit" id="btn-save">Create role</button>
+        </div>
+      </form>
+    </div>
+  </div>
+</main>
+<script>
+(function () {
+  const H = HMIS;
+  const { $, $$, esc, api, ui } = H;
+  if (!H.shell.render()) return;
+  const MODULES = { FRONT_OFFICE: 'Patients (front office)', OPD: 'OPD and appointments', BILLING: 'Billing', ADMIN: 'Masters and access', STUDIO: 'Studio', ASSETS: 'Asset Management', MAINT: 'Complaints & Maintenance', ER: 'Emergency', NUR: 'Nursing', ABDM: 'ABDM' };
+  const ORDER = ['FRONT_OFFICE', 'OPD', 'BILLING', 'ADMIN', 'STUDIO'];
+  let perms = [], roles = [], current = null, dirty = false, saved = [];
+  H.shell.isDirty = () => dirty;
+  const status = (t) => { $('#status').textContent = t; };
+  const touch = () => { dirty = true; status('Unsaved changes'); };
+  const locked = () => !!(current && current.code === 'ADMIN');
+  const modName = (m) => MODULES[m] || m.replace(/_/g, ' ').toLowerCase().replace(/^./, (c) => c.toUpperCase());
+  const modules = () => [...new Set(perms.map((p) => p.module))].sort((a, b) => ((ORDER.indexOf(a) + 1) || 99) - ((ORDER.indexOf(b) + 1) || 99) || a.localeCompare(b));
+
+  /* ---------------- list */
+  function drawList() {
+    const term = $('#l-q').value.trim().toLowerCase(), all = $('#l-inactive').checked;
+    const shown = roles.filter((r) => (all || r.active) && (!term || r.name.toLowerCase().includes(term) || r.code.toLowerCase().includes(term)));
+    $('#list').innerHTML = shown.length ? shown.map((r) => `<button type="button" role="option" class="doc-item ${current && current.id === r.id ? 'active' : ''} ${r.active ? '' : 'inactive'}" data-id="${r.id}">
+        <span class="n">${esc(r.name)}${r.active ? '' : '<span class="tag muted">inactive</span>'}${r.isSystem ? '<span class="tag muted">built-in</span>' : ''}</span>
+        <span class="m">${esc(r.code)} · ${r.code === 'ADMIN' ? 'every permission' : r.permissions.length + ' of ' + perms.length + ' permissions'}</span>
+        <span class="m">${r.userCount ? r.userCount + ' active login' + (r.userCount === 1 ? '' : 's') : 'No active login'}${r.discountLimit != null ? ' · discount up to ' + esc(String(r.discountLimit)) + '%' : ''}</span></button>`).join('')
+      : '<div class="empty" style="padding:12px"><strong>No role</strong>Nothing matches.</div>';
+  }
+  // Shown when the server cannot give the roles or permissions (usually: change 015 not run, or the API not rebuilt).
+  function loadFailed(what, e) {
+    const hint = e.status === 404 || e.status === 405 ? 'The API is an older build. Rebuild and restart the API in Visual Studio.'
+      : e.status === 500 ? 'The database is missing change 015. Run database\\015_roles.sql on CHIRAYU, then restart the API.'
+      : e.status === 403 ? 'Your role does not have “Manage logins, roles and permissions”. Sign out and in again after it is given.' : '';
+    const html = `<div class="lock-note" style="border-color:var(--danger-line);background:var(--danger-tint);color:var(--danger)"><strong>Could not load ${esc(what)}.</strong> ${esc(e.message)}${hint ? '<br>' + esc(hint) : ''}</div>`;
+    $('#perms').innerHTML = html;
+    $('#list').innerHTML = html;
+  }
+  let failed = false;
+  async function fetchRoles() {
+    try {
+      const r = await api.get('/api/roles?all=1');
+      if (!Array.isArray(r) || (r.length && !Array.isArray(r[0].permissions))) { const e = new Error('The server sent roles without permissions.'); e.status = 404; throw e; }
+      roles = r;
+    } catch (e) { failed = true; loadFailed('the roles', e); return; }
+    drawList(); drawCopy();
+  }
+  $('#l-q').addEventListener('input', drawList);
+  $('#l-inactive').addEventListener('change', drawList);
+  $('#list').addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-id]'); if (!b) return;
+    if (dirty && !(await ui.confirm('Unsaved changes', 'Leave this role without saving the changes?', 'Leave without saving'))) return;
+    open(Number(b.dataset.id));
+  });
+  function drawCopy() {
+    $('#p-copy').innerHTML = '<option value="">Select a role</option>' + roles.filter((r) => !current || r.id !== current.id)
+      .map((r) => `<option value="${r.id}">${esc(r.name)}${r.active ? '' : ' (inactive)'}</option>`).join('');
+  }
+
+  /* ---------------- permissions */
+  function drawPerms(sel) {
+    const lock = locked();
+    $('#perms').innerHTML = modules().map((m) => {
+      const list = perms.filter((p) => p.module === m).sort((a, b) => a.sortOrder - b.sortOrder || a.code.localeCompare(b.code));
+      return `<section class="pg" data-module="${esc(m)}"><header><label><input type="checkbox" class="pg-all" ${lock ? 'disabled' : ''}> ${esc(modName(m))}</label><small class="pg-n"></small></header>
+        ${list.map((p) => `<label class="perm" data-code="${esc(p.code)}" data-q="${esc((p.name + ' ' + p.code + ' ' + modName(m)).toLowerCase())}">
+          <input type="checkbox" value="${esc(p.code)}" ${sel.includes(p.code) || lock ? 'checked' : ''} ${lock ? 'disabled' : ''}><span>${esc(p.name)}</span><small>${esc(p.code)}</small></label>`).join('')}</section>`;
+    }).join('');
+    syncPerms();
+    filterPerms();
+  }
+  const ticked = () => $$('#perms .perm input:checked').map((x) => x.value);
+  function syncPerms() {
+    $$('#perms .pg').forEach((g) => {
+      const boxes = $$('.perm input', g), on = boxes.filter((b) => b.checked).length;
+      const all = $('.pg-all', g);
+      all.checked = on === boxes.length && on > 0; all.indeterminate = on > 0 && on < boxes.length;
+      $('.pg-n', g).textContent = on + ' of ' + boxes.length;
+    });
+    $$('#perms .perm').forEach((l) => l.classList.toggle('changed', !!current && !locked() && $('input', l).checked !== saved.includes(l.dataset.code)));
+    const n = locked() ? perms.length : ticked().length;
+    $('#p-count').textContent = `${n} of ${perms.length} ticked`;
+  }
+  function filterPerms() {
+    const t = $('#p-q').value.trim().toLowerCase();
+    $$('#perms .perm').forEach((l) => { l.hidden = !!t && !l.dataset.q.includes(t); });
+    $$('#perms .pg').forEach((g) => { g.hidden = $$('.perm', g).every((l) => l.hidden); });
+  }
+  $('#p-q').addEventListener('input', filterPerms);
+  $('#perms').addEventListener('change', (e) => {
+    if (e.target.classList.contains('pg-all')) {
+      const g = e.target.closest('.pg');
+      $$('.perm input', g).filter((b) => !b.closest('.perm').hidden).forEach((b) => { b.checked = e.target.checked; });
+    }
+    $('#perm-err').textContent = '';
+    syncPerms(); touch();
+  });
+  function setAll(v) { if (locked()) return; $$('#perms .perm').filter((l) => !l.hidden).forEach((l) => { $('input', l).checked = v; }); syncPerms(); touch(); }
+  $('#p-all').addEventListener('click', () => setAll(true));
+  $('#p-none').addEventListener('click', () => setAll(false));
+  $('#p-copy').addEventListener('change', async () => {
+    const r = roles.find((x) => x.id === Number($('#p-copy').value));
+    $('#p-copy').value = '';
+    if (!r || locked()) return;
+    const has = ticked().length;
+    if (has && !(await ui.confirm('Copy permissions', `Replace the ticks with the permissions of '${r.name}' (${r.code === 'ADMIN' ? perms.length : r.permissions.length})?`, 'Copy'))) return;
+    const take = r.code === 'ADMIN' ? perms.map((p) => p.code) : r.permissions;
+    $$('#perms .perm input').forEach((b) => { b.checked = take.includes(b.value); });
+    if (!$('#r-discountLimit').value && r.discountLimit != null && r.code !== 'ADMIN') $('#r-discountLimit').value = r.discountLimit;
+    syncPerms(); touch();
+    ui.toast(`Copied from ${r.name}. Save to keep it.`);
+  });
+
+  /* ---------------- form */
+  function fill(r) {
+    current = r;
+    saved = r ? r.permissions.slice() : [];
+    $$('#form .field.invalid').forEach((f) => f.classList.remove('invalid'));
+    $('#perm-err').textContent = '';
+    const lock = locked();
+    $('#lock-note').hidden = !lock;
+    $('#r-name').value = r ? r.name : '';
+    $('#r-code').value = r ? r.code : '';
+    $('#r-description').value = r && r.description ? r.description : '';
+    $('#r-discountLimit').value = r && r.discountLimit != null ? r.discountLimit : '';
+    $('#r-active').checked = r ? r.active : true;
+    ['#r-name', '#r-description', '#r-discountLimit'].forEach((s) => { $(s).readOnly = lock; });
+    $('#r-active').disabled = lock;
+    ['#p-q', '#p-copy', '#p-all', '#p-none'].forEach((s) => { $(s).disabled = lock && s !== '#p-q'; });
+    drawPerms(r ? r.permissions : []);
+    drawCopy();
+    $('#form-title').textContent = r ? r.name : 'New role';
+    $('#form-sub').textContent = r ? `${r.code}${r.isSystem ? ' · built-in role' : ''}` : 'Give the role a name, then tick what it may do. The code is made from the name.';
+    $('#btn-save').textContent = r ? 'Save changes' : 'Create role';
+    $('#btn-save').disabled = lock;
+    $('#btn-delete').hidden = !r || r.isSystem;
+    $('#holders-wrap').hidden = !r;
+    const users = (r && r.users) || [];
+    $('#holders-sub').textContent = users.length ? `${users.filter((u) => u.active).length} active, ${users.filter((u) => !u.active).length} inactive. Give or take away the role in Users.` : 'No login has this role yet. Give it in Users.';
+    $('#holders').innerHTML = users.map((u) => `<a class="chip ${u.active ? '' : 'off'}" href="users.html?id=${u.id}" title="${esc(u.username)}${u.active ? '' : ' (inactive)'}">${esc(u.displayName)}</a>`).join('');
+    $('#state').innerHTML = r ? [
+      `<span>Created ${esc(H.fmtDateTime(r.createdAt))} by ${esc(r.createdBy)}</span>`,
+      r.updatedAt ? `<span>Last changed ${esc(H.fmtDateTime(r.updatedAt))} by ${esc(r.updatedBy || '')}</span>` : '',
+      '<span>People with this role see the change when they next sign in.</span>'].filter(Boolean).join('')
+      : '<span>Tip: start from a similar role with “Copy from role”, then add or take away ticks.</span>';
+    dirty = false; status('');
+    drawList();
+  }
+  async function open(id) { try { fill(await api.get('/api/roles/one?id=' + id)); } catch (e) { ui.toast(e.message, 'error'); } }
+  $('#form').addEventListener('input', (e) => { if (!e.target.closest('#perms') && e.target.id !== 'p-q') touch(); });
+
+  function fieldError(key, msg) {
+    if (key === 'permissions') { $('#perm-err').textContent = msg; return true; }
+    const el = $('#r-' + key); const f = el && el.closest('.field');
+    if (!f) return false;
+    f.classList.add('invalid'); const er = $('.err', f); if (er) er.textContent = msg;
+    return true;
+  }
+
+  $('#form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (locked()) return;
+    $$('#form .field.invalid').forEach((f) => f.classList.remove('invalid'));
+    $('#perm-err').textContent = '';
+    const lim = $('#r-discountLimit').value.trim();
+    const body = { name: $('#r-name').value.trim(), description: $('#r-description').value.trim() || null, active: $('#r-active').checked,
+      discountLimit: lim === '' ? null : Number(lim), permissions: ticked() };
+    let bad = false;
+    if (!body.name) bad = fieldError('name', 'Enter the role name') || bad;
+    if (body.discountLimit != null && !(body.discountLimit >= 0 && body.discountLimit <= 100)) bad = fieldError('discountLimit', 'Enter a % from 0 to 100') || bad;
+    if (bad) return;
+    if (!body.permissions.length && !(await ui.confirm('No permission ticked', 'A login with only this role will be able to sign in but not use any screen. Save anyway?', 'Save anyway'))) return;
+    if (current) {
+      const lost = saved.filter((p) => !body.permissions.includes(p)).length, added = body.permissions.filter((p) => !saved.includes(p)).length;
+      const n = (current.users || []).filter((u) => u.active).length;
+      if ((lost || added) && n && !(await ui.confirm('Change permissions',
+        `${added ? added + ' permission(s) added' : ''}${added && lost ? ' and ' : ''}${lost ? lost + ' taken away' : ''} for ${n} active login(s). They see the change when they next sign in.`, 'Save changes'))) return;
+    }
+    const btn = $('#btn-save'); btn.disabled = true; status('Saving…');
+    try {
+      const r = current ? await api.put('/api/roles?id=' + current.id, body) : await api.post('/api/roles', body);
+      ui.toast(current ? 'Role saved' : `Role created (${r.code})`);
+      await fetchRoles();
+      fill(r);
+    } catch (ex) {
+      if (ex.errors) Object.entries(ex.errors).forEach(([k, m]) => fieldError(k, m[0]));
+      ui.toast(ex.message, 'error'); status('Not saved');
+    } finally { btn.disabled = locked(); }
+  });
+
+  $('#btn-delete').addEventListener('click', async () => {
+    if (!current || !(await ui.confirm('Delete role', `Delete the role '${current.name}'? This cannot be undone.`, 'Delete role'))) return;
+    try { await api.del('/api/roles?id=' + current.id); ui.toast('Role deleted'); dirty = false; await fetchRoles(); const f = roles.find((r) => r.active); if (f) open(f.id); else fill(null); }
+    catch (ex) { ui.toast(ex.message, 'error'); }
+  });
+  $('#btn-discard').addEventListener('click', () => { if (current) open(current.id); else fill(null); });
+  $('#btn-new').addEventListener('click', async () => {
+    if (dirty && !(await ui.confirm('Unsaved changes', 'Start a new role without saving the changes?', 'Discard and start new'))) return;
+    fill(null); $('#r-name').focus();
+  });
+
+  /* ---------------- all roles side by side */
+  $('#btn-matrix').addEventListener('click', () => {
+    const rs = roles.filter((r) => r.active || $('#l-inactive').checked);
+    const has = (r, code) => r.code === 'ADMIN' || r.permissions.includes(code);
+    const rows = modules().map((m) => `<tr class="mod"><th colspan="${rs.length + 1}">${esc(modName(m))}</th></tr>` +
+      perms.filter((p) => p.module === m).sort((a, b) => a.sortOrder - b.sortOrder).map((p) => `<tr><th title="${esc(p.code)}">${esc(p.name)}</th>${rs.map((r) => has(r, p.code) ? '<td class="y">✓</td>' : '<td></td>').join('')}</tr>`).join('')).join('');
+    const body = `<div class="mx-wrap"><table class="mx"><thead><tr><th>Permission</th>${rs.map((r) => `<th>${esc(r.name)}${r.active ? '' : '<br><small>inactive</small>'}</th>`).join('')}</tr></thead>
+      <tbody>${rows}<tr class="mod"><th>Discount limit %</th>${rs.map((r) => `<td>${r.code === 'ADMIN' ? '100' : r.discountLimit != null ? esc(String(r.discountLimit)) : '–'}</td>`).join('')}</tr>
+      <tr><th>Active logins</th>${rs.map((r) => `<td>${r.userCount}</td>`).join('')}</tr></tbody></table></div>`;
+    ui.dialog({ title: 'Compare roles', body, wide: true });
+  });
+
+  (async () => {
+    if (!H.auth.can('admin.users')) { ui.toast('Your role cannot manage roles', 'error'); return; }
+    try { perms = await api.get('/api/permissions'); } catch (e) { loadFailed('the permissions', e); return; }
+    await fetchRoles();
+    if (failed) return;
+    const want = Number(new URLSearchParams(location.search).get('id'));
+    const first = roles.find((r) => r.active);
+    if (want) open(want); else if (first) open(first.id); else fill(null);
+  })();
+  H.tools.attach({
+    info: { what: 'Roles group permissions. A login gets every permission of every role it holds. The Administrator role has all of them. Codes are made from the name.', verify: 'Open History to see who changed a role and which permissions it had before. Use Compare roles to check all roles side by side.' },
+    history: () => (current && current.code ? { entity: 'Role', key: current.code, title: current.name } : null)
+  });
+})();
+</script>
+</body>
+</html>

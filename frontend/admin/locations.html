@@ -1,0 +1,203 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Locations · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/geo-offline.js"></script>
+<style>
+  .lc-bar { display: flex; gap: 8px; align-items: end; flex-wrap: wrap; margin-bottom: 10px; }
+  .lc-bar .field { margin: 0; }
+  .lc-bar select, .lc-bar input[type=search] { height: 34px; }
+  .lc-note { margin: 0 0 12px; color: var(--ink-2); max-width: 90ch; }
+  .lc-n { display: inline-block; min-width: 18px; padding: 0 5px; margin-left: 4px; border-radius: 9px; background: var(--warn-tint, #fff4dd); color: var(--warn, #9a6200); font-size: 11px; line-height: 18px; text-align: center; }
+  table.data td.num, table.data th.num { text-align: right; }
+  td input.lgd { width: 90px; height: 28px; }
+  tr.inactive td { color: var(--ink-3); }
+  .acts { white-space: nowrap; text-align: right; }
+</style>
+</head>
+<body data-root="../" data-module="admin" data-title="Locations">
+<main id="page">
+  <div class="page-head"><div><div class="crumbs"></div><h1 class="page-title">Locations</h1></div></div>
+  <div class="page-body">
+    <p class="lc-note">States, districts and cities used in addresses. Registration fills the district and state from the PIN code and offers the cities of the district.
+      A city typed that is not in the list is added under <b>Cities to review</b>: verify it, correct its spelling, or merge it into the right one (its patients move with it).</p>
+    <div class="tabs" role="tablist" style="margin-bottom:10px">
+      <button type="button" role="tab" data-tab="review" aria-selected="true">Cities to review <span class="lc-n" id="n-review" hidden></span></button>
+      <button type="button" role="tab" data-tab="cities">Cities</button>
+      <button type="button" role="tab" data-tab="districts">Districts</button>
+      <button type="button" role="tab" data-tab="unlinked">Addresses not linked <span class="lc-n" id="n-unlinked" hidden></span></button>
+    </div>
+    <div class="lc-bar">
+      <div class="field" id="w-state"><label for="state">State / UT</label><select id="state"></select></div>
+      <div class="field" id="w-district" hidden><label for="district">District</label><select id="district"></select></div>
+      <div class="field" id="w-q"><label for="q">Find</label><input id="q" type="search" autocomplete="off" placeholder="Name"></div>
+      <span style="flex:1"></span>
+      <button class="btn btn-primary" type="button" id="add" hidden>Add city</button>
+    </div>
+    <div class="table-wrap"><table class="data"><thead id="head"></thead><tbody id="rows"></tbody></table>
+      <div class="empty" id="empty" hidden><strong>Nothing here</strong><span id="empty-t"></span></div></div>
+  </div>
+</main>
+<script>
+(function () {
+  const H = HMIS;
+  const { $, $$, esc, api, ui } = H;
+  if (!H.shell.render()) return;
+  const canEdit = H.auth.can('masters.lookups');
+  let tab = 'review', states = [], districts = [], rows = [];
+
+  const empty = (t) => { $('#empty').hidden = !!rows.length; $('#empty-t').textContent = t; };
+  function showTab(t) {
+    tab = t;
+    $$('[data-tab]').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.tab === t)));
+    $('#w-district').hidden = t !== 'cities';
+    $('#w-state').hidden = t === 'unlinked';
+    $('#add').hidden = t !== 'cities' || !canEdit;
+    load();
+  }
+  $$('[data-tab]').forEach((b) => b.addEventListener('click', () => showTab(b.dataset.tab)));
+
+  async function loadDistricts() {
+    districts = await api.get(`/api/geo/districts?state=${encodeURIComponent($('#state').value)}&all=1`).catch(() => []);
+    $('#district').innerHTML = districts.filter((d) => d.active).map((d) => `<option value="${d.id}">${esc(d.name)}</option>`).join('');
+  }
+  async function load() {
+    const q = $('#q').value.trim(), st = $('#state').value;
+    try {
+      if (tab === 'review') {
+        rows = await api.get(`/api/geo/cities?review=1&state=${encodeURIComponent(st)}${q ? '&q=' + encodeURIComponent(q) : ''}`);
+        $('#head').innerHTML = '<tr><th>City as typed</th><th>District</th><th class="num">Patients</th><th></th></tr>';
+        $('#rows').innerHTML = rows.map((c) => `<tr data-id="${c.id}"><td><b>${esc(c.name)}</b></td><td>${esc(c.district)}</td><td class="num">${c.patients}</td>
+          <td class="acts">${canEdit ? '<button class="btn btn-sm" data-a="verify">Correct as it is</button> <button class="btn btn-sm" data-a="rename">Correct the spelling</button> <button class="btn btn-sm" data-a="merge">Merge into…</button>' : ''}</td></tr>`).join('');
+        empty('No city waiting for review in this state.');
+      } else if (tab === 'cities') {
+        const d = $('#district').value;
+        rows = d ? await api.get(`/api/geo/cities?districtId=${d}&all=1${q ? '&q=' + encodeURIComponent(q) : ''}`) : [];
+        $('#head').innerHTML = '<tr><th>City / town</th><th>Status</th><th class="num">Patients</th><th></th></tr>';
+        $('#rows').innerHTML = rows.map((c) => `<tr data-id="${c.id}" class="${c.active ? '' : 'inactive'}"><td>${esc(c.name)}</td>
+          <td>${c.verified ? '<span class="tag ok">Checked</span>' : '<span class="tag warn">To review</span>'}${c.active ? '' : ' <span class="tag muted">Inactive</span>'}</td><td class="num">${c.patients}</td>
+          <td class="acts">${canEdit ? `<button class="btn btn-sm" data-a="rename">Rename</button> <button class="btn btn-sm" data-a="merge">Merge into…</button> <button class="btn btn-sm btn-ghost" data-a="active">${c.active ? 'Make inactive' : 'Make active'}</button>` : ''}</td></tr>`).join('');
+        empty('No city in this district yet. Add one.');
+      } else if (tab === 'districts') {
+        rows = districts.filter((d) => !q || d.name.toLowerCase().includes(q.toLowerCase()));
+        $('#head').innerHTML = '<tr><th>District</th><th style="width:120px" title="Local Government Directory code (lgdirectory.gov.in), used by ABDM">LGD code</th><th class="num">Cities</th><th class="num">Patients</th><th></th></tr>';
+        $('#rows').innerHTML = rows.map((d) => `<tr data-id="${d.id}" class="${d.active ? '' : 'inactive'}"><td>${esc(d.name)}</td>
+          <td>${canEdit ? `<input class="lgd" type="number" min="1" max="99999" value="${d.lgdCode ?? ''}" data-lgd aria-label="LGD code of ${esc(d.name)}">` : esc(d.lgdCode ?? '')}</td>
+          <td class="num">${d.cities}</td><td class="num">${d.patients}</td>
+          <td class="acts">${canEdit ? `<button class="btn btn-sm" data-a="drename">Rename</button> <button class="btn btn-sm btn-ghost" data-a="dactive">${d.active ? 'Make inactive' : 'Make active'}</button>` : ''}</td></tr>`).join('');
+        empty('No district matches.');
+      } else {
+        rows = await api.get('/api/geo/unlinked');
+        if (q) rows = rows.filter((r) => `${r.city} ${r.district}`.toLowerCase().includes(q.toLowerCase()));
+        $('#head').innerHTML = '<tr><th>City as typed</th><th>District as typed</th><th>State</th><th class="num">Patients</th><th></th></tr>';
+        $('#rows').innerHTML = rows.map((r, i) => `<tr data-i="${i}"><td>${esc(r.city || '')}</td><td>${esc(r.district || '—')}</td><td>${esc(r.stateName || r.stateCode || '—')}</td><td class="num">${r.patients}</td>
+          <td class="acts">${canEdit ? '<button class="btn btn-sm" data-a="link">Link to district and city</button>' : ''}</td></tr>`).join('');
+        empty('Every address is linked to a district.');
+      }
+    } catch (e) { ui.toast(e.message, 'error'); }
+    counts();
+  }
+  async function counts() {
+    try {
+      const [rv, ul] = await Promise.all([api.get('/api/geo/cities?review=1&state=' + encodeURIComponent($('#state').value)), api.get('/api/geo/unlinked')]);
+      $('#n-review').hidden = !rv.length; $('#n-review').textContent = rv.length;
+      const n = ul.reduce((a, r) => a + r.patients, 0); $('#n-unlinked').hidden = !n; $('#n-unlinked').textContent = n;
+    } catch { /* counts are a convenience */ }
+  }
+
+  /* ------------------------------------------------------------ actions */
+  async function ask(title, label, value, extra) {
+    const body = document.createElement('div');
+    body.innerHTML = `<div class="fields">${extra || ''}<div class="field w12"><label for="dlg-v">${esc(label)}</label><input id="dlg-v" type="text" maxlength="80" value="${esc(value || '')}"><span class="err"></span></div></div>`;
+    const d = ui.dialog({ title, body, buttons: [{ label: 'Cancel', value: 'cancel' }, { label: 'Save', value: 'ok', primary: true }] });
+    d.classList.add('dlg-sm');
+    setTimeout(() => $('#dlg-v', body).select(), 30);
+    return { d, body };
+  }
+  async function cityPicker(title, districtId, excludeId) {
+    const list = (await api.get(`/api/geo/cities?districtId=${districtId}`)).filter((c) => c.id !== excludeId);
+    const body = document.createElement('div');
+    body.innerHTML = `<div class="field"><label for="dlg-c">Merge into</label><select id="dlg-c">${list.map((c) => `<option value="${c.id}">${esc(c.name)}${c.verified ? '' : ' (to review)'} · ${c.patients} patient(s)</option>`).join('')}</select>
+      <span class="help">Its patients' addresses move to the chosen city, and the misspelt name is not offered any more.</span></div>`;
+    if (!list.length) { ui.toast('There is no other city in this district. Correct the spelling instead.', 'error'); return null; }
+    const d = ui.dialog({ title, body, buttons: [{ label: 'Cancel', value: 'cancel' }, { label: 'Merge', value: 'ok', primary: true }] });
+    return (await d.result) === 'ok' ? Number($('#dlg-c', body).value) : null;
+  }
+  $('#rows').addEventListener('change', async (e) => {
+    if (!e.target.matches('[data-lgd]')) return;
+    const d = districts.find((x) => x.id === Number(e.target.closest('tr').dataset.id));
+    try { const r = await api.put('/api/geo/districts?id=' + d.id, { name: d.name, lgdCode: e.target.value ? Number(e.target.value) : null }); Object.assign(d, r); ui.toast(`${d.name}: LGD code saved`); }
+    catch (er) { ui.toast(er.message, 'error'); e.target.value = d.lgdCode ?? ''; }
+  });
+  $('#rows').addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-a]'); if (!b) return;
+    const tr = b.closest('tr'), a = b.dataset.a;
+    const c = rows.find((x) => x.id === Number(tr.dataset.id));
+    try {
+      if (a === 'verify') { await api.put('/api/geo/cities?id=' + c.id, { name: c.name, verified: true }); ui.toast(`${c.name} checked`); }
+      if (a === 'rename') {
+        const { d, body } = await ask(`City: ${c.name}`, 'Name as it should be', c.name);
+        d.beforeClose = async (v) => { if (v !== 'ok') return true; try { await api.put('/api/geo/cities?id=' + c.id, { name: $('#dlg-v', body).value, verified: true }); return true; } catch (er) { const f = $('#dlg-v', body).closest('.field'); f.classList.add('invalid'); $('.err', f).textContent = er.message; return false; } };
+        if ((await d.result) !== 'ok') return;
+        ui.toast('Saved; the patients\' addresses show the new name');
+      }
+      if (a === 'merge') { const into = await cityPicker(`Merge “${c.name}”`, c.districtId, c.id); if (!into) return; const r = await api.post(`/api/geo/cities/merge?id=${c.id}&into=${into}`, {}); ui.toast(`Merged into ${r.name}`); }
+      if (a === 'active') await api.put('/api/geo/cities?id=' + c.id, { name: c.name, active: !c.active });
+      if (a === 'drename' || a === 'dactive') {
+        const d0 = districts.find((x) => x.id === Number(tr.dataset.id));
+        if (a === 'dactive') await api.put('/api/geo/districts?id=' + d0.id, { name: d0.name, lgdCode: d0.lgdCode, active: !d0.active });
+        else {
+          const { d, body } = await ask(`District: ${d0.name}`, 'Name', d0.name);
+          d.beforeClose = async (v) => { if (v !== 'ok') return true; try { await api.put('/api/geo/districts?id=' + d0.id, { name: $('#dlg-v', body).value, lgdCode: d0.lgdCode }); return true; } catch (er) { ui.toast(er.message, 'error'); return false; } };
+          if ((await d.result) !== 'ok') return;
+        }
+        await loadDistricts();
+      }
+      if (a === 'link') {
+        const r = rows[Number(tr.dataset.i)];
+        const st = r.stateCode || $('#state').value;
+        const ds = await api.get('/api/geo/districts?state=' + encodeURIComponent(st)).catch(() => []);
+        const guess = ds.find((x) => [r.district, r.city].some((v) => v && v.trim().toLowerCase() === x.name.toLowerCase()));
+        const { d, body } = await ask(`Link “${r.city || ''}${r.district ? ', ' + r.district : ''}”`, 'City as it should be', r.city,
+          `<div class="field w12"><label for="dlg-s">State</label><select id="dlg-s">${states.map((s) => `<option value="${s.code}" ${s.code === st ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select></div>
+           <div class="field w12"><label for="dlg-d">District</label><select id="dlg-d">${guess ? '' : '<option value="">Choose the district</option>'}${ds.map((x) => `<option value="${x.id}" ${guess && guess.id === x.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></div>`);
+        $('#dlg-s', body).addEventListener('change', async (ev) => { const l = await api.get('/api/geo/districts?state=' + ev.target.value); $('#dlg-d', body).innerHTML = l.map((x) => `<option value="${x.id}">${esc(x.name)}</option>`).join(''); });
+        d.beforeClose = async (v) => {
+          if (v !== 'ok') return true;
+          if (!$('#dlg-d', body).value) { ui.toast('Choose the district', 'error'); return false; }
+          try { const x = await api.post('/api/geo/link', { city: r.city, district: r.district, state: r.stateCode, districtId: Number($('#dlg-d', body).value), cityName: $('#dlg-v', body).value }); ui.toast(`${x.linked} address(es) linked`); return true; }
+          catch (er) { ui.toast(er.message, 'error'); return false; }
+        };
+        if ((await d.result) !== 'ok') return;
+      }
+      load();
+    } catch (er) { ui.toast(er.message, 'error'); }
+  });
+  $('#add').addEventListener('click', async () => {
+    const { d, body } = await ask('Add city or town', 'Name', '');
+    d.beforeClose = async (v) => { if (v !== 'ok') return true; try { await api.post('/api/geo/cities', { districtId: Number($('#district').value), name: $('#dlg-v', body).value, verified: true }); return true; } catch (er) { const f = $('#dlg-v', body).closest('.field'); f.classList.add('invalid'); $('.err', f).textContent = er.message; return false; } };
+    if ((await d.result) === 'ok') { ui.toast('City added'); load(); }
+  });
+  $('#state').addEventListener('change', async () => { await loadDistricts(); load(); });
+  $('#district').addEventListener('change', load);
+  $('#q').addEventListener('input', H.debounce ? H.debounce(load, 250) : load);
+
+  (async () => {
+    try { states = await api.get('/api/geo/states'); } catch (e) { ui.toast(e.message, 'error'); }
+    $('#state').innerHTML = states.map((s) => `<option value="${s.code}">${esc(s.name)}</option>`).join('');
+    $('#state').value = H.config.defaultStateCode || 'RJ';
+    await loadDistricts();
+    const t = new URLSearchParams(location.search).get('tab');
+    showTab(['review', 'cities', 'districts', 'unlinked'].includes(t) ? t : 'review');
+  })();
+})();
+</script>
+</body>
+</html>
