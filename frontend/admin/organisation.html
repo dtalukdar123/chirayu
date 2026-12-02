@@ -366,6 +366,8 @@
     ui.fillSelect($('#u-unitType', d), lk('UNIT_TYPE'), { placeholder: '—' });
     ui.fillSelect($('#u-stateCode', d), lk('STATE'), { placeholder: '—' });
     UF.forEach((k) => { const el = $('#u-' + k, d); if (el) el.value = u && u[k] != null ? String(u[k]) : ''; });
+    // A unit saved before the kinds existed (or with one no longer in the list) gets the usual kind, so it can be saved.
+    if (!isNew && !$('#u-unitType', d).value) $('#u-unitType', d).value = u && u.parentId ? 'COLLECTION' : 'HOSPITAL';
     if (isNew) {
       $('#u-parentId', d).value = parentId ? String(parentId) : '';
       $('#u-unitType', d).value = parentId ? 'COLLECTION' : 'HOSPITAL';

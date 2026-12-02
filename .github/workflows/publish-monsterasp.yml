@@ -1,0 +1,94 @@
+# Builds Chirayu HMIS and publishes it to the MonsterASP demo (https://chirayudemo.runasp.net)
+# on every push to main, or by hand from the Actions tab ("Run workflow").
+#
+# Needs two repository secrets (Settings > Secrets and variables > Actions), typed in by the owner:
+#   MONSTERASP_WEBDEPLOY_PASSWORD  the Web Deploy password (MonsterASP > Websites > chirayudemo > Deploy)
+#   MONSTERASP_APPSETTINGS         the whole server settings file (appsettings.Production.json):
+#                                  connection string, keys, admin first password, Demo/Database settings
+# Optional repository variable MONSTERASP_SITE (default site113204).
+# Without the secrets the build still runs and the publish step is skipped.
+# New database\NNN_*.sql scripts are applied by the app itself on start-up (Database:ApplyScripts).
+name: Publish demo to MonsterASP
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: monsterasp-demo
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Build the site
+        shell: pwsh
+        run: |
+          dotnet publish api/Hmis.Api/Hmis.Api.csproj -c Release -o site --nologo
+          if ($LASTEXITCODE -ne 0) { throw 'dotnet publish failed' }
+          Remove-Item site/appsettings.Development.json -ErrorAction SilentlyContinue
+          Copy-Item frontend site/frontend -Recurse
+          $cfg = 'site/frontend/assets/config.js'
+          $txt = [regex]::Replace((Get-Content $cfg -Raw), "apiBase:\s*'[^']*'", "apiBase: 'same-origin'")
+          Set-Content -Path $cfg -Value $txt -Encoding utf8
+          New-Item -ItemType Directory -Force site/database | Out-Null
+          Get-ChildItem database -Filter *.sql | Where-Object { $_.Name -match '^\d{3}_' -and $_.Name -notlike '000_*' } |
+            Copy-Item -Destination site/database
+          Write-Host "Site built: $((Get-ChildItem site -Recurse -File).Count) files"
+
+      - name: Publish with Web Deploy
+        shell: pwsh
+        env:
+          APPSETTINGS: ${{ secrets.MONSTERASP_APPSETTINGS }}
+          WD_PASSWORD: ${{ secrets.MONSTERASP_WEBDEPLOY_PASSWORD }}
+          SITE: ${{ vars.MONSTERASP_SITE || 'site113204' }}
+        run: |
+          if (-not $env:APPSETTINGS -or -not $env:WD_PASSWORD) {
+            Write-Host '::warning::Secrets MONSTERASP_APPSETTINGS / MONSTERASP_WEBDEPLOY_PASSWORD are not set: built only, not published.'
+            exit 0
+          }
+          try { $env:APPSETTINGS | ConvertFrom-Json | Out-Null } catch { throw 'MONSTERASP_APPSETTINGS is not valid JSON: paste the whole appsettings.Production.json file.' }
+          [IO.File]::WriteAllText((Join-Path $PWD 'site/appsettings.Production.json'), $env:APPSETTINGS)
+
+          $msdeploy = 'C:\Program Files\IIS\Microsoft Web Deploy V3\msdeploy.exe'
+          if (-not (Test-Path $msdeploy)) {
+            choco install webdeploy -y --no-progress | Out-Null
+            if (-not (Test-Path $msdeploy)) { throw 'Web Deploy (msdeploy.exe) could not be installed on the runner.' }
+          }
+          $site = $env:SITE
+          $url = "https://$site.siteasp.net:8172/msdeploy.axd?site=$site"
+          $msArgs = @(
+            '-verb:sync',
+            "-source:contentPath=$PWD\site",
+            "-dest:contentPath=$site,computerName=$url,userName=$site,password=$($env:WD_PASSWORD),authType=Basic,includeAcls=False",
+            '-allowUntrusted', '-enableRule:AppOffline', '-enableRule:DoNotDeleteRule',
+            '-retryAttempts:5', '-retryInterval:3000',
+            '-disableLink:AppPoolExtension', '-disableLink:ContentExtension', '-disableLink:CertificateExtension'
+          )
+          try {
+            & $msdeploy @msArgs
+            if ($LASTEXITCODE -ne 0) { throw "Web Deploy failed (exit code $LASTEXITCODE)." }
+          } finally {
+            Remove-Item site/appsettings.Production.json -Force -ErrorAction SilentlyContinue
+          }
+
+      - name: Check the site
+        if: ${{ success() }}
+        shell: pwsh
+        run: |
+          Start-Sleep -Seconds 20
+          try {
+            $h = Invoke-RestMethod -Uri 'https://chirayudemo.runasp.net/api/health' -TimeoutSec 60
+            Write-Host "Health: $($h | ConvertTo-Json -Compress)"
+          } catch { Write-Host "::warning::Health check did not answer yet: $($_.Exception.Message)" }
