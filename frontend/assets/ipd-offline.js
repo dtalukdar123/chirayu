@@ -130,7 +130,7 @@
     const inUse = beds.filter((x) => x.status !== 'INACTIVE');
     const deps = db.wardDeps.filter((d) => d.wardId === w.id).map((d) => ({ wardId: w.id, departmentId: d.departmentId, name: (departments().find((x) => x.id === d.departmentId) || {}).name || '?', isPrimary: d.isPrimary }))
       .sort((a, b) => (b.isPrimary - a.isPrimary) || a.name.localeCompare(b.name));
-    const out = Object.assign({}, w, { floorName: f.name, levelNo: f.levelNo, buildingId: b.id, buildingName: b.name, nursingStationName: ns ? ns.name : null,
+    const out = Object.assign({ bedLayout: 'OPEN' }, w, { floorName: f.name, levelNo: f.levelNo, buildingId: b.id, buildingName: b.name, nursingStationName: ns ? ns.name : null,
       defaultBedTypeName: t ? t.name : null, roomCount: db.rooms.filter((r) => r.wardId === w.id && r.active && !r.isOpenBay).length, bedCount: inUse.length,
       censusBeds: inUse.filter((x) => (typeOf(db, x.bedTypeId) || {}).countsInCensus).length, activeBeds: beds.filter((x) => x.status === 'ACTIVE').length,
       maintenanceBeds: beds.filter((x) => x.status === 'MAINTENANCE').length, blockedBeds: beds.filter((x) => x.status === 'BLOCKED').length, departments: deps, rooms: null });
@@ -349,6 +349,8 @@
       if (!cat) e.categoryCode = ['Choose the kind of ward'];
       if (!GENDERS.includes(gender)) e.genderPolicy = ['Choose who the ward is for'];
       if (!AGES.includes(age)) e.ageGroup = ['Choose the age group'];
+      const layoutIn = upper(body.bedLayout, 10);
+      if (layoutIn && !['OPEN', 'ROOMS'].includes(layoutIn)) e.bedLayout = ['Choose where the beds are: in the ward, or in rooms'];
       const deps = Array.from(new Set((body.departmentIds || []).map(Number)));
       const primaryIn = Number(body.primaryDepartmentId) || null;
       if (primaryIn && !deps.includes(primaryIn)) e.departmentIds = ['The main department must be one of the ticked departments'];
@@ -363,6 +365,7 @@
       if (db.wards.some((w) => w.name.toLowerCase() === name.toLowerCase() && w.id !== id)) err(400, `There is already a ward called '${name}'`, 'name');
       const v = { code, name, floorId: Number(body.floorId), categoryCode: cat, genderPolicy: gender, ageGroup: age, nursingStationId: ns, defaultBedTypeId: bt,
         phone: clean(body.phone, 20), remarks: clean(body.remarks, 300), sortOrder: body.sortOrder ?? 100, active: body.active !== false };
+      if (layoutIn) v.bedLayout = layoutIn; else if (method === 'POST') v.bedLayout = ['PRIVATE', 'SEMI_PVT'].includes(cat) ? 'ROOMS' : 'OPEN';
       let w;
       if (method === 'POST') { w = Object.assign({ id: next(db, 'ward') }, v); db.wards.push(w); audit('Ward', code, 'C', null, v); }
       else {
@@ -396,6 +399,7 @@
       const facilities = codeList(body.facilities, 'ROOM_FACILITY', 'facilities', 'Facility');
       const w = wardOf(db, Number(body.wardId)); if (!w) err(400, 'Choose the ward from the list', 'wardId');
       if (!w.active) err(409, 'This ward is inactive. Make it active before adding rooms.');
+      if (w.bedLayout !== 'ROOMS') err(409, 'This is an open ward: its beds stand in the ward itself, without rooms. Add beds with + Beds, or choose \'In rooms\' under Beds in Edit ward to give it rooms.');
       const bedType = Number(body.bedTypeId) || w.defaultBedTypeId;
       if (bpr > 0) { if (!bedType) err(400, 'Choose the bed type of the new beds', 'bedTypeId'); if (!db.bedTypes.some((t) => t.id === bedType && t.active)) err(400, 'Choose the bed type from the list', 'bedTypeId'); }
       const existing = numbers.filter((n) => db.rooms.some((r) => r.wardId === w.id && r.roomNo === n));
@@ -416,6 +420,7 @@
       const r = roomOf(db, id); if (!r) err(404, 'Room not found');
       if (r.isOpenBay) err(409, 'These beds already stand in the open ward.');
       const w = wardOf(db, r.wardId), bay = openBay(db, w);
+      if (w.bedLayout === 'ROOMS') err(409, 'This ward keeps its beds in rooms. To make it an open ward, choose \'In the ward itself\' under Beds in Edit ward first.');
       const used = db.beds.filter((x) => x.roomId === bay.id), beds = db.beds.filter((x) => x.roomId === r.id).sort((a, b) => a.sortOrder - b.sortOrder);
       if (used.length + beds.length > 100) err(409, `An open ward holds up to 100 beds; it has ${used.length} and this room ${beds.length}.`);
       const labels = nextLabels(used.map((x) => x.label), beds.length, styleOf(q.get('labelStyle') || 'NUMBER2'));
@@ -438,6 +443,7 @@
       let r;
       if (method === 'POST') {
         if (!w.active) err(409, 'This ward is inactive. Make it active before adding rooms.');
+        if (w.bedLayout !== 'ROOMS') err(409, 'This is an open ward: its beds stand in the ward itself, without rooms. Add beds with + Beds, or choose \'In rooms\' under Beds in Edit ward to give it rooms.');
         r = Object.assign({ id: next(db, 'room') }, v); db.rooms.push(r); audit('Room', `${w.code}-${no}`, 'C', null, v);
       } else {
         r = roomOf(db, id); if (!r) err(404, 'Room not found');
@@ -458,7 +464,7 @@
       if (!body.roomId && !body.wardId) err(400, 'Choose the room, or the ward for beds without a room', 'roomId');
       if (!(Number.isInteger(n) && n >= 1 && n <= max)) err(400, `1 to ${max} beds at a time`, 'count');
       let r, w;
-      if (open) { w = wardOf(db, Number(body.wardId)); if (!w) err(400, 'Choose the ward from the list', 'wardId'); if (!w.active) err(409, 'This room or its ward is inactive. Make it active before adding beds.'); }
+      if (open) { w = wardOf(db, Number(body.wardId)); if (!w) err(400, 'Choose the ward from the list', 'wardId'); if (w.bedLayout === 'ROOMS') err(409, 'This ward keeps its beds in rooms: add the bed to a room. For beds standing in the ward itself, choose \'In the ward itself\' under Beds in Edit ward.'); if (!w.active) err(409, 'This room or its ward is inactive. Make it active before adding beds.'); }
       else { r = roomOf(db, Number(body.roomId)); if (!r) err(400, 'Choose the room from the list', 'roomId'); w = wardOf(db, r.wardId); if (!r.active || !w.active) err(409, 'This room or its ward is inactive. Make it active before adding beds.'); }
       const bedType = Number(body.bedTypeId) || w.defaultBedTypeId; if (!bedType) err(400, 'Choose the bed type of the new beds', 'bedTypeId');
       if (!db.bedTypes.some((t) => t.id === bedType && t.active)) err(400, 'Choose the bed type from the list', 'bedTypeId');
@@ -486,7 +492,7 @@
       const equipment = codeList(body.equipment, 'BED_EQUIPMENT', 'equipment', 'Equipment');
       let r = body.roomId ? roomOf(db, Number(body.roomId)) : null, w;
       if (body.roomId) { if (!r) err(400, 'Choose the room from the list', 'roomId'); w = wardOf(db, r.wardId); }
-      else { w = wardOf(db, Number(body.wardId)); if (!w) err(400, 'Choose the ward from the list', 'wardId'); r = db.rooms.find((x) => x.wardId === w.id && x.isOpenBay) || null; }
+      else { w = wardOf(db, Number(body.wardId)); if (!w) err(400, 'Choose the ward from the list', 'wardId'); if (method === 'POST' && w.bedLayout === 'ROOMS') err(409, 'This ward keeps its beds in rooms: add the bed to a room. For beds standing in the ward itself, choose \'In the ward itself\' under Beds in Edit ward.'); r = db.rooms.find((x) => x.wardId === w.id && x.isOpenBay) || null; }
       if (!db.bedTypes.some((t) => t.id === Number(body.bedTypeId) && t.active)) err(400, 'Choose the bed type from the list', 'bedTypeId');
       if (parent) {
         const p = db.beds.find((x) => x.id === parent && x.status !== 'INACTIVE');

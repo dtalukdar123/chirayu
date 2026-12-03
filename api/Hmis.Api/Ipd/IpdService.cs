@@ -20,6 +20,8 @@ public sealed partial class IpdService
     private static readonly string[] Genders = { "ANY", "MALE", "FEMALE" };
     private static readonly string[] AgeGroups = { "ALL", "ADULT", "CHILD", "NEONATE" };
     private static readonly string[] BedStatuses = { "ACTIVE", "MAINTENANCE", "BLOCKED", "INACTIVE" };
+    private const string OpenWardNoRooms = "This is an open ward: its beds stand in the ward itself, without rooms. Add beds with + Beds, or choose 'In rooms' under Beds in Edit ward to give it rooms.";
+    private const string RoomWardNoOpenBeds = "This ward keeps its beds in rooms: add the bed to a room. For beds standing in the ward itself, choose 'In the ward itself' under Beds in Edit ward.";
     private const int MaxBulkRooms = 200, MaxBedsPerRoom = 60, MaxOpenBeds = 100;
     private readonly Db _db;
     private readonly int _utcOffsetMinutes;
@@ -489,7 +491,7 @@ public sealed partial class IpdService
     // ================================================================== wards
 
     private const string WardSql = @"SELECT w.WardId AS Id, w.Code, w.Name, w.FloorId, f.Name AS FloorName, f.LevelNo, b.BuildingId, b.Name AS BuildingName,
-            w.CategoryCode, w.GenderPolicy, w.AgeGroup, w.NursingStationId, n.Name AS NursingStationName, w.DefaultBedTypeId, t.Name AS DefaultBedTypeName,
+            w.CategoryCode, w.GenderPolicy, w.AgeGroup, w.BedLayout, w.NursingStationId, n.Name AS NursingStationName, w.DefaultBedTypeId, t.Name AS DefaultBedTypeName,
             w.Phone, w.Remarks, w.SortOrder, w.IsActive AS Active,
             (SELECT COUNT(*) FROM ipd.Room r WHERE r.WardId = w.WardId AND r.IsActive = 1 AND r.IsOpenBay = 0) AS RoomCount,
             ISNULL(bc.Beds, 0) AS BedCount, ISNULL(bc.Census, 0) AS CensusBeds, ISNULL(bc.Act, 0) AS ActiveBeds, ISNULL(bc.Maint, 0) AS MaintenanceBeds, ISNULL(bc.Blk, 0) AS BlockedBeds
@@ -557,6 +559,7 @@ public sealed partial class IpdService
         var cat = Upper(e.CategoryCode, 20);
         var gender = Upper(e.GenderPolicy, 10) ?? "ANY";
         var age = Upper(e.AgeGroup, 10) ?? "ALL";
+        var layout = Upper(e.BedLayout, 10);
         if (code is null) err["code"] = new[] { "Enter a short ward code, e.g. MW1 (it starts every bed code)" };
         else if (!WardCodePattern().IsMatch(code)) err["code"] = new[] { "1 to 6 letters or digits, e.g. MW1, ICU2" };
         if (name is null) err["name"] = new[] { "Enter the ward name" };
@@ -564,13 +567,16 @@ public sealed partial class IpdService
         if (cat is null) err["categoryCode"] = new[] { "Choose the kind of ward" };
         if (!Genders.Contains(gender)) err["genderPolicy"] = new[] { "Choose who the ward is for" };
         if (!AgeGroups.Contains(age)) err["ageGroup"] = new[] { "Choose the age group" };
+        if (layout is not null and not ("OPEN" or "ROOMS")) err["bedLayout"] = new[] { "Choose where the beds are: in the ward, or in rooms" };
         var deps = (e.DepartmentIds ?? Array.Empty<int>()).Distinct().ToArray();
         if (e.PrimaryDepartmentId is { } pd && !deps.Contains(pd)) err["departmentIds"] = new[] { "The main department must be one of the ticked departments" };
         if (err.Count > 0) throw new ValidationFailed(err);
         var primary = e.PrimaryDepartmentId ?? (deps.Length > 0 ? deps[0] : (int?)null);
+        // Not given: a new private / semi-private ward has rooms, any other an open ward; an existing ward keeps its layout.
+        layout ??= id is null ? (cat is "PRIVATE" or "SEMI_PVT" ? "ROOMS" : "OPEN") : null;
         var v = new
         {
-            code, name, floor = e.FloorId!.Value, cat, gender, age, ns = e.NursingStationId, bt = e.DefaultBedTypeId, phone = Clean(e.Phone, 20),
+            layout, code, name, floor = e.FloorId!.Value, cat, gender, age, ns = e.NursingStationId, bt = e.DefaultBedTypeId, phone = Clean(e.Phone, 20),
             remarks = Clean(e.Remarks, 300), sort = e.SortOrder ?? 100, active = e.Active ?? true, by, id, facilityId, departments = deps, primary
         };
         await using var c = await _db.OpenAsync();
@@ -589,8 +595,8 @@ public sealed partial class IpdService
         await using var tx = await c.BeginTransactionAsync();
         if (id is null)
         {
-            id = await c.ExecuteScalarAsync<int>(@"INSERT ipd.Ward (FacilityId, Code, Name, FloorId, CategoryCode, GenderPolicy, AgeGroup, NursingStationId, DefaultBedTypeId, Phone, Remarks, SortOrder, IsActive, CreatedBy)
-                OUTPUT INSERTED.WardId VALUES (@facilityId, @code, @name, @floor, @cat, @gender, @age, @ns, @bt, @phone, @remarks, @sort, @active, @by)", v, tx);
+            id = await c.ExecuteScalarAsync<int>(@"INSERT ipd.Ward (FacilityId, Code, Name, FloorId, CategoryCode, GenderPolicy, AgeGroup, BedLayout, NursingStationId, DefaultBedTypeId, Phone, Remarks, SortOrder, IsActive, CreatedBy)
+                OUTPUT INSERTED.WardId VALUES (@facilityId, @code, @name, @floor, @cat, @gender, @age, @layout, @ns, @bt, @phone, @remarks, @sort, @active, @by)", v, tx);
             await Audit(c, tx, "Ward", code!, "C", null, v, by);
         }
         else
@@ -598,7 +604,7 @@ public sealed partial class IpdService
             var old = await c.QuerySingleOrDefaultAsync<WardDto>(WardSql + " WHERE w.WardId = @id AND w.FacilityId = @facilityId", v, tx) ?? throw new NotFound("Ward not found");
             if (!v.active && old.Active && old.BedCount > 0)
                 throw new OpdConflict($"This ward still has {old.BedCount} bed(s) in use. Mark its beds inactive first.");
-            await c.ExecuteAsync(@"UPDATE ipd.Ward SET Code = @code, Name = @name, FloorId = @floor, CategoryCode = @cat, GenderPolicy = @gender, AgeGroup = @age,
+            await c.ExecuteAsync(@"UPDATE ipd.Ward SET Code = @code, Name = @name, FloorId = @floor, CategoryCode = @cat, GenderPolicy = @gender, AgeGroup = @age, BedLayout = ISNULL(@layout, BedLayout),
                 NursingStationId = @ns, DefaultBedTypeId = @bt, Phone = @phone, Remarks = @remarks, SortOrder = @sort, IsActive = @active,
                 UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @by WHERE WardId = @id", v, tx);
             // A new ward code renames every bed code in the ward.
@@ -617,10 +623,10 @@ public sealed partial class IpdService
 
     // ================================================================== rooms
 
-    private async Task<(string Code, int Facility, bool Active)> WardFor(SqlConnection c, IDbTransaction? tx, int wardId, int facilityId)
+    private async Task<(string Code, int Facility, bool Active, string Layout)> WardFor(SqlConnection c, IDbTransaction? tx, int wardId, int facilityId)
     {
-        var w = await c.QuerySingleOrDefaultAsync<(string Code, int Facility, bool Active)>(
-            "SELECT Code, FacilityId AS Facility, IsActive AS Active FROM ipd.Ward WHERE WardId = @wardId", new { wardId }, tx);
+        var w = await c.QuerySingleOrDefaultAsync<(string Code, int Facility, bool Active, string Layout)>(
+            "SELECT Code, FacilityId AS Facility, IsActive AS Active, BedLayout AS Layout FROM ipd.Ward WHERE WardId = @wardId", new { wardId }, tx);
         if (w.Code is null || w.Facility != facilityId) throw Invalid("wardId", "Choose the ward from the list");
         return w;
     }
@@ -649,6 +655,7 @@ public sealed partial class IpdService
         if (id is null)
         {
             if (!ward.Active) throw new OpdConflict("This ward is inactive. Make it active before adding rooms.");
+            if (ward.Layout != "ROOMS") throw new OpdConflict(OpenWardNoRooms);
             id = await c.ExecuteScalarAsync<int>(@"INSERT ipd.Room (WardId, RoomNo, IsIsolation, Facilities, Remarks, SortOrder, IsActive, CreatedBy) OUTPUT INSERTED.RoomId
                 VALUES (@ward, @no, @iso, @facilities, @remarks, @sort, @active, @by)", v, tx);
             await Audit(c, tx, "Room", $"{ward.Code}-{no}", "C", null, v, by);
@@ -685,6 +692,7 @@ public sealed partial class IpdService
             ?? throw new NotFound("Room not found");
         if (old.IsOpenBay) throw new OpdConflict("These beds already stand in the open ward.");
         var ward = await WardFor(c, null, old.WardId, facilityId);
+        if (ward.Layout == "ROOMS") throw new OpdConflict("This ward keeps its beds in rooms. To make it an open ward, choose 'In the ward itself' under Beds in Edit ward first.");
         await using var tx = await c.BeginTransactionAsync();
         var bay = await OpenBay(c, tx, old.WardId, by);
         var used = (await c.QueryAsync<string>("SELECT Label FROM ipd.Bed WITH (UPDLOCK, HOLDLOCK) WHERE RoomId = @bay", new { bay }, tx)).ToList();
@@ -734,6 +742,7 @@ public sealed partial class IpdService
         var facilities = await CodeList(c, e.Facilities, "ROOM_FACILITY", "facilities", "Facility");
         var ward = await WardFor(c, null, e.WardId!.Value, facilityId);
         if (!ward.Active) throw new OpdConflict("This ward is inactive. Make it active before adding rooms.");
+        if (ward.Layout != "ROOMS") throw new OpdConflict(OpenWardNoRooms);
         var bedType = e.BedTypeId ?? await c.ExecuteScalarAsync<int?>("SELECT DefaultBedTypeId FROM ipd.Ward WHERE WardId = @w", new { w = e.WardId });
         if (e.BedsPerRoom > 0)
         {
@@ -799,6 +808,7 @@ public sealed partial class IpdService
         else
         {
             var w = await WardFor(c, null, e.WardId!.Value, facilityId);
+            if (id is null && w.Layout == "ROOMS") throw new OpdConflict(RoomWardNoOpenBeds);
             (roomNo, wardId, wardCode, placeActive, openBay) = ("-", e.WardId!.Value, w.Code, w.Active, true);
             roomId = await c.ExecuteScalarAsync<int?>("SELECT RoomId FROM ipd.Room WHERE WardId = @wardId AND IsOpenBay = 1", new { wardId });
         }
@@ -872,6 +882,7 @@ public sealed partial class IpdService
         else
         {
             var w = await WardFor(c, null, e.WardId!.Value, facilityId);
+            if (w.Layout == "ROOMS") throw new OpdConflict(RoomWardNoOpenBeds);
             (roomNo, wardId, wardCode, active, openBay) = ("-", e.WardId!.Value, w.Code, w.Active, true);
             defaultType = await c.ExecuteScalarAsync<int?>("SELECT DefaultBedTypeId FROM ipd.Ward WHERE WardId = @wardId", new { wardId });
         }

@@ -163,6 +163,8 @@ public sealed class WardDto
     public string CategoryCode { get; set; } = "";
     public string GenderPolicy { get; set; } = "ANY";
     public string AgeGroup { get; set; } = "ALL";
+    /// <summary>OPEN: beds stand in the ward itself (Ward > Bed). ROOMS: beds are in rooms (Ward > Room > Bed).</summary>
+    public string BedLayout { get; set; } = "OPEN";
     public int? NursingStationId { get; set; }
     public string? NursingStationName { get; set; }
     public int? DefaultBedTypeId { get; set; }
@@ -190,7 +192,7 @@ public sealed class WardDeptDto
 }
 
 public sealed record WardEdit(string? Code, string? Name, int? FloorId, string? CategoryCode, string? GenderPolicy, string? AgeGroup, int? NursingStationId,
-    int? DefaultBedTypeId, string? Phone, string? Remarks, int? SortOrder, bool? Active, int[]? DepartmentIds, int? PrimaryDepartmentId);
+    int? DefaultBedTypeId, string? Phone, string? Remarks, int? SortOrder, bool? Active, int[]? DepartmentIds, int? PrimaryDepartmentId, string? BedLayout = null);
 
 public sealed class RoomDto
 {

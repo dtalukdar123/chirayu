@@ -213,37 +213,44 @@
     return `<div class="beds">${r.beds.map((b) => `<button type="button" class="bed ${b.status} ${b.isCritical ? 'crit' : ''} ${b.countsInCensus ? '' : 'nocensus'}" data-bed="${b.id}" data-r="${r.id}"
         title="${esc(b.code)} · ${esc(b.bedTypeName)} · ${esc(STATUS[b.status])}${b.statusReason ? ': ' + esc(b.statusReason) : ''}${b.parentBedCode ? ' · cradle of ' + esc(b.parentBedCode) : ''}">
         <b>${esc(b.label)}</b><small>${esc(b.parentBedCode ? '👶 ' : '')}${esc(b.bedTypeName.replace(/ bed$/i, ''))}</small></button>`).join('')}
-      ${canEdit && r.active ? `<button type="button" class="bed add" data-addbeds="${r.isOpenBay ? 'open' : r.id}" title="${r.isOpenBay ? 'Add beds to the open ward' : 'Add beds to this room'}"><b>+</b><small>bed</small></button>` : ''}</div>`;
+      ${canEdit && r.active && (r.isOpenBay === (ward.bedLayout !== 'ROOMS')) ? `<button type="button" class="bed add" data-addbeds="${r.isOpenBay ? 'open' : r.id}" title="${r.isOpenBay ? 'Add beds to the open ward' : 'Add beds to this room'}"><b>+</b><small>bed</small></button>` : ''}</div>`;
   }
   const bayOf = (w) => (w.rooms || []).find((r) => r.isOpenBay) || null;
   function showWard() {
-    const w = ward, bay = bayOf(w), rooms = (w.rooms || []).filter((r) => !r.isOpenBay);
+    const w = ward, bay = bayOf(w), isOpen = w.bedLayout !== 'ROOMS', showAll = $('#t-all').checked;
+    // Closed rooms without beds are history: shown only with "All". In an open ward, rooms with beds left over are listed so their beds can be moved.
+    const rooms = (w.rooms || []).filter((r) => !r.isOpenBay && (showAll || r.active || r.beds.length));
+    const bayBeds = bay ? bay.beds.length : 0;
     const primary = w.departments.find((x) => x.isPrimary);
     $('#main').innerHTML = `<div class="hd"><div><h2>🛏 ${esc(w.name)} <span class="sub" style="font-size:var(--fs-md)">${esc(w.code)}</span>${w.active ? '' : ' <span class="tag muted">inactive</span>'}</h2>
         <div class="sub2">${esc(w.buildingName)} · ${esc(w.floorName)} · ${esc(lname('WARD_CATEGORY', w.categoryCode))}</div></div><span class="sp"></span>
-      <div class="acts">${canEdit ? '<button type="button" class="btn" id="w-edit">Edit ward</button><button type="button" class="btn" id="w-open" title="Beds standing in the ward itself, e.g. a 30-bed general ward">+ Beds (no room)</button><button type="button" class="btn" id="w-room">+ One room</button><button type="button" class="btn btn-primary" id="w-bulk">+ Add rooms and beds</button>' : ''}</div></div>
+      <div class="acts">${canEdit ? '<button type="button" class="btn" id="w-edit">Edit ward</button>' + (isOpen
+        ? '<button type="button" class="btn btn-primary" id="w-open" title="Beds standing in the ward itself">+ Beds</button>'
+        : '<button type="button" class="btn" id="w-room">+ One room</button><button type="button" class="btn btn-primary" id="w-bulk">+ Add rooms and beds</button>') : ''}</div></div>
       <div class="facts"><span>For: <b>${esc(GENDER[w.genderPolicy])}</b>, <b>${esc(AGE[w.ageGroup])}</b></span>
         <span>Nursing station: <b>${esc(w.nursingStationName || '—')}</b></span>
         <span>Departments: <b>${w.departments.length ? w.departments.map((x) => esc(x.name) + (x.isPrimary && w.departments.length > 1 ? ' (main)' : '')).join(', ') : '—'}</b></span>
+        <span>Beds: <b>${isOpen ? 'in the ward (open ward)' : 'in rooms'}</b></span>
         <span>New beds: <b>${esc(w.defaultBedTypeName || '—')}</b></span>${w.phone ? `<span>☎ <b>${esc(w.phone)}</b></span>` : ''}
-        <span><b>${w.roomCount}</b> rooms · <b>${w.bedCount}</b> beds (${w.censusBeds} census)${w.maintenanceBeds ? ` · <b>${w.maintenanceBeds}</b> under maintenance` : ''}${w.blockedBeds ? ` · <b>${w.blockedBeds}</b> blocked` : ''}</span></div>
+        <span>${isOpen && !w.roomCount ? '' : `<b>${w.roomCount}</b> rooms · `}<b>${w.bedCount}</b> beds (${w.censusBeds} census)${w.maintenanceBeds ? ` · <b>${w.maintenanceBeds}</b> under maintenance` : ''}${w.blockedBeds ? ` · <b>${w.blockedBeds}</b> blocked` : ''}</span></div>
       <div class="legend" style="padding-top:8px"><span><i style="border-color:var(--ok);background:var(--ok-tint)"></i>In use</span><span><i style="border-color:#6F4BB0;background:var(--vip-bg)"></i>Critical care</span>
         <span><i style="border-color:var(--ok);border-style:dashed"></i>Not in census (day care, ER…)</span><span><i style="border-color:var(--warn);background:var(--warn-tint)"></i>Under maintenance</span>
         <span><i style="border-color:var(--danger);background:var(--danger-tint)"></i>Blocked</span><span><i style="border-color:var(--line-strong);background:var(--surface-2)"></i>Inactive</span></div>
-      ${bay && (bay.beds.length || canEdit) ? `<h3 class="sec">Open ward beds <span class="sub">no room · ${bay.beds.length} bed${bay.beds.length === 1 ? '' : 's'}</span></h3>
+      ${bayBeds || (isOpen && bay) ? `<h3 class="sec">Beds <span class="sub">${bayBeds} bed${bayBeds === 1 ? '' : 's'}${isOpen ? '' : ' standing in the ward, outside the rooms'}</span></h3>
         <div class="rooms"><div class="room bay">${bedChips(bay)}</div></div>` : ''}
-      ${rooms.length && bay ? '<h3 class="sec">Rooms</h3>' : ''}
+      ${rooms.length && (isOpen || bayBeds) ? `<h3 class="sec">Rooms ${isOpen ? '<span class="sub">this is an open ward: move these beds into the ward with ✎ on the room</span>' : ''}</h3>` : ''}
       <div class="rooms">${rooms.map((r) => `<div class="room ${r.active ? '' : 'off'}">
           <div class="rh"><b>${esc(r.roomNo)}</b>${r.isIsolation ? '<span class="tag danger" title="Isolation room">iso</span>' : ''}
             <span class="fx" title="${esc(r.facilities.map((c) => lname('ROOM_FACILITY', c)).join(', '))}">${esc(r.facilities.map((c) => lname('ROOM_FACILITY', c)).join(' · '))}</span>
             ${canEdit ? `<button type="button" class="btn btn-sm btn-ghost" data-room="${r.id}" title="Edit room">✎</button>` : ''}</div>
           ${bedChips(r)}</div>`).join('')
-        || (bay ? '' : '<div class="empty-main">No beds yet.<br>An open ward (e.g. a 30-bed general ward): use <b>+ Beds (no room)</b>, beds are coded ' + esc(w.code) + '-01, ' + esc(w.code) + '-02 …<br>Rooms (e.g. deluxe or private): use <b>+ Add rooms and beds</b> to make many at once (e.g. rooms 101 to 120 with 2 beds each).<br>A ward can have both.</div>')}</div>`;
+        || (bayBeds ? '' : isOpen
+          ? '<div class="empty-main">No beds yet.<br>This is an open ward: its beds stand in the ward itself. Use <b>+ Beds</b> to add them (e.g. 40 at once); they are coded ' + esc(w.code) + '-01, ' + esc(w.code) + '-02 …<br>For a ward of private rooms, choose <b>In rooms</b> under Beds in <b>Edit ward</b>.</div>'
+          : '<div class="empty-main">No rooms yet.<br>Use <b>+ Add rooms and beds</b> to make many at once (e.g. rooms 301 to 320 with 1 bed each), or <b>+ One room</b>.<br>For an open ward, choose <b>In the ward itself</b> under Beds in <b>Edit ward</b>.</div>')}</div>`;
     if (!canEdit) return;
     $('#w-edit').addEventListener('click', () => openWard(w, w.floorId));
-    $('#w-room').addEventListener('click', () => openRoom(null));
-    $('#w-open').addEventListener('click', () => openAddBeds(null));
-    $('#w-bulk').addEventListener('click', openBulk);
+    if (isOpen) $('#w-open').addEventListener('click', () => openAddBeds(null));
+    else { $('#w-room').addEventListener('click', () => openRoom(null)); $('#w-bulk').addEventListener('click', openBulk); }
   }
   // One handler for the rooms and beds of whichever ward is showing.
   $('#main').addEventListener('click', (e) => {
@@ -314,6 +321,7 @@
       ${field('categoryCode', 'Kind of ward <span class="req">*</span>', 'w4', '<select id="d-categoryCode"></select>')}
       ${field('genderPolicy', 'For', 'w4', `<select id="d-genderPolicy">${Object.entries(GENDER).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select>`, 'A shared room takes the gender of its first patient.')}
       ${field('ageGroup', 'Age group', 'w4', `<select id="d-ageGroup">${Object.entries(AGE).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select>`)}
+      ${field('bedLayout', 'Beds <span class="req">*</span>', 'w4', '<select id="d-bedLayout"><option value="OPEN">In the ward itself (open ward)</option><option value="ROOMS">In rooms (private / semi-private)</option></select>', 'Open ward: Ward › Beds. Rooms: Ward › Room › Beds.')}
       ${field('nursingStationId', 'Nursing station', 'w4', `<select id="d-nursingStationId"><option value="">—</option>${stations.filter((n) => n.active).map((n) => `<option value="${n.id}">${esc(n.name)}</option>`).join('')}</select>`, 'Add them on Bed types and nursing stations.')}
       ${field('defaultBedTypeId', 'Bed type of new beds', 'w4', `<select id="d-defaultBedTypeId">${typeOptions('—')}</select>`)}
       ${field('phone', 'Phone / extension', 'w2', '<input id="d-phone" maxlength="20">')}
@@ -327,11 +335,13 @@
     ui.fillSelect($('#d-categoryCode', d), lk('WARD_CATEGORY'), { placeholder: '—' });
     const set = (k, val) => { $('#d-' + k, d).value = val == null ? '' : String(val); };
     set('code', w && w.code); set('name', w && w.name); set('floorId', w ? w.floorId : floorId); set('categoryCode', w ? w.categoryCode : 'GENERAL');
+    set('bedLayout', w ? (w.bedLayout || 'OPEN') : 'OPEN');
     set('genderPolicy', w ? w.genderPolicy : 'ANY'); set('ageGroup', w ? w.ageGroup : 'ALL'); set('nursingStationId', w && w.nursingStationId); set('defaultBedTypeId', w && w.defaultBedTypeId);
     set('phone', w && w.phone); set('sortOrder', w ? w.sortOrder : 100); set('remarks', w && w.remarks); $('#d-active', d).checked = w ? w.active : true;
     // Suggest a matching bed type when the kind of ward is chosen.
     const SUGGEST = { GENERAL: 'GENERAL', SEMI_PVT: 'SEMI_PVT', PRIVATE: 'PRIVATE', ICU: 'ICU', HDU: 'HDU', CCU: 'ICU', NICU: 'NICU', PICU: 'PICU', DAYCARE: 'DAYCARE', DIALYSIS: 'DAYCARE', ER: 'ER' };
     $('#d-categoryCode', d).addEventListener('change', () => {
+      if (!w) set('bedLayout', ['PRIVATE', 'SEMI_PVT'].includes($('#d-categoryCode', d).value) ? 'ROOMS' : 'OPEN');
       if ($('#d-defaultBedTypeId', d).value) return;
       const t = bedTypes.find((x) => x.active && x.wardClassCode === SUGGEST[$('#d-categoryCode', d).value]); if (t) set('defaultBedTypeId', t.id);
     });
@@ -347,7 +357,7 @@
       const depIds = $$('#d-departmentIds input[type=checkbox]:checked', d).map((x) => Number(x.value));
       const pri = $('#d-departmentIds input[type=radio]:checked', d);
       const body = { code: $('#d-code', d).value.trim().toUpperCase(), name: $('#d-name', d).value.trim(), floorId: Number($('#d-floorId', d).value) || null,
-        categoryCode: $('#d-categoryCode', d).value, genderPolicy: $('#d-genderPolicy', d).value, ageGroup: $('#d-ageGroup', d).value,
+        categoryCode: $('#d-categoryCode', d).value, genderPolicy: $('#d-genderPolicy', d).value, ageGroup: $('#d-ageGroup', d).value, bedLayout: $('#d-bedLayout', d).value,
         nursingStationId: Number($('#d-nursingStationId', d).value) || null, defaultBedTypeId: Number($('#d-defaultBedTypeId', d).value) || null,
         phone: $('#d-phone', d).value.trim() || null, remarks: $('#d-remarks', d).value.trim() || null, sortOrder: Number($('#d-sortOrder', d).value) || 100,
         active: $('#d-active', d).checked, departmentIds: depIds, primaryDepartmentId: pri ? Number(pri.value) : null };
@@ -367,7 +377,7 @@
       ${field('prefix', 'Prefix', 'w2', '<input id="d-prefix" maxlength="4" style="text-transform:uppercase" placeholder="e.g. B">', 'Optional')}
       ${field('from', 'Rooms from <span class="req">*</span>', 'w2', '<input id="d-from" type="number" min="0" max="99999" placeholder="101">')}
       ${field('to', 'to <span class="req">*</span>', 'w2', '<input id="d-to" type="number" min="0" max="99999" placeholder="120">')}
-      ${field('bedsPerRoom', 'Beds in each room', 'w2', '<input id="d-bedsPerRoom" type="number" min="0" max="60" value="1">', 'Up to 60. A general ward with no rooms: use + Beds (no room)')}
+      ${field('bedsPerRoom', 'Beds in each room', 'w2', '<input id="d-bedsPerRoom" type="number" min="0" max="60" value="1">', 'Up to 60.')}
       ${field('labelStyle', 'Beds named', 'w4', '<select id="d-labelStyle"><option value="LETTER">A, B, C …</option><option value="NUMBER">1, 2, 3 …</option></select>')}
       ${field('bedTypeId', 'Bed type', 'w6', `<select id="d-bedTypeId">${typeOptions('—')}</select>`)}
       <div class="field w6"><span class="label">Room</span><label class="check"><input type="checkbox" id="d-isIsolation"> Isolation rooms</label></div>
@@ -402,8 +412,8 @@
       <div class="field w2"><span class="label">Status</span><label class="check"><input type="checkbox" id="d-active"> Active</label></div>
       ${field('remarks', 'Remarks', 'w12', '<input id="d-remarks" maxlength="200">')}
       <h4>Facilities</h4>${ticks('facilities', lk('ROOM_FACILITY'), r ? r.facilities : [])}
-      ${r && r.beds.length && canEdit ? `<h4>Not really a room?</h4><div class="field w12"><span class="help">If these ${r.beds.length} beds stand in the ward itself (an open general ward), move them out of the room: they become ${esc(w.code)}-01, ${esc(w.code)}-02 … and the room is closed. Admissions and history stay with the beds.</span>
-        <div><button type="button" class="btn" data-v="toopen">Move the beds into the open ward (no room)</button></div></div>` : ''}`, r ? 'Save changes' : 'Add room');
+      ${r && r.beds.length && canEdit && ward.bedLayout !== 'ROOMS' ? `<h4>This is an open ward</h4><div class="field w12"><span class="help">If these ${r.beds.length} beds stand in the ward itself (an open general ward), move them out of the room: they become ${esc(w.code)}-01, ${esc(w.code)}-02 … and the room is closed. Admissions and history stay with the beds.</span>
+        <div><button type="button" class="btn" data-v="toopen">Move the beds into the ward</button></div></div>` : ''}`, r ? 'Save changes' : 'Add room');
     $('#d-roomNo', d).value = r ? r.roomNo : ''; $('#d-sortOrder', d).value = r ? r.sortOrder : ((w.rooms || []).reduce((mx, x) => Math.max(mx, x.sortOrder), 0) + 10);
     $('#d-isIsolation', d).checked = r ? r.isIsolation : false; $('#d-active', d).checked = r ? r.active : true; $('#d-remarks', d).value = r ? r.remarks || '' : '';
     setTimeout(() => $('#d-roomNo', d).focus(), 30);
@@ -426,7 +436,7 @@
   // r = a room, or null for beds standing in the ward itself (open ward).
   async function openAddBeds(r) {
     const w = ward, open = !r, have = open ? ((bayOf(w) || { beds: [] }).beds) : r.beds, max = open ? 100 : 60;
-    const d = dialog(open ? `Add beds to ${w.name} (no room)` : `Add beds to room ${r.roomNo}`, `
+    const d = dialog(open ? `Add beds to ${w.name}` : `Add beds to room ${r.roomNo}`, `
       ${field('count', 'How many <span class="req">*</span>', 'w3', `<input id="d-count" type="number" min="1" max="${max}" value="${open && !have.length ? 30 : 1}">`, `Up to ${max} at a time.`)}
       ${field('labelStyle', 'Named', 'w3', '<select id="d-labelStyle"><option value="LETTER">A, B, C …</option><option value="NUMBER">1, 2, 3 …</option><option value="NUMBER2">01, 02, 03 …</option></select>', 'They continue after the beds already there.')}
       ${field('bedTypeId', 'Bed type', 'w6', `<select id="d-bedTypeId">${typeOptions('—')}</select>`)}
@@ -505,7 +515,7 @@
     else if (buildings.length) select('b', buildings[0].id);
   })();
   H.tools.attach({
-    info: { what: 'Where every bed is: Building › Floor › Ward › Room › Bed. Each ward has its code (which starts every bed code), kind, who it is for, departments, nursing station and the bed type of new beds. Use + Add rooms and beds to make many rooms at once.',
+    info: { what: 'Where every bed is: Building › Floor › Ward › Beds for an open ward, or Building › Floor › Ward › Room › Beds for a ward of rooms (Beds, in Edit ward). Each ward has its code (which starts every bed code), kind, who it is for, departments, nursing station and the bed type of new beds. Use + Add rooms and beds to make many rooms at once.',
       verify: 'Bed codes are made from ward code - room - bed (e.g. MW1-101-A) and are unique in the unit. A bed out of use needs a reason. A ward, room or floor with beds in use cannot be made inactive. Bed charges come from the bed type.' },
     history: () => (ward && sel && sel.k === 'w' ? { entity: 'Ward', key: ward.code, title: ward.name } : null)
   });
