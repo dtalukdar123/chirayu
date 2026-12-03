@@ -389,7 +389,7 @@
       if (to == null || !Number.isInteger(to) || to < 0 || to > 99999) e.to = ['Enter the last room number'];
       else if (from != null && (to < from || to - from + 1 > 200)) e.to = ['The last number must be after the first, and at most 200 rooms at a time'];
       if (!RX.prefix.test(prefix)) e.prefix = ['Up to 4 letters or digits'];
-      if (bpr == null || !Number.isInteger(bpr) || bpr < 0 || bpr > 20) e.bedsPerRoom = ['0 to 20 beds in each room'];
+      if (bpr == null || !Number.isInteger(bpr) || bpr < 0 || bpr > 60) e.bedsPerRoom = ['0 to 60 beds in each room'];
       if (Object.keys(e).length) bad(e);
       const numbers = []; for (let n = from; n <= to; n++) numbers.push(prefix + n);
       if (numbers.some((n) => n.length > 8)) err(400, 'Room numbers can be at most 8 characters with the prefix', 'to');
@@ -454,7 +454,7 @@
 
     /* ---------- beds */
     if (p2 === 'beds' && p3 === 'bulk' && method === 'POST') {
-      const n = Number(body.count), open = !body.roomId, max = open ? 100 : 20;
+      const n = Number(body.count), open = !body.roomId, max = open ? 100 : 60;
       if (!body.roomId && !body.wardId) err(400, 'Choose the room, or the ward for beds without a room', 'roomId');
       if (!(Number.isInteger(n) && n >= 1 && n <= max)) err(400, `1 to ${max} beds at a time`, 'count');
       let r, w;

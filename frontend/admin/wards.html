@@ -367,7 +367,7 @@
       ${field('prefix', 'Prefix', 'w2', '<input id="d-prefix" maxlength="4" style="text-transform:uppercase" placeholder="e.g. B">', 'Optional')}
       ${field('from', 'Rooms from <span class="req">*</span>', 'w2', '<input id="d-from" type="number" min="0" max="99999" placeholder="101">')}
       ${field('to', 'to <span class="req">*</span>', 'w2', '<input id="d-to" type="number" min="0" max="99999" placeholder="120">')}
-      ${field('bedsPerRoom', 'Beds in each room', 'w2', '<input id="d-bedsPerRoom" type="number" min="0" max="20" value="1">')}
+      ${field('bedsPerRoom', 'Beds in each room', 'w2', '<input id="d-bedsPerRoom" type="number" min="0" max="60" value="1">', 'Up to 60. A general ward with no rooms: use + Beds (no room)')}
       ${field('labelStyle', 'Beds named', 'w4', '<select id="d-labelStyle"><option value="LETTER">A, B, C …</option><option value="NUMBER">1, 2, 3 …</option></select>')}
       ${field('bedTypeId', 'Bed type', 'w6', `<select id="d-bedTypeId">${typeOptions('—')}</select>`)}
       <div class="field w6"><span class="label">Room</span><label class="check"><input type="checkbox" id="d-isIsolation"> Isolation rooms</label></div>
@@ -425,7 +425,7 @@
   }
   // r = a room, or null for beds standing in the ward itself (open ward).
   async function openAddBeds(r) {
-    const w = ward, open = !r, have = open ? ((bayOf(w) || { beds: [] }).beds) : r.beds, max = open ? 100 : 20;
+    const w = ward, open = !r, have = open ? ((bayOf(w) || { beds: [] }).beds) : r.beds, max = open ? 100 : 60;
     const d = dialog(open ? `Add beds to ${w.name} (no room)` : `Add beds to room ${r.roomNo}`, `
       ${field('count', 'How many <span class="req">*</span>', 'w3', `<input id="d-count" type="number" min="1" max="${max}" value="${open && !have.length ? 30 : 1}">`, `Up to ${max} at a time.`)}
       ${field('labelStyle', 'Named', 'w3', '<select id="d-labelStyle"><option value="LETTER">A, B, C …</option><option value="NUMBER">1, 2, 3 …</option><option value="NUMBER2">01, 02, 03 …</option></select>', 'They continue after the beds already there.')}

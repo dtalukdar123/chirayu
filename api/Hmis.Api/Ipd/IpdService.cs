@@ -20,7 +20,7 @@ public sealed partial class IpdService
     private static readonly string[] Genders = { "ANY", "MALE", "FEMALE" };
     private static readonly string[] AgeGroups = { "ALL", "ADULT", "CHILD", "NEONATE" };
     private static readonly string[] BedStatuses = { "ACTIVE", "MAINTENANCE", "BLOCKED", "INACTIVE" };
-    private const int MaxBulkRooms = 200, MaxBedsPerRoom = 20, MaxOpenBeds = 100;
+    private const int MaxBulkRooms = 200, MaxBedsPerRoom = 60, MaxOpenBeds = 100;
     private readonly Db _db;
     private readonly int _utcOffsetMinutes;
 
