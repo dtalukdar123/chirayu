@@ -401,11 +401,18 @@
       <div class="field w3"><span class="label">Room</span><label class="check"><input type="checkbox" id="d-isIsolation"> Isolation room</label></div>
       <div class="field w2"><span class="label">Status</span><label class="check"><input type="checkbox" id="d-active"> Active</label></div>
       ${field('remarks', 'Remarks', 'w12', '<input id="d-remarks" maxlength="200">')}
-      <h4>Facilities</h4>${ticks('facilities', lk('ROOM_FACILITY'), r ? r.facilities : [])}`, r ? 'Save changes' : 'Add room');
+      <h4>Facilities</h4>${ticks('facilities', lk('ROOM_FACILITY'), r ? r.facilities : [])}
+      ${r && r.beds.length && canEdit ? `<h4>Not really a room?</h4><div class="field w12"><span class="help">If these ${r.beds.length} beds stand in the ward itself (an open general ward), move them out of the room: they become ${esc(w.code)}-01, ${esc(w.code)}-02 … and the room is closed. Admissions and history stay with the beds.</span>
+        <div><button type="button" class="btn" data-v="toopen">Move the beds into the open ward (no room)</button></div></div>` : ''}`, r ? 'Save changes' : 'Add room');
     $('#d-roomNo', d).value = r ? r.roomNo : ''; $('#d-sortOrder', d).value = r ? r.sortOrder : ((w.rooms || []).reduce((mx, x) => Math.max(mx, x.sortOrder), 0) + 10);
     $('#d-isIsolation', d).checked = r ? r.isIsolation : false; $('#d-active', d).checked = r ? r.active : true; $('#d-remarks', d).value = r ? r.remarks || '' : '';
     setTimeout(() => $('#d-roomNo', d).focus(), 30);
     d.beforeClose = async (v) => {
+      if (v === 'toopen') {
+        if (!(await ui.confirm('Open ward', `The ${r.beds.length} beds of room ${r.roomNo} become beds of ${w.name} without a room, named ${w.code}-01, ${w.code}-02 … after any open beds already there. Room ${r.roomNo} is closed.`, 'Move the beds'))) return false;
+        try { await api.post('/api/ipd/rooms/to-open?id=' + r.id + '&labelStyle=NUMBER2', {}); ui.toast('The beds now stand in the open ward'); await refreshWard(); return true; }
+        catch (ex) { ui.toast(ex.message, 'error'); return false; }
+      }
       if (v !== 'ok') return true;
       try {
         const body = { wardId: w.id, roomNo: $('#d-roomNo', d).value.trim().toUpperCase(), sortOrder: Number($('#d-sortOrder', d).value) || 100, isIsolation: $('#d-isIsolation', d).checked,

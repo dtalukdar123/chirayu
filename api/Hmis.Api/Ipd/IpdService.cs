@@ -672,6 +672,42 @@ public sealed partial class IpdService
         return await RoomAsync(c, id!.Value);
     }
 
+    /// <summary>
+    /// A room whose beds really stand in the ward itself (e.g. a general ward set up as one big "room"): its beds move to the
+    /// ward's open area, are named after the open beds already there (01, 02 … by default) and get WARD-BED codes; the room
+    /// is then marked inactive. Bed history and admissions stay with the beds.
+    /// </summary>
+    public async Task<RoomDto> RoomToOpenWardAsync(int id, string? labelStyle, int facilityId, string by)
+    {
+        var style = LabelStyleOf(labelStyle ?? "NUMBER2");
+        await using var c = await _db.OpenAsync();
+        var old = await c.QuerySingleOrDefaultAsync<RoomDto>(RoomSql + " JOIN ipd.Ward w ON w.WardId = r.WardId WHERE r.RoomId = @id AND w.FacilityId = @facilityId", new { id, facilityId })
+            ?? throw new NotFound("Room not found");
+        if (old.IsOpenBay) throw new OpdConflict("These beds already stand in the open ward.");
+        var ward = await WardFor(c, null, old.WardId, facilityId);
+        await using var tx = await c.BeginTransactionAsync();
+        var bay = await OpenBay(c, tx, old.WardId, by);
+        var used = (await c.QueryAsync<string>("SELECT Label FROM ipd.Bed WITH (UPDLOCK, HOLDLOCK) WHERE RoomId = @bay", new { bay }, tx)).ToList();
+        var beds = (await c.QueryAsync<(int BedId, string Label)>(
+            "SELECT BedId, Label FROM ipd.Bed WHERE RoomId = @id ORDER BY SortOrder, LEN(Label), Label", new { id }, tx)).ToList();
+        if (beds.Count + used.Count > MaxOpenBeds) throw new OpdConflict($"An open ward holds up to {MaxOpenBeds} beds; it has {used.Count} and this room {beds.Count}.");
+        var labels = NextLabels(used, beds.Count, style);
+        var sort = await c.ExecuteScalarAsync<int>("SELECT ISNULL(MAX(SortOrder), 0) FROM ipd.Bed WHERE RoomId = @bay", new { bay }, tx);
+        var moved = new List<object>();
+        for (var i = 0; i < beds.Count; i++)
+        {
+            sort += 10;
+            var code = BedCode(ward.Code, "-", true, labels[i]);
+            await c.ExecuteAsync(@"UPDATE ipd.Bed SET RoomId = @bay, Label = @label, Code = @code, SortOrder = @sort, UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @by WHERE BedId = @bedId",
+                new { bay, label = labels[i], code, sort, by, bedId = beds[i].BedId }, tx);
+            moved.Add(new { from = beds[i].Label, to = code });
+        }
+        await c.ExecuteAsync("UPDATE ipd.Room SET IsActive = 0, UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @by WHERE RoomId = @id", new { id, by }, tx);
+        await Audit(c, tx, "Room", $"{ward.Code}-{old.RoomNo}", "U", new { old.RoomNo, beds = beds.Count }, new { toOpenWard = true, moved }, by);
+        await tx.CommitAsync();
+        return await RoomAsync(c, bay);
+    }
+
     private static async Task<RoomDto> RoomAsync(SqlConnection c, int id)
     {
         var r = await c.QuerySingleAsync<RoomDto>(RoomSql + " WHERE r.RoomId = @id", new { id });

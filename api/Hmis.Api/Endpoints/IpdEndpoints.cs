@@ -17,6 +17,7 @@ namespace Hmis.Api.Endpoints;
 ///   GET  /api/ipd/charge-services?q=              services a bed type can charge, with ward-class prices
 ///   GET  /api/ipd/tariffs                         active tariffs (to see bed charges as a company or scheme pays them)
 ///   GET  /api/ipd/wards?all=1                     GET /api/ipd/wards/one?id=  (rooms and beds)   POST/PUT /api/ipd/wards(?id=)
+///   POST /api/ipd/rooms/to-open?id=&labelStyle=   (a room's beds become open-ward beds; the room goes inactive)
 ///   POST/PUT /api/ipd/rooms(?id=)                 POST /api/ipd/rooms/bulk  { wardId, from, to, prefix, bedsPerRoom, bedTypeId, labelStyle }
 ///   POST/PUT /api/ipd/beds(?id=)                  POST /api/ipd/beds/bulk   { roomId, count, bedTypeId, labelStyle }
 /// </summary>
@@ -99,6 +100,8 @@ public static class IpdEndpoints
             Run(http, async (fac, by) => Results.Ok(await svc.SaveRoomAsync(null, body, fac, by)))).RequireAuthorization(Write);
         g.MapPut("/rooms", (int id, RoomEdit body, IpdService svc, HttpContext http) =>
             Run(http, async (fac, by) => Results.Ok(await svc.SaveRoomAsync(id, body, fac, by)))).RequireAuthorization(Write);
+        g.MapPost("/rooms/to-open", (int id, string? labelStyle, IpdService svc, HttpContext http) =>
+            Run(http, async (fac, by) => Results.Ok(await svc.RoomToOpenWardAsync(id, labelStyle, fac, by)))).RequireAuthorization(Write);
         g.MapPost("/rooms/bulk", (RoomsBulk body, IpdService svc, HttpContext http) =>
             Run(http, async (fac, by) => Results.Ok(await svc.AddRoomsAsync(body, fac, by)))).RequireAuthorization(Write);
         g.MapPost("/beds", (BedEdit body, IpdService svc, HttpContext http) =>

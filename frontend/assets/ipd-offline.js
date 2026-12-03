@@ -412,6 +412,19 @@
       audit('Rooms', w.code, 'C', null, { rooms: numbers, bedsEach: bpr, bedType, labels: style, facilities });
       return done(wardDto(db, w, true));
     }
+    if (p2 === 'rooms' && p3 === 'to-open' && method === 'POST') {
+      const r = roomOf(db, id); if (!r) err(404, 'Room not found');
+      if (r.isOpenBay) err(409, 'These beds already stand in the open ward.');
+      const w = wardOf(db, r.wardId), bay = openBay(db, w);
+      const used = db.beds.filter((x) => x.roomId === bay.id), beds = db.beds.filter((x) => x.roomId === r.id).sort((a, b) => a.sortOrder - b.sortOrder);
+      if (used.length + beds.length > 100) err(409, `An open ward holds up to 100 beds; it has ${used.length} and this room ${beds.length}.`);
+      const labels = nextLabels(used.map((x) => x.label), beds.length, styleOf(q.get('labelStyle') || 'NUMBER2'));
+      let sort = Math.max(0, ...used.map((x) => x.sortOrder));
+      const moved = beds.map((x, i) => { sort += 10; const from = x.label; Object.assign(x, { roomId: bay.id, label: labels[i], sortOrder: sort }); x.code = bedCode(w, bay, x.label); return { from, to: x.code }; });
+      r.active = false;
+      audit('Room', `${w.code}-${r.roomNo}`, 'U', { roomNo: r.roomNo, beds: beds.length }, { toOpenWard: true, moved });
+      return done(roomDto(db, bay));
+    }
     if (p2 === 'rooms') {
       const e = {};
       const no = upper(body.roomNo, 8);
