@@ -34,6 +34,7 @@ UPDATE ro SET Occupancy = r.Occ FROM ipd.Room ro JOIN #r r ON r.RoomId = ro.Room
 UPDATE b SET Code = n.NewCode, UpdatedAt = SYSUTCDATETIME(), UpdatedBy = 'change-048'
 FROM ipd.Bed b JOIN #b n ON n.BedId = b.BedId JOIN #r r ON r.RoomId = n.RoomId
 WHERE b.Code <> n.NewCode;
-PRINT CONCAT('Change 048 (room occupancy) applied. Rooms numbered: ', (SELECT COUNT(*) FROM #r), '.');
+DECLARE @rooms int = (SELECT COUNT(*) FROM #r);
+PRINT CONCAT('Change 048 (room occupancy) applied. Rooms numbered: ', @rooms, '.');
 DROP TABLE #b; DROP TABLE #r;
 GO
