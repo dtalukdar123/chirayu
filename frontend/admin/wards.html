@@ -209,10 +209,14 @@
   }
 
   /* ---------------- ward view: rooms and beds */
+  // A room is for 1, 2, 3 … patients; its beds are numbered after it (301, or 301-A, 301-B).
+  const SHARING = { 1: 'Single', 2: 'Twin sharing', 3: 'Triple sharing', 4: 'Four sharing', 5: 'Five sharing', 6: 'Six sharing' };
+  const sharingOptions = () => Object.entries(SHARING).map(([k, v]) => `<option value="${k}">${v}</option>`).join('');
+  const roomBedNo = (room, n, i) => (n === 1 ? room : `${room}-${String.fromCharCode(65 + i)}`);
   function bedChips(r) {
     return `<div class="beds">${r.beds.map((b) => `<button type="button" class="bed ${b.status} ${b.isCritical ? 'crit' : ''} ${b.countsInCensus ? '' : 'nocensus'}" data-bed="${b.id}" data-r="${r.id}"
         title="${esc(b.code)} · ${esc(b.bedTypeName)} · ${esc(STATUS[b.status])}${b.statusReason ? ': ' + esc(b.statusReason) : ''}${b.parentBedCode ? ' · cradle of ' + esc(b.parentBedCode) : ''}">
-        <b>${esc(b.label)}</b><small>${esc(b.parentBedCode ? '👶 ' : '')}${esc(b.bedTypeName.replace(/ bed$/i, ''))}</small></button>`).join('')}
+        <b>${esc(r.occupancy ? b.code : b.label)}</b><small>${esc(b.parentBedCode ? '👶 ' : '')}${esc(b.bedTypeName.replace(/ bed$/i, ''))}</small></button>`).join('')}
       ${canEdit && r.active && (r.isOpenBay === (ward.bedLayout !== 'ROOMS')) ? `<button type="button" class="bed add" data-addbeds="${r.isOpenBay ? 'open' : r.id}" title="${r.isOpenBay ? 'Add beds to the open ward' : 'Add beds to this room'}"><b>+</b><small>bed</small></button>` : ''}</div>`;
   }
   const bayOf = (w) => (w.rooms || []).find((r) => r.isOpenBay) || null;
@@ -240,7 +244,7 @@
         <div class="rooms"><div class="room bay">${bedChips(bay)}</div></div>` : ''}
       ${rooms.length && (isOpen || bayBeds) ? `<h3 class="sec">Rooms ${isOpen ? '<span class="sub">this is an open ward: move these beds into the ward with ✎ on the room</span>' : ''}</h3>` : ''}
       <div class="rooms">${rooms.map((r) => `<div class="room ${r.active ? '' : 'off'}">
-          <div class="rh"><b>${esc(r.roomNo)}</b>${r.isIsolation ? '<span class="tag danger" title="Isolation room">iso</span>' : ''}
+          <div class="rh"><b>${esc(r.roomNo)}</b>${r.occupancy ? `<span class="tag">${esc(SHARING[r.occupancy] || r.occupancy + ' sharing')}</span>` : ''}${r.isIsolation ? '<span class="tag danger" title="Isolation room">iso</span>' : ''}
             <span class="fx" title="${esc(r.facilities.map((c) => lname('ROOM_FACILITY', c)).join(', '))}">${esc(r.facilities.map((c) => lname('ROOM_FACILITY', c)).join(' · '))}</span>
             ${canEdit ? `<button type="button" class="btn btn-sm btn-ghost" data-room="${r.id}" title="Edit room">✎</button>` : ''}</div>
           ${bedChips(r)}</div>`).join('')
@@ -377,18 +381,18 @@
       ${field('prefix', 'Prefix', 'w2', '<input id="d-prefix" maxlength="4" style="text-transform:uppercase" placeholder="e.g. B">', 'Optional')}
       ${field('from', 'Rooms from <span class="req">*</span>', 'w2', '<input id="d-from" type="number" min="0" max="99999" placeholder="101">')}
       ${field('to', 'to <span class="req">*</span>', 'w2', '<input id="d-to" type="number" min="0" max="99999" placeholder="120">')}
-      ${field('bedsPerRoom', 'Beds in each room', 'w2', '<input id="d-bedsPerRoom" type="number" min="0" max="60" value="1">', 'Up to 60.')}
-      ${field('labelStyle', 'Beds named', 'w4', '<select id="d-labelStyle"><option value="LETTER">A, B, C …</option><option value="NUMBER">1, 2, 3 …</option></select>')}
+      ${field('occupancy', 'Sharing <span class="req">*</span>', 'w3', `<select id="d-occupancy">${sharingOptions()}</select>`, 'One bed per patient.')}
       ${field('bedTypeId', 'Bed type', 'w6', `<select id="d-bedTypeId">${typeOptions('—')}</select>`)}
       <div class="field w6"><span class="label">Room</span><label class="check"><input type="checkbox" id="d-isIsolation"> Isolation rooms</label></div>
       <h4>Facilities in each room</h4>${ticks('facilities', lk('ROOM_FACILITY'), [])}
       <div class="preview" id="d-preview"></div>`, 'Add rooms and beds');
     $('#d-bedTypeId', d).value = w.defaultBedTypeId ? String(w.defaultBedTypeId) : '';
+    $('#d-occupancy', d).value = w.categoryCode === 'PRIVATE' ? '1' : '2';
     const preview = () => {
-      const p = $('#d-prefix', d).value.trim().toUpperCase(), a = Number($('#d-from', d).value), b = Number($('#d-to', d).value), n = Number($('#d-bedsPerRoom', d).value) || 0;
+      const p = $('#d-prefix', d).value.trim().toUpperCase(), a = Number($('#d-from', d).value), b = Number($('#d-to', d).value), n = Number($('#d-occupancy', d).value) || 1;
       if ($('#d-from', d).value === '' || $('#d-to', d).value === '' || b < a) { $('#d-preview', d).textContent = 'Enter the first and last room numbers.'; return; }
-      const rooms = b - a + 1, letters = $('#d-labelStyle', d).value === 'NUMBER' ? ['1', String(n)] : ['A', String.fromCharCode(64 + Math.min(n, 26))];
-      $('#d-preview', d).innerHTML = `Makes <b>${rooms}</b> room${rooms === 1 ? '' : 's'} (${esc(p + a)} to ${esc(p + b)})${n ? `, ${n} bed${n === 1 ? '' : 's'} each = <b>${rooms * n}</b> beds: ${esc(`${w.code}-${p}${a}-${letters[0]}`)}${n > 1 || rooms > 1 ? ` … ${esc(`${w.code}-${p}${b}-${letters[1]}`)}` : ''}` : ', with no beds yet'}.`;
+      const rooms = b - a + 1, first = Array.from({ length: n }, (_, i) => roomBedNo(p + a, n, i)).join(', ');
+      $('#d-preview', d).innerHTML = `Makes <b>${rooms}</b> ${esc(SHARING[n].toLowerCase())} room${rooms === 1 ? '' : 's'} (${esc(p + a)} to ${esc(p + b)}) = <b>${rooms * n}</b> bed${rooms * n === 1 ? '' : 's'}: ${esc(first)}${rooms > 1 ? ` … ${esc(roomBedNo(p + b, n, n - 1))}` : ''}.`;
     };
     $$('input, select', d).forEach((el) => el.addEventListener('input', preview)); preview();
     setTimeout(() => $('#d-from', d).focus(), 30);
@@ -396,8 +400,8 @@
       if (v !== 'ok') return true;
       const num = (id) => ($('#d-' + id, d).value === '' ? null : Number($('#d-' + id, d).value));
       try {
-        ward = await api.post('/api/ipd/rooms/bulk', { wardId: w.id, prefix: $('#d-prefix', d).value.trim() || null, from: num('from'), to: num('to'), bedsPerRoom: num('bedsPerRoom'),
-          labelStyle: $('#d-labelStyle', d).value, bedTypeId: Number($('#d-bedTypeId', d).value) || null, facilities: ticked(d, 'facilities'), isIsolation: $('#d-isIsolation', d).checked });
+        ward = await api.post('/api/ipd/rooms/bulk', { wardId: w.id, prefix: $('#d-prefix', d).value.trim() || null, from: num('from'), to: num('to'), occupancy: num('occupancy'),
+          bedTypeId: Number($('#d-bedTypeId', d).value) || null, facilities: ticked(d, 'facilities'), isIsolation: $('#d-isIsolation', d).checked });
         ui.toast('Rooms and beds added'); await loadAll(); showWard(); return true;
       } catch (ex) { showErrors(ex, d); ui.toast(ex.message, 'error'); return false; }
     };
@@ -406,7 +410,9 @@
   async function openRoom(r) {
     const w = ward;
     const d = dialog(r ? `Room ${r.roomNo}` : 'New room in ' + w.name, `
-      ${field('roomNo', 'Room number <span class="req">*</span>', 'w3', '<input id="d-roomNo" maxlength="8" style="text-transform:uppercase" placeholder="as on the door">', r && r.beds.length ? 'Changing it renames the bed codes.' : '')}
+      ${field('roomNo', 'Room number <span class="req">*</span>', 'w3', '<input id="d-roomNo" maxlength="8" style="text-transform:uppercase" placeholder="as on the door">', r && r.beds.length ? 'Changing it renames the beds.' : 'Used once in the hospital.')}
+      ${w.bedLayout === 'ROOMS' ? field('occupancy', 'Sharing <span class="req">*</span>', 'w3', `<select id="d-occupancy">${r && !r.occupancy ? '<option value="">— (as before)</option>' : ''}${sharingOptions()}</select>`, 'Makes the beds: 301, or 301-A, 301-B …') : ''}
+      ${!r && w.bedLayout === 'ROOMS' ? field('bedTypeId', 'Bed type', 'w4', `<select id="d-bedTypeId">${typeOptions('—')}</select>`) : ''}
       ${field('sortOrder', 'Order', 'w2', '<input id="d-sortOrder" type="number" min="0" max="10000">')}
       <div class="field w3"><span class="label">Room</span><label class="check"><input type="checkbox" id="d-isIsolation"> Isolation room</label></div>
       <div class="field w2"><span class="label">Status</span><label class="check"><input type="checkbox" id="d-active"> Active</label></div>
@@ -416,6 +422,8 @@
         <div><button type="button" class="btn" data-v="toopen">Move the beds into the ward</button></div></div>` : ''}`, r ? 'Save changes' : 'Add room');
     $('#d-roomNo', d).value = r ? r.roomNo : ''; $('#d-sortOrder', d).value = r ? r.sortOrder : ((w.rooms || []).reduce((mx, x) => Math.max(mx, x.sortOrder), 0) + 10);
     $('#d-isIsolation', d).checked = r ? r.isIsolation : false; $('#d-active', d).checked = r ? r.active : true; $('#d-remarks', d).value = r ? r.remarks || '' : '';
+    if ($('#d-occupancy', d)) $('#d-occupancy', d).value = r ? (r.occupancy ? String(r.occupancy) : '') : (w.categoryCode === 'PRIVATE' ? '1' : '2');
+    if ($('#d-bedTypeId', d)) $('#d-bedTypeId', d).value = w.defaultBedTypeId ? String(w.defaultBedTypeId) : '';
     setTimeout(() => $('#d-roomNo', d).focus(), 30);
     d.beforeClose = async (v) => {
       if (v === 'toopen') {
@@ -426,7 +434,11 @@
       if (v !== 'ok') return true;
       try {
         const body = { wardId: w.id, roomNo: $('#d-roomNo', d).value.trim().toUpperCase(), sortOrder: Number($('#d-sortOrder', d).value) || 100, isIsolation: $('#d-isIsolation', d).checked,
-          active: $('#d-active', d).checked, remarks: $('#d-remarks', d).value.trim() || null, facilities: ticked(d, 'facilities') };
+          active: $('#d-active', d).checked, remarks: $('#d-remarks', d).value.trim() || null, facilities: ticked(d, 'facilities'),
+          occupancy: $('#d-occupancy', d) && $('#d-occupancy', d).value ? Number($('#d-occupancy', d).value) : null,
+          bedTypeId: $('#d-bedTypeId', d) ? Number($('#d-bedTypeId', d).value) || null : null };
+        if (r && body.occupancy && r.occupancy !== body.occupancy && r.beds.length
+          && !(await ui.confirm('Sharing', `Room ${r.roomNo} becomes ${SHARING[body.occupancy].toLowerCase()}: its beds will be ${Array.from({ length: body.occupancy }, (_, i) => roomBedNo(body.roomNo, body.occupancy, i)).join(', ')}.`, 'Change'))) return false;
         if (r) await api.put('/api/ipd/rooms?id=' + r.id, body); else await api.post('/api/ipd/rooms', body);
         ui.toast(r ? 'Saved' : 'Room added'); await refreshWard(); return true;
       } catch (ex) { showErrors(ex, d); ui.toast(ex.message, 'error'); return false; }

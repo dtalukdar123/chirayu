@@ -60,7 +60,18 @@
   }
   const csv = (v) => (v ? v.split(',').filter(Boolean) : []);
   const styleOf = (v) => ({ NUMBER: 'NUMBER', NUMBER2: 'NUMBER2' })[upper(v, 10)] || 'LETTER';
-  const bedCode = (ward, room, label) => (room.isOpenBay ? `${ward.code}-${label}` : `${ward.code}-${room.roomNo}-${label}`);
+  // Open ward: WARD-01. Room with an occupancy: 301 (single), 301-A, 301-B (sharing). Older rooms: WARD-ROOM-BED.
+  const bedCode = (ward, room, label) => (room.isOpenBay ? `${ward.code}-${label}` : !room.occupancy ? `${ward.code}-${room.roomNo}-${label}`
+    : room.occupancy === 1 && label === 'A' ? room.roomNo : `${room.roomNo}-${label}`);
+  const recodeRoom = (db, w, r) => {
+    db.beds.filter((x) => x.roomId === r.id).forEach((x) => { x.code = bedCode(w, r, x.label); });
+    const codes = db.beds.filter((x) => x.roomId === r.id).map((x) => x.code);
+    if (db.beds.some((x) => x.roomId !== r.id && codes.includes(x.code))) err(409, 'A bed with this number is already in another ward. Room numbers must be unique in the hospital: use another room number (e.g. with the floor or block, like B301).');
+  };
+  const roomNoFree = (db, numbers, exceptId) => {
+    const used = db.rooms.find((x) => !x.isOpenBay && x.occupancy && numbers.includes(x.roomNo) && x.id !== exceptId);
+    if (used) err(400, `Room ${used.roomNo} is already in ${(db.wards.find((w) => w.id === used.wardId) || {}).name}. Room numbers are bed numbers, so each is used once in the hospital.`, numbers.length === 1 ? 'roomNo' : 'from');
+  };
   // The ward's open area: beds standing in the ward itself (no room). Made when first needed.
   function openBay(db, w) {
     let r = db.rooms.find((x) => x.wardId === w.id && x.isOpenBay);
@@ -384,9 +395,11 @@
     /* ---------- rooms */
     if (p2 === 'rooms' && p3 === 'bulk' && method === 'POST') {
       const e = {};
-      const prefix = upper(body.prefix, 4) || '', style = styleOf(body.labelStyle);
+      const prefix = upper(body.prefix, 4) || '', style = body.occupancy ? 'LETTER' : styleOf(body.labelStyle);
       const from = body.from === '' || body.from == null ? null : Number(body.from), to = body.to === '' || body.to == null ? null : Number(body.to);
-      const bpr = body.bedsPerRoom === '' || body.bedsPerRoom == null ? null : Number(body.bedsPerRoom);
+      const occ = body.occupancy == null || body.occupancy === '' ? null : Number(body.occupancy);
+      const bpr = occ != null ? occ : body.bedsPerRoom === '' || body.bedsPerRoom == null ? null : Number(body.bedsPerRoom);
+      if (occ != null && !(occ >= 1 && occ <= 6)) e.occupancy = ['Choose single, twin, triple … sharing'];
       if (!body.wardId) e.wardId = ['Choose the ward'];
       if (from == null || !Number.isInteger(from) || from < 0 || from > 99999) e.from = ['Enter the first room number'];
       if (to == null || !Number.isInteger(to) || to < 0 || to > 99999) e.to = ['Enter the last room number'];
@@ -404,13 +417,14 @@
       if (bpr > 0) { if (!bedType) err(400, 'Choose the bed type of the new beds', 'bedTypeId'); if (!db.bedTypes.some((t) => t.id === bedType && t.active)) err(400, 'Choose the bed type from the list', 'bedTypeId'); }
       const existing = numbers.filter((n) => db.rooms.some((r) => r.wardId === w.id && r.roomNo === n));
       if (existing.length) err(400, `Already in this ward: room ${existing.slice(0, 10).join(', ')}${existing.length > 10 ? ' …' : ''}`, 'from');
+      if (occ != null) roomNoFree(db, numbers, null);
       const labels = nextLabels([], bpr, style);
       let sort = Math.max(0, ...db.rooms.filter((r) => r.wardId === w.id).map((r) => r.sortOrder));
       numbers.forEach((no) => {
         sort += 10;
-        const r = { id: next(db, 'room'), wardId: w.id, roomNo: no, isIsolation: !!body.isIsolation, facilities, remarks: null, sortOrder: sort, active: true };
+        const r = { id: next(db, 'room'), wardId: w.id, roomNo: no, occupancy: occ, isIsolation: !!body.isIsolation, facilities, remarks: null, sortOrder: sort, active: true };
         db.rooms.push(r);
-        labels.forEach((l, i) => db.beds.push({ id: next(db, 'bed'), roomId: r.id, label: l, code: `${w.code}-${no}-${l}`, bedTypeId: bedType, status: 'ACTIVE', statusReason: null, statusTill: null,
+        labels.forEach((l, i) => db.beds.push({ id: next(db, 'bed'), roomId: r.id, label: l, code: bedCode(w, r, l), bedTypeId: bedType, status: 'ACTIVE', statusReason: null, statusTill: null,
           parentBedId: null, equipment: null, deviceNo: null, sortOrder: (i + 1) * 10 }));
       });
       audit('Rooms', w.code, 'C', null, { rooms: numbers, bedsEach: bpr, bedType, labels: style, facilities });
@@ -439,20 +453,38 @@
       const facilities = codeList(body.facilities, 'ROOM_FACILITY', 'facilities', 'Facility');
       const w = wardOf(db, Number(body.wardId)); if (!w) err(400, 'Choose the ward from the list', 'wardId');
       if (db.rooms.some((r) => r.wardId === w.id && r.roomNo === no && r.id !== id)) err(400, `Room ${no} is already in this ward`, 'roomNo');
+      const occ = body.occupancy == null || body.occupancy === '' ? null : Number(body.occupancy);
+      if (occ != null && !(occ >= 1 && occ <= 6)) err(400, 'Choose single, twin, triple … sharing', 'occupancy');
+      if (method === 'POST' && occ == null) err(400, 'Choose single, twin, triple … sharing', 'occupancy');
+      if (occ != null) roomNoFree(db, [no], id);
       const v = { wardId: w.id, roomNo: no, isIsolation: !!body.isIsolation, facilities, remarks: clean(body.remarks, 200), sortOrder: body.sortOrder ?? 100, active: body.active !== false };
       let r;
       if (method === 'POST') {
         if (!w.active) err(409, 'This ward is inactive. Make it active before adding rooms.');
         if (w.bedLayout !== 'ROOMS') err(409, 'This is an open ward: its beds stand in the ward itself, without rooms. Add beds with + Beds, or choose \'In rooms\' under Beds in Edit ward to give it rooms.');
-        r = Object.assign({ id: next(db, 'room') }, v); db.rooms.push(r); audit('Room', `${w.code}-${no}`, 'C', null, v);
+        const bt = Number(body.bedTypeId) || w.defaultBedTypeId; if (!bt) err(400, 'Choose the bed type of the room\'s beds', 'bedTypeId');
+        r = Object.assign({ id: next(db, 'room'), occupancy: occ }, v); db.rooms.push(r);
+        nextLabels([], occ, 'LETTER').forEach((l, i) => db.beds.push({ id: next(db, 'bed'), roomId: r.id, label: l, code: bedCode(w, r, l), bedTypeId: bt, status: 'ACTIVE', statusReason: null,
+          statusTill: null, parentBedId: null, equipment: null, deviceNo: null, sortOrder: (i + 1) * 10 }));
+        recodeRoom(db, w, r); audit('Room', no, 'C', null, Object.assign({ occupancy: occ }, v));
       } else {
         r = roomOf(db, id); if (!r) err(404, 'Room not found');
         if (r.isOpenBay) err(409, 'The open ward is not a room: change its beds instead.');
         const inUse = db.beds.filter((x) => x.roomId === id && x.status !== 'INACTIVE').length;
         if (!v.active && r.active && inUse) err(409, `This room still has ${inUse} bed(s) in use. Mark them inactive first.`);
         if (r.wardId !== w.id && inUse) err(409, 'A room with beds in use stays in its ward.');
-        const before = Object.assign({}, r); Object.assign(r, v);
-        db.beds.filter((x) => x.roomId === r.id).forEach((x) => { x.code = `${w.code}-${no}-${x.label}`; });
+        const before = Object.assign({}, r);
+        if (occ != null && occ !== r.occupancy) {
+          const beds = db.beds.filter((x) => x.roomId === r.id), active = beds.filter((x) => x.status !== 'INACTIVE').length;
+          if (active > occ) err(409, `Room ${r.roomNo} has ${active} beds in use. Mark ${active - occ} of them inactive first, then change the sharing.`);
+          const bt = beds.length ? beds[beds.length - 1].bedTypeId : w.defaultBedTypeId;
+          let sort = beds.length * 10;
+          nextLabels(beds.map((x) => x.label), occ - active, 'LETTER').forEach((l) => { sort += 10; db.beds.push({ id: next(db, 'bed'), roomId: r.id, label: l, code: `${w.code}-${no}-${l}`, bedTypeId: bt,
+            status: 'ACTIVE', statusReason: null, statusTill: null, parentBedId: null, equipment: null, deviceNo: null, sortOrder: sort }); });
+          r.occupancy = occ;
+        }
+        Object.assign(r, v);
+        recodeRoom(db, w, r);
         audit('Room', `${w.code}-${no}`, 'U', before, v);
       }
       return done(roomDto(db, r));

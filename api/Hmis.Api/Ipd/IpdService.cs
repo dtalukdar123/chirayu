@@ -108,6 +108,39 @@ public sealed partial class IpdService
     /// <summary>Bed code: WARD-ROOM-BED (e.g. DLX-201-A), or WARD-BED for a bed standing in the ward itself (e.g. GW1-01).</summary>
     private static string BedCode(string wardCode, string roomNo, bool openBay, string label) => openBay ? $"{wardCode}-{label}" : $"{wardCode}-{roomNo}-{label}";
 
+    public const int MaxOccupancy = 6;
+
+    /// <summary>
+    /// Bed numbers of a room that has an occupancy: the room number itself for a single room (its bed A), else room-letter
+    /// (301-A, 301-B). Rooms made before occupancy existed keep WARD-ROOM-BED. Bed numbers are unique in the hospital.
+    /// </summary>
+    private static async Task RecodeRoom(SqlConnection c, IDbTransaction tx, int roomId, string by)
+    {
+        try
+        {
+            await c.ExecuteAsync(@"UPDATE b SET Code = CASE WHEN r.IsOpenBay = 1 THEN w.Code + '-' + b.Label
+                                                        WHEN r.Occupancy IS NULL THEN w.Code + '-' + r.RoomNo + '-' + b.Label
+                                                        WHEN r.Occupancy = 1 AND b.Label = 'A' THEN r.RoomNo
+                                                        ELSE r.RoomNo + '-' + b.Label END,
+                    UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @by
+                FROM ipd.Bed b JOIN ipd.Room r ON r.RoomId = b.RoomId JOIN ipd.Ward w ON w.WardId = r.WardId WHERE r.RoomId = @roomId", new { roomId, by }, tx);
+        }
+        catch (SqlException ex) when (ex.Number is 2627 or 2601)
+        {
+            throw new OpdConflict("A bed with this number is already in another ward. Room numbers must be unique in the hospital: use another room number (e.g. with the floor or block, like B301).");
+        }
+    }
+
+    /// <summary>Room numbers are bed numbers, so a room number may be used once in the hospital (among rooms with an occupancy).</summary>
+    private static async Task CheckRoomNoFree(SqlConnection c, IDbTransaction? tx, IReadOnlyCollection<string> numbers, int facilityId, int? exceptRoomId)
+    {
+        var used = (await c.QueryAsync<(string RoomNo, string Ward)>(@"SELECT r.RoomNo, w.Name AS Ward FROM ipd.Room r JOIN ipd.Ward w ON w.WardId = r.WardId
+            WHERE w.FacilityId = @facilityId AND r.IsOpenBay = 0 AND r.Occupancy IS NOT NULL AND r.RoomNo IN @numbers AND (@exceptRoomId IS NULL OR r.RoomId <> @exceptRoomId)",
+            new { facilityId, numbers, exceptRoomId }, tx)).ToList();
+        if (used.Count > 0)
+            throw Invalid(numbers.Count == 1 ? "roomNo" : "from", $"Room {used[0].RoomNo} is already in {used[0].Ward}{(used.Count > 1 ? $" (and {used.Count - 1} more)" : "")}. Room numbers are bed numbers, so each is used once in the hospital.");
+    }
+
     /// <summary>The ward's open area (made the first time a bed is put in the ward without a room).</summary>
     private static async Task<int> OpenBay(SqlConnection c, IDbTransaction tx, int wardId, string by)
     {
@@ -514,7 +547,7 @@ public sealed partial class IpdService
         JOIN ipd.BedType bt ON bt.BedTypeId = bd.BedTypeId
         LEFT JOIN ipd.Bed p ON p.BedId = bd.ParentBedId";
 
-    private const string RoomSql = @"SELECT r.RoomId AS Id, r.WardId, r.RoomNo, r.IsOpenBay, r.IsIsolation, r.Facilities AS FacilitiesCsv, r.Remarks, r.SortOrder, r.IsActive AS Active FROM ipd.Room r";
+    private const string RoomSql = @"SELECT r.RoomId AS Id, r.WardId, r.RoomNo, r.IsOpenBay, r.IsIsolation, r.Occupancy, r.Facilities AS FacilitiesCsv, r.Remarks, r.SortOrder, r.IsActive AS Active FROM ipd.Room r";
 
     private static async Task LoadDepartments(SqlConnection c, List<WardDto> wards)
     {
@@ -609,7 +642,7 @@ public sealed partial class IpdService
                 UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @by WHERE WardId = @id", v, tx);
             // A new ward code renames every bed code in the ward.
             if (old.Code != code)
-                await c.ExecuteAsync(@"UPDATE bd SET Code = CASE WHEN r.IsOpenBay = 1 THEN @code + '-' + bd.Label ELSE @code + '-' + r.RoomNo + '-' + bd.Label END,
+                await c.ExecuteAsync(@"UPDATE bd SET Code = CASE WHEN r.IsOpenBay = 1 THEN @code + '-' + bd.Label WHEN r.Occupancy IS NULL THEN @code + '-' + r.RoomNo + '-' + bd.Label ELSE bd.Code END,
                         UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @by
                     FROM ipd.Bed bd JOIN ipd.Room r ON r.RoomId = bd.RoomId WHERE r.WardId = @id", v, tx);
             await Audit(c, tx, "Ward", code!, "U", old, v, by);
@@ -644,21 +677,33 @@ public sealed partial class IpdService
         if (e.WardId is null) err["wardId"] = new[] { "Choose the ward" };
         if (no is null) err["roomNo"] = new[] { "Enter the room number as on the door" };
         else if (!RoomNoPattern().IsMatch(no)) err["roomNo"] = new[] { "Up to 8 letters or digits (/ and - allowed), e.g. 101, B12" };
+        if (e.Occupancy is { } oc && (oc < 1 || oc > MaxOccupancy)) err["occupancy"] = new[] { "Choose single, twin, triple … sharing" };
+        else if (id is null && e.Occupancy is null) err["occupancy"] = new[] { "Choose single, twin, triple … sharing" };
         if (err.Count > 0) throw new ValidationFailed(err);
         await using var c = await _db.OpenAsync();
         var facilities = await CodeList(c, e.Facilities, "ROOM_FACILITY", "facilities", "Facility");
-        var v = new { ward = e.WardId!.Value, no, iso = e.IsIsolation ?? false, facilities, remarks = Clean(e.Remarks, 200), sort = e.SortOrder ?? 100, active = e.Active ?? true, by, id };
+        var v = new { occ = e.Occupancy, ward = e.WardId!.Value, no, iso = e.IsIsolation ?? false, facilities, remarks = Clean(e.Remarks, 200), sort = e.SortOrder ?? 100, active = e.Active ?? true, by, id };
         var ward = await WardFor(c, null, v.ward, facilityId);
         if (await c.ExecuteScalarAsync<bool>("SELECT CAST(COUNT(*) AS bit) FROM ipd.Room WHERE WardId = @ward AND RoomNo = @no AND (@id IS NULL OR RoomId <> @id)", v))
             throw Invalid("roomNo", $"Room {no} is already in this ward");
+        if (v.occ is not null) await CheckRoomNoFree(c, null, new[] { no! }, facilityId, id);
         await using var tx = await c.BeginTransactionAsync();
         if (id is null)
         {
             if (!ward.Active) throw new OpdConflict("This ward is inactive. Make it active before adding rooms.");
             if (ward.Layout != "ROOMS") throw new OpdConflict(OpenWardNoRooms);
-            id = await c.ExecuteScalarAsync<int>(@"INSERT ipd.Room (WardId, RoomNo, IsIsolation, Facilities, Remarks, SortOrder, IsActive, CreatedBy) OUTPUT INSERTED.RoomId
-                VALUES (@ward, @no, @iso, @facilities, @remarks, @sort, @active, @by)", v, tx);
-            await Audit(c, tx, "Room", $"{ward.Code}-{no}", "C", null, v, by);
+            var bedType = e.BedTypeId ?? await c.ExecuteScalarAsync<int?>("SELECT DefaultBedTypeId FROM ipd.Ward WHERE WardId = @ward", v, tx)
+                ?? throw Invalid("bedTypeId", "Choose the bed type of the room's beds");
+            await CheckBedType(c, tx, bedType, facilityId);
+            id = await c.ExecuteScalarAsync<int>(@"INSERT ipd.Room (WardId, RoomNo, Occupancy, IsIsolation, Facilities, Remarks, SortOrder, IsActive, CreatedBy) OUTPUT INSERTED.RoomId
+                VALUES (@ward, @no, @occ, @iso, @facilities, @remarks, @sort, @active, @by)", v, tx);
+            // The room's beds: one per patient it is for.
+            var labels = NextLabels(Array.Empty<string>(), v.occ!.Value, LabelStyleOf("LETTER"));
+            for (var i = 0; i < labels.Count; i++)
+                await c.ExecuteAsync(@"INSERT ipd.Bed (FacilityId, RoomId, Label, Code, BedTypeId, SortOrder, CreatedBy) VALUES (@facilityId, @roomId, @l, @code, @bedType, @sort, @by)",
+                    new { facilityId, roomId = id, l = labels[i], code = $"{ward.Code}-{no}-{labels[i]}", bedType, sort = (i + 1) * 10, by }, tx);
+            await RecodeRoom(c, tx, id.Value, by);
+            await Audit(c, tx, "Room", no!, "C", null, v, by);
         }
         else
         {
@@ -668,11 +713,27 @@ public sealed partial class IpdService
             var inUse = await c.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM ipd.Bed WHERE RoomId = @id AND Status <> 'INACTIVE'", new { id }, tx);
             if (!v.active && old.Active && inUse > 0) throw new OpdConflict($"This room still has {inUse} bed(s) in use. Mark them inactive first.");
             if (old.WardId != v.ward && inUse > 0) throw new OpdConflict("A room with beds in use stays in its ward.");
-            await c.ExecuteAsync(@"UPDATE ipd.Room SET WardId = @ward, RoomNo = @no, IsIsolation = @iso, Facilities = @facilities, Remarks = @remarks, SortOrder = @sort,
+            // A new occupancy: more patients get the missing beds; fewer needs the extra beds marked inactive first.
+            if (v.occ is { } occ && occ != old.Occupancy)
+            {
+                var beds = (await c.QueryAsync<(string Label, string Status, int BedTypeId)>("SELECT Label, Status, BedTypeId FROM ipd.Bed WHERE RoomId = @id ORDER BY SortOrder, LEN(Label), Label", new { id }, tx)).ToList();
+                var active = beds.Count(b => b.Status != "INACTIVE");
+                if (active > occ) throw new OpdConflict($"Room {old.RoomNo} has {active} beds in use. Mark {active - occ} of them inactive first, then change the sharing.");
+                var bedType = beds.Count > 0 ? beds[^1].BedTypeId : e.BedTypeId ?? await c.ExecuteScalarAsync<int?>("SELECT DefaultBedTypeId FROM ipd.Ward WHERE WardId = @ward", v, tx)
+                    ?? throw Invalid("bedTypeId", "Choose the bed type of the room's beds");
+                var add = NextLabels(beds.Select(b => b.Label).ToList(), occ - active, LabelStyleOf("LETTER"));
+                var sort = beds.Count * 10;
+                foreach (var l in add)
+                {
+                    sort += 10;
+                    await c.ExecuteAsync(@"INSERT ipd.Bed (FacilityId, RoomId, Label, Code, BedTypeId, SortOrder, CreatedBy) VALUES (@facilityId, @id, @l, @code, @bedType, @sort, @by)",
+                        new { facilityId, id, l, code = $"{ward.Code}-{no}-{l}", bedType, sort, by }, tx);
+                }
+            }
+            await c.ExecuteAsync(@"UPDATE ipd.Room SET WardId = @ward, RoomNo = @no, Occupancy = ISNULL(@occ, Occupancy), IsIsolation = @iso, Facilities = @facilities, Remarks = @remarks, SortOrder = @sort,
                 IsActive = @active, UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @by WHERE RoomId = @id", v, tx);
-            if (old.RoomNo != no || old.WardId != v.ward)
-                await c.ExecuteAsync("UPDATE ipd.Bed SET Code = @wcode + '-' + @no + '-' + Label, UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @by WHERE RoomId = @id",
-                    new { wcode = ward.Code, no, by, id }, tx);
+            if (old.RoomNo != no || old.WardId != v.ward || (v.occ is not null && v.occ != old.Occupancy))
+                await RecodeRoom(c, tx, id.Value, by);
             await Audit(c, tx, "Room", $"{ward.Code}-{no}", "U", old, v, by);
         }
         await tx.CommitAsync();
@@ -734,6 +795,12 @@ public sealed partial class IpdService
         if (e.To is not { } to || to < 0 || to > 99999) err["to"] = new[] { "Enter the last room number" };
         else if (e.From is { } f2 && (to < f2 || to - f2 + 1 > MaxBulkRooms)) err["to"] = new[] { $"The last number must be after the first, and at most {MaxBulkRooms} rooms at a time" };
         if (!PrefixPattern().IsMatch(prefix)) err["prefix"] = new[] { "Up to 4 letters or digits" };
+        if (e.Occupancy is { } occ)
+        {
+            if (occ < 1 || occ > MaxOccupancy) err["occupancy"] = new[] { "Choose single, twin, triple … sharing" };
+            e = e with { BedsPerRoom = occ, LabelStyle = "LETTER" };
+            style = LabelStyleOf("LETTER");
+        }
         if (e.BedsPerRoom is not { } bpr || bpr < 0 || bpr > MaxBedsPerRoom) err["bedsPerRoom"] = new[] { $"0 to {MaxBedsPerRoom} beds in each room" };
         if (err.Count > 0) throw new ValidationFailed(err);
         var numbers = Enumerable.Range(e.From!.Value, e.To!.Value - e.From!.Value + 1).Select(n => prefix + n).ToList();
@@ -751,14 +818,15 @@ public sealed partial class IpdService
         }
         var existing = (await c.QueryAsync<string>("SELECT RoomNo FROM ipd.Room WHERE WardId = @w AND RoomNo IN @numbers", new { w = e.WardId, numbers })).ToList();
         if (existing.Count > 0) throw Invalid("from", $"Already in this ward: room {string.Join(", ", existing.Take(10))}{(existing.Count > 10 ? " …" : "")}");
+        if (e.Occupancy is not null) await CheckRoomNoFree(c, null, numbers, facilityId, null);
         var labels = NextLabels(Array.Empty<string>(), e.BedsPerRoom!.Value, style);
         await using var tx = await c.BeginTransactionAsync();
         var sort = await c.ExecuteScalarAsync<int>("SELECT ISNULL(MAX(SortOrder), 0) FROM ipd.Room WHERE WardId = @w", new { w = e.WardId }, tx);
         foreach (var no in numbers)
         {
             sort += 10;
-            var roomId = await c.ExecuteScalarAsync<int>(@"INSERT ipd.Room (WardId, RoomNo, IsIsolation, Facilities, SortOrder, CreatedBy) OUTPUT INSERTED.RoomId
-                VALUES (@w, @no, @iso, @facilities, @sort, @by)", new { w = e.WardId, no, iso = e.IsIsolation ?? false, facilities, sort, by }, tx);
+            var roomId = await c.ExecuteScalarAsync<int>(@"INSERT ipd.Room (WardId, RoomNo, Occupancy, IsIsolation, Facilities, SortOrder, CreatedBy) OUTPUT INSERTED.RoomId
+                VALUES (@w, @no, @occ, @iso, @facilities, @sort, @by)", new { w = e.WardId, no, occ = e.Occupancy, iso = e.IsIsolation ?? false, facilities, sort, by }, tx);
             var bs = 0;
             foreach (var l in labels)
             {
@@ -766,6 +834,7 @@ public sealed partial class IpdService
                 await c.ExecuteAsync(@"INSERT ipd.Bed (FacilityId, RoomId, Label, Code, BedTypeId, SortOrder, CreatedBy)
                     VALUES (@facilityId, @roomId, @l, @code, @bedType, @bs, @by)", new { facilityId, roomId, l, code = $"{ward.Code}-{no}-{l}", bedType, bs, by }, tx);
             }
+            if (e.Occupancy is not null) await RecodeRoom(c, tx, roomId, by);
         }
         await Audit(c, tx, "Rooms", ward.Code, "C", null, new { rooms = numbers, bedsEach = e.BedsPerRoom, bedType, labels = style, facilities }, by);
         await tx.CommitAsync();
@@ -852,6 +921,7 @@ public sealed partial class IpdService
                 WHERE BedId = @id", v, tx);
             await Audit(c, tx, "Bed", v.code, "U", old, v, by);
         }
+        if (!openBay) await RecodeRoom(c, tx, v.room, by);
         await tx.CommitAsync();
         return await c.QuerySingleAsync<BedDto>(BedSql + " WHERE bd.BedId = @id", new { id });
     }
@@ -900,6 +970,7 @@ public sealed partial class IpdService
             await c.ExecuteAsync(@"INSERT ipd.Bed (FacilityId, RoomId, Label, Code, BedTypeId, SortOrder, CreatedBy) VALUES (@facilityId, @r, @l, @code, @bedType, @sort, @by)",
                 new { facilityId, r, l, code = BedCode(wardCode, roomNo, openBay, l), bedType, sort, by }, tx);
         }
+        if (!openBay) await RecodeRoom(c, tx, r, by);
         await Audit(c, tx, "Beds", openBay ? wardCode : $"{wardCode}-{roomNo}", "C", null, new { labels, bedType, openWard = openBay }, by);
         await tx.CommitAsync();
         return await RoomAsync(c, r);

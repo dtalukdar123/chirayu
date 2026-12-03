@@ -202,6 +202,9 @@ public sealed class RoomDto
     /// <summary>The ward's open area (beds standing in the ward itself, no room). Not shown as a room.</summary>
     public bool IsOpenBay { get; set; }
     public bool IsIsolation { get; set; }
+    /// <summary>Patients the room is for: 1 single, 2 twin sharing, 3 triple … Its beds are numbered after the room: 301 (single), 301-A, 301-B (sharing).
+    /// Null for rooms made before (their beds keep WARD-ROOM-BED codes).</summary>
+    public int? Occupancy { get; set; }
     public string[] Facilities { get; set; } = Array.Empty<string>();
     /// <summary>Filled by Dapper from the comma-separated column.</summary>
     [JsonIgnore] public string? FacilitiesCsv { set => Facilities = Csv.Split(value); }
@@ -211,11 +214,12 @@ public sealed class RoomDto
     public List<BedDto> Beds { get; set; } = new();
 }
 
-public sealed record RoomEdit(int? WardId, string? RoomNo, bool? IsIsolation, string[]? Facilities, string? Remarks, int? SortOrder, bool? Active);
+public sealed record RoomEdit(int? WardId, string? RoomNo, bool? IsIsolation, string[]? Facilities, string? Remarks, int? SortOrder, bool? Active,
+    int? Occupancy = null, int? BedTypeId = null);
 
 /// <summary>Many rooms at once: numbers From..To (with an optional prefix), each with the same number of beds.</summary>
 public sealed record RoomsBulk(int? WardId, int? From, int? To, string? Prefix, int? BedsPerRoom, int? BedTypeId, string? LabelStyle,
-    string[]? Facilities, bool? IsIsolation);
+    string[]? Facilities, bool? IsIsolation, int? Occupancy = null);
 
 public sealed class BedDto
 {
