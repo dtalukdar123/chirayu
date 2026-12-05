@@ -300,6 +300,120 @@ def _(i):
     i.add(circ(47,42.5,3.4,'#fff')); i.add(path('M40.5 52.5a6.5 5 0 0 1 13 0z','#fff'))
     i.gloss(22,21,5,2,.6,-35)
 
+
+# ---------------- screen pictures (module boards)
+@icon('idcard')
+def _(i):
+    i.add(rr(6,14,52,36,6,i.lin(BLUE,.35,.25)))
+    i.add(rr(6,14,52,9,0,dark(BLUE,.12),'opacity=".5"'))
+    i.add(rr(11,27,16,18,4,i.lin(WHITE,.3,.12)))
+    i.add(circ(19,33,4,i.rad('#F1C27D',.4,.2))); i.add(path('M12.5 45a6.5 6 0 0 1 13 0z',i.lin(TEAL)))
+    for y,w in ((29,22),(35,17),(41,20)): i.add(rr(31,y,w,3,1.5,'#fff','opacity=".85"'))
+    i.add(circ(50,48,8,i.rad(GREEN,.5,.2))); i.add(path('M50 44v8M46 48h8','none','stroke="#fff" stroke-width="2.6" stroke-linecap="round"'))
+    i.gloss(18,17,9,1.4,.5)
+
+@icon('search')
+def _(i):
+    i.add(f'<g transform="rotate(45 44 44)">{rr(40,34,9,24,4.5,i.hlin("#334155",.35,.2))}{rr(39,32,11,5,2,i.hlin("#94A3B8",.4,.2))}</g>')
+    i.add(circ(26,26,19,i.rad('#CBD5E1',.5,.3)))
+    i.add(circ(26,26,14,i.rad(light(CYAN,.55),.6,.15,.4,.35),'opacity=".95"'))
+    i.add(circ(26,23.5,4.6,i.rad('#F1C27D',.4,.2))); i.add(path('M17.5 35a8.5 8 0 0 1 17 0z',i.lin(TEAL)))
+    i.gloss(19,17,5,2.4,.85,-35)
+
+@icon('calendar')
+def _(i):
+    i.add(rr(6,10,48,44,7,i.lin(WHITE,.25,.16)))
+    i.add(path('M6 17a7 7 0 0 1 7-7h34a7 7 0 0 1 7 7v6H6z',i.vlin(RED,.3,.2)))
+    for x in (17,43): i.add(rr(x-2.5,5,5,10,2.5,i.vlin('#475569')))
+    for r_ in range(3):
+        for c_ in range(4):
+            x=12+c_*10; y=28+r_*8
+            i.add(rr(x,y,6,5,1.5,i.lin(TEAL) if (r_,c_)==(1,2) else '#E2E8F0'))
+    i.add(circ(50,48,10,i.rad(BLUE,.5,.25))); i.add(path('M50 42.5V48l3.6 2.4','none','stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"'))
+    i.gloss(22,13,10,1.2,.45)
+
+@icon('users')
+def _(i):
+    for cx,cy,c,s in ((14,32,PURPLE,.8),(50,32,BLUE,.8),(32,27,TEAL,1)):
+        i.add(path(f'M{cx-12*s} 54v-{8*s}a{12*s} {11*s} 0 0 1 {24*s} 0v{8*s}z',i.lin(c)))
+        i.add(circ(cx,cy,7.5*s,i.rad('#F1C27D',.45,.2)))
+        i.gloss(cx-2.6*s,cy-3*s,2.2*s,1.4*s,.6)
+
+@icon('approve')
+def _(i):
+    i.add(rr(10,10,38,46,6,i.lin(KRAFT,.35,.25)))
+    i.add(rr(14,15,30,37,3,i.lin(WHITE,.2,.1)))
+    i.add(rr(21,6,16,9,3,i.vlin('#64748B')))
+    for y,w in ((22,20),(28,16),(34,18)): i.add(rr(18,y,w,2.6,1.3,'#CBD5E1'))
+    i.add(circ(46,44,12,i.rad(GREEN,.5,.25))); i.add(line('M40.5 44.5l4 4 7.5-8','#fff',3.4))
+    i.gloss(42,37,3.4,1.6,.7,-30)
+
+@icon('money')
+def _(i):
+    i.add(rr(6,20,46,26,4,i.lin(GREEN,.35,.25),'transform="rotate(-6 29 33)"'))
+    i.add(rr(8,24,46,26,4,i.lin(light(GREEN,.15),.35,.2)))
+    i.add(circ(31,37,7,'none','stroke="#fff" stroke-opacity=".7" stroke-width="2"'))
+    i.add(rr(12,28,6,3,1.5,'#fff','opacity=".6"')); i.add(rr(44,43,6,3,1.5,'#fff','opacity=".6"'))
+    for k in range(3):
+        y=55-k*4; i.add(path(f'M40 {y}a10 3.4 0 0 0 20 0v-3a10 3.4 0 0 0-20 0z',i.lin(GOLD,.3,.25)))
+    i.add(path('M40 43a10 3.4 0 1 0 20 0a10 3.4 0 1 0-20 0z',i.rad(GOLD,.55,.2)))
+
+@icon('printer')
+def _(i):
+    i.add(rr(17,6,30,16,2,i.lin(WHITE,.2,.1)))
+    i.add(rr(6,18,52,26,7,i.lin('#475569',.35,.3)))
+    i.add(rr(6,18,52,6,3,light('#475569',.3),'opacity=".6"'))
+    i.add(circ(49,27,2.4,i.rad(GREEN,.6,.2)))
+    i.add(rr(14,36,36,4,2,'#1E293B'))
+    i.add(path('M17 38h30v16a3 3 0 0 1-3 3H20a3 3 0 0 1-3-3z',i.lin(WHITE,.2,.12)))
+    for y,w in ((44,20),(49,14)): i.add(rr(22,y,w,2.4,1.2,'#CBD5E1'))
+    i.gloss(18,21,10,1.4,.5)
+
+@icon('doc')
+def _(i):
+    i.add(path('M12 6h26l12 12v36a4 4 0 0 1-4 4H12a4 4 0 0 1-4-4V10a4 4 0 0 1 4-4z',i.lin(WHITE,.25,.14)))
+    i.add(path('M38 6v8a4 4 0 0 0 4 4h8z',i.lin('#CBD5E1',.3,.2)))
+    for y,w,c in ((24,28,'#CBD5E1'),(30,22,'#CBD5E1'),(36,26,'#CBD5E1')): i.add(rr(15,y,w,2.8,1.4,c))
+    i.add(rr(15,44,16,6,3,i.lin(BLUE)))
+    i.gloss(18,11,8,1.3,.5)
+
+@icon('cart')
+def _(i):
+    i.add(line('M4 10h8l6 30h30',i.hlin('#475569'),4))
+    i.add(path('M14 16h44l-5 20H18z',i.lin(BLUE,.35,.22)))
+    i.add(rr(22,8,12,12,2,i.lin(KRAFT,.3,.22))); i.add(rr(34,4,14,16,2,i.lin(light(KRAFT,.1),.3,.2)))
+    for cx in (22,44): i.add(circ(cx,48,4.6,i.rad('#334155',.4,.25)))
+    i.gloss(24,20,8,1.4,.5)
+
+@icon('clipboard')
+def _(i):
+    i.add(rr(10,10,40,46,6,i.lin(TEAL,.35,.25)))
+    i.add(rr(14,15,32,37,3,i.lin(WHITE,.2,.1)))
+    i.add(rr(22,6,16,9,3,i.vlin('#64748B')))
+    for k,y in enumerate((22,30,38)):
+        i.add(rr(18,y,4,4,1.2,i.lin(GREEN if k<2 else '#CBD5E1'))); i.add(rr(25,y+.8,16,2.6,1.3,'#CBD5E1'))
+    i.add(f'<g transform="rotate(40 50 44)">{rr(46,26,7,26,2,i.hlin(GOLD,.3,.2))}{path("M46 52h7l-3.5 7z",i.vlin(CREAM))}</g>')
+    i.gloss(18,12,7,1.2,.5)
+
+@icon('qrscan')
+def _(i):
+    i.add(rr(16,4,32,56,7,i.lin('#1E293B',.35,.25)))
+    i.add(rr(19,9,26,44,3.5,i.lin(WHITE,.15,.08)))
+    for x,y in ((22,13),(34,13),(22,25)):
+        i.add(rr(x,y,8,8,1.5,'#1E293B')); i.add(rr(x+2.4,y+2.4,3.2,3.2,.6,'#fff'))
+    for x,y in ((34,25),(38,29),(34,33),(26,35),(22,39),(30,41),(38,39)): i.add(rr(x,y,3.4,3.4,.6,'#1E293B'))
+    i.add(rr(14,26,36,2.2,1.1,RED,'opacity=".85"'))
+    i.add(rr(28,55,8,2,1,'#64748B'))
+    i.add(circ(50,48,8,i.rad(ORANGE,.5,.2))); i.add(path('M46.5 48h7M50 44.5l3.5 3.5-3.5 3.5','none','stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"'))
+    i.gloss(22,9,4,1.2,.35)
+
+@icon('percent')
+def _(i):
+    i.add(path('M30 4l26 26-24 24L6 28V6z',i.lin(PINK,.35,.25)))
+    i.add(circ(16,15,3.6,'#fff','opacity=".9"'))
+    i.add(line('M24 40l14-14','#fff',3.2)); i.add(circ(26,30,3,'none','stroke="#fff" stroke-width="2.6"')); i.add(circ(36,37,3,'none','stroke="#fff" stroke-width="2.6"'))
+    i.gloss(17,10,5,1.6,.55,-30)
+
 # module icon keys -> same icons (for screens that only know the icon key)
 ALIAS={'desk':'front-office','steth':'physician','nurse':'nursing','er':'emergency','icu':'icu','ot':'ot','bed':'adt','broom':'housekeeping','tube':'sample','scan':'radiology',
        'blood':'bloodbank','bill':'billing','claim':'claims','pill':'pharmacy','box':'inventory','steam':'cssd','wrench':'maint','folder':'mrd','shield':'quality','chart':'reports','gear':'admin','plan':'plans'}

@@ -42,6 +42,21 @@
     [/sample|tube|collection/i, 'tube'], [/result|lab|test|investigation/i, 'lab'], [/drug|medicine|pharmacy|prescription|sale/i, 'pill'],
     [/bed|admission|admit|transfer|discharge|ward|nursing/i, 'bed'], [/form|design|menu|studio|quer/i, 'studio'], [/history|audit|log|complaint|job|maintenance/i, 'clip']
   ];
+  // 3D pictures for screens and tasks, by what their name says (first match wins); otherwise the module's picture.
+  const SCREEN_3D = [
+    [/abha|scan and share|\bqr\b/i, 'qrscan'], [/register patient|registration|new patient|walk-in/i, 'idcard'], [/^find|search|enquiry/i, 'search'],
+    [/discount/i, 'percent'], [/insur|compan|\btpa\b|claim/i, 'claims'], [/approv|verify|verification|authori/i, 'approve'], [/deposit|refund|payment|wallet|payout/i, 'money'],
+    [/bill|receipt|tariff|price|estimate|invoice|charge|payer/i, 'billing'], [/appointment|schedule|roster|slot|leave|calendar|\bbook|block/i, 'calendar'],
+    [/queue|token|display|waiting/i, 'queue'], [/merge|family|deceased|user|employee|staff|people|team|doctor|role/i, 'users'],
+    [/report|dashboard|\bmis\b|ageing|analytics|census/i, 'reports'], [/print|label|barcode|sticker/i, 'printer'],
+    [/grn|goods|received|vendor|purchase|quotation|\bpo\b/i, 'cart'], [/stock|item|store|indent|issue|opening|inventory/i, 'inventory'],
+    [/sample|tube|collection|phlebotomy/i, 'sample'], [/result|lab|test|investigation/i, 'lab'], [/drug|medicine|pharmacy|prescription|sale|allerg/i, 'pharmacy'],
+    [/bed|ward|room|admission|admit|transfer|discharge|admitted/i, 'adt'], [/nurs|vital|handover|medication chart/i, 'nursing'],
+    [/document|file|upload|record/i, 'mrd'], [/\bform|designer|menu|studio|quer|message|print template/i, 'studio'],
+    [/history|audit|\blogs?\b|complaint|job|maintenance|ppm|work order|task/i, 'clipboard'], [/order/i, 'doc'],
+    [/setting|setup|set-up|master|list|group|categor|response|types|station|organisation|department/i, 'admin']
+  ];
+  const pic = (name, m) => { if (!window.HMIS_ICON3D) return ''; const hit = SCREEN_3D.find(([re]) => re.test(name)); return (hit && HMIS_ICON3D(hit[1])) || HMIS_ICON3D(m.id, m.icon); };
   // The module's 3D picture (assets/icons3d.js), or its line icon.
   const art = (m, cls = 'mt-art') => { const s = window.HMIS_ICON3D ? HMIS_ICON3D(m.id, m.icon) : ''; return s ? `<span class="${cls}">${s}</span>` : `<span class="mt-ico">${icon(m.icon)}</span>`; };
   const screenIcon = (name, m) => { const hit = SCREEN_ICONS.find(([re]) => re.test(name)); return hit ? hit[1] : m.icon; };
@@ -160,12 +175,12 @@
       </div>
       <div class="bp-body" style="--dc:${d.color}">
         ${tasks.length ? `<section class="bp-band" id="task-band"><h2>Waiting for you <span class="bp-note" id="upd"></span></h2><div class="bp-grid" id="tasks">
-          ${tasks.map((t) => `<a class="tk k-${t.kind} wait" href="${esc(t.href)}" data-k="${esc(t.key)}"><span class="tk-go">${icon('chev')}</span>
+          ${tasks.map((t) => `<a class="tk k-${t.kind} wait" href="${esc(t.href)}" data-k="${esc(t.key)}"><span class="tk-go">${icon('chev')}</span>${pic(t.name, m) ? `<span class="tk-art">${pic(t.name, m)}</span>` : ''}
             <span><span class="tk-name">${esc(t.name)}</span>${t.hint ? `<span class="tk-hint" style="display:block">${esc(t.hint)}</span>` : ''}</span><span class="tk-n">…</span></a>`).join('')}
           </div></section>` : ''}
         <section class="bp-band grow"><h2>${tasks.length ? 'Screens' : 'Open a screen'}</h2><div class="bp-grid" id="screens">
           ${screens.map((x) => `<a class="st" style="--sc:${gcol[x.group]}" href="${esc(x.href)}"${HMIS.isExternal(x.href) || x.newTab ? ' target="_blank" rel="noopener"' : ''} data-q="${esc((x.name + ' ' + x.group).toLowerCase())}">
-            <span class="st-ico">${icon(screenIcon(x.name, m))}</span><span class="st-txt"><span class="st-name">${esc(x.name)}</span>${groups.size > 1 ? `<span class="st-grp">${esc(x.group)}</span>` : ''}</span></a>`).join('')}
+            ${pic(x.name, m) ? `<span class="st-art">${pic(x.name, m)}</span>` : `<span class="st-ico">${icon(screenIcon(x.name, m))}</span>`}<span class="st-txt"><span class="st-name">${esc(x.name)}</span>${groups.size > 1 ? `<span class="st-grp">${esc(x.group)}</span>` : ''}</span></a>`).join('')}
           ${screens.length ? '' : '<p class="empty"><strong>No screens yet</strong>Add screens to this module in Studio › Menu builder.</p>'}
         </div></section>
       </div>`;
@@ -180,7 +195,7 @@
         // Tasks take about half the height, less when there are few screens' worth of room needed.
         const body = $('.bp-body', page).clientHeight;
         band.style.height = band.hidden ? '' : Math.round(body * (st.length > 12 ? 0.42 : 0.5)) + 'px';
-        if (!band.hidden) fit(tg, tv.length, 2.1, 96);
+        if (!band.hidden) { const tb = fit(tg, tv.length, 2.1, 96); if (tb) tv.forEach((x) => x.classList.toggle('short', tb.th < 150 || tb.tw < 240)); }
       }
       const b = fit(sg, st.length, 3.2, 52);
       if (b) $$('.st', sg).forEach((x) => x.classList.toggle('tall', b.th >= 110 && b.tw < 330));
