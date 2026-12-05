@@ -10,6 +10,7 @@
 <script src="../assets/lookups.js"></script>
 <script src="../assets/hmis.js"></script>
 <script src="../assets/abdm-offline.js"></script>
+<script src="../assets/vendor/qrcode.js"></script>
 <style>
   .sq-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 12px; }
   .sq-bar .spacer { flex: 1; }
@@ -35,6 +36,7 @@
       <input type="date" id="day" aria-label="Day">
       <span class="spacer"></span>
       <span class="help" id="upd"></span>
+      <button type="button" class="btn" id="testqr" hidden title="A QR code to try Scan and Share with your own phone">Test with a phone</button>
       <button type="button" class="btn" id="refresh">Refresh</button>
     </div>
     <div id="list" class="sq-list"><span class="help">Loading…</span></div>
@@ -48,6 +50,29 @@
   let rows = [], last = 0;
   const today = () => new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);
   $('#day').value = today();
+  // Demo (ABDM Simulator mode): a QR code that opens the phone test page, which plays the ABHA app's share and shows the token.
+  api.get('/api/abdm/test-share').then((info) => {
+    if (!info || !info.enabled || typeof qrcode !== 'function') return;
+    $('#testqr').hidden = false;
+    $('#testqr').addEventListener('click', () => {
+      const counters = info.counters || [];
+      const body = `<p class="help" style="margin:0 0 10px">Scan with your phone's camera. It opens a test page that does what the ABHA app does: share a profile with this counter and get a token. The share then appears in this list.</p>
+        ${counters.length ? `<div class="field" style="margin-bottom:10px"><label for="qr-c">Counter</label><select id="qr-c"><option value="">Any counter</option>${counters.map((c) => `<option value="${esc(c.code)}">${esc(c.name)}</option>`).join('')}</select></div>` : ''}
+        <div id="qr-box" style="display:grid;place-items:center;background:#fff;border-radius:12px;padding:10px"></div>
+        <p class="help" style="margin:8px 0 0;word-break:break-all" id="qr-url"></p>
+        <p class="help" style="margin:8px 0 0">Real Scan and Share needs the hospital registered with ABDM; then patients use the ABHA app and this test is switched off.</p>`;
+      const d = ui.dialog({ title: 'Test Scan and Share with a phone', body });
+      const draw = () => {
+        const c = $('#qr-c', d) ? $('#qr-c', d).value : '';
+        const url = new URL('../abha-share.html', location.href).href.split('?')[0] + (c ? '?counter=' + encodeURIComponent(c) : '');
+        const qr = qrcode(0, 'M'); qr.addData(url); qr.make();
+        $('#qr-box', d).innerHTML = qr.createSvgTag({ cellSize: 7, margin: 3, scalable: false });
+        $('#qr-url', d).innerHTML = `<a href="${esc(url)}" target="_blank" rel="noopener">${esc(url)}</a>`;
+      };
+      if ($('#qr-c', d)) $('#qr-c', d).addEventListener('change', draw);
+      draw();
+    });
+  }).catch(() => {});
   const ST = { WAITING: 'Waiting', REGISTERED: 'Registered', DONE: 'Attended', DISMISSED: 'Dismissed' };
   const age = (r) => r.dateOfBirth ? (H.ageFrom(r.dateOfBirth.slice(0, 10)) || {}).text : r.yearOfBirth ? (new Date().getFullYear() - r.yearOfBirth) + ' y' : '';
   function card(r) {

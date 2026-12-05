@@ -37,6 +37,7 @@
     const get = () => { const s = S[b.sid || q.get('sid')]; if (!s) fail(400, 'This ABHA step has expired (20 minutes). Start again.'); return s; };
     const otp = () => { if (!/^\d{6}$/.test(b.otp || '')) fail(400, 'Enter the 6-digit OTP', 'otp'); if (b.otp !== OTP) fail(400, 'Invalid OTP. (Simulator: use 123456)', 'otp'); };
     if (method === 'GET' && a === 'status') return { mode: 'Simulator', simulator: true, configured: true, addressSuffix: SUFFIX, testOtp: OTP };
+    if (a === 'test-share') return { enabled: false };   // the phone test page needs the server
 
     if (a === 'enrol/start') {
       if (b.consent !== true) fail(400, "The patient's consent is needed to create an ABHA with Aadhaar", 'consent');

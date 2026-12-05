@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>Share ABHA profile (test)</title>
+<!--
+  Phone test page for ABHA Scan and Share. Opened by scanning the test QR on Front Office › ABHA Scan and Share.
+  It plays what the ABHA app does: the patient shares their profile with the hospital counter and gets a token.
+  Works only while the server's ABDM mode is Simulator (the demo); with real ABDM keys the ABHA app is used and this page is off.
+-->
+<style>
+  @font-face { font-family: 'Plus Jakarta Sans'; font-weight: 200 800; font-display: swap; src: url('assets/fonts/plus-jakarta-sans-latin-wght-normal.woff2') format('woff2'); }
+  :root { --brand: #0B5D63; --brand2: #14A38B; --ink: #13232B; --ink2: #51636D; --line: #DCE5E8; --bad: #C8321F; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: 'Plus Jakarta Sans', system-ui, -apple-system, 'Segoe UI', sans-serif; color: var(--ink); background: #EEF4F4; min-height: 100vh; }
+  .top { background: linear-gradient(135deg, var(--brand), var(--brand2)); color: #fff; padding: 22px 20px 54px; }
+  .top .app { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 15px; opacity: .95; }
+  .top .app span { background: rgba(255,255,255,.18); border-radius: 8px; padding: 3px 8px; font-size: 11px; font-weight: 600; letter-spacing: .04em; }
+  .top h1 { margin: 18px 0 4px; font-size: 22px; line-height: 1.25; }
+  .top p { margin: 0; font-size: 13px; opacity: .85; }
+  .card { background: #fff; margin: -36px 14px 16px; border-radius: 20px; padding: 18px; box-shadow: 0 14px 34px -18px rgba(11,93,99,.55); }
+  .to { display: flex; gap: 12px; align-items: center; padding: 12px; border-radius: 14px; background: #F3F8F8; border: 1px solid var(--line); margin-bottom: 14px; }
+  .to b { display: block; font-size: 14.5px; } .to small { color: var(--ink2); font-size: 12px; }
+  .to .h { width: 42px; height: 42px; border-radius: 12px; background: linear-gradient(135deg, var(--brand2), var(--brand)); display: grid; place-items: center; color: #fff; font-weight: 800; flex: none; }
+  label { display: block; font-size: 12.5px; font-weight: 600; color: var(--ink2); margin: 12px 0 5px; }
+  input, select { width: 100%; font: inherit; font-size: 16px; padding: 12px 13px; border: 1.5px solid var(--line); border-radius: 12px; background: #fff; color: var(--ink); }
+  input:focus, select:focus { outline: none; border-color: var(--brand2); box-shadow: 0 0 0 3px rgba(20,163,139,.18); }
+  .row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .seg { display: flex; gap: 8px; } .seg label { flex: 1; margin: 0; }
+  .seg input { position: absolute; opacity: 0; width: 1px; } .seg span { display: block; text-align: center; padding: 11px 0; border: 1.5px solid var(--line); border-radius: 12px; font-size: 14px; color: var(--ink); font-weight: 600; }
+  .seg input:checked + span { border-color: var(--brand2); background: #E7F6F2; color: var(--brand); }
+  .err { color: var(--bad); font-size: 12px; margin-top: 4px; min-height: 0; }
+  button { width: 100%; margin-top: 18px; font: inherit; font-weight: 700; font-size: 16px; padding: 14px; border: 0; border-radius: 14px; color: #fff; background: linear-gradient(135deg, var(--brand2), var(--brand)); box-shadow: 0 10px 22px -10px rgba(11,93,99,.7); }
+  button:disabled { opacity: .6; }
+  .note { font-size: 11.5px; color: var(--ink2); text-align: center; margin: 12px 18px 28px; line-height: 1.45; }
+  .tok { text-align: center; padding: 8px 0 4px; }
+  .tok .lbl { font-size: 13px; color: var(--ink2); font-weight: 600; letter-spacing: .06em; text-transform: uppercase; }
+  .tok .no { font-size: 92px; font-weight: 800; line-height: 1; margin: 8px 0; background: linear-gradient(135deg, var(--brand2), var(--brand)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .tok .ok { display: inline-flex; gap: 6px; align-items: center; background: #E7F6F2; color: var(--brand); font-weight: 700; font-size: 13px; padding: 6px 12px; border-radius: 999px; }
+  .tok p { color: var(--ink2); font-size: 13.5px; line-height: 1.5; margin: 14px 4px 0; }
+  .off { text-align: center; color: var(--ink2); font-size: 14px; line-height: 1.5; }
+  .link { background: none; box-shadow: none; color: var(--brand); border: 1.5px solid var(--line); }
+</style>
+</head>
+<body>
+<div class="top">
+  <div class="app">Chirayu <span>ABHA SHARE · TEST</span></div>
+  <h1>Share your profile</h1>
+  <p id="sub">with the hospital counter, to skip the registration queue</p>
+</div>
+<div class="card" id="card"><div class="off">Loading…</div></div>
+<div class="note">Test page of the Chirayu demo. It does what the ABHA app does after scanning the counter's QR code; no real ABHA data is used or sent to ABDM.</div>
+<script>
+(function () {
+  const $ = (s) => document.querySelector(s);
+  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+  const counter = new URLSearchParams(location.search).get('counter') || '';
+  const api = '/api/abdm/test-share';
+  const saved = JSON.parse(sessionStorage.getItem('abhaTest') || 'null');
+  fetch(api).then((r) => r.json()).then((info) => {
+    if (!info.enabled) { $('#card').innerHTML = '<div class="off"><b>This test is switched off.</b><br>This hospital is connected to ABDM: use the ABHA app to scan the counter QR code.</div>'; return; }
+    const c = (info.counters || []).find((x) => x.code === counter);
+    if (saved && saved.counter === counter) return showToken(saved.result, info, c);
+    form(info, c);
+  }).catch(() => { $('#card').innerHTML = '<div class="off">Could not reach the hospital. Check your internet and scan again.</div>'; });
+
+  function head(info, c) {
+    return `<div class="to"><div class="h">${esc((info.hospital || 'H').trim()[0])}</div><div><b>${esc(info.hospital || 'Hospital')}</b><small>${esc(c ? c.name : 'Registration counter')}</small></div></div>`;
+  }
+  function form(info, c) {
+    $('#card').innerHTML = `${head(info, c)}
+      <form id="f" novalidate>
+        <label for="name">Full name (as on ABHA)</label><input id="name" autocomplete="name" maxlength="80" required><div class="err" data-e="name"></div>
+        <label>Gender</label><div class="seg">${[['M', 'Male'], ['F', 'Female'], ['O', 'Other']].map(([v, t]) => `<label><input type="radio" name="g" value="${v}"><span>${t}</span></label>`).join('')}</div><div class="err" data-e="gender"></div>
+        <div class="row"><div><label for="yob">Year of birth</label><input id="yob" inputmode="numeric" maxlength="4" placeholder="1990"><div class="err" data-e="yearOfBirth"></div></div>
+          <div><label for="mob">Mobile</label><input id="mob" inputmode="numeric" maxlength="10" placeholder="10 digits"><div class="err" data-e="mobile"></div></div></div>
+        <label for="addr">ABHA address <span style="font-weight:400">(optional)</span></label><input id="addr" autocapitalize="off" maxlength="60" placeholder="name.1990@sbx"><div class="err" data-e="abhaAddress"></div>
+        <button type="submit" id="go">Share profile</button>
+      </form>`;
+    $('#f').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      document.querySelectorAll('.err').forEach((x) => { x.textContent = ''; });
+      const g = document.querySelector('input[name=g]:checked');
+      const body = { counter: counter || null, name: $('#name').value.trim(), gender: g ? g.value : '', yearOfBirth: Number($('#yob').value) || null,
+        mobile: $('#mob').value.trim(), abhaAddress: $('#addr').value.trim() || null };
+      $('#go').disabled = true; $('#go').textContent = 'Sharing…';
+      try {
+        const r = await fetch(api, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+        const j = await r.json().catch(() => ({}));
+        if (!r.ok) {
+          const errs = j.errors || {}; let shown = false;
+          Object.keys(errs).forEach((k) => { const el = document.querySelector(`[data-e="${k}"]`); if (el) { el.textContent = errs[k][0]; shown = true; } });
+          if (!shown) alertBox(j.title || 'Could not share. Try again.');
+          return;
+        }
+        sessionStorage.setItem('abhaTest', JSON.stringify({ counter, result: j }));
+        showToken(j, info, c);
+      } catch { alertBox('Could not reach the hospital. Check your internet and try again.'); }
+      finally { const b = $('#go'); if (b) { b.disabled = false; b.textContent = 'Share profile'; } }
+    });
+  }
+  function alertBox(msg) { const el = document.querySelector('[data-e="abhaAddress"]'); if (el) el.textContent = msg; }
+  function showToken(j, info, c) {
+    $('#sub').textContent = 'Profile shared';
+    $('#card').innerHTML = `${head(info, c)}<div class="tok"><div class="lbl">Your token</div><div class="no">${esc(j.token)}</div>
+      <span class="ok">✓ Shared as ${esc(j.name)}</span>
+      <p>Show this number at ${esc(j.counter || 'the registration counter')} when it is called. The staff already have your details, so registration takes a moment.${j.minutes ? ` Valid for about ${esc(j.minutes)} minutes.` : ''}</p></div>
+      <button type="button" class="link" id="again">Share another profile</button>`;
+    $('#again').addEventListener('click', () => { sessionStorage.removeItem('abhaTest'); $('#sub').textContent = 'with the hospital counter, to skip the registration queue'; form(info, c); });
+  }
+})();
+</script>
+</body>
+</html>

@@ -238,6 +238,8 @@ public sealed class AbdmShareDto
 public sealed class AbdmCounterDto { public int Id { get; set; } public string Code { get; set; } = ""; public string Name { get; set; } = ""; public bool IsActive { get; set; } public int SharesToday { get; set; } }
 public sealed record AbdmCounterInput(int? Id, string? Code, string? Name, bool? IsActive);
 public sealed record AbdmSimShare(string? Counter, string? Name, string? Gender, int? YearOfBirth, string? Mobile, string? AbhaAddress, string? AbhaNumber);
+/// <summary>The phone test page (abha-share.html): what a patient would share from the ABHA app.</summary>
+public sealed record AbdmTestShare(string? Counter, string? Name, string? Gender, int? YearOfBirth, string? Mobile, string? AbhaAddress);
 
 /// <summary>Receives the gateway's callbacks at {BridgeUrl}/....</summary>
 public sealed class AbdmBridge
@@ -497,6 +499,68 @@ public sealed class AbdmShareService
                 ResponseTo AS responseTo, HttpStatus AS httpStatus, Ok AS ok, Verified AS verified, Body AS body, Error AS error
               FROM abdm.Message WHERE (@dir IS NULL OR Direction = @dir) AND (@q IS NULL OR Path LIKE @like OR RequestId = @q OR ResponseTo = @q)
               ORDER BY MessageId DESC", new { take = Math.Clamp(take, 1, 500), dir = dir is "IN" or "OUT" ? dir : null, q = string.IsNullOrWhiteSpace(q) ? null : q.Trim(), like = "%" + (q ?? "").Trim() + "%" });
+    }
+
+    // Phone test page: at most this many shares a minute from everyone together, so the open page cannot flood the queue.
+    private static readonly object TestGate = new();
+    private static readonly Queue<DateTime> TestTimes = new();
+
+    /// <summary>Whether the phone test page works (only in Simulator mode: never with real ABDM keys), with the hospital and counters for it.</summary>
+    public async Task<object> TestShareInfoAsync()
+    {
+        if (!O.IsSimulator) return new { enabled = false };
+        await using var c = await _db.OpenAsync();
+        var hospital = await c.ExecuteScalarAsync<string?>("SELECT TOP 1 Name FROM core.Facility WHERE IsActive = 1 ORDER BY FacilityId");
+        var counters = await c.QueryAsync<AbdmCounterDto>("SELECT Code, Name FROM abdm.Counter WHERE IsActive = 1 ORDER BY Code");
+        return new { enabled = true, hospital = O.HipName ?? hospital, counters };
+    }
+
+    /// <summary>
+    /// The phone test page: a patient's ABHA profile arrives as if from the ABHA app, and the token comes back. Simulator mode only
+    /// (the demo); with Sandbox or Production keys the real ABHA app and ABDM do this, and the page is switched off.
+    /// </summary>
+    public async Task<object> TestShareAsync(AbdmTestShare r)
+    {
+        if (!O.IsSimulator) throw new AbdmError("The phone test is switched off: this server talks to ABDM. Use the ABHA app.", 404);
+        var name = (r.Name ?? "").Trim();
+        if (name.Length is < 2 or > 80) throw new AbdmError("Enter the name as on ABHA", 400, "name");
+        var gender = (r.Gender ?? "").Trim().ToUpperInvariant();
+        if (gender is not ("M" or "F" or "O")) throw new AbdmError("Choose the gender", 400, "gender");
+        var year = r.YearOfBirth ?? 0;
+        if (year < 1900 || year > DateTime.UtcNow.Year) throw new AbdmError("Enter the year of birth", 400, "yearOfBirth");
+        var mobile = new string((r.Mobile ?? "").Where(char.IsDigit).ToArray());
+        if (mobile.Length != 10) throw new AbdmError("Enter the 10-digit mobile number", 400, "mobile");
+        var addr = string.IsNullOrWhiteSpace(r.AbhaAddress) ? null : r.AbhaAddress.Trim().ToLowerInvariant();
+        if (addr is not null && (addr.Length > 60 || !System.Text.RegularExpressions.Regex.IsMatch(addr, @"^[a-z0-9._]+(@[a-z]+)?$"))) throw new AbdmError("An ABHA address looks like name.1990@sbx", 400, "abhaAddress");
+        lock (TestGate)
+        {
+            var now = DateTime.UtcNow;
+            while (TestTimes.Count > 0 && TestTimes.Peek() < now.AddMinutes(-1)) TestTimes.Dequeue();
+            if (TestTimes.Count >= 30) throw new AbdmError("Too many shares this minute. Try again in a minute.", 429);
+            TestTimes.Enqueue(now);
+        }
+        await using var c = await _db.OpenAsync();
+        var counter = string.IsNullOrWhiteSpace(r.Counter) ? null
+            : await c.ExecuteScalarAsync<string?>("SELECT TOP 1 Code FROM abdm.Counter WHERE Code = @code AND IsActive = 1", new { code = r.Counter.Trim() });
+        var body = new JsonObject
+        {
+            ["intent"] = "PROFILE_SHARE",
+            ["metaData"] = new JsonObject { ["hipId"] = O.HipId ?? "SIMULATOR-HIP", ["context"] = counter, ["hprId"] = "", ["latitude"] = "", ["longitude"] = "" },
+            ["profile"] = new JsonObject
+            {
+                ["patient"] = new JsonObject
+                {
+                    ["abhaAddress"] = addr ?? $"{name.ToLowerInvariant().Replace(' ', '.')}.{year}@{O.AddressSuffix}", ["name"] = name, ["gender"] = gender,
+                    ["yearOfBirth"] = year.ToString(CultureInfo.InvariantCulture), ["phoneNumber"] = mobile,
+                },
+            },
+        };
+        var reqId = Guid.NewGuid().ToString();
+        await _hie.LogAsync("IN", "POST", "/api/v3/hip/patient/share (phone test page)", reqId, null, 202, true, null, body, "Test, not from ABDM");
+        var id = await _bridge.ShareAsync(body, reqId, null);
+        var s = await c.QuerySingleAsync<(int TokenNo, string? CounterName)>(
+            "SELECT s.TokenNo, k.Name AS CounterName FROM abdm.ProfileShare s LEFT JOIN abdm.Counter k ON k.FacilityId = s.FacilityId AND k.Code = s.CounterCode WHERE s.ShareId = @id", new { id });
+        return new { token = s.TokenNo, counter = s.CounterName, name, minutes = Math.Max(1, O.ShareTokenSeconds / 60) };
     }
 
     /// <summary>Simulator and sandbox testing: plays a Scan and Share as if ABDM had sent it.</summary>

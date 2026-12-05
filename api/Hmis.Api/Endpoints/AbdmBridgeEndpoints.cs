@@ -26,6 +26,10 @@ public static class AbdmBridgeEndpoints
         app.MapPost("/abdm-bridge/{**path}", (string? path, HttpContext h, AbdmBridge b) => b.HandleAsync(h, path ?? ""))
             .AllowAnonymous().DisableAntiforgery();
 
+        // Phone test page (Simulator mode only): no sign-in, as a patient's phone has none.
+        app.MapGet("/api/abdm/test-share", (AbdmShareService s) => Run(() => s.TestShareInfoAsync())).AllowAnonymous();
+        app.MapPost("/api/abdm/test-share", (AbdmTestShare b, AbdmShareService s) => Run(() => s.TestShareAsync(b))).AllowAnonymous().DisableAntiforgery();
+
         var g = app.MapGroup("/api/abdm/shares").RequireAuthorization(Permissions.AbhaUse);
         g.MapGet("", (DateOnly? date, AbdmShareService s, HttpContext h) => Run(() => s.SharesAsync(h.User.FacilityId(), date)));
         g.MapGet("/one", (long id, AbdmShareService s, HttpContext h) => Run(() => s.ShareAsync(h.User.FacilityId(), id)));
