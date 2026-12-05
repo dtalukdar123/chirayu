@@ -204,6 +204,30 @@
       offline.audit('ipd.Admission', a.ipNo, 'C', null, { uhid, bed: bed.code, type, source, doctorId, payerType: p.payerType, entitled, upgrade, deposit: dep && dep.amount }, who);
       return done(admissionDto(db, a));
     }
+    if (p2 === 'admissions' && p3 === 'transfer' && method === 'POST') {
+      const bedId = Number(body.bedId) || null; if (!bedId) err(400, 'Choose the new bed', 'bedId');
+      const why = clean(body.reason, 200); if (!why) err(400, 'Say why the patient is moved (doctor\'s advice, patient\'s request, upgrade ...)', 'reason');
+      const a = db.admissions.find((x) => x.id === id); if (!a) err(404, 'Admission not found');
+      if (a.status !== 'ADMITTED') err(409, 'Only a patient who is admitted now can be moved');
+      const ipb = store.get('hmis.mock.ipbill', null);
+      if (ipb && ipb.bills.some((b) => b.admissionId === a.id && b.status === 'FINAL')) err(409, 'The final bill is made. Cancel it before moving the patient.');
+      const cur = db.beds.find((x) => x.admissionId === a.id && !x.toAt);
+      if (cur && cur.bedId === bedId) err(400, 'The patient is already in that bed', 'bedId');
+      const bed = freeBeds(db).find((b) => b.bedId === bedId); if (!bed) err(409, 'That bed is no longer free. Choose another.');
+      if (bed.isTransit) err(400, `${bed.bedTypeName} is only for the first hours after arrival; move the patient to a ward bed`, 'bedId');
+      const p = patient(a.uhid) || {};
+      if ((bed.genderPolicy === 'MALE' && p.gender === 'F') || (bed.genderPolicy === 'FEMALE' && p.gender === 'M')) err(400, `${bed.wardName} is a ${bed.genderPolicy.toLowerCase()} ward`, 'bedId');
+      if (a.payerType !== 'CASH' && a.entitledClassCode) {
+        const rank = classRank(a.entitledClassCode), up = bed.classRank <= ROOM_CLASS_MAX && rank <= ROOM_CLASS_MAX && bed.classRank > rank;
+        if (up && !a.upgradeConsent && body.upgradeConsent !== true) err(400, `The bed is ${bed.wardClassName}, above the covered class. Take the patient's written consent to pay the difference, then tick it.`, 'upgradeConsent');
+        if (up && body.upgradeConsent === true) a.upgradeConsent = true;
+      }
+      const now = new Date().toISOString();
+      if (cur) cur.toAt = now;
+      db.beds.push({ id: next(db, 'ab'), admissionId: a.id, bedId, fromAt: now, toAt: null, reason: 'TRANSFER', createdBy: who });
+      offline.audit('ipd.Admission', a.ipNo, 'U', { bed: cur ? cur.bedId : null }, { bed: bed.code, why }, who);
+      return done(admissionDto(db, a));
+    }
     if (p2 === 'admissions' && p3 === 'cancel' && method === 'POST') {
       const why = clean(body.reason, 200); if (!why) err(400, 'Say why the admission is cancelled', 'reason');
       const a = db.admissions.find((x) => x.id === id); if (!a) err(404, 'Admission not found');

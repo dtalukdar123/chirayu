@@ -20,6 +20,7 @@
 <script src="../assets/adt-offline.js"></script>
 <script src="../assets/opd.js"></script>
 <script src="../assets/icons3d.js"></script>
+<script src="../assets/adt.js"></script>
 <style>
   /* Bed states: one colour each, used on the tiles, the counters and the legend. */
   :root {
@@ -577,7 +578,8 @@
           <dt>Diagnosis</dt><dd>${esc(p.dx)}</dd>${s === 'DC' ? '<dt>Discharge</dt><dd style="color:var(--st-dc)">Planned today · summary pending</dd>' : ''}</dl>
         <h4>Billing</h4><dl><dt>Payer</dt><dd><span class="pay ${p.payer}">${PAY[p.payer]}</span>${p.payerName ? ' ' + esc(p.payerName) : ''}</dd>${p.billed != null ? `<dt>Bill so far</dt><dd>${money(p.billed)}</dd>` : ''}
           ${p.payer === 'CASH' || p.real ? `<dt>Deposit</dt><dd>${money(p.deposit)}${p.flags.includes('DUE') ? ` <span class="tag danger">below ${p.minimumAdvance ? money(p.minimumAdvance) : 'minimum'}</span>` : ''}</dd>` : `<dt>Approval</dt><dd>${p.payer === 'TPA' ? 'Pre-auth approved' : 'Scheme referral on file'}</dd>`}</dl>`;
-      acts = act('Transfer bed') + act('Discharge', true) + act('Open admission', false, p.admissionId ? 'admit.html?admissionId=' + p.admissionId : null) + act('Take deposit', false, p.admissionId ? 'admit.html?admissionId=' + p.admissionId : null);
+      acts = (live && p.admissionId ? '<button type="button" class="btn" id="d-move">Transfer bed</button>' : act('Transfer bed'))
+        + act('IP bill, discharge', true, p.admissionId ? '../billing/ip-bill.html?m=adt#a=' + p.admissionId : null) + act('Open admission', false, p.admissionId ? 'admit.html?admissionId=' + p.admissionId : null) + act('Take deposit', false, p.admissionId ? 'admit.html?admissionId=' + p.admissionId : null);
     } else if (s === 'RESERVED') {
       body = `<dl><dt>Reserved for</dt><dd>${esc(p.name)} (${esc(p.ageText)}, ${p.g === 'M' ? 'male' : 'female'})</dd><dt>Coming from</dt><dd>${esc(b.from)}</dd><dt>Expected at</dt><dd>${esc(b.at)}</dd><dt>Payer</dt><dd>${PAY[p.payer]}</dd></dl>`;
       acts = act('Admit now', true) + act('Release booking');
@@ -593,6 +595,8 @@
       <div class="db">${body}${live ? '' : '<p class="help" style="margin-top:14px">Sample data: untick “Show the made-up hospital” for your own wards.</p>'}</div><div class="acts">${acts}</div>`;
     d.classList.add('open');
     $('#d-close').addEventListener('click', closeBed);
+    const mv = $('#d-move');
+    if (mv) mv.addEventListener('click', () => H.adt.transfer({ id: p.admissionId, ipNo: p.ipNo, name: p.name, genderCode: p.g, bedCode: b.code, wardName: w.name }, { onDone: () => { closeBed(); load(); } }));
   }
   function closeBed() { $('#drawer').classList.remove('open'); openBed = null; }
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && openBed) closeBed(); });

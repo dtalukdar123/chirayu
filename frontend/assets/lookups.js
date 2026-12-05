@@ -92,7 +92,7 @@
     SERVICE_GROUP: L([['CONSULT', 'Consultation'], ['REG', 'Registration'], ['LAB', 'Laboratory'], ['RAD', 'Radiology and imaging'],
       ['CARD', 'Cardiology tests (ECG, Echo, TMT)'], ['PROC', 'Procedures'], ['DRESS', 'Dressing and minor procedures'], ['PHYSIO', 'Physiotherapy'],
       ['DENTAL', 'Dental'], ['PKG', 'Health check-up packages'], ['CERT', 'Certificates and documents'], ['MISC', 'Miscellaneous'],
-      ['BED', 'Bed, room and nursing charges']]),
+      ['BED', 'Bed, room and nursing charges'], ['IPPKG', 'In-patient packages']]),
     // Service master (change 010)
     WARD_CLASS: L([['GENERAL', 'General ward'], ['SEMI_PVT', 'Semi-private'], ['PRIVATE', 'Private room'], ['DELUXE', 'Deluxe room'], ['SUITE', 'Suite'],
       ['HDU', 'High dependency unit'], ['ICU', 'ICU'], ['NICU', 'NICU'], ['PICU', 'PICU'], ['DAYCARE', 'Day care'], ['ER', 'Emergency']]),

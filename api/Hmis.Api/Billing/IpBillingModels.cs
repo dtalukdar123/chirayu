@@ -31,6 +31,7 @@ public sealed class IpChargeDto
     public decimal GrossAmount { get; set; }
     public decimal TaxPercent { get; set; }
     public string Source { get; set; } = "";
+    public string? AutoKey { get; set; }
     public string? Remarks { get; set; }
     public string Status { get; set; } = "ACTIVE";
     public string? CancelReason { get; set; }

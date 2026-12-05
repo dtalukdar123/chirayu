@@ -318,7 +318,7 @@ public sealed class IpBillingService
 
     private const string ChargeSql = @"
         SELECT ch.IpChargeId AS Id, ch.ChargeDate, ch.ServiceId, ch.ServiceCode, ch.ServiceName, ch.GroupCode, g.Name AS GroupName, ch.DoctorId, d.FullName AS DoctorName,
-               ch.BedId, bd.Code AS BedCode, ch.WardClassCode, ch.Qty, ch.UnitPrice, ch.BasePrice, ch.GrossAmount, ch.TaxPercent, ch.Source, ch.Remarks,
+               ch.BedId, bd.Code AS BedCode, ch.WardClassCode, ch.Qty, ch.UnitPrice, ch.BasePrice, ch.GrossAmount, ch.TaxPercent, ch.Source, ch.AutoKey, ch.Remarks,
                ch.Status, ch.CancelReason, ch.CancelledBy, ch.CancelledAt, ch.BillId, ch.CreatedAt, ch.CreatedBy
           FROM bill.IpCharge ch
           LEFT JOIN core.LookupValue g ON g.TypeCode = 'SERVICE_GROUP' AND g.Code = ch.GroupCode

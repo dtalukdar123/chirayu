@@ -146,8 +146,8 @@
         t('adt.blocked', 'Beds blocked or under maintenance', 'ipd/bed-board.html?m=adt', 'todo')],
       groups: [
         { name: 'Admission', screens: [s('Admit patient', 'ipd/admit.html?m=adt'), s('Admitted patients', 'ipd/admit.html?m=adt#list'), s('Admission advice from OPD', 'ipd/admit.html?m=adt#advice'), s('Bed booking', null, 2), s('Pre-authorisation', null, 2)] },
-        { name: 'Beds', screens: [s('Bed board', 'ipd/bed-board.html?m=adt'), s('Bed transfer', null, 2), s('Release retained bed', null, 2)] },
-        { name: 'Deposits', screens: [s('IP deposit', 'ipd/admit.html?m=adt#list'), s('IP refund', null, 2)] },
+        { name: 'Beds', screens: [s('Bed board', 'ipd/bed-board.html?m=adt'), s('Bed transfer', 'ipd/bed-board.html?m=adt'), s('Release retained bed', null, 2)] },
+        { name: 'Deposits', screens: [s('IP deposit', 'ipd/admit.html?m=adt#list'), s('IP bill, refund and discharge', 'billing/ip-bill.html?m=adt')] },
         { name: 'Masters', screens: [s('Wards, rooms and beds', 'admin/wards.html?m=adt'), s('Bed types and charges', 'admin/ipd-setup.html?m=adt'),
           s('Nursing stations', 'admin/ipd-setup.html?m=adt#ns')] }
       ]
@@ -197,7 +197,8 @@
     {
       id: 'billing', name: 'IP Billing', domain: 'revenue', icon: 'bill', phase: 2,
       summary: 'Interim and final bills, clearances, discounts',
-      groups: [{ name: 'Billing', screens: [s('IP bill', null, 2), s('Discharge clearances', null, 2), s('Discount approval', null, 2), s('Due settlement', null, 2), s('Packages', null, 2)] }]
+      groups: [{ name: 'Billing', screens: [s('IP bill', 'billing/ip-bill.html?m=billing'), s('Discharged patients', 'billing/ip-bill.html?m=billing#discharged'), s('Due settlement', 'front-office/bills.html?m=billing'), s('Discount approval', null, 3)] },
+        { name: 'Masters', screens: [s('Packages', 'billing/packages.html?m=billing'), s('Services and prices', 'admin/services.html?m=billing'), s('Tariffs', 'admin/tariffs.html?m=billing')] }]
     },
     {
       id: 'claims', name: 'Insurance and Claims', domain: 'revenue', icon: 'claim', phase: 6,
@@ -309,7 +310,7 @@
         { name: 'Clinical', screens: [s('Drug list', 'admin/drugs.html'), s('Medicine forms, routes and instructions', 'admin/lookups.html?type=MED_INSTR')] },
         { name: 'Wards and beds', screens: [s('Wards, rooms and beds', 'admin/wards.html'), s('Bed types and charges', 'admin/ipd-setup.html'), s('Nursing stations', 'admin/ipd-setup.html#ns')] },
         { name: 'Stores and purchase', screens: [s('Stores', 'admin/stores.html'), s('Item master', 'admin/items.html'), s('Vendors', 'admin/vendors.html'), s('Item groups, categories and PO approval', 'admin/scm-setup.html')] },
-        { name: 'Billing', screens: [s('Services and prices', 'admin/services.html'), s('Tariffs', 'admin/tariffs.html'), s('Payer types', 'admin/payer-types.html'), s('Companies and insurers', 'admin/payers.html'), s('Service groups and types', 'admin/service-groups.html')] }
+        { name: 'Billing', screens: [s('Services and prices', 'admin/services.html'), s('Tariffs', 'admin/tariffs.html'), s('In-patient packages', 'billing/packages.html'), s('Payer types', 'admin/payer-types.html'), s('Companies and insurers', 'admin/payers.html'), s('Service groups and types', 'admin/service-groups.html')] }
       ]
     }
   ];
@@ -330,6 +331,8 @@
     'admin/stores.html': ['scm.masters'],
     'ipd/admit.html': ['ipd.admit'],
     'ipd/bed-board.html': ['ipd.masters', 'ipd.admit'],
+    'billing/ip-bill.html': ['ipbill.manage', 'ipd.admit'],
+    'billing/packages.html': ['masters.billing'],
     'admin/wards.html': ['ipd.masters'],
     'admin/ipd-setup.html': ['ipd.masters'],
     'admin/items.html': ['scm.masters', 'scm.stock.view'],

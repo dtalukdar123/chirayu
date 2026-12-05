@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>In-patient packages · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/tools.js"></script>
+<script src="../assets/staff-offline.js"></script>
+<script src="../assets/opd-offline.js"></script>
+<script src="../assets/billing-offline.js"></script>
+<script src="../assets/ipd-offline.js"></script>
+<script src="../assets/adt-offline.js"></script>
+<script src="../assets/ipbill-offline.js"></script>
+<script src="../assets/billing.js"></script>
+<style>
+  .pk-groups { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 2px 12px; margin-bottom: 8px; }
+  .pk-svcs { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
+  .pk-svcs .chip { display: inline-flex; gap: 6px; align-items: center; }
+  .pk-svcs .chip button { border: 0; background: none; cursor: pointer; color: var(--ink-3); font: inherit; }
+</style>
+</head>
+<body data-root="../" data-module="billing" data-title="In-patient packages">
+<main id="page">
+  <div class="page-head">
+    <div><div class="crumbs"></div><h1 class="page-title">In-patient packages</h1></div>
+    <div class="page-actions">
+      <label class="check"><input type="checkbox" id="all"> Show inactive</label>
+      <button type="button" class="btn btn-primary" id="new">+ New package</button>
+    </div>
+  </div>
+  <div class="page-body">
+    <p class="help" style="margin-top:0">A package is a fixed price for a stay of so many days. What it covers (whole service groups, such as bed charges and doctor visits, or single services)
+      is not charged during those days; anything else, and anything after them, is billed. The price here is the hospital price; prices by ward class and by company tariff are set in
+      <a href="../admin/services.html">Services and prices</a> (group <b>In-patient packages</b>) and <a href="../admin/tariffs.html">Tariffs</a>.</p>
+    <div class="card" style="padding:0;overflow:auto"><table class="data"><thead><tr><th>Code</th><th>Package</th><th class="num">Price</th><th class="num">Days</th><th>Covers</th><th></th></tr></thead><tbody id="rows"></tbody></table></div>
+  </div>
+</main>
+<script>
+(function () {
+  const H = HMIS;
+  const { $, $$, esc, api, ui } = H;
+  if (!H.shell.render()) return;
+  const money = H.billing.money;
+  let list = [], services = null;
+  const groups = () => (window.HMIS_LOOKUPS.lookups.SERVICE_GROUP || []).filter((g) => g.code !== 'IPPKG' && g.active !== false);
+
+  async function load() {
+    try { list = await api.get('/api/ipbill/package-master' + ($('#all').checked ? '?all=true' : '')); } catch (e) { ui.toast(e.message, 'error'); list = []; }
+    $('#rows').innerHTML = list.map((p) => `<tr class="clickable" data-id="${p.id}"><td>${esc(p.code)}</td><td><b>${esc(p.name)}</b>${p.active ? '' : ' <span class="tag muted">inactive</span>'}${p.notes ? `<div class="help">${esc(p.notes)}</div>` : ''}</td>
+      <td class="num">${money(p.price)}</td><td class="num">${p.days}</td><td>${p.rules.map((r) => esc(r.serviceName || r.groupName || r.groupCode)).join(', ')}</td><td class="acts"><button type="button" class="btn btn-sm">Edit</button></td></tr>`).join('')
+      || '<tr><td colspan="6" class="empty">No package yet. Add one with + New package.</td></tr>';
+  }
+  $('#all').addEventListener('change', load);
+  $('#rows').addEventListener('click', (e) => { const r = e.target.closest('[data-id]'); if (r) edit(list.find((p) => p.id === Number(r.dataset.id))); });
+  $('#new').addEventListener('click', () => edit(null));
+
+  async function edit(p) {
+    if (!services) services = await api.get('/api/billing/services?limit=5000').then((r) => (Array.isArray(r) ? r : r.items || [])).catch(() => []);
+    const svcs = services.filter((s) => s.groupCode !== 'IPPKG' && !s.isSystem && s.active !== false);
+    let picked = (p ? p.rules.filter((r) => r.serviceId) : []).map((r) => ({ id: r.serviceId, name: r.serviceName }));
+    const gsel = new Set(p ? p.rules.filter((r) => r.groupCode).map((r) => r.groupCode) : ['BED', 'CONSULT']);
+    const body = document.createElement('div');
+    body.innerHTML = `<div class="field"><label for="pe-n">Name</label><input id="pe-n" maxlength="150" value="${esc(p ? p.name : '')}" placeholder="e.g. Normal delivery package"></div>
+      <div class="grid-auto" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:0 10px">
+        <div class="field"><label for="pe-p">Hospital price (₹)</label><input id="pe-p" type="number" min="0" step="0.01" value="${p ? p.price : ''}"></div>
+        <div class="field"><label for="pe-d">Days covered</label><input id="pe-d" type="number" min="1" max="90" value="${p ? p.days : 3}"></div>
+        <div class="field"><label>&nbsp;</label><label class="check"><input type="checkbox" id="pe-a" ${!p || p.active ? 'checked' : ''}> Offered</label></div></div>
+      <div class="field"><label>Covers these groups of services</label><div class="pk-groups">${groups().map((g) => `<label class="check"><input type="checkbox" data-g="${esc(g.code)}" ${gsel.has(g.code) ? 'checked' : ''}> ${esc(g.name)}</label>`).join('')}</div></div>
+      <div class="field"><label for="pe-s">… and these single services</label><input id="pe-s" list="pe-sl" placeholder="Type to add a service" autocomplete="off">
+        <datalist id="pe-sl">${svcs.map((s) => `<option value="${esc(s.name)} · ${esc(s.code)}"></option>`).join('')}</datalist><div class="pk-svcs" id="pe-sv"></div></div>
+      <div class="field"><label for="pe-no">What the patient is told (included, not included)</label><textarea id="pe-no" rows="3" maxlength="500">${esc(p && p.notes ? p.notes : '')}</textarea></div>
+      <div class="err" id="pe-err" role="alert" style="color:var(--danger)"></div>`;
+    const drawSv = () => { $('#pe-sv', body).innerHTML = picked.map((s, i) => `<span class="chip">${esc(s.name)}<button type="button" data-rm="${i}" aria-label="Remove">✕</button></span>`).join(''); };
+    drawSv();
+    body.addEventListener('change', (e) => {
+      if (e.target.id !== 'pe-s') return;
+      const v = e.target.value, s = svcs.find((x) => `${x.name} · ${x.code}` === v);
+      if (s && !picked.some((x) => x.id === s.id)) { picked.push({ id: s.id, name: s.name }); drawSv(); }
+      e.target.value = '';
+    });
+    body.addEventListener('click', (e) => { const b = e.target.closest('[data-rm]'); if (b) { picked.splice(Number(b.dataset.rm), 1); drawSv(); } });
+    const d = ui.dialog({ title: p ? 'Edit package ' + p.code : 'New package', body, buttons: [{ label: 'Cancel', value: 'cancel' }, { label: 'Save', value: 'ok', primary: true }] });
+    d.beforeClose = async (v) => {
+      if (v !== 'ok') return true;
+      const rules = $$('[data-g]', body).filter((x) => x.checked).map((x) => ({ groupCode: x.dataset.g })).concat(picked.map((s) => ({ serviceId: s.id })));
+      try {
+        await api.post('/api/ipbill/package-master' + (p ? '?id=' + p.id : ''), { name: $('#pe-n', body).value.trim(), price: $('#pe-p', body).value === '' ? null : Number($('#pe-p', body).value),
+          days: Number($('#pe-d', body).value) || null, notes: $('#pe-no', body).value.trim() || null, active: $('#pe-a', body).checked, rules });
+        ui.toast('Package saved'); load(); return true;
+      } catch (e) { $('#pe-err', body).textContent = e.message; return false; }
+    };
+  }
+  load();
+})();
+</script>
+</body>
+</html>

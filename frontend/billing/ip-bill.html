@@ -1,0 +1,499 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>IP bill · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/tools.js"></script>
+<script src="../assets/staff-offline.js"></script>
+<script src="../assets/opd-offline.js"></script>
+<script src="../assets/emr-offline.js"></script>
+<script src="../assets/billing-offline.js"></script>
+<script src="../assets/scm-offline.js"></script>
+<script src="../assets/ipd-offline.js"></script>
+<script src="../assets/adt-offline.js"></script>
+<script src="../assets/ipbill-offline.js"></script>
+<script src="../assets/opd.js"></script>
+<script src="../assets/billing.js"></script>
+<script src="../assets/adt.js"></script>
+<style>
+  .ipb { display: grid; grid-template-columns: 330px minmax(0, 1fr); gap: 12px; align-items: start; }
+  .ipb-list { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); overflow: hidden; position: sticky; top: 8px; max-height: calc(100vh - var(--header-h) - 90px); display: flex; flex-direction: column; }
+  .ipb-list .tabs { padding: 6px 8px 0; margin: 0; }
+  .ipb-list .srch { padding: 8px; border-bottom: 1px solid var(--line); }
+  .ipb-list .srch input { width: 100%; }
+  .ipb-list ul { list-style: none; margin: 0; padding: 0; overflow: auto; }
+  .ipb-list li button { width: 100%; text-align: left; font: inherit; color: inherit; background: none; border: 0; border-bottom: 1px solid var(--line); padding: 9px 12px; cursor: pointer; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 8px; }
+  .ipb-list li button:hover { background: var(--surface-2); }
+  .ipb-list li button.sel { background: var(--primary-tint); box-shadow: inset 3px 0 0 var(--primary); }
+  .ipb-list .nm { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ipb-list .sm { font-size: 11.5px; color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ipb-list .am { text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; }
+  .ipb-list .empty { padding: 20px; }
+
+  .acc-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 16px; padding: 12px 14px; margin: 0 0 10px; }
+  .acc-head h2 { margin: 0; font-family: var(--font-display, inherit); font-size: 19px; }
+  .acc-head .meta { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: var(--fs-sm); color: var(--ink-2); margin-top: 4px; }
+  .acc-head .meta b { color: var(--ink); font-weight: 600; }
+  .acc-head .side { text-align: right; font-size: var(--fs-sm); display: flex; flex-direction: column; gap: 4px; align-items: flex-end; }
+  .acc-head .back { display: none; }
+  .kp { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-bottom: 10px; }
+  .kp > div { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); padding: 9px 12px; border-top: 3px solid var(--c, var(--line)); }
+  .kp b { display: block; font-family: var(--font-display, inherit); font-size: 21px; font-variant-numeric: tabular-nums; }
+  .kp span { font-size: 11.5px; color: var(--ink-2); }
+  .acts-bar { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; align-items: center; }
+  .acts-bar .sp { flex: 1; }
+  .grp-h td { background: var(--surface-2); font-weight: 600; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--ink-2); }
+  .src { font-size: 10px; padding: 0 5px; border-radius: 8px; border: 1px solid var(--line); color: var(--ink-3); margin-left: 4px; white-space: nowrap; }
+  tr.off td { color: var(--ink-3); text-decoration: line-through; }
+  tr.off td.why, tr.off td.acts { text-decoration: none; }
+  tr.cov td.amt { color: var(--ok); }
+  .zero { color: var(--warn); font-weight: 600; }
+  .fb .totals { max-width: 420px; margin-left: auto; }
+  .fb-sec { border-top: 1px solid var(--line); margin-top: 10px; padding-top: 10px; }
+  .fb .row2 { display: grid; grid-template-columns: 1fr 2fr; gap: 0 10px; }
+  .fb .row2 > .field { grid-column: auto; }
+  .mini-n { font-variant-numeric: tabular-nums; }
+  #tab-body table.data td:first-child { white-space: nowrap; }
+  .pk-card { border: 1px solid var(--line); border-radius: var(--r-lg); padding: 10px 12px; margin-bottom: 8px; }
+  .pk-card.off { opacity: .6; }
+  @media (max-width: 900px) {
+    .ipb { grid-template-columns: minmax(0, 1fr); }
+    .ipb-list { position: static; max-height: none; }
+    .ipb.has-acc .ipb-list { display: none; }
+    .ipb:not(.has-acc) .ipb-main { display: none; }
+    .acc-head { grid-template-columns: minmax(0, 1fr); }
+    .acc-head .side { text-align: left; align-items: flex-start; }
+    .acc-head .back { display: inline-flex; margin-bottom: 6px; }
+    .kp { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .fb .row2 { grid-template-columns: minmax(0, 1fr); }
+  }
+</style>
+</head>
+<body data-root="../" data-module="billing" data-title="IP bill">
+<main id="page">
+  <div class="page-head">
+    <div><div class="crumbs"></div><h1 class="page-title">IP bill</h1></div>
+    <div class="page-actions"><a class="btn" href="packages.html">Packages</a></div>
+  </div>
+  <div class="page-body">
+    <div class="ipb" id="ipb">
+      <aside class="ipb-list" aria-label="In-patients">
+        <div class="tabs" role="tablist">
+          <button type="button" role="tab" data-st="ADMITTED" aria-selected="true">In hospital</button>
+          <button type="button" role="tab" data-st="DISCHARGED">Discharged (30 days)</button>
+        </div>
+        <div class="srch"><input type="search" id="q" placeholder="Name, UHID, IP no. or mobile" autocomplete="off"></div>
+        <ul id="list"></ul>
+      </aside>
+      <section class="ipb-main" id="main"><div class="card empty">Choose a patient on the left to see the running bill.</div></section>
+    </div>
+  </div>
+</main>
+<script>
+(function () {
+  const H = HMIS;
+  const { $, $$, esc, api, ui } = H;
+  if (!H.shell.render()) return;
+  const B = H.billing, money = B.money;
+  const PAY = { CASH: 'Self pay', CORP: 'Corporate', INS: 'Insurance / TPA', GOV: 'Government scheme', FREE: 'Free care' };
+  const SRC = { BED: 'auto', VISIT: 'auto', ORDER: 'ward order', MANUAL: '', PACKAGE: 'package' };
+  const canWrite = H.auth.can ? H.auth.can('ipbill.manage') : true;
+  let status = 'ADMITTED', rows = [], cur = null, adm = null, acc = null, view = 'service', tab = 'charges', services = null, docs = null, tariffs = null;
+  const dmy = (d) => (d ? String(d).slice(0, 10).split('-').reverse().join('-') : '');
+  const dt = (iso) => (iso ? H.fmtDateTime(iso) : '');
+  const ageSex = (a) => { const x = a.dateOfBirth ? H.ageFrom(a.dateOfBirth) : null; return [H.lookupName('GENDER', a.genderCode), x ? x.text : ''].filter(Boolean).join(', '); };
+
+  /* ================================================================ the list */
+  async function loadList() {
+    try { rows = await api.get('/api/ipbill/accounts?status=' + status + ($('#q').value.trim() ? '&q=' + encodeURIComponent($('#q').value.trim()) : '')); }
+    catch (e) { ui.toast(e.message, 'error'); rows = []; }
+    drawList();
+  }
+  function drawList() {
+    $('#list').innerHTML = rows.map((r) => `<li><button type="button" data-id="${r.id}" class="${cur === r.id ? 'sel' : ''}">
+        <span class="nm">${esc(r.name)}</span><span class="am">${money(r.billNet != null ? r.billNet : r.charges).replace('.00', '')}</span>
+        <span class="sm">${esc(r.ipNo)} · ${esc(r.bedCode || '—')}${r.wardName ? ' · ' + esc(r.wardName) : ''}</span>
+        <span class="sm" style="text-align:right">${r.billNo ? (r.billDue > 0 ? '<span class="tag warn">due</span>' : '<span class="tag ok">billed</span>') : 'dep. ' + money(r.deposits).replace('.00', '')}</span>
+        <span class="sm">${esc(r.doctorName || '')} · ${esc(PAY[r.payerType] || r.payerType)}${r.payerName ? ' · ' + esc(r.payerName) : ''}</span><span></span></button></li>`).join('')
+      || `<li class="empty">${status === 'ADMITTED' ? 'Nobody is admitted.' : 'Nobody was discharged in the last 30 days.'}</li>`;
+  }
+  $('#list').addEventListener('click', (e) => { const b = e.target.closest('[data-id]'); if (b) open(Number(b.dataset.id)); });
+  $$('.ipb-list [role=tab]').forEach((b) => b.addEventListener('click', () => {
+    status = b.dataset.st; $$('.ipb-list [role=tab]').forEach((x) => x.setAttribute('aria-selected', String(x === b))); loadList();
+  }));
+  $('#q').addEventListener('input', H.debounce(loadList, 250));
+
+  /* ================================================================ one account */
+  async function open(id, keepTab) {
+    cur = id; drawList();
+    if (location.hash !== '#a=' + id) history.replaceState(null, '', location.pathname + location.search + '#a=' + id);
+    $('#ipb').classList.add('has-acc');
+    $('#main').innerHTML = '<div class="card empty">Loading …</div>';
+    try { [adm, acc] = await Promise.all([api.get('/api/ipd/admissions/one?id=' + id), api.get('/api/ipbill/account?admissionId=' + id)]); }
+    catch (e) { $('#main').innerHTML = `<div class="card empty">${esc(e.message)}</div>`; return; }
+    if (!keepTab) tab = 'charges';
+    draw();
+  }
+  const setAcc = (a) => { acc = a; draw(); loadList(); };
+  const isOpen = () => acc && acc.status === 'ADMITTED' && !acc.bill;
+
+  function totals() {
+    const bal = acc.bill ? acc.bill.dueAmount : acc.estimatedNet - acc.depositBalance;
+    return { bal };
+  }
+  function draw() {
+    const a = adm, x = acc, stay = x.stays[x.stays.length - 1] || {};
+    const billed = !!x.bill, bal = totals().bal;
+    const shareNote = x.billType === 'CREDIT' ? `${esc(x.payerName || '')} pays${x.copayPercent ? ` (patient ${x.copayPercent}%)` : ''}` : x.billType === 'FREE' ? `Free · ${esc(x.payerName || '')}` : 'Patient pays';
+    $('#main').innerHTML = `
+      <div class="card acc-head">
+        <div><button type="button" class="btn btn-sm back" id="back">← All patients</button>
+          <h2>${esc(a.name)} ${a.isVip ? '<span class="tag vip">VIP</span>' : ''} ${a.isMlc ? '<span class="tag danger">MLC</span>' : ''}</h2>
+          <div class="meta"><span>${esc(ageSex(a))}</span><span>UHID <b>${esc(a.uhid)}</b></span><span>IP <b>${esc(a.ipNo)}</b></span>
+            <span>Admitted <b>${dt(x.admittedAt)}</b></span><span>${x.status === 'DISCHARGED' ? `Discharged <b>${dt(x.dischargedAt)}</b>` : `Day <b>${x.bedDays}</b>`}</span></div>
+          <div class="meta"><span>Bed <b>${esc(stay.bedCode || '—')}</b> · ${esc(stay.wardName || '')} · ${esc(stay.wardClassName || stay.bedTypeName || '')}</span><span>Consultant <b>${esc(x.doctorName || '')}</b></span></div>
+        </div>
+        <div class="side">
+          <span>${x.status === 'ADMITTED' ? '<span class="tag ok">In hospital</span>' : x.status === 'DISCHARGED' ? '<span class="tag">Discharged</span>' : '<span class="tag danger">Cancelled</span>'}
+            ${billed ? '<span class="tag info">Final bill made</span>' : ''}</span>
+          <span><b>${esc(PAY[a.payerType] || a.payerType)}</b>${a.payerName ? ' · ' + esc(a.payerName) : a.schemeName ? ' · ' + esc(a.schemeName) : ''} · ${shareNote}</span>
+          <span>Tariff: <b>${esc(x.tariffName || 'Hospital prices')}</b>${x.tariffChosen ? ' (chosen)' : ''}${isOpen() && canWrite ? ' · <a href="#" id="set">change</a>' : ''}</span>
+          <span>Daily consultant visit: <b>${x.autoVisit ? 'charged' : 'off'}</b></span>
+        </div>
+        ${x.billTypeNote ? `<div class="alert alert-warn" style="grid-column:1/-1;margin:0">${esc(x.billTypeNote)}</div>` : ''}
+      </div>
+      <div class="kp">
+        <div style="--c:var(--primary)"><b>${money(billed ? x.bill.netAmount : x.estimatedNet)}</b><span>${billed ? 'Final bill' : 'Charges so far (with GST)'}</span></div>
+        <div style="--c:var(--ok)"><b>${money(x.coveredAmount)}</b><span>Covered by packages</span></div>
+        <div style="--c:var(--info-ink, var(--primary))"><b>${money(x.deposits - x.refunded)}</b><span>Deposits${x.refunded ? ` (after ${money(x.refunded)} refunded)` : ''}</span></div>
+        <div style="--c:${bal > 0 ? 'var(--warn)' : 'var(--ok)'}"><b>${money(Math.abs(bal))}</b><span>${billed ? (bal > 0 ? 'Due from the patient' : 'Nothing due') : bal > 0 ? 'Balance (before payer share)' : 'Deposit left over'}</span></div>
+      </div>
+      ${x.zeroPriced ? `<div class="alert alert-warn">${x.zeroPriced} charge${x.zeroPriced > 1 ? 's have' : ' has'} no price (₹0). Set the ward-class prices in <a href="../admin/services.html">Services and prices</a>, then <b>Refresh</b>.</div>` : ''}
+      <div class="acts-bar">
+        ${isOpen() && canWrite ? `<button type="button" class="btn btn-primary" id="add">+ Add charge</button><button type="button" class="btn" id="pkg">+ Package</button>` : ''}
+        ${isOpen() && (canWrite || H.auth.can('ipd.admit')) ? '<button type="button" class="btn" id="move">Move bed</button>' : ''}
+        <button type="button" class="btn" id="interim">${billed ? 'Print bill' : 'Interim bill'}</button>
+        <button type="button" class="btn btn-ghost" id="refresh">⟳ Refresh</button>
+        <span class="sp"></span>
+        ${isOpen() && canWrite ? '<button type="button" class="btn btn-primary" id="final">Final bill …</button>' : ''}
+        ${billed && x.status === 'ADMITTED' && canWrite ? '<button type="button" class="btn btn-danger" id="cancel-bill">Cancel bill</button>' : ''}
+        ${billed && x.status === 'ADMITTED' ? '<button type="button" class="btn btn-primary" id="discharge">Discharge patient</button>' : ''}
+      </div>
+      <div class="tabs" role="tablist" id="tabs">
+        ${[['charges', 'Charges'], ['packages', `Packages${x.packages.filter((p) => p.status === 'ACTIVE').length ? ' (' + x.packages.filter((p) => p.status === 'ACTIVE').length + ')' : ''}`], ['beds', 'Beds'], ['money', 'Deposits and bills'], ['off', 'Taken off']]
+          .map(([k, l]) => `<button type="button" role="tab" data-tab="${k}" aria-selected="${tab === k}">${l}</button>`).join('')}
+      </div>
+      <div id="tab-body"></div>`;
+    drawTab();
+    const on = (sel, fn) => { const el = $(sel); if (el) el.addEventListener('click', fn); };
+    on('#back', () => { cur = null; $('#ipb').classList.remove('has-acc'); history.replaceState(null, '', location.pathname + location.search); drawList(); });
+    on('#refresh', () => open(cur, true));
+    on('#add', addCharge); on('#pkg', addPackage); on('#final', finalBill); on('#interim', () => printBill(!!acc.bill));
+    on('#set', (e) => { e.preventDefault(); settings(); });
+    on('#move', () => H.adt.transfer({ id: adm.id, ipNo: adm.ipNo, name: adm.name, genderCode: adm.genderCode, bedCode: stay.bedCode, wardName: stay.wardName }, { onDone: () => open(cur, true) }));
+    on('#cancel-bill', cancelBill); on('#discharge', discharge);
+    $('#tabs').addEventListener('click', (e) => { const b = e.target.closest('[data-tab]'); if (!b) return; tab = b.dataset.tab; $$('#tabs [role=tab]').forEach((y) => y.setAttribute('aria-selected', String(y === b))); drawTab(); });
+  }
+
+  /* ---------------- tabs */
+  function drawTab() {
+    const el = $('#tab-body'), x = acc;
+    if (tab === 'charges') {
+      const live = x.charges.filter((c) => c.status === 'ACTIVE');
+      const seg = `<div class="seg" role="radiogroup" aria-label="View" style="margin:8px 0">
+          <label><input type="radio" name="cv" value="service" ${view === 'service' ? 'checked' : ''}><span>By service</span></label>
+          <label><input type="radio" name="cv" value="day" ${view === 'day' ? 'checked' : ''}><span>Day by day</span></label></div>`;
+      if (!live.length) { el.innerHTML = seg + '<div class="card empty">Nothing is charged yet.</div>'; bindSeg(); return; }
+      if (view === 'service') {
+        const groups = [...new Set(live.map((c) => c.groupName || c.groupCode))];
+        const body = groups.map((g) => {
+          const gl = live.filter((c) => (c.groupName || c.groupCode) === g);
+          const keyOf = (c) => [c.serviceId, c.unitPrice, c.coveredBy || 0, c.doctorName || ''].join('|');
+          const keys = [...new Set(gl.map(keyOf))];
+          const lines = keys.map((k) => {
+            const cs = gl.filter((c) => keyOf(c) === k), c0 = cs[0], qty = cs.reduce((s, c) => s + c.qty, 0), amt = cs.reduce((s, c) => s + c.grossAmount, 0);
+            const dates = [...new Set(cs.map((c) => c.chargeDate))].sort();
+            return `<tr class="${c0.coveredBy ? 'cov' : ''}"><td>${esc(c0.serviceName)}${c0.doctorName ? `<div class="help">Dr ${esc(c0.doctorName)}</div>` : ''}${c0.coveredBy ? `<div class="help" style="color:var(--ok)">In package: ${esc(c0.coveredByName)}</div>` : ''}</td>
+              <td class="help">${dates.length > 1 ? dmy(dates[0]) + ' – ' + dmy(dates[dates.length - 1]) : dmy(dates[0])}</td>
+              <td class="num">${qty}</td><td class="num ${c0.unitPrice === 0 && !c0.coveredBy ? 'zero' : ''}">${money(c0.unitPrice)}</td><td class="num amt">${c0.coveredBy ? '<span class="help">covered</span> ' : ''}${money(c0.coveredBy ? 0 : amt)}</td></tr>`;
+          }).join('');
+          const sub = gl.filter((c) => !c.coveredBy).reduce((s, c) => s + c.grossAmount, 0);
+          return `<tr class="grp-h"><td colspan="4">${esc(g)}</td><td class="num">${money(sub)}</td></tr>${lines}`;
+        }).join('');
+        el.innerHTML = seg + `<div class="card" style="padding:0;overflow:auto"><table class="data"><thead><tr><th>Service</th><th>Dates</th><th class="num">Qty / days</th><th class="num">Rate</th><th class="num">Amount</th></tr></thead>
+          <tbody>${body}</tbody><tfoot><tr><td colspan="4" class="num"><b>Total before GST</b></td><td class="num"><b>${money(x.grossAmount)}</b></td></tr>
+          ${x.taxAmount ? `<tr><td colspan="4" class="num">GST</td><td class="num">${money(x.taxAmount)}</td></tr>` : ''}</tfoot></table></div>`;
+      } else {
+        el.innerHTML = seg + `<div class="card" style="padding:0;overflow:auto"><table class="data"><thead><tr><th>Date</th><th>Service</th><th>Bed</th><th class="num">Qty</th><th class="num">Rate</th><th class="num">Amount</th><th></th></tr></thead><tbody>
+          ${live.map((c) => `<tr class="${c.coveredBy ? 'cov' : ''}"><td>${dmy(c.chargeDate)}</td>
+            <td>${esc(c.serviceName)}${SRC[c.source] ? `<span class="src">${SRC[c.source]}</span>` : ''}${c.doctorName ? `<div class="help">Dr ${esc(c.doctorName)}</div>` : ''}${c.remarks ? `<div class="help">${esc(c.remarks)}</div>` : ''}${c.coveredBy ? `<div class="help" style="color:var(--ok)">In package: ${esc(c.coveredByName)}</div>` : ''}</td>
+            <td>${esc(c.bedCode || '')}</td><td class="num">${c.qty}</td><td class="num ${c.unitPrice === 0 && !c.coveredBy ? 'zero' : ''}">${money(c.unitPrice)}</td><td class="num amt">${money(c.coveredBy ? 0 : c.grossAmount)}</td>
+            <td class="acts">${isOpen() && canWrite && c.source !== 'PACKAGE' && !c.billId ? `<button type="button" class="btn btn-ghost btn-sm" data-off="${c.id}" title="Take off the bill" aria-label="Take off">✕</button>` : ''}</td></tr>`).join('')}
+          </tbody></table></div>`;
+      }
+      bindSeg();
+      el.onclick = async (e) => {
+        const b = e.target.closest('[data-off]'); if (!b) return;
+        const c = acc.charges.find((y) => y.id === Number(b.dataset.off));
+        const why = await H.opd.askReason('Take off: ' + c.serviceName + ' (' + dmy(c.chargeDate) + ')', 'Why (not given, charged twice, doctor waived …)', 'Take off'); if (!why) return;
+        try { setAcc(await api.post('/api/ipbill/charges/cancel?id=' + c.id, { reason: why })); ui.toast('Taken off'); } catch (er) { ui.toast(er.message, 'error'); }
+      };
+      return;
+    }
+    if (tab === 'packages') {
+      el.innerHTML = (x.packages.length ? x.packages.map((p) => `<div class="pk-card ${p.status === 'ACTIVE' ? '' : 'off'}">
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><b>${esc(p.name)}</b><span class="tag">${esc(p.code)}</span>${p.status === 'ACTIVE' ? '' : '<span class="tag danger">removed</span>'}
+            <span style="flex:1"></span><b>${money(p.amount)}</b>
+            ${p.status === 'ACTIVE' && isOpen() && canWrite ? `<button type="button" class="btn btn-sm" data-rmpk="${p.id}">Remove</button>` : ''}</div>
+          <div class="help">${dmy(p.fromDate)} to ${dmy(p.toDate)} (${p.days} day${p.days === 1 ? '' : 's'}) · covers ${p.rules.map((r) => esc(r.serviceName || r.groupName || r.groupCode)).join(', ')}</div>
+          ${p.notes ? `<div class="help">${esc(p.notes)}</div>` : ''}${p.cancelReason ? `<div class="help">Removed: ${esc(p.cancelReason)}</div>` : ''}
+          <div class="help">Charges covered: ${money(x.charges.filter((c) => c.coveredBy === p.id).reduce((s, c) => s + c.grossAmount, 0))}. Anything else, and anything after ${dmy(p.toDate)}, is billed.</div></div>`).join('')
+        : '<div class="card empty">No package on this account.</div>');
+      el.onclick = async (e) => {
+        const b = e.target.closest('[data-rmpk]'); if (!b) return;
+        const why = await H.opd.askReason('Remove package', 'Why (wrong package, patient changed plan …)', 'Remove'); if (!why) return;
+        try { setAcc(await api.post('/api/ipbill/packages/cancel?id=' + b.dataset.rmpk, { reason: why })); ui.toast('Package removed'); } catch (er) { ui.toast(er.message, 'error'); }
+      };
+      return;
+    }
+    if (tab === 'beds') {
+      el.innerHTML = `<div class="card" style="padding:0;overflow:auto"><table class="data"><thead><tr><th>Bed</th><th>Ward</th><th>Type, class</th><th>From</th><th>To</th><th>How</th></tr></thead><tbody>
+        ${x.stays.map((s) => `<tr><td><b>${esc(s.bedCode)}</b></td><td>${esc(s.wardName || '')}</td><td>${esc(s.bedTypeName || '')}${s.wardClassName ? ' · ' + esc(s.wardClassName) : ''}</td>
+          <td>${dt(s.fromAt)}</td><td>${s.toAt ? dt(s.toAt) : '<span class="tag ok">now</span>'}</td><td>${s.reason === 'TRANSFER' ? 'Moved' : 'Admitted'}</td></tr>`).join('')}</tbody></table></div>
+        <p class="help">Bed charges count one day for each midnight in hospital (a same-day discharge is one day). The bed held at midnight decides the day's rate. ${x.status === 'ADMITTED' && !x.bill ? 'Today is counted while the patient is in; the final bill takes it off.' : ''}</p>`;
+      return;
+    }
+    if (tab === 'money') {
+      const deps = adm.deposits || [];
+      el.innerHTML = `<div class="card" style="padding:0;overflow:auto"><table class="data"><thead><tr><th>Receipt</th><th>Date</th><th>Mode</th><th class="num">Amount</th><th>Status</th></tr></thead><tbody>
+          ${deps.map((d) => `<tr><td>${esc(d.receiptNo)}</td><td>${dt(d.receivedAt)}</td><td>${esc(B.modeName(d.mode))}${d.reference ? ' · ' + esc(d.reference) : ''}</td><td class="num">${money(d.amount)}</td>
+            <td>${d.status === 'OK' ? 'Deposit' : '<span class="tag danger">cancelled</span>'}</td></tr>`).join('')}
+          ${x.refunds.map((r) => `<tr><td>${esc(r.receiptNo)}</td><td>${dt(r.paidAt)}</td><td>${esc(B.modeName(r.mode))}${r.reference ? ' · ' + esc(r.reference) : ''}</td><td class="num">−${money(r.amount)}</td><td>Refund</td></tr>`).join('')}
+          ${!deps.length && !x.refunds.length ? '<tr><td colspan="5" class="empty">No deposits.</td></tr>' : ''}</tbody></table></div>
+        ${x.status === 'ADMITTED' && H.auth.can('ipd.admit') ? '<p class="help">Take a deposit from <a href="../ipd/admit.html?m=adt#list">Admitted patients</a>.</p>' : ''}
+        ${[x.bill].concat(x.cancelledBills).filter(Boolean).map((b) => `<div class="pk-card ${b.status === 'FINAL' ? '' : 'off'}"><b>${esc(b.billNo)}</b> · ${dt(b.billDate)} · ${b.status === 'FINAL' ? 'final' : '<span class="tag danger">cancelled</span> ' + esc(b.cancelReason || '')}
+          <div class="help">Net ${money(b.netAmount)} · payer ${money(b.creditAmount)} · deposits set off ${money(b.depositAdjusted)} · paid ${money(b.paidAmount - b.depositAdjusted)} · refund ${money(b.refundAmount)} · due ${money(b.dueAmount)} · by ${esc(b.createdBy)}</div></div>`).join('')}`;
+      return;
+    }
+    const off = x.charges.filter((c) => c.status !== 'ACTIVE');
+    el.innerHTML = off.length ? `<div class="card" style="padding:0;overflow:auto"><table class="data"><thead><tr><th>Date</th><th>Service</th><th class="num">Amount</th><th>Why</th><th>By</th></tr></thead><tbody>
+      ${off.map((c) => `<tr class="off"><td>${dmy(c.chargeDate)}</td><td>${esc(c.serviceName)}</td><td class="num">${money(c.grossAmount)}</td><td class="why">${esc(c.cancelReason || '')}</td><td class="why">${esc(c.cancelledBy === 'system' ? 'recalculated' : c.cancelledBy || '')}</td></tr>`).join('')}</tbody></table></div>`
+      : '<div class="card empty">Nothing taken off.</div>';
+  }
+  function bindSeg() { $$('input[name=cv]').forEach((r) => r.addEventListener('change', () => { view = r.value; drawTab(); })); }
+
+  /* ================================================================ dialogs */
+  async function needServices() {
+    if (!services) services = await api.get('/api/billing/services?limit=5000').then((r) => (Array.isArray(r) ? r : r.items || []));
+    if (!docs) docs = await api.get('/api/opd/doctors').catch(() => []);
+    return services;
+  }
+  async function addCharge() {
+    try { await needServices(); } catch (e) { ui.toast(e.message, 'error'); return; }
+    const list = services.filter((s) => s.active !== false && !s.isSystem && s.groupCode !== 'IPPKG');
+    const body = document.createElement('div');
+    body.innerHTML = `<div class="field"><label for="ac-q">Service</label><input id="ac-q" list="ac-list" placeholder="Type to search: X-ray, dressing, ICU monitor …" autocomplete="off">
+        <datalist id="ac-list">${list.map((s) => `<option value="${esc(s.name)} · ${esc(s.code)}"></option>`).join('')}</datalist></div>
+      <div class="grid-auto" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:0 10px">
+        <div class="field"><label for="ac-qty">Quantity</label><input id="ac-qty" type="number" min="1" max="999" value="1"></div>
+        <div class="field"><label for="ac-date">Date</label><input id="ac-date" type="date" value="${H.today()}" min="${String(acc.admittedAt).slice(0, 10)}" max="${H.today()}"></div>
+        <div class="field" id="ac-rate-w" hidden><label for="ac-rate">Rate (₹)</label><input id="ac-rate" type="number" min="0" step="0.01"></div>
+      </div>
+      <div class="field" id="ac-doc-w" hidden><label for="ac-doc">Doctor</label><select id="ac-doc"><option value="">—</option>${(docs || []).filter((d) => d.active !== false).map((d) => `<option value="${d.id}">${esc(d.name || d.fullName)}</option>`).join('')}</select></div>
+      <div class="field"><label for="ac-rem">Remarks</label><input id="ac-rem" maxlength="200"></div>
+      <p class="help">Priced for the ward class of the patient's bed on that day${acc.tariffName ? ', under ' + esc(acc.tariffName) : ''}.</p>
+      <div class="err" id="ac-err" role="alert" style="color:var(--danger)"></div>`;
+    const pick = () => { const v = $('#ac-q', body).value; return list.find((s) => `${s.name} · ${s.code}` === v || s.code === v.trim().toUpperCase()); };
+    body.addEventListener('input', (e) => {
+      if (e.target.id !== 'ac-q') return;
+      const s = pick();
+      $('#ac-rate-w', body).hidden = !(s && s.allowPriceEdit);
+      $('#ac-doc-w', body).hidden = !(s && s.doctorRequirement && s.doctorRequirement !== 'NONE');
+    });
+    const d = ui.dialog({ title: 'Add a charge', body, buttons: [{ label: 'Cancel', value: 'cancel' }, { label: 'Add', value: 'ok', primary: true }] });
+    setTimeout(() => $('#ac-q', body).focus(), 50);
+    d.beforeClose = async (v) => {
+      if (v !== 'ok') return true;
+      const s = pick(); if (!s) { $('#ac-err', body).textContent = 'Choose the service from the list'; return false; }
+      try {
+        setAcc(await api.post('/api/ipbill/charges?admissionId=' + acc.admissionId, { serviceId: s.id, qty: Number($('#ac-qty', body).value) || 1, chargeDate: $('#ac-date', body).value || null,
+          doctorId: Number($('#ac-doc', body).value) || null, rate: $('#ac-rate-w', body).hidden || $('#ac-rate', body).value === '' ? null : Number($('#ac-rate', body).value), remarks: $('#ac-rem', body).value.trim() || null }));
+        ui.toast(s.name + ' added'); return true;
+      } catch (e) { $('#ac-err', body).textContent = e.message; return false; }
+    };
+  }
+
+  async function addPackage() {
+    let pk;
+    try { pk = await api.get('/api/ipbill/package-master'); } catch (e) { ui.toast(e.message, 'error'); return; }
+    const body = document.createElement('div');
+    body.innerHTML = pk.length ? `<div class="field"><label for="pk-id">Package</label><select id="pk-id"><option value="">Choose</option>${pk.map((p) => `<option value="${p.id}">${esc(p.name)} · ${p.days} day${p.days === 1 ? '' : 's'} · ${money(p.price)} (hospital price)</option>`).join('')}</select></div>
+        <div class="field"><label for="pk-from">From</label><input id="pk-from" type="date" value="${String(acc.admittedAt).slice(0, 10)}" min="${String(acc.admittedAt).slice(0, 10)}" max="${H.today()}"></div>
+        <div class="help" id="pk-note"></div>
+        <p class="help">The package is priced for the ward class of the bed on its first day. What it covers (its services and groups) is not charged from that day for its number of days.</p>
+        <div class="err" id="pk-err" role="alert" style="color:var(--danger)"></div>`
+      : '<p>No package is set up yet. Add packages in <a href="packages.html">Packages</a>.</p>';
+    body.addEventListener('change', (e) => {
+      if (e.target.id !== 'pk-id') return;
+      const p = pk.find((x) => x.id === Number(e.target.value));
+      $('#pk-note', body).textContent = p ? 'Covers ' + p.rules.map((r) => r.serviceName || r.groupName || r.groupCode).join(', ') + (p.notes ? '. ' + p.notes : '') : '';
+    });
+    const d = ui.dialog({ title: 'Give a package', body, buttons: pk.length ? [{ label: 'Cancel', value: 'cancel' }, { label: 'Give package', value: 'ok', primary: true }] : [{ label: 'Close', value: 'cancel' }] });
+    d.beforeClose = async (v) => {
+      if (v !== 'ok') return true;
+      const id = Number($('#pk-id', body).value); if (!id) { $('#pk-err', body).textContent = 'Choose the package'; return false; }
+      try { setAcc(await api.post('/api/ipbill/packages?admissionId=' + acc.admissionId, { packageId: id, fromDate: $('#pk-from', body).value || null })); ui.toast('Package given'); return true; }
+      catch (e) { $('#pk-err', body).textContent = e.message; return false; }
+    };
+  }
+
+  async function settings() {
+    if (!tariffs) tariffs = await api.get('/api/billing/tariffs').catch(() => []);
+    const ok = tariffs.filter((t) => t.active !== false && (!t.payerId || t.payerId === adm.payerId) && (!t.schemeCode || t.schemeCode === adm.schemeCode));
+    const body = document.createElement('div');
+    body.innerHTML = `<div class="field"><label>Prices</label>
+        <label class="check"><input type="radio" name="tf" value="auto" ${acc.tariffChosen ? '' : 'checked'}> From who pays (${esc(acc.tariffName && !acc.tariffChosen ? acc.tariffName : 'the payer\'s tariff, or hospital prices')})</label>
+        <label class="check"><input type="radio" name="tf" value="pick" ${acc.tariffChosen ? 'checked' : ''}> Choose: <select id="st-t" style="max-width:260px"><option value="">Hospital prices</option>${ok.map((t) => `<option value="${t.id}" ${acc.tariffChosen && acc.tariffId === t.id ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}</select></label></div>
+      <label class="check"><input type="checkbox" id="st-v" ${acc.autoVisit ? 'checked' : ''}> Charge the consultant's visit every day (${esc(acc.doctorName || '')})</label>
+      <p class="help">Changing the tariff re-prices the charges not billed yet. A rate typed by hand stays. Turning the daily visit off takes the visits off the account.</p>
+      <div class="err" id="st-err" role="alert" style="color:var(--danger)"></div>`;
+    const d = ui.dialog({ title: 'Prices and daily visit', body, buttons: [{ label: 'Cancel', value: 'cancel' }, { label: 'Save', value: 'ok', primary: true }] });
+    d.beforeClose = async (v) => {
+      if (v !== 'ok') return true;
+      const pickT = $('input[name=tf]:checked', body).value === 'pick';
+      try { setAcc(await api.post('/api/ipbill/settings?admissionId=' + acc.admissionId, { chooseTariff: pickT, tariffId: pickT ? Number($('#st-t', body).value) || null : null, autoVisit: $('#st-v', body).checked })); ui.toast('Saved'); return true; }
+      catch (e) { $('#st-err', body).textContent = e.message; return false; }
+    };
+  }
+
+  /* ---------------- final bill: what the server will do, shown first */
+  function preview(discount, payerAmount) {
+    const x = acc, today = H.today(), first = String(x.admittedAt).slice(0, 10);
+    const local = (iso) => new Date(new Date(iso).getTime() + 330 * 60000).toISOString().slice(0, 10);
+    const day0 = local(x.admittedAt);
+    // the final bill takes off today's automatic day charges (midnight census), unless the patient came in today
+    const lines = x.charges.filter((c) => c.status === 'ACTIVE' && !(['BED', 'VISIT'].includes(c.source) && c.autoKey && !/^ONCE/.test(c.autoKey) && c.chargeDate === local(new Date().toISOString()) && c.chargeDate > day0));
+    const gross = lines.filter((c) => !c.coveredBy).reduce((s, c) => s + c.grossAmount, 0);
+    const d = Math.min(Math.max(discount || 0, 0), gross);
+    const tax = lines.filter((c) => !c.coveredBy).reduce((s, c) => s + Math.round((c.grossAmount - (gross ? d * c.grossAmount / gross : 0)) * c.taxPercent) / 100, 0);
+    const exact = gross - d + tax, net = Math.round(exact);
+    let credit = 0, free = 0;
+    if (x.billType === 'FREE') free = net;
+    else if (x.billType === 'CREDIT') credit = payerAmount != null ? payerAmount : net - Math.round(net * x.copayPercent / 100);
+    const patient = net - credit - free, dep = Math.max(x.deposits - x.refunded, 0), adj = Math.min(dep, patient);
+    return { gross, d, tax, round: net - exact, net, credit, free, patient, adj, refund: dep - adj, toPay: patient - adj, today, first };
+  }
+  function finalBill() {
+    const x = acc, body = document.createElement('div');
+    body.className = 'fb';
+    body.innerHTML = `<p class="help" style="margin-top:0">Charges up to yesterday (one day per midnight; a same-day stay is one day). Today's day charges are not billed. After the final bill nothing more can be charged; discharge the patient from here.</p>
+      <div class="row2"><div class="field"><label for="fb-d">Discount (₹)</label><input id="fb-d" type="number" min="0" step="1" value="0"></div>
+        <div class="field"><label for="fb-dr">Reason for the discount</label><input id="fb-dr" maxlength="200" placeholder="Needed with a discount (your limit ${x.discountLimitPercent}%)"></div></div>
+      ${x.billType === 'CREDIT' ? `<div class="row2"><div class="field"><label for="fb-p">${esc(x.payerName || 'Payer')} pays (₹)</label><input id="fb-p" type="number" min="0" step="1"></div>
+        <div class="field"><label for="fb-claim">Claim / approval no.</label><input id="fb-claim" maxlength="50"></div></div>` : ''}
+      <div class="totals" id="fb-tot"></div>
+      <div class="fb-sec" id="fb-pay-w"><label class="help">Collect now</label><div id="fb-pay"></div>
+        <label class="check"><input type="checkbox" id="fb-due"> Leave the balance due</label>
+        <div class="field"><label for="fb-rem">Remarks</label><input id="fb-rem" maxlength="250"></div></div>
+      <div class="fb-sec" id="fb-ref-w" hidden><div class="row2"><div class="field"><label for="fb-rm">Refund by</label><select id="fb-rm">${B.MODES.map((m) => `<option value="${m.code}">${m.name}</option>`).join('')}</select></div>
+        <div class="field"><label for="fb-rr">Refund reference</label><input id="fb-rr" maxlength="60" placeholder="Cheque, UPI or UTR (not for cash)"></div></div></div>
+      <div class="err" id="fb-err" role="alert" style="color:var(--danger)"></div>`;
+    const pay = B.paymentEditor($('#fb-pay', body), { onChange: () => calc() });
+    let pv;
+    function calc() {
+      const d = Number($('#fb-d', body).value) || 0, pIn = $('#fb-p', body);
+      pv = preview(d, pIn && pIn.value !== '' ? Number(pIn.value) : null);
+      if (pIn && pIn.value === '') pIn.placeholder = String(pv.credit);
+      $('#fb-tot', body).innerHTML = `<span>Charges</span><span class="v">${money(pv.gross)}</span>
+        ${pv.d ? `<span>Discount</span><span class="v">−${money(pv.d)}</span>` : ''}${pv.tax ? `<span>GST</span><span class="v">${money(pv.tax)}</span>` : ''}
+        ${Math.abs(pv.round) > 0.001 ? `<span>Round off</span><span class="v">${money(pv.round)}</span>` : ''}<span class="sep"></span><span><b>Bill amount</b></span><span class="v big">${money(pv.net)}</span>
+        ${pv.credit ? `<span>${esc(x.payerName || 'Payer')} pays</span><span class="v">−${money(pv.credit)}</span>` : ''}${pv.free ? `<span>Free (${esc(x.payerName || '')})</span><span class="v">−${money(pv.free)}</span>` : ''}
+        <span>Patient's share</span><span class="v">${money(pv.patient)}</span><span>Deposits set off</span><span class="v">−${money(pv.adj)}</span><span class="sep"></span>
+        ${pv.refund > 0 ? `<span><b>Refund to the patient</b></span><span class="v big" style="color:var(--ok)">${money(pv.refund)}</span>` : `<span><b>To collect</b></span><span class="v big">${money(pv.toPay)}</span>`}`;
+      $('#fb-pay-w', body).hidden = !(pv.toPay > 0);
+      $('#fb-ref-w', body).hidden = !(pv.refund > 0);
+    }
+    body.addEventListener('input', (e) => { if (['fb-d', 'fb-p'].includes(e.target.id)) calc(); });
+    calc(); if (pv.toPay > 0) pay.setAmount(pv.toPay);
+    const dlg = ui.dialog({ title: 'Final bill · ' + adm.name, body, buttons: [{ label: 'Cancel', value: 'cancel' }, { label: 'Make final bill', value: 'ok', primary: true }] });
+    dlg.beforeClose = async (v) => {
+      if (v !== 'ok') return true;
+      const pIn = $('#fb-p', body);
+      try {
+        const r = await api.post('/api/ipbill/final?admissionId=' + acc.admissionId, {
+          discountAmount: Number($('#fb-d', body).value) || 0, discountReason: $('#fb-dr', body).value.trim() || null,
+          payerAmount: pIn && pIn.value !== '' ? Number(pIn.value) : null, claimNo: $('#fb-claim', body) ? $('#fb-claim', body).value.trim() || null : null,
+          payments: pv.toPay > 0 ? pay.list : [], allowDue: $('#fb-due', body).checked, remarks: $('#fb-rem', body).value.trim() || null,
+          refundMode: $('#fb-rm', body).value, refundReference: $('#fb-rr', body).value.trim() || null });
+        setAcc(r); ui.toast('Final bill ' + r.bill.billNo + ' made'); printBill(true);
+        return true;
+      } catch (e) { $('#fb-err', body).textContent = e.message; return false; }
+    };
+  }
+
+  async function cancelBill() {
+    const why = await H.opd.askReason('Cancel final bill ' + acc.bill.billNo, 'Why (patient stays longer, wrong charge …). Money taken on the bill becomes a deposit.', 'Cancel bill'); if (!why) return;
+    try { setAcc(await api.post('/api/ipbill/bills/cancel?id=' + acc.bill.id, { reason: why })); ui.toast('Bill cancelled; the account is open again'); } catch (e) { ui.toast(e.message, 'error'); }
+  }
+  async function discharge() {
+    if (!(await ui.confirm('Discharge ' + adm.name, `Discharge now? Bed ${(acc.stays[acc.stays.length - 1] || {}).bedCode || ''} becomes free.`, 'Discharge'))) return;
+    try { setAcc(await api.post('/api/ipbill/discharge?admissionId=' + acc.admissionId)); adm = await api.get('/api/ipd/admissions/one?id=' + acc.admissionId); draw(); ui.toast('Discharged'); } catch (e) { ui.toast(e.message, 'error'); }
+  }
+
+  /* ================================================================ print: interim or final bill (A4) */
+  function printBill(final) {
+    const x = acc, a = adm, b = final ? x.bill : null, stay = x.stays[x.stays.length - 1] || {};
+    const live = x.charges.filter((c) => c.status === 'ACTIVE' && (!b || c.billId === b.id));
+    const groups = [...new Set(live.map((c) => c.groupName || c.groupCode))];
+    const rows = groups.map((g) => {
+      const gl = live.filter((c) => (c.groupName || c.groupCode) === g);
+      const keyOf = (c) => [c.serviceId, c.unitPrice, c.coveredBy || 0].join('|');
+      const lines = [...new Set(gl.map(keyOf))].map((k) => {
+        const cs = gl.filter((c) => keyOf(c) === k), c0 = cs[0], qty = cs.reduce((s, c) => s + c.qty, 0), amt = c0.coveredBy ? 0 : cs.reduce((s, c) => s + c.grossAmount, 0);
+        const dates = [...new Set(cs.map((c) => c.chargeDate))].sort();
+        return `<tr><td>${esc(c0.serviceName)}${c0.coveredBy ? ' <i>(in package)</i>' : ''}</td><td>${dmy(dates[0])}${dates.length > 1 ? ' – ' + dmy(dates[dates.length - 1]) : ''}</td><td class="n">${qty}</td><td class="n">${c0.coveredBy ? '' : Number(c0.unitPrice).toFixed(2)}</td><td class="n">${amt.toFixed(2)}</td></tr>`;
+      }).join('');
+      return `<tr class="g"><td colspan="4">${esc(g)}</td><td class="n">${gl.filter((c) => !c.coveredBy).reduce((s, c) => s + c.grossAmount, 0).toFixed(2)}</td></tr>${lines}`;
+    }).join('');
+    const tot = b ? [['Total', b.grossAmount], b.discountAmount ? ['Discount', -b.discountAmount] : null, b.taxAmount ? ['GST', b.taxAmount] : null, b.roundOff ? ['Round off', b.roundOff] : null, ['Bill amount', b.netAmount, 1],
+      b.creditAmount ? [(x.payerName || 'Payer') + ' pays', -b.creditAmount] : null, b.freeAmount ? ['Free', -b.freeAmount] : null, ['Deposits set off', -b.depositAdjusted],
+      b.paidAmount - b.depositAdjusted ? ['Paid now', -(b.paidAmount - b.depositAdjusted)] : null, b.refundAmount ? ['Refunded', b.refundAmount] : null, ['Balance due', b.dueAmount, 1]].filter(Boolean)
+      : [['Charges so far', x.grossAmount], x.taxAmount ? ['GST', x.taxAmount] : null, ['Estimated total', x.estimatedNet, 1], ['Deposits', -(x.deposits - x.refunded)], ['Balance', x.estimatedNet - (x.deposits - x.refunded), 1]].filter(Boolean);
+    const html = `<div class="h"><b>${esc(H.config.hospitalName || '')}</b><div>${final ? 'IN-PATIENT FINAL BILL' : 'INTERIM BILL (not a final bill)'}</div></div>
+      <table class="kv"><tr><td>Patient</td><td><b>${esc(a.name)}</b> · ${esc(ageSex(a))}</td><td>${b ? 'Bill no.' : 'Printed'}</td><td><b>${b ? esc(b.billNo) : dt(new Date().toISOString())}</b></td></tr>
+        <tr><td>UHID / IP no.</td><td>${esc(a.uhid)} / ${esc(a.ipNo)}</td><td>${b ? 'Bill date' : 'Days'}</td><td>${b ? dt(b.billDate) : x.bedDays}</td></tr>
+        <tr><td>Admitted</td><td>${dt(x.admittedAt)}</td><td>Discharged</td><td>${x.dischargedAt ? dt(x.dischargedAt) : '—'}</td></tr>
+        <tr><td>Consultant</td><td>${esc(x.doctorName || '')}</td><td>Bed</td><td>${esc(stay.bedCode || '')} · ${esc(stay.wardName || '')}</td></tr>
+        <tr><td>Who pays</td><td>${esc(PAY[a.payerType] || a.payerType)}${x.payerName ? ' · ' + esc(x.payerName) : ''}</td><td>Tariff</td><td>${esc(x.tariffName || 'Hospital prices')}</td></tr></table>
+      <table class="l"><thead><tr><th>Service</th><th>Date(s)</th><th class="n">Qty</th><th class="n">Rate</th><th class="n">Amount</th></tr></thead><tbody>${rows}</tbody></table>
+      <table class="t">${tot.map(([k, v, big]) => `<tr class="${big ? 'b' : ''}"><td>${esc(k)}</td><td class="n">${Number(v).toFixed(2)}</td></tr>`).join('')}</table>
+      ${b ? `<p>Amount in words: ${esc(B.words(b.netAmount))}</p>` : '<p><i>Charges are posted daily; this is not the final bill.</i></p>'}
+      <div class="sig"><span>Patient / attendant</span><span>Billing executive${b ? ': ' + esc(b.createdBy) : ''}</span></div>`;
+    const f = document.createElement('iframe'); f.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0'; document.body.appendChild(f);
+    const doc = f.contentDocument; doc.open();
+    doc.write(`<!doctype html><html><head><meta charset="utf-8"><title>${final ? 'Final bill' : 'Interim bill'} ${esc(a.ipNo)}</title><style>
+      @page{size:A4;margin:12mm}body{font:9.5pt/1.35 Arial,sans-serif;color:#000;margin:0}.h{text-align:center;border-bottom:2px solid #000;padding-bottom:6px;margin-bottom:8px}.h b{font-size:14pt}
+      table{width:100%;border-collapse:collapse}.kv td{padding:2px 4px}.kv td:nth-child(odd){color:#444;width:14%}.l{margin-top:10px}.l th,.l td{border-bottom:1px solid #bbb;padding:3px 4px;text-align:left}
+      .l .g td{background:#eee;font-weight:bold}.n{text-align:right!important}.t{width:45%;margin:8px 0 0 auto}.t td{padding:2px 4px}.t .b td{font-weight:bold;border-top:1px solid #000}
+      .sig{display:flex;justify-content:space-between;margin-top:40px}.sig span{border-top:1px solid #000;padding-top:3px;min-width:180px;text-align:center}</style></head><body>${html}</body></html>`);
+    doc.close();
+    setTimeout(() => { f.contentWindow.focus(); f.contentWindow.print(); setTimeout(() => f.remove(), 1000); }, 200);
+  }
+
+  /* ================================================================ start */
+  (async () => {
+    if (location.hash === '#discharged') { status = 'DISCHARGED'; $$('.ipb-list [role=tab]').forEach((x) => x.setAttribute('aria-selected', String(x.dataset.st === status))); }
+    await loadList();
+    const m = /a=(\d+)/.exec(location.hash) || /admissionId=(\d+)/.exec(location.search);
+    if (m) open(Number(m[1]));
+  })();
+})();
+</script>
+</body>
+</html>
