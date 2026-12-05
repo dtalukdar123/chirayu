@@ -512,7 +512,7 @@ public sealed class AbdmShareService
         await using var c = await _db.OpenAsync();
         var hospital = await c.ExecuteScalarAsync<string?>("SELECT TOP 1 Name FROM core.Facility WHERE IsActive = 1 ORDER BY FacilityId");
         var counters = await c.QueryAsync<AbdmCounterDto>("SELECT Code, Name FROM abdm.Counter WHERE IsActive = 1 ORDER BY Code");
-        return new { enabled = true, hospital = O.HipName ?? hospital, counters };
+        return new { enabled = true, hospital = string.IsNullOrWhiteSpace(O.HipName) ? hospital : O.HipName, counters };
     }
 
     /// <summary>
