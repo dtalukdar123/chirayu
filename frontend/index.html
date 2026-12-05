@@ -7,6 +7,7 @@
 <link rel="stylesheet" href="assets/hmis.css">
 <script src="assets/config.js"></script>
 <script src="assets/modules.js"></script>
+<script src="assets/icons3d.js"></script>
 <script src="assets/lookups.js"></script>
 <script src="assets/hmis.js"></script>
 <script src="assets/tasks-offline.js"></script>
@@ -41,6 +42,8 @@
     [/sample|tube|collection/i, 'tube'], [/result|lab|test|investigation/i, 'lab'], [/drug|medicine|pharmacy|prescription|sale/i, 'pill'],
     [/bed|admission|admit|transfer|discharge|ward|nursing/i, 'bed'], [/form|design|menu|studio|quer/i, 'studio'], [/history|audit|log|complaint|job|maintenance/i, 'clip']
   ];
+  // The module's 3D picture (assets/icons3d.js), or its line icon.
+  const art = (m, cls = 'mt-art') => { const s = window.HMIS_ICON3D ? HMIS_ICON3D(m.id, m.icon) : ''; return s ? `<span class="${cls}">${s}</span>` : `<span class="mt-ico">${icon(m.icon)}</span>`; };
   const screenIcon = (name, m) => { const hit = SCREEN_ICONS.find(([re]) => re.test(name)); return hit ? hit[1] : m.icon; };
 
   /** Columns and row height so that n tiles fill the box. Rows never get lower than minH (the box then scrolls). */
@@ -96,16 +99,16 @@
           const n = liveScreens(m).length;
           const q = (m.name + ' ' + m.summary + ' ' + d.name + ' ' + m.groups.map((g) => g.screens.map((x) => x.name).join(' ')).join(' ')).toLowerCase();
           return `<a class="mt ${n ? 'live' : 'planned'}" href="index.html?module=${esc(m.id)}" style="--dc:${d.color}" data-d="${d.id}" data-m="${esc(m.id)}" data-q="${esc(q)}" title="${esc(m.summary)}">
-            <span class="mt-ico">${icon(m.icon)}</span><span class="mt-badge" hidden></span>
-            <span class="mt-name">${esc(m.name)}</span><span class="mt-sum">${esc(m.summary)}</span>
-            <span class="mt-foot">${n ? `<span>${plural(n, 'screen')}</span>` : `<span>${m.phase ? 'Coming in phase ' + esc(String(m.phase)) : 'Planned'}</span>`}</span></a>`;
+            ${art(m)}<span class="mt-badge" hidden></span>
+            <span class="mt-txt"><span class="mt-name">${esc(m.name)}</span><span class="mt-sum">${esc(m.summary)}</span>
+            <span class="mt-foot">${n ? `<span>${plural(n, 'screen')}</span>` : `<span>${m.phase ? 'Coming in phase ' + esc(String(m.phase)) : 'Planned'}</span>`}</span></span></a>`;
         }).join('')}
       </div></div></div>`;
     const grid = $('#mods');
     const layout = () => {
       const shown = $$('.mt', grid).filter((x) => !x.hidden);
-      const b = fit(grid, shown.length, 1.55, 92);
-      if (b) $$('.mt', grid).forEach((x) => x.classList.toggle('small', b.th < 128 || b.tw < 170));
+      const b = fit(grid, shown.length, 1.55, 104);
+      if (b) $$('.mt', grid).forEach((x) => { x.classList.toggle('small', b.th < 128 || b.tw < 170); x.classList.toggle('wide', b.th < 150 && b.tw >= 170); });
     };
     let dom = null;
     const apply = () => {
@@ -151,7 +154,7 @@
     page.innerHTML = `
       <div class="page-head"><div><div class="crumbs"></div><h1 class="page-title">${esc(m.name)}</h1></div></div>
       <div class="bp-head" style="--hc:${d.color}">
-        <span class="bp-ico">${icon(m.icon)}</span>
+        ${window.HMIS_ICON3D && HMIS_ICON3D(m.id, m.icon) ? art(m, 'bp-art') : `<span class="bp-ico">${icon(m.icon)}</span>`}
         <div class="bp-title"><h1>${esc(m.name)}</h1><div class="bp-sub">${esc(m.summary)}.${planned ? ` ${plural(planned, 'more screen')} coming later.` : ''}</div></div>
         ${screens.length > 6 ? `<div class="home-filter field" style="grid-column:auto"><label class="visually-hidden" for="tileq">Filter screens</label>${icon('search')}<input id="tileq" type="search" placeholder="Filter screens" autocomplete="off"></div>` : ''}
       </div>
