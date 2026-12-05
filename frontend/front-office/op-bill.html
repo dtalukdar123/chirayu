@@ -25,6 +25,8 @@
   .ob-top h4 kbd, .kb { font: 600 10px/1 var(--font-cond, inherit); border: 1px solid var(--line-strong); border-radius: 3px; padding: 2px 4px; color: var(--ink-3); background: var(--surface-2); }
   .ob-body { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: var(--section-gap); min-height: 0; }
   @media (max-width: 1200px) { .ob-top { grid-template-columns: 1fr 1fr; } .ob-top > div:last-child { grid-column: 1 / -1; border-left: 0; border-top: 1px solid var(--line); } .ob-body { grid-template-columns: 1fr; } }
+  @media (max-width: 700px) { .ob-top { grid-template-columns: minmax(0, 1fr); } .ob-top > div { grid-column: auto !important; border-left: 0 !important; border-top: 1px solid var(--line); } .ob-top > div:first-child { border-top: 0; }
+    .adder { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } .adder > :first-child { grid-column: 1 / -1; } .payer { grid-template-columns: 1fr 1fr; } }
 
   /* ---------- patient */
   .pt { display: flex; gap: 10px; align-items: flex-start; }
