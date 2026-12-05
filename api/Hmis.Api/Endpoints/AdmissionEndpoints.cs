@@ -13,6 +13,7 @@ namespace Hmis.Api.Endpoints;
 ///   GET  /api/ipd/admissions/one?id=  or ?ipNo=              one admission with its deposits
 ///   POST /api/ipd/admissions                                 admit (optionally with the first deposit)
 ///   POST /api/ipd/admissions/cancel?id=  { reason }          admission made in error (within 24 hours, no deposits left)
+///   POST /api/ipd/admissions/transfer?id=  { bedId, reason, upgradeConsent }   move to another bed
 ///   POST /api/ipd/deposits?admissionId=  { mode, amount, reference }
 ///   POST /api/ipd/deposits/cancel?id=  { reason }            same day only
 ///   GET  /api/ipd/occupancy                                  who is in which bed (bed board)
@@ -54,6 +55,9 @@ public static class AdmissionEndpoints
             Run(http, async (fac, by) => Results.Ok(await svc.AdmitAsync(body, fac, by)))).RequireAuthorization(Admit);
         g.MapPost("/admissions/cancel", (long id, CancelRequest body, IpdService svc, HttpContext http) =>
             Run(http, async (fac, by) => Results.Ok(await svc.CancelAdmissionAsync(id, body.Reason, fac, by)))).RequireAuthorization(Admit);
+
+        g.MapPost("/admissions/transfer", (long id, TransferRequest body, IpdService svc, HttpContext http) =>
+            Run(http, async (fac, by) => Results.Ok(await svc.TransferAsync(id, body, fac, by)))).RequireAuthorization(Admit);
 
         g.MapPost("/deposits", (long admissionId, DepositInput body, IpdService svc, HttpContext http) =>
             Run(http, async (fac, by) => Results.Ok(await svc.AddDepositAsync(admissionId, body, fac, by)))).RequireAuthorization(Admit);

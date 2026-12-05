@@ -72,6 +72,8 @@ builder.Services.AddScoped<LabService>();
 builder.Services.AddScoped<ScmService>();
 builder.Services.AddScoped<Hmis.Api.Org.OrgService>();
 builder.Services.AddScoped<Hmis.Api.Ipd.IpdService>();
+builder.Services.AddScoped<Hmis.Api.Billing.IpBillingService>();
+if (backgroundJobs) builder.Services.AddHostedService<Hmis.Api.Billing.IpChargeWorker>();
 // ABDM: section "Abdm" of the settings; Mode Simulator (default), Sandbox or Production.
 builder.Services.Configure<Hmis.Api.Abdm.AbdmOptions>(cfg.GetSection("Abdm"));
 builder.Services.AddHttpClient<Hmis.Api.Abdm.AbdmAbhaGateway>();
@@ -160,6 +162,8 @@ builder.Services.AddAuthorization(o =>
     o.AddPolicy(Permissions.NurAny, policy => policy.RequireAssertion(ctx =>
         ctx.User.HasClaim("role", "ADMIN") || ctx.User.HasClaim(cl => cl.Type == "perm" && (cl.Value.StartsWith("nur.", StringComparison.Ordinal)
             || cl.Value.StartsWith("emr.", StringComparison.Ordinal) || cl.Value == Permissions.ErClinical))));
+    o.AddPolicy(Permissions.IpAccountAny, policy => policy.RequireAssertion(ctx =>
+        ctx.User.HasClaim("role", "ADMIN") || ctx.User.HasClaim("perm", Permissions.IpBill) || ctx.User.HasClaim("perm", Permissions.IpdAdmit)));
     o.AddPolicy(Permissions.AssetsRead, policy => policy.RequireAssertion(ctx =>
         ctx.User.HasClaim("role", "ADMIN") ||
         ctx.User.HasClaim(cl => cl.Type == "perm" && (cl.Value.StartsWith("assets.", StringComparison.Ordinal) || cl.Value.StartsWith("mnt.", StringComparison.Ordinal)))));
@@ -249,6 +253,7 @@ app.MapLabEndpoints();
 app.MapScmEndpoints();
 app.MapIpdEndpoints();
 app.MapAdmissionEndpoints();
+app.MapIpBillingEndpoints();
 app.MapGeoEndpoints();
 app.MapOrgEndpoints();
 app.MapAbdmEndpoints();

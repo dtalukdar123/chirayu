@@ -48,6 +48,12 @@ DROP TABLE IF EXISTS ast.Category;
 DROP TABLE IF EXISTS ast.Vertical;
 
 -- In-patient masters (change 023); refer to units, users, stores and services
+DROP TABLE IF EXISTS ipd.Refund;              -- change 049
+DROP TABLE IF EXISTS ipd.AdmissionPackage;
+DROP TABLE IF EXISTS bill.IpCharge;
+DROP TABLE IF EXISTS bill.PackageRule;
+DROP TABLE IF EXISTS bill.Package;
+IF OBJECT_ID('ipd.FK_IpdAdmission_Tariff') IS NOT NULL ALTER TABLE ipd.Admission DROP CONSTRAINT FK_IpdAdmission_Tariff;
 DROP TABLE IF EXISTS ipd.Deposit;             -- change 030
 DROP TABLE IF EXISTS ipd.AdmissionBed;
 DROP TABLE IF EXISTS emr.AdmissionAdvice;

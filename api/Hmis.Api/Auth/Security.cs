@@ -54,12 +54,13 @@ public static class Permissions
     public const string NurView = "nur.view";
     public const string NurManage = "nur.manage";
     public const string AbdmManage = "abdm.manage";
+    public const string IpBill = "ipbill.manage";
 
     public static readonly string[] All =
         { PatientView, PatientRegister, PatientEdit, MastersLookups, MastersFacilities, AdminUsers, OpdBook, OpdQueue, OpdMasters, MastersEmployees,
           BillCreate, BillCancel, BillDiscountApprove, MastersBilling, FxFormsDesign, FxMenuDesign, FxReportsDesign, FxReportsSql, FxDataListsDesign, FxPrintsDesign, FxDashboardsDesign, FxMessagesManage,
           EmrView, EmrWrite, EmrMasters, LabCollect, LabResult, LabVerify, LabMasters, ScmMasters, ScmStockView, ScmOpening, IpdMasters, IpdAdmit,
-          AssetsView, AssetsManage, MntWork, MntManage, ErDesk, ErClinical, ErManage, NurChart, NurView, NurManage, AbdmManage };
+          AssetsView, AssetsManage, MntWork, MntManage, ErDesk, ErClinical, ErManage, NurChart, NurView, NurManage, AbdmManage, IpBill };
 
     /// <summary>Policy (not a stored permission): any of the OPD permissions. Used for OPD screens that only read.</summary>
     public const string OpdAny = "opd.any";
@@ -108,6 +109,9 @@ public static class Permissions
 
     /// <summary>Policy: reads the nursing chart and station board (any nursing permission, or a clinical one: emr.*, er.clinical).</summary>
     public const string NurAny = "nur.any";
+
+    /// <summary>Policy: sees an in-patient's account and discharges after the final bill (IP billing, or the admission desk).</summary>
+    public const string IpAccountAny = "ipaccount.any";
 }
 
 /// <summary>PBKDF2-SHA256 password hashing with a per-user salt.</summary>

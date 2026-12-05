@@ -1,0 +1,22 @@
+# Compiles the API on any branch other than main (main is built and published by publish-monsterasp.yml).
+# Nothing is published.
+name: Build check
+
+on:
+  push:
+    branches-ignore: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Build
+        run: dotnet build api/Hmis.Api/Hmis.Api.csproj -c Release --nologo -warnaserror:CS8602,CS8604
