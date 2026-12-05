@@ -19,6 +19,7 @@
 <script src="../assets/ipd-offline.js"></script>
 <script src="../assets/adt-offline.js"></script>
 <script src="../assets/opd.js"></script>
+<script src="../assets/icons3d.js"></script>
 <style>
   /* Bed states: one colour each, used on the tiles, the counters and the legend. */
   :root {
@@ -159,7 +160,36 @@
   .drawer h4 { font-size: var(--fs-xs); text-transform: uppercase; letter-spacing: .05em; color: var(--ink-2); margin: 12px 0 6px; border-bottom: 1px solid var(--line); padding-bottom: 3px; }
   .drawer .acts { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; padding: 10px 14px; border-top: 1px solid var(--line); }
   .drawer .flags { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 8px; }
+  /* first level: one tile per ward */
+  .bb.overview { grid-template-columns: minmax(0, 1fr); }
+  .bb.overview .bb-side { display: none; }
+  .wfloor { padding: 12px 14px 0; font-size: var(--fs-xs); font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--ink-3); font-family: var(--font-display, inherit); }
+  .wgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; padding: 8px 14px 14px; }
+  .wt { --c: var(--st-vacant); position: relative; overflow: hidden; text-align: left; font: inherit; color: var(--ink); cursor: pointer; display: flex; flex-direction: column; gap: 8px;
+    background: var(--surface); border: 1px solid color-mix(in srgb, var(--c) 22%, var(--line)); border-radius: 16px; padding: 14px 14px 12px;
+    box-shadow: 0 1px 2px rgba(15,23,42,.05), 0 10px 24px -18px color-mix(in srgb, var(--c) 70%, rgba(15,23,42,.4)); transition: transform .18s cubic-bezier(.2,.8,.2,1), box-shadow .18s; }
+  .wt::after { content: ''; position: absolute; right: -50px; top: -60px; width: 170px; height: 170px; border-radius: 50%; background: radial-gradient(circle, color-mix(in srgb, var(--c) 13%, transparent), transparent 66%); pointer-events: none; }
+  .wt:hover, .wt:focus-visible { transform: translateY(-3px); box-shadow: 0 2px 4px rgba(15,23,42,.05), 0 18px 32px -16px color-mix(in srgb, var(--c) 70%, rgba(15,23,42,.5)); outline: none; }
+  .wt.mid { --c: #B4730C; } .wt.full { --c: var(--st-block); } .wt.empty { --c: var(--ink-3); }
+  .wt .wt-top { display: flex; gap: 10px; align-items: center; min-width: 0; }
+  .wt .wt-art { width: 46px; height: 46px; flex: none; } .wt .wt-art svg { width: 100%; height: 100%; display: block; overflow: visible; }
+  .wt .wt-nm { min-width: 0; flex: 1; }
+  .wt .wt-nm b { display: block; font-family: var(--font-display, inherit); font-weight: 700; font-size: 15.5px; line-height: 1.25; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .wt .wt-nm small { display: block; color: var(--ink-3); font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .wt .wt-num { display: flex; align-items: baseline; gap: 6px; }
+  .wt .wt-num b { font-family: var(--font-display, inherit); font-size: 30px; font-weight: 800; line-height: 1; color: var(--c); letter-spacing: -0.02em; }
+  .wt .wt-num span { color: var(--ink-2); font-size: var(--fs-sm); }
+  .wt .wt-num em { margin-left: auto; font-style: normal; font-weight: 700; font-size: 13px; color: var(--c); background: color-mix(in srgb, var(--c) 10%, var(--surface)); border-radius: 999px; padding: 2px 9px; }
+  .wt .wt-bar { display: flex; height: 8px; border-radius: 4px; overflow: hidden; background: var(--st-vacant-bg); }
+  .wt .wt-bar i { display: block; height: 100%; }
+  .wt .wt-chips { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 11.5px; color: var(--ink-2); }
+  .wt .wt-chips span::before { content: ''; display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--d); margin-right: 4px; }
+  .wt .wt-tags { display: flex; gap: 4px; margin-top: -4px; }
+  .wt .wt-tags .tag { font-size: 10px; }
+  .wbar { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-bottom: 1px solid var(--line); background: var(--surface-2); flex-wrap: wrap; }
+  .wbar b { font-family: var(--font-display, inherit); font-size: 15px; }
   @media (max-width: 1000px) { .bb { grid-template-columns: 1fr; } .bb-side { display: none; } }
+  @media (max-width: 600px) { .wgrid { grid-template-columns: minmax(0, 1fr); padding: 8px 10px 12px; } .filters input[type=search] { width: 100%; } }
   @media print { .bb-side, .filters, .drawer, .page-actions { display: none !important; } .bb { display: block; } }
 </style>
 </head>
@@ -260,6 +290,9 @@
   const PAY = { CASH: 'Cash', TPA: 'TPA', CORP: 'Corporate', CGHS: 'CGHS', ECHS: 'ECHS', PMJAY: 'PM-JAY', GOV: 'Scheme', FREE: 'Free' };
   const FLAG = { ISO: ['☣', 'Isolation / infection control'], FALL: ['⚠', 'Fall risk'], ALLERGY: ['💊', 'Drug allergy'], CRIT: ['❤', 'Critical'], VIP: ['★', 'VIP'], MLC: ['⚖', 'Medico-legal case'], DUE: ['₹', 'Deposit due'] };
   let wards = [], beds = [], filterSt = '', wardSel = null, sample = false, view = 'tiles', openBed = null;
+  // First level: a tile per ward; clicking one opens that ward's bed board (#w=<id>, so Back returns to the wards).
+  let wardOpen = null;
+  const wardFromHash = () => { const m = /w=(\d+)/.exec(location.hash); return m ? Number(m[1]) : null; };
 
   /* ---------------- sample patients (until admissions are built). Same every time for the same bed. */
   function rng(seed) { let s = seed >>> 0 || 1; return () => { s ^= s << 13; s ^= s >>> 17; s ^= s << 5; return ((s >>> 0) % 100000) / 100000; }; }
@@ -424,7 +457,7 @@
       const bs = beds.filter((b) => b.wardId === w.id), c = count(bs), occ = c.OCCUPIED + c.DC, n = bs.length || 1;
       const seg = (st, v) => (v ? `<i style="width:${(v * 100) / n}%;background:${cssv(ST[st].c)}" title="${ST[st].name}: ${v}"></i>` : '');
       const fl = w.floorName !== lastFloor ? `<li class="fl">${esc(w.floorName)}</li>` : ''; lastFloor = w.floorName;
-      return `${fl}<li><button type="button" data-w="${w.id}" class="${wardSel === w.id ? 'sel' : ''}"><span class="nm">${esc(w.name)}</span><span class="ct"><b>${occ}</b>/${bs.length} · ${c.VACANT} free</span>
+      return `${fl}<li><button type="button" data-w="${w.id}" class="${wardOpen === w.id ? 'sel' : ''}"><span class="nm">${esc(w.name)}</span><span class="ct"><b>${occ}</b>/${bs.length} · ${c.VACANT} free</span>
         <span class="ob">${seg('OCCUPIED', c.OCCUPIED)}${seg('DC', c.DC)}${seg('RESERVED', c.RESERVED)}${seg('CLEANING', c.CLEANING)}${seg('MAINTENANCE', c.MAINTENANCE)}${seg('BLOCKED', c.BLOCKED)}</span></button></li>`;
     }).join('');
   }
@@ -451,8 +484,8 @@
     const tip = `${b.code} · ${ST[s].name}${p && s !== 'RESERVED' ? ' · ' + p.name + (p.g === 'M' ? ' (male)' : ' (female)') : ''}`;
     return `<button type="button" class="bed ${s} ${g ? 'g-' + g.toLowerCase() : ''} ${dim}" data-bed="${b.id}" title="${esc(tip)}">${inner}</button>`;
   }
-  function drawBoard() {
-    const ws = wards.filter(wardPass);
+  function drawBoard(ws) {
+    ws = ws || wards.filter(wardPass);
     if (view === 'list') return drawList(ws);
     $('#main').className = view === 'compact' ? 'compact' : '';
     $('#main').innerHTML = ws.map((w) => {
@@ -486,9 +519,46 @@
       + '<span style="margin-left:auto"></span>' + Object.values(FLAG).map(([i, t]) => `<em title="${esc(t)}">${i} ${esc(t.split(' /')[0])}</em>`).join(' · ');
   }
   function draw() {
-    const shown = beds.filter((b) => wards.some((w) => w.id === b.wardId && wardPass(w)));
-    drawKpis(shown); drawSide(); drawBoard();
+    if (wardOpen && !wards.some((w) => w.id === wardOpen)) wardOpen = null;
+    const ws = wardOpen ? wards.filter((w) => w.id === wardOpen) : wards.filter(wardPass);
+    const shown = beds.filter((b) => ws.some((w) => w.id === b.wardId));
+    const overview = !wardOpen && view !== 'list' && !filtering();
+    $('.bb').classList.toggle('overview', !wardOpen);
+    $$('#f-floor, #f-ns, #f-class').forEach((el) => { el.hidden = !!wardOpen; });
+    drawKpis(shown); drawSide();
+    if (overview) drawWards(ws); else drawBoard(ws);
+    if (wardOpen) {
+      const w = wards.find((x) => x.id === wardOpen);
+      $('#main').insertAdjacentHTML('afterbegin', `<div class="wbar"><button type="button" class="btn btn-sm" id="to-wards">← All wards</button><span class="sub">Showing one ward. Pick another on the left, or go back to all wards.</span></div>`);
+      $('#to-wards').addEventListener('click', () => openWard(null));
+    }
   }
+  /* ---------------- first level: the wards */
+  function drawWards(ws) {
+    $('#main').className = '';
+    if (!ws.length) { $('#main').innerHTML = '<div class="empty-main">No ward matches the filters.</div>'; return; }
+    const art = (w) => (window.HMIS_ICON3D ? HMIS_ICON3D(w.critical ? 'icu' : 'adt') : '');
+    const floors = [...new Set(ws.map((w) => w.floorName))];
+    $('#main').innerHTML = floors.map((f) => `<div class="wfloor">${esc(f)}</div><div class="wgrid">${ws.filter((w) => w.floorName === f).map((w) => {
+      const bs = beds.filter((b) => b.wardId === w.id), c = count(bs), occ = c.OCCUPIED + c.DC, avail = bs.length - c.MAINTENANCE - c.BLOCKED, n = bs.length || 1;
+      const pct = avail ? Math.round((occ * 100) / avail) : 0, lvl = !bs.length ? 'empty' : pct >= 90 ? 'full' : pct >= 70 ? 'mid' : '';
+      const seg = (st, v) => (v ? `<i style="width:${(v * 100) / n}%;background:${cssv(ST[st].c)}" title="${ST[st].name}: ${v}"></i>` : '');
+      const chip = (st, v, label) => (v ? `<span style="--d:${cssv(ST[st].c)}">${v} ${label}</span>` : '');
+      const tags = [w.critical ? '<span class="tag danger">Critical care</span>' : '', w.gender === 'MALE' ? '<span class="tag">Men</span>' : w.gender === 'FEMALE' ? '<span class="tag">Women</span>' : ''].join('');
+      return `<button type="button" class="wt ${lvl}" data-ward="${w.id}" title="Open the bed board of ${esc(w.name)}">
+        <span class="wt-top"><span class="wt-art">${art(w)}</span><span class="wt-nm"><b>${esc(w.name)}</b><small>${esc(w.code)} · ${esc(w.ns)}</small></span></span>
+        ${tags ? `<span class="wt-tags">${tags}</span>` : ''}
+        <span class="wt-num"><b>${occ}</b><span>/ ${bs.length} beds occupied</span><em>${pct}%</em></span>
+        <span class="wt-bar">${seg('OCCUPIED', c.OCCUPIED)}${seg('DC', c.DC)}${seg('RESERVED', c.RESERVED)}${seg('CLEANING', c.CLEANING)}${seg('MAINTENANCE', c.MAINTENANCE)}${seg('BLOCKED', c.BLOCKED)}</span>
+        <span class="wt-chips">${chip('VACANT', c.VACANT, 'free')}${chip('DC', c.DC, 'discharge today')}${chip('RESERVED', c.RESERVED, 'reserved')}${chip('CLEANING', c.CLEANING, 'cleaning')}${chip('MAINTENANCE', c.MAINTENANCE, 'maintenance')}${chip('BLOCKED', c.BLOCKED, 'blocked')}</span>
+      </button>`; }).join('')}</div>`).join('');
+  }
+  function openWard(id) {
+    wardOpen = id; closeBed();
+    if (wardFromHash() !== id) history.pushState(null, '', id ? '#w=' + id : location.pathname + location.search);
+    draw(); $('#main-wrap').scrollTop = 0;
+  }
+  window.addEventListener('popstate', () => { wardOpen = wardFromHash(); draw(); });
 
   /* ---------------- bed details */
   function showBed(id) {
@@ -529,6 +599,7 @@
 
   /* ---------------- events */
   $('#main').addEventListener('click', (e) => {
+    const wt = e.target.closest('[data-ward]'); if (wt) { openWard(Number(wt.dataset.ward)); return; }
     const t = e.target.closest('[data-bed]'); if (!t) return;
     const b = beds.find((x) => x.id === Number(t.dataset.bed));
     if (e.target.closest('.admit') && b && !b.sample) { location.href = 'admit.html?bedId=' + b.id; return; }
@@ -536,14 +607,14 @@
   });
   $('#kpis').addEventListener('click', (e) => { const k = e.target.closest('[data-st]'); if (!k) return; filterSt = filterSt === k.dataset.st ? '' : k.dataset.st; draw(); });
   $('#wl').addEventListener('click', (e) => {
-    const t = e.target.closest('[data-w]'); if (!t) return; wardSel = Number(t.dataset.w); drawSide();
-    const el = $('#ward-' + wardSel); if (el) $('#main-wrap').scrollTo({ top: el.offsetTop - 52, behavior: 'smooth' });
+    const t = e.target.closest('[data-w]'); if (!t) return; openWard(Number(t.dataset.w));
   });
   $$('#q, #f-floor, #f-ns, #f-class, #f-pay, #f-g').forEach((el) => el.addEventListener('input', draw));
-  $$('input[name=view]').forEach((el) => el.addEventListener('change', () => { view = el.value; drawBoard(); try { localStorage.setItem('hmis.bb.view', view); } catch { /* fine */ } }));
+  $$('input[name=view]').forEach((el) => el.addEventListener('change', () => { view = el.value; draw(); try { localStorage.setItem('hmis.bb.view', view); } catch { /* fine */ } }));
   try { const v = localStorage.getItem('hmis.bb.view'); if (v) { view = v; const r = $(`input[name=view][value="${v}"]`); if (r) r.checked = true; } } catch { /* fine */ }
   $('#refresh').addEventListener('click', load);
   setInterval(() => { if (!document.hidden && !openBed) load(); }, 60000);
+  wardOpen = wardFromHash();
   drawLegend(); load();
 })();
 </script>
