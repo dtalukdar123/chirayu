@@ -307,7 +307,7 @@
         { name: 'Integrations', screens: [s('ABDM set-up', 'admin/abdm.html')] },
         { name: 'Lists', screens: [s('Lists and codes', 'admin/lookups.html'), s('Locations: states, districts, cities', 'admin/locations.html')] },
         { name: 'Clinical', screens: [s('Drug list', 'admin/drugs.html'), s('Medicine forms, routes and instructions', 'admin/lookups.html?type=MED_INSTR')] },
-        { name: 'In-patient', screens: [s('Admit patient', 'ipd/admit.html'), s('Bed board', 'ipd/bed-board.html'), s('Wards, rooms and beds', 'admin/wards.html'), s('Bed types and charges', 'admin/ipd-setup.html'), s('Nursing stations', 'admin/ipd-setup.html#ns')] },
+        { name: 'Wards and beds', screens: [s('Wards, rooms and beds', 'admin/wards.html'), s('Bed types and charges', 'admin/ipd-setup.html'), s('Nursing stations', 'admin/ipd-setup.html#ns')] },
         { name: 'Stores and purchase', screens: [s('Stores', 'admin/stores.html'), s('Item master', 'admin/items.html'), s('Vendors', 'admin/vendors.html'), s('Item groups, categories and PO approval', 'admin/scm-setup.html')] },
         { name: 'Billing', screens: [s('Services and prices', 'admin/services.html'), s('Tariffs', 'admin/tariffs.html'), s('Payer types', 'admin/payer-types.html'), s('Companies and insurers', 'admin/payers.html'), s('Service groups and types', 'admin/service-groups.html')] }
       ]

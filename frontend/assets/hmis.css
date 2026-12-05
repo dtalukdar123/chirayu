@@ -1101,3 +1101,6 @@ html[data-theme="dark"] .brand-mark.brand-app { background: none; }
 .board-page .tk.short .tk-art { width: 44px; right: 10px; bottom: 8px; }
 .board-page .tk .tk-name { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .board-page .tk .tk-hint { display: -webkit-box !important; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+/* tall screen tiles: the group chip in the top-right corner, so it is never cut off at the bottom */
+.board-page .st.tall .st-txt { position: static; }
+.board-page .st.tall .st-grp { position: absolute; top: 12px; right: 12px; margin: 0; max-width: 55%; }
