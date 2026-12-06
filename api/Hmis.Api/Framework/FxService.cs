@@ -291,10 +291,15 @@ public sealed partial class FxService
 
     // ================================================================== using a published form
 
+    /// <summary>What a person is doing with a form: read records, add a record, or change or cancel one.</summary>
+    private enum Need { Read, Create, Modify }
+
     private sealed class PublishedRow
     {
         public int FormId { get; set; }
         public string Code { get; set; } = "";
+        public string? ViewRoles { get; set; }
+        public string? ModifyRoles { get; set; }
         public string Name { get; set; } = "";
         public string? Description { get; set; }
         public int Version { get; set; }
@@ -307,10 +312,11 @@ public sealed partial class FxService
 
     private sealed record Published(int FormId, string Code, string Name, string? Description, int Version, FormDef Def);
 
-    private static async Task<Published> PublishedAsync(SqlConnection c, IDbTransaction? tx, string? code, IReadOnlyCollection<string> roles)
+    private static async Task<Published> PublishedAsync(SqlConnection c, IDbTransaction? tx, string? code, IReadOnlyCollection<string> roles, Need need = Need.Read)
     {
         var row = await c.QuerySingleOrDefaultAsync<PublishedRow>(@"
-            SELECT f.FormId, f.Code, f.Name, f.Description, f.PublishedVersion AS Version, f.ReleasedVersion, f.PilotRoles, f.IsActive AS Active, f.EntryRoles AS Roles
+            SELECT f.FormId, f.Code, f.Name, f.Description, f.PublishedVersion AS Version, f.ReleasedVersion, f.PilotRoles, f.IsActive AS Active, f.EntryRoles AS Roles,
+                   f.ViewRoles, f.ModifyRoles
               FROM fx.Form f WHERE f.Code = @code", new { code = (code ?? "").Trim().ToUpperInvariant() }, tx);
         if (row is null || !row.Active || row.Version == 0) throw new NotFound("This form is not published yet");
         // Pilot users (and administrators) get the newest published version; everyone else the released one.
@@ -318,7 +324,21 @@ public sealed partial class FxService
         var inPilot = pilot.Length > 0 && (roles.Contains("ADMIN") || pilot.Any(roles.Contains));
         var version = inPilot ? row.Version : row.ReleasedVersion;
         if (version == 0) throw new NotFound("This form is still being tried out by the pilot users");
-        if (!MayUse(row.Roles, roles)) throw new Forbidden("Your role cannot use this form. Ask IT to add your role to the form.");
+        // Reading needs View (or Create or Modify). Adding a record needs Create (EntryRoles). Changing or cancelling needs Modify.
+        // A View or Modify list that is not set falls back to the Create list.
+        var allowed = need switch
+        {
+            Need.Create => MayUse(row.Roles, roles),
+            Need.Modify => MayUse(row.ModifyRoles ?? row.Roles, roles),
+            _ => MayUse(row.ViewRoles ?? row.Roles, roles) || MayUse(row.Roles, roles) || MayUse(row.ModifyRoles ?? row.Roles, roles),
+        };
+        if (!allowed)
+            throw new Forbidden(need switch
+            {
+                Need.Create => "Your role cannot add records to this form. Ask IT to give your role Create on it.",
+                Need.Modify => "Your role cannot change records on this form. Ask IT to give your role Modify on it.",
+                _ => "Your role cannot use this form. Ask IT to give your role View on it.",
+            });
         row.Version = version;
         row.Def = await c.ExecuteScalarAsync<string?>("SELECT Definition FROM fx.FormVersion WHERE FormId = @FormId AND Version = @version", new { row.FormId, version }, tx);
         if (row.Def is null) throw new NotFound("This form is not published yet");
@@ -407,7 +427,7 @@ public sealed partial class FxService
     public async Task<RecordDto> CreateRecordAsync(string? form, RecordSave body, int facilityId, IReadOnlyCollection<string> roles, string by)
     {
         await using var c = await _db.OpenAsync();
-        var p = await PublishedAsync(c, null, form, roles);
+        var p = await PublishedAsync(c, null, form, roles, Need.Create);
         var v = await CleanValues(c, p.Def, body.Data, null, facilityId);
         await using var tx = await c.BeginTransactionAsync();
         var fy = FinancialYear;
@@ -427,7 +447,7 @@ public sealed partial class FxService
     {
         await using var c = await _db.OpenAsync();
         var current = await RecordRowAsync(c, null, id, facilityId, false);
-        var p = await PublishedAsync(c, null, current.FormCode, roles);
+        var p = await PublishedAsync(c, null, current.FormCode, roles, Need.Modify);
         if (current.Status != "ACTIVE") throw new OpdConflict("This record is cancelled and cannot be changed");
         var v = await CleanValues(c, p.Def, body.Data, current.Data, facilityId);
         await using var tx = await c.BeginTransactionAsync();
@@ -452,7 +472,7 @@ public sealed partial class FxService
         if (reason is null || reason.Length < 5) throw Invalid("reason", "Give the reason for cancelling (5 characters or more)");
         await using var c = await _db.OpenAsync();
         var current = await RecordRowAsync(c, null, id, facilityId, false);
-        await PublishedAsync(c, null, current.FormCode, roles);
+        await PublishedAsync(c, null, current.FormCode, roles, Need.Modify);
         await using var tx = await c.BeginTransactionAsync();
         var n = await c.ExecuteAsync(@"
             UPDATE fx.FormRecord SET Status = 'CANCELLED', CancelReason = @reason, RowVer = RowVer + 1, UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @by

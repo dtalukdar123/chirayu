@@ -35,6 +35,7 @@
   table.lv .perm.act { display: flex; padding: 2px 0; }
   table.lv .perm.changed input { outline: 2px solid var(--warn); outline-offset: 1px; }
   table.lv .perm:has(input:checked) { background: none; }
+  table.lv td.changed input { outline: 2px solid var(--warn); outline-offset: 1px; }
   .pg { border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface); }
   .pg > header { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-bottom: 1px solid var(--line); background: var(--surface-2); border-radius: var(--r-md) var(--r-md) 0 0; }
   .pg > header label { display: flex; align-items: center; gap: 8px; font-weight: 600; cursor: pointer; flex: 1; }
@@ -104,6 +105,11 @@
             </div>
             <div class="perm-groups" id="perms"></div>
             <div class="roles-err" id="perm-err" role="alert" style="color:var(--danger);font-size:var(--fs-xs);padding:0 var(--pad-x) 6px"></div>
+          </section>
+
+          <section class="form-section" id="items-wrap">
+            <header><h2>Forms, reports and dashboards</h2><p>Who may open, change and add records of each form, and who may run each report, dashboard or data list. A list with no roles is open to every signed-in user, so it cannot be limited here; set its roles in its designer first. Create and Modify also give View.</p></header>
+            <div class="perm-groups" id="items"></div>
           </section>
 
           <section class="form-section" id="holders-wrap">
@@ -262,6 +268,56 @@
     ui.toast(`Copied from ${r.name}. Save to keep it.`);
   });
 
+  /* ---------------- forms, reports, dashboards and data lists, for this role */
+  let items = [], itemsErr = '', itemTicks = new Map(), itemSaved = new Map();
+  const ITEM_KIND = { form: 'Forms', report: 'Reports', dashboard: 'Dashboards', datalist: 'Data lists' };
+  const ITEM_ORDER = ['form', 'report', 'dashboard', 'datalist'];
+  const LEVELS3 = ['View', 'Modify', 'Create'];
+  const ikey = (it, lv) => `${it.kind}|${it.code}|${lv}`;
+  const listFor = (it, lv) => (lv === 'View' ? it.view : lv === 'Modify' ? it.modify : it.create) || [];
+  async function fetchItems() {
+    try { items = await api.get('/api/roles/access'); itemsErr = ''; }
+    catch (e) { items = []; itemsErr = 'Could not load forms, reports and dashboards. ' + e.message; }
+  }
+  function initItemTicks(r) {
+    itemTicks = new Map(); itemSaved = new Map();
+    items.forEach((it) => LEVELS3.forEach((lv) => {
+      if (!it.levels.includes(lv)) return;
+      const on = !!r && (r.code === 'ADMIN' || listFor(it, lv).includes(r.code));
+      itemTicks.set(ikey(it, lv), on); itemSaved.set(ikey(it, lv), on);
+    }));
+  }
+  function itemCell(it, lv, lock) {
+    if (!it.levels.includes(lv)) return '<td class="lv-c na">–</td>';
+    const k = ikey(it, lv), on = itemTicks.get(k), open = listFor(it, lv).length === 0;
+    if (open && !lock) return '<td class="lv-c"><small class="na" title="Open to every signed-in user. Set its roles in its designer first.">everyone</small></td>';
+    return `<td class="lv-c"><input type="checkbox" data-k="${esc(k)}" ${on ? 'checked' : ''} ${lock ? 'disabled' : ''} aria-label="${esc(it.name + ' ' + lv)}"></td>`;
+  }
+  function drawItems() {
+    const lock = locked();
+    if (!items.length) { $('#items').innerHTML = `<div class="lock-note">${itemsErr ? esc(itemsErr) : 'No forms, reports or dashboards yet.'}</div>`; return; }
+    $('#items').innerHTML = ITEM_ORDER.map((k) => ({ k, list: items.filter((i) => i.kind === k) })).filter((g) => g.list.length).map((g) => `
+      <section class="pg"><header><label>${esc(ITEM_KIND[g.k])}</label><small>${g.list.length}</small></header>
+      <table class="lv"><thead><tr><th>Name</th><th class="lv-c">View</th><th class="lv-c">Modify</th><th class="lv-c">Create</th></tr></thead><tbody>
+      ${g.list.map((it) => `<tr><th>${esc(it.name)} <small class="na">${esc(it.code)}${it.active ? '' : ' · inactive'}</small></th>${LEVELS3.map((lv) => itemCell(it, lv, lock)).join('')}</tr>`).join('')}
+      </tbody></table></section>`).join('');
+  }
+  function itemChanges() {
+    const out = [];
+    itemTicks.forEach((v, k) => {
+      if (v === itemSaved.get(k)) return;
+      const [kind, code, level] = k.split('|');
+      out.push({ kind, code, level, granted: v });
+    });
+    return out;
+  }
+  $('#items').addEventListener('change', (e) => {
+    const cb = e.target; if (!cb.dataset.k) return;
+    itemTicks.set(cb.dataset.k, cb.checked);
+    cb.closest('td').classList.toggle('changed', cb.checked !== itemSaved.get(cb.dataset.k));
+    touch();
+  });
+
   /* ---------------- form */
   function fill(r) {
     current = r;
@@ -280,6 +336,7 @@
     ['#p-q', '#p-copy', '#p-all', '#p-none'].forEach((s) => { $(s).disabled = lock && s !== '#p-q'; });
     drawPerms(r ? r.permissions : []);
     drawCopy();
+    initItemTicks(r); drawItems();
     $('#form-title').textContent = r ? r.name : 'New role';
     $('#form-sub').textContent = r ? `${r.code}${r.isSystem ? ' · built-in role' : ''}` : 'Give the role a name, then tick what it may do. The code is made from the name.';
     $('#btn-save').textContent = r ? 'Save changes' : 'Create role';
@@ -330,7 +387,10 @@
     const btn = $('#btn-save'); btn.disabled = true; status('Saving…');
     try {
       const r = current ? await api.put('/api/roles?id=' + current.id, body) : await api.post('/api/roles', body);
+      const ch = itemChanges();
+      if (ch.length) await api.put('/api/roles/access?roleId=' + r.id, { changes: ch });
       ui.toast(current ? 'Role saved' : `Role created (${r.code})`);
+      await fetchItems();
       await fetchRoles();
       fill(r);
     } catch (ex) {
@@ -367,6 +427,7 @@
     try { perms = await api.get('/api/permissions'); } catch (e) { loadFailed('the permissions', e); return; }
     await fetchRoles();
     if (failed) return;
+    await fetchItems();
     const want = Number(new URLSearchParams(location.search).get('id'));
     const first = roles.find((r) => r.active);
     if (want) open(want); else if (first) open(first.id); else fill(null);

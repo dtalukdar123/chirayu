@@ -58,6 +58,14 @@ public static class StaffEndpoints
             Run(http, async (_, by) => Results.Ok(await svc.SaveRoleAsync(null, body, by))));
         roles.MapPut("", (int id, RoleEdit body, StaffService svc, HttpContext http) =>
             Run(http, async (_, by) => Results.Ok(await svc.SaveRoleAsync(id, body, by))));
+        roles.MapGet("/access", (StaffService svc, HttpContext http) =>
+            Run(http, async (_, _) => Results.Ok(await svc.ItemAccessAsync())));
+        roles.MapPut("/access", (int roleId, ItemAccessSave body, StaffService svc, HttpContext http) =>
+            Run(http, async (_, by) =>
+            {
+                await svc.SaveItemAccessAsync(roleId, body, by);
+                return Results.Ok(await svc.ItemAccessAsync());
+            }));
         roles.MapDelete("", (int id, StaffService svc, HttpContext http) =>
             Run(http, async (_, by) => { await svc.DeleteRoleAsync(id, by); return Results.NoContent(); }));
 
