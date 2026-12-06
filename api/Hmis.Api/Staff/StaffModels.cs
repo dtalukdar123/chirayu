@@ -117,6 +117,12 @@ public sealed class PermissionDto
     public string Module { get; set; } = "";
     public string Name { get; set; } = "";
     public int SortOrder { get; set; }
+    /// <summary>Screen the task belongs to (sec.Screen), or null for "Other permissions".</summary>
+    public string? ScreenCode { get; set; }
+    public string? ScreenName { get; set; }
+    /// <summary>View, Modify, Create or Action.</summary>
+    public string? Level { get; set; }
+    public int ScreenSort { get; set; }
 }
 
 /// <summary>Role save. The code is made from the name when the role is created and never changes.</summary>

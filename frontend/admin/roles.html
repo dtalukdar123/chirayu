@@ -23,7 +23,18 @@
   .perm-tools { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; padding: 0 var(--pad-x) 6px; }
   .perm-tools .field { grid-column: auto; margin: 0; }
   .perm-tools .count { margin-left: auto; font-size: var(--fs-sm); color: var(--ink-2); }
-  .perm-groups { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 8px; padding: 0 var(--pad-x) var(--pad-y); }
+  .perm-groups { display: grid; grid-template-columns: 1fr; gap: 8px; padding: 0 var(--pad-x) var(--pad-y); }
+  table.lv { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); }
+  table.lv th, table.lv td { border-top: 1px solid var(--line); padding: 5px 8px; text-align: left; vertical-align: middle; }
+  table.lv thead th { font-size: var(--fs-xs); color: var(--ink-3); font-weight: 600; background: var(--surface-2); white-space: nowrap; }
+  table.lv .lv-c { text-align: center; width: 84px; }
+  table.lv td.na, table.lv .na { color: var(--ink-3); }
+  table.lv td:has(input:checked) { background: var(--primary-tint); }
+  table.lv .scr-name { display: flex; gap: 6px; align-items: center; cursor: pointer; font-weight: 600; }
+  table.lv .perm { display: inline-flex; align-items: center; gap: 6px; padding: 0; border: 0; background: none; cursor: pointer; }
+  table.lv .perm.act { display: flex; padding: 2px 0; }
+  table.lv .perm.changed input { outline: 2px solid var(--warn); outline-offset: 1px; }
+  table.lv .perm:has(input:checked) { background: none; }
   .pg { border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface); }
   .pg > header { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-bottom: 1px solid var(--line); background: var(--surface-2); border-radius: var(--r-md) var(--r-md) 0 0; }
   .pg > header label { display: flex; align-items: center; gap: 8px; font-weight: 600; cursor: pointer; flex: 1; }
@@ -83,7 +94,7 @@
           </section>
 
           <section class="form-section" id="perm-wrap">
-            <header><h2>Permissions</h2><p>Tick what people with this role may do. A screen the role cannot use is hidden from their menu. Changes apply when they next sign in.</p></header>
+            <header><h2>Permissions</h2><p>For each screen, form or report, tick what people with this role may do. <strong>View</strong> lets them see it, <strong>Modify</strong> change existing records, <strong>Create</strong> add new ones. Other actions such as cancel, approve or verify are listed on the right. A screen the role cannot use is hidden from their menu. Changes apply when they next sign in.</p></header>
             <div class="perm-tools">
               <div class="field"><label for="p-q">Find permission</label><input id="p-q" type="search" autocomplete="off" placeholder="Word or code" style="width:220px"></div>
               <div class="field"><label for="p-copy">Copy from role</label><select id="p-copy" style="width:220px"><option value="">Select a role</option></select></div>
@@ -166,20 +177,46 @@
       .map((r) => `<option value="${r.id}">${esc(r.name)}${r.active ? '' : ' (inactive)'}</option>`).join('');
   }
 
-  /* ---------------- permissions */
+  /* ---------------- permissions, by screen and level */
+  const scr = (p) => (p.screenName || 'Other permissions');
+  function screensOf(m) {
+    const map = new Map();
+    perms.filter((p) => p.module === m).forEach((p) => {
+      const k = p.screenCode || '';
+      if (!map.has(k)) map.set(k, { key: k, name: scr(p), sort: p.screenCode ? (p.screenSort || 0) : 9999, items: [] });
+      map.get(k).items.push(p);
+    });
+    return [...map.values()].sort((a, b) => a.sort - b.sort || a.name.localeCompare(b.name));
+  }
+  const qtext = (p, m) => (p.name + ' ' + p.code + ' ' + scr(p) + ' ' + (p.level || '') + ' ' + modName(m)).toLowerCase();
+  const permBox = (p, m, lock, sel, withName) => `<label class="perm ${withName ? 'act' : ''}" data-code="${esc(p.code)}" data-q="${esc(qtext(p, m))}" title="${esc(p.name)}">
+    <input type="checkbox" value="${esc(p.code)}" aria-label="${esc(p.name)}" ${sel.includes(p.code) || lock ? 'checked' : ''} ${lock ? 'disabled' : ''}>${withName ? `<span>${esc(p.name)}</span>` : ''}</label>`;
   function drawPerms(sel) {
     const lock = locked();
     $('#perms').innerHTML = modules().map((m) => {
-      const list = perms.filter((p) => p.module === m).sort((a, b) => a.sortOrder - b.sortOrder || a.code.localeCompare(b.code));
+      const rows = screensOf(m).map((s) => {
+        const cell = (lv) => {
+          const items = s.items.filter((p) => (p.level || 'Action') === lv);
+          return items.length ? `<td class="lv-c">${items.map((p) => permBox(p, m, lock, sel, false)).join('')}</td>` : '<td class="lv-c na">–</td>';
+        };
+        const acts = s.items.filter((p) => (p.level || 'Action') === 'Action');
+        return `<tr class="scr" data-q="${esc(s.name.toLowerCase())}">
+          <th><label class="scr-name"><input type="checkbox" class="row-all" ${lock ? 'disabled' : ''}><span>${esc(s.name)}</span></label></th>
+          ${cell('View')}${cell('Modify')}${cell('Create')}
+          <td>${acts.length ? acts.map((p) => permBox(p, m, lock, sel, true)).join('') : '<span class="na">–</span>'}</td></tr>`;
+      }).join('');
       return `<section class="pg" data-module="${esc(m)}"><header><label><input type="checkbox" class="pg-all" ${lock ? 'disabled' : ''}> ${esc(modName(m))}</label><small class="pg-n"></small></header>
-        ${list.map((p) => `<label class="perm" data-code="${esc(p.code)}" data-q="${esc((p.name + ' ' + p.code + ' ' + modName(m)).toLowerCase())}">
-          <input type="checkbox" value="${esc(p.code)}" ${sel.includes(p.code) || lock ? 'checked' : ''} ${lock ? 'disabled' : ''}><span>${esc(p.name)}</span><small>${esc(p.code)}</small></label>`).join('')}</section>`;
+        <table class="lv"><thead><tr><th>Screen, form or report</th><th class="lv-c">View</th><th class="lv-c">Modify</th><th class="lv-c">Create</th><th>Other actions</th></tr></thead><tbody>${rows}</tbody></table></section>`;
     }).join('');
     syncPerms();
     filterPerms();
   }
   const ticked = () => $$('#perms .perm input:checked').map((x) => x.value);
   function syncPerms() {
+    $$('#perms tr.scr').forEach((row) => {
+      const boxes = $$('.perm input', row), on = boxes.filter((b) => b.checked).length, all = $('.row-all', row);
+      all.checked = boxes.length > 0 && on === boxes.length; all.indeterminate = on > 0 && on < boxes.length;
+    });
     $$('#perms .pg').forEach((g) => {
       const boxes = $$('.perm input', g), on = boxes.filter((b) => b.checked).length;
       const all = $('.pg-all', g);
@@ -192,15 +229,20 @@
   }
   function filterPerms() {
     const t = $('#p-q').value.trim().toLowerCase();
-    $$('#perms .perm').forEach((l) => { l.hidden = !!t && !l.dataset.q.includes(t); });
-    $$('#perms .pg').forEach((g) => { g.hidden = $$('.perm', g).every((l) => l.hidden); });
+    $$('#perms tr.scr').forEach((row) => {
+      const rowHit = !t || row.dataset.q.includes(t);
+      const labels = $$('.perm', row);
+      labels.forEach((l) => { l.hidden = !!t && !rowHit && !l.dataset.q.includes(t); });
+      row.hidden = !!t && !rowHit && labels.every((l) => l.hidden);
+    });
+    $$('#perms .pg').forEach((g) => { g.hidden = !!t && $$('tr.scr', g).every((r) => r.hidden); });
   }
   $('#p-q').addEventListener('input', filterPerms);
   $('#perms').addEventListener('change', (e) => {
-    if (e.target.classList.contains('pg-all')) {
-      const g = e.target.closest('.pg');
-      $$('.perm input', g).filter((b) => !b.closest('.perm').hidden).forEach((b) => { b.checked = e.target.checked; });
-    }
+    const t = e.target;
+    const visibleBoxes = (scope) => $$('.perm input', scope).filter((b) => !b.closest('.perm').hidden);
+    if (t.classList.contains('pg-all')) visibleBoxes(t.closest('.pg')).forEach((b) => { b.checked = t.checked; });
+    else if (t.classList.contains('row-all')) visibleBoxes(t.closest('tr')).forEach((b) => { b.checked = t.checked; });
     $('#perm-err').textContent = '';
     syncPerms(); touch();
   });

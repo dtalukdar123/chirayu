@@ -197,6 +197,7 @@ DROP TABLE IF EXISTS sec.UserFacility;
 DROP TABLE IF EXISTS sec.UserRole;
 DROP TABLE IF EXISTS sec.RolePermission;
 DROP TABLE IF EXISTS sec.Permission;
+DROP TABLE IF EXISTS sec.Screen;
 DROP TABLE IF EXISTS sec.Role;
 DROP TABLE IF EXISTS sec.AppUser;
 

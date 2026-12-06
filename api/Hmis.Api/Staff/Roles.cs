@@ -28,7 +28,11 @@ public sealed partial class StaffService
     {
         await using var c = await _db.OpenAsync();
         return await c.QueryAsync<PermissionDto>(
-            "SELECT PermissionCode AS Code, ModuleCode AS Module, Name, SortOrder FROM sec.Permission ORDER BY ModuleCode, SortOrder, PermissionCode");
+            @"SELECT p.PermissionCode AS Code, p.ModuleCode AS Module, p.Name, p.SortOrder, p.ScreenCode, s.Name AS ScreenName,
+                     p.Level, ISNULL(s.SortOrder, 999) AS ScreenSort
+                FROM sec.Permission p
+                LEFT JOIN sec.Screen s ON s.ScreenCode = p.ScreenCode
+               ORDER BY p.ModuleCode, ISNULL(s.SortOrder, 999), p.ScreenCode, p.SortOrder, p.PermissionCode");
     }
 
     /// <summary>All roles with their permissions. Inactive roles only when asked for.</summary>
