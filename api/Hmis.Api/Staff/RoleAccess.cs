@@ -1,6 +1,7 @@
 using System.Data;
 using Dapper;
 using Hmis.Api.Opd;
+using Hmis.Api.Patients;
 using Microsoft.Data.SqlClient;
 
 namespace Hmis.Api.Staff;
@@ -48,10 +49,6 @@ public sealed partial class StaffService
         public string[] Modify { get; set; } = Array.Empty<string>();
         public string[] Create { get; set; } = Array.Empty<string>();
     }
-
-    /// <summary>One tick changed on a role: which item, which level, and on or off.</summary>
-    public sealed record ItemAccessChange(string? Kind, string? Code, string? Level, bool Granted);
-    public sealed record ItemAccessSave(ItemAccessChange[]? Changes);
 
     private static string KindLabel(string kind) => kind switch
     {
@@ -193,3 +190,9 @@ public sealed partial class StaffService
             throw Invalid("access", $"'{itemName}' would be open to every signed-in user at {level} if this role is taken off. Keep another role on it.");
     }
 }
+
+/// <summary>One tick changed on a role: which item, which level, and on or off.</summary>
+public sealed record ItemAccessChange(string? Kind, string? Code, string? Level, bool Granted);
+
+/// <summary>The ticks changed on a role, sent with the role save.</summary>
+public sealed record ItemAccessSave(ItemAccessChange[]? Changes);
