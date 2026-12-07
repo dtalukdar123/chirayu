@@ -128,6 +128,8 @@ public sealed partial class FxService
         public int PublishedVersion { get; set; }
         public bool HasDraftChanges { get; set; }
         public string? EntryRoles { get; set; }
+        public string? ViewRoles { get; set; }
+        public string? ModifyRoles { get; set; }
         public string? PilotRoles { get; set; }
         public int ReleasedVersion { get; set; }
         public bool Active { get; set; }
@@ -139,7 +141,7 @@ public sealed partial class FxService
     }
 
     private const string FormSql = @"
-        SELECT f.FormId AS Id, f.Code, f.Name, f.Description, f.DraftDefinition, f.PublishedVersion, f.HasDraftChanges, f.EntryRoles, f.PilotRoles, f.ReleasedVersion,
+        SELECT f.FormId AS Id, f.Code, f.Name, f.Description, f.DraftDefinition, f.PublishedVersion, f.HasDraftChanges, f.EntryRoles, f.ViewRoles, f.ModifyRoles, f.PilotRoles, f.ReleasedVersion,
                f.IsActive AS Active, (SELECT COUNT(*) FROM fx.FormRecord r WHERE r.FormId = f.FormId) AS RecordCount,
                f.CreatedAt, f.CreatedBy, f.UpdatedAt, f.UpdatedBy
           FROM fx.Form f";
@@ -153,7 +155,7 @@ public sealed partial class FxService
         return rows.Select(r => new FormListDto
         {
             Id = r.Id, Code = r.Code, Name = r.Name, Description = r.Description, PublishedVersion = r.PublishedVersion, HasDraftChanges = r.HasDraftChanges,
-            EntryRoles = SplitRoles(r.EntryRoles), PilotRoles = SplitRoles(r.PilotRoles), ReleasedVersion = r.ReleasedVersion, Active = r.Active, RecordCount = r.RecordCount,
+            EntryRoles = SplitRoles(r.EntryRoles), ViewRoles = r.ViewRoles is null ? null : SplitRoles(r.ViewRoles), ModifyRoles = r.ModifyRoles is null ? null : SplitRoles(r.ModifyRoles), PilotRoles = SplitRoles(r.PilotRoles), ReleasedVersion = r.ReleasedVersion, Active = r.Active, RecordCount = r.RecordCount,
             CreatedAt = r.CreatedAt, CreatedBy = r.CreatedBy, UpdatedAt = r.UpdatedAt, UpdatedBy = r.UpdatedBy
         });
     }
@@ -173,12 +175,16 @@ public sealed partial class FxService
         return new FormDto
         {
             Id = r.Id, Code = r.Code, Name = r.Name, Description = r.Description, PublishedVersion = r.PublishedVersion, HasDraftChanges = r.HasDraftChanges,
-            EntryRoles = SplitRoles(r.EntryRoles), PilotRoles = SplitRoles(r.PilotRoles), ReleasedVersion = r.ReleasedVersion, Active = r.Active, RecordCount = r.RecordCount,
+            EntryRoles = SplitRoles(r.EntryRoles), ViewRoles = r.ViewRoles is null ? null : SplitRoles(r.ViewRoles), ModifyRoles = r.ModifyRoles is null ? null : SplitRoles(r.ModifyRoles), PilotRoles = SplitRoles(r.PilotRoles), ReleasedVersion = r.ReleasedVersion, Active = r.Active, RecordCount = r.RecordCount,
             Definition = ParseDef(r.DraftDefinition), PublishedDefinition = pub is null ? null : ParseDef(pub)
         };
     }
 
-    private sealed record DraftIn(string Name, string? Description, string? Roles, string? Pilot, bool Active, string DefinitionJson);
+    private sealed record DraftIn(string Name, string? Description, string? Roles, string? Pilot, bool Active, string DefinitionJson, string? ViewRoles, string? ModifyRoles);
+
+    /// <summary>A View or Modify list: null stays null (same as the add list); an empty list is stored as '' (everyone).</summary>
+    private static async Task<string?> LevelRolesText(SqlConnection c, string[]? roles, string field) =>
+        roles is null ? null : (await RolesText(c, roles, field) ?? "");
 
     private static async Task<DraftIn> ReadDraft(SqlConnection c, FormSave body, int? exceptId)
     {
@@ -192,7 +198,8 @@ public sealed partial class FxService
         if (json.Length > MaxDesignChars) throw Invalid("definition", "The design is too large");
         var clash = await c.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM fx.Form WHERE Name = @name AND FormId <> @id", new { name, id = exceptId ?? 0 });
         if (clash > 0) throw new OpdConflict("A form with this name already exists");
-        return new DraftIn(name, Clean(body.Description, 300), await RolesText(c, body.EntryRoles, "entryRoles"), await RolesText(c, body.PilotRoles, "pilotRoles"), body.Active ?? true, json);
+        return new DraftIn(name, Clean(body.Description, 300), await RolesText(c, body.EntryRoles, "entryRoles"), await RolesText(c, body.PilotRoles, "pilotRoles"), body.Active ?? true, json,
+            await LevelRolesText(c, body.ViewRoles, "viewRoles"), await LevelRolesText(c, body.ModifyRoles, "modifyRoles"));
     }
 
     public async Task<FormDto> CreateFormAsync(FormSave body, string by)
@@ -202,9 +209,9 @@ public sealed partial class FxService
         await using var tx = await c.BeginTransactionAsync();
         var code = "F" + (await NextNumber(c, tx, "FORM", "-")).ToString("D4");
         var id = await c.ExecuteScalarAsync<int>(@"
-            INSERT fx.Form (Code, Name, Description, DraftDefinition, EntryRoles, PilotRoles, IsActive, CreatedBy)
-            OUTPUT INSERTED.FormId VALUES (@code, @Name, @Description, @DefinitionJson, @Roles, @Pilot, @Active, @by)",
-            new { code, d.Name, d.Description, d.DefinitionJson, d.Roles, d.Pilot, d.Active, by }, tx);
+            INSERT fx.Form (Code, Name, Description, DraftDefinition, EntryRoles, ViewRoles, ModifyRoles, PilotRoles, IsActive, CreatedBy)
+            OUTPUT INSERTED.FormId VALUES (@code, @Name, @Description, @DefinitionJson, @Roles, @ViewRoles, @ModifyRoles, @Pilot, @Active, @by)",
+            new { code, d.Name, d.Description, d.DefinitionJson, d.Roles, d.ViewRoles, d.ModifyRoles, d.Pilot, d.Active, by }, tx);
         await Audit(c, tx, "FxForm", code, "C", new { d.Name, d.Roles, d.Active }, by);
         await tx.CommitAsync();
         return await FormAsync(c, null, id);
@@ -215,21 +222,21 @@ public sealed partial class FxService
         await using var c = await _db.OpenAsync();
         var d = await ReadDraft(c, body, id);
         await using var tx = await c.BeginTransactionAsync();
-        var old = await c.QuerySingleOrDefaultAsync<(string Code, string Draft, string Name, string? Roles, bool Active)>(
-            "SELECT Code, DraftDefinition AS Draft, Name, EntryRoles AS Roles, IsActive AS Active FROM fx.Form WITH (UPDLOCK) WHERE FormId = @id", new { id }, tx);
+        var old = await c.QuerySingleOrDefaultAsync<(string Code, string Draft, string Name, string? Roles, bool Active, string? ViewRoles, string? ModifyRoles)>(
+            "SELECT Code, DraftDefinition AS Draft, Name, EntryRoles AS Roles, IsActive AS Active, ViewRoles, ModifyRoles FROM fx.Form WITH (UPDLOCK) WHERE FormId = @id", new { id }, tx);
         if (old.Code is null) throw new NotFound("Form not found");
         var changed = old.Draft != d.DefinitionJson;
         await c.ExecuteAsync(@"
-            UPDATE fx.Form SET Name = @Name, Description = @Description, DraftDefinition = @DefinitionJson, EntryRoles = @Roles, PilotRoles = @Pilot, IsActive = @Active,
+            UPDATE fx.Form SET Name = @Name, Description = @Description, DraftDefinition = @DefinitionJson, EntryRoles = @Roles, ViewRoles = @ViewRoles, ModifyRoles = @ModifyRoles, PilotRoles = @Pilot, IsActive = @Active,
                    HasDraftChanges = CASE WHEN @changed = 1 THEN 1 ELSE HasDraftChanges END, UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @by
-             WHERE FormId = @id", new { id, d.Name, d.Description, d.DefinitionJson, d.Roles, d.Pilot, d.Active, changed, by }, tx);
+             WHERE FormId = @id", new { id, d.Name, d.Description, d.DefinitionJson, d.Roles, d.ViewRoles, d.ModifyRoles, d.Pilot, d.Active, changed, by }, tx);
         await c.ExecuteAsync(@"INSERT audit.ChangeLog (EntityName, EntityKey, Action, OldValues, NewValues, ChangedBy)
                                VALUES ('FxForm', @Code, 'U', @oldJson, @newJson, @by)",
             new
             {
                 old.Code, by,
-                oldJson = JsonSerializer.Serialize(new { name = old.Name, roles = old.Roles, active = old.Active, design = "" }, Json),
-                newJson = JsonSerializer.Serialize(new { name = d.Name, roles = d.Roles, active = d.Active, design = changed ? "changed" : "" }, Json)
+                oldJson = JsonSerializer.Serialize(new { name = old.Name, roles = old.Roles, viewRoles = old.ViewRoles, modifyRoles = old.ModifyRoles, active = old.Active, design = "" }, Json),
+                newJson = JsonSerializer.Serialize(new { name = d.Name, roles = d.Roles, viewRoles = d.ViewRoles, modifyRoles = d.ModifyRoles, active = d.Active, design = changed ? "changed" : "" }, Json)
             }, tx);
         await tx.CommitAsync();
         return await FormAsync(c, null, id);
@@ -286,7 +293,7 @@ public sealed partial class FxService
         var name = "Copy of " + src.Name;
         for (var i = 2; await c.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM fx.Form WHERE Name = @n", new { n = name.Length > 100 ? name[..100] : name }) > 0; i++)
             name = $"Copy {i} of {src.Name}";
-        return await CreateFormAsync(new FormSave(name.Length > 100 ? name[..100] : name, src.Description, src.EntryRoles, true, src.Definition, src.PilotRoles), by);
+        return await CreateFormAsync(new FormSave(name.Length > 100 ? name[..100] : name, src.Description, src.EntryRoles, true, src.Definition, src.PilotRoles, src.ViewRoles, src.ModifyRoles), by);
     }
 
     // ================================================================== using a published form

@@ -661,7 +661,7 @@ public sealed partial class BillingService
                 throw new OpdConflict($"A discount of {q.DiscountPercent:0.##}% is above your limit of {limit:0.##}%. Send it for approval.");
             var req = await c.QuerySingleOrDefaultAsync<DiscountRequestDto>(@"SELECT r.RequestId AS Id, p.Uhid, r.TariffId, r.GrossAmount, r.DiscountAmount,
                     r.Status, r.ApprovedAmount FROM bill.DiscountRequest r JOIN pat.Patient p ON p.PatientId = r.PatientId
-                  WHERE r.RequestId = @rid AND r.FacilityId = @facilityId", new { rid, facilityId }, tx)
+                  WHERE r.RequestId = @rid AND r.FacilityId = @facilityId AND r.AdmissionId IS NULL", new { rid, facilityId }, tx)
                       ?? throw Invalid("discountRequestId", "Approval not found");
             if (req.Status != "APPROVED") throw new OpdConflict(req.Status == "PENDING" ? "The discount is still waiting for approval" : $"The discount request is {req.Status.ToLowerInvariant()}");
             if (req.Uhid != p.Uhid || req.TariffId != q.TariffId || Math.Abs(req.GrossAmount - q.GrossAmount) > 0.01m)
@@ -800,8 +800,9 @@ public sealed partial class BillingService
     private const string RequestSql = @"
         SELECT r.RequestId AS Id, p.Uhid, CONCAT_WS(' ', p.FirstName, p.MiddleName, p.LastName) AS PatientName, r.TariffId, r.GrossAmount,
                r.DiscountAmount, r.DiscountPercent, r.Reason, r.Status, r.ApprovedAmount, r.RequestedBy, r.RequestedAt, r.DecidedBy, r.DecidedAt,
-               r.DecisionNote, r.BillId, r.LinesJson
-          FROM bill.DiscountRequest r JOIN pat.Patient p ON p.PatientId = r.PatientId";
+               r.DecisionNote, r.BillId, r.LinesJson, r.AdmissionId, adm.IpNo
+          FROM bill.DiscountRequest r JOIN pat.Patient p ON p.PatientId = r.PatientId
+          LEFT JOIN ipd.Admission adm ON adm.AdmissionId = r.AdmissionId";
 
     public async Task<DiscountRequestDto> RequestDiscountAsync(DiscountRequestInput b, int facilityId, string by)
     {
@@ -815,7 +816,7 @@ public sealed partial class BillingService
         if (q.BillType == "FREE") throw Invalid("discountAmount", "A free bill needs no discount");
         if (q.DiscountAmount <= 0) throw Invalid("discountAmount", "Enter the discount to be approved");
         // One open request per patient: a new one replaces the old.
-        await c.ExecuteAsync("UPDATE bill.DiscountRequest SET Status = 'WITHDRAWN' WHERE PatientId = @pid AND Status IN ('PENDING', 'APPROVED') AND RequestedBy = @by",
+        await c.ExecuteAsync("UPDATE bill.DiscountRequest SET Status = 'WITHDRAWN' WHERE PatientId = @pid AND Status IN ('PENDING', 'APPROVED') AND RequestedBy = @by AND AdmissionId IS NULL",
             new { pid = p.PatientId, by });
         var id = await c.ExecuteScalarAsync<long>(@"INSERT bill.DiscountRequest (FacilityId, PatientId, TariffId, GrossAmount, DiscountAmount, DiscountPercent, Reason, LinesJson, RequestedBy)
             OUTPUT INSERTED.RequestId VALUES (@facilityId, @pid, @tariffId, @gross, @disc, @pct, @reason, @lines, @by)",

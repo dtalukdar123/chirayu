@@ -96,7 +96,11 @@ public sealed class IpBillingService
         public bool TariffChosen { get; set; }
         public bool AutoVisit { get; set; }
         public long? FinalBillId { get; set; }
+        public string? EntitledClassCode { get; set; }
     }
+
+    /// <summary>WARD_CLASS sort orders up to here are room classes (general … suite); above are clinical units, never an upgrade.</summary>
+    private const int RoomClassMaxRank = 50;
 
     private sealed class StayRow
     {
@@ -132,7 +136,7 @@ public sealed class IpBillingService
     private static Task<AdmRow?> LoadAdm(SqlConnection c, IDbTransaction? tx, long id, int? facilityId, bool forUpdate = false) =>
         c.QuerySingleOrDefaultAsync<AdmRow>($@"
             SELECT a.AdmissionId AS Id, a.IpNo, a.FacilityId, a.PatientId, a.AdmittedAt, a.DischargedAt, a.Status, a.DoctorId, d.FullName AS DoctorName,
-                   a.PayerType, a.PayerTypeCode, a.PayerId, a.SchemeCode, a.PolicyNumber, a.TariffId, a.TariffChosen, a.AutoVisit,
+                   a.PayerType, a.PayerTypeCode, a.PayerId, a.SchemeCode, a.PolicyNumber, a.TariffId, a.TariffChosen, a.AutoVisit, a.EntitledClassCode,
                    (SELECT TOP 1 b.BillId FROM bill.Bill b WHERE b.AdmissionId = a.AdmissionId AND b.BillKind = 'IP' AND b.Status = 'FINAL') AS FinalBillId
               FROM ipd.Admission a {(forUpdate ? "WITH (UPDLOCK)" : "")}
               LEFT JOIN opd.Doctor d ON d.DoctorId = a.DoctorId
@@ -326,7 +330,37 @@ public sealed class IpBillingService
           LEFT JOIN ipd.Bed bd ON bd.BedId = ch.BedId";
 
     private const string BillSql = @"SELECT BillId AS Id, BillNo, BillDate, Status, BillType, GrossAmount, DiscountAmount, TaxAmount, RoundOff, NetAmount, CreditAmount, FreeAmount,
-            DepositAdjusted, PaidAmount, RefundAmount, DueAmount, DiscountReason, Remarks, ClaimNo, CreatedBy, CancelReason FROM bill.Bill";
+            DepositAdjusted, PaidAmount, RefundAmount, DueAmount, DiscountReason, Remarks, ClaimNo, CreatedBy, CancelReason, UpgradeAmount FROM bill.Bill";
+
+    /// <summary>
+    /// For company, insurance and scheme patients with a covered ward class: each charge taken at a higher room class,
+    /// with what it would have cost at the covered class. The difference is the patient's to pay.
+    /// </summary>
+    private static async Task<Dictionary<long, decimal>> EntitledGross(SqlConnection c, IDbTransaction? tx, AdmRow a, string billType, IEnumerable<IpChargeDto> charges)
+    {
+        var result = new Dictionary<long, decimal>();
+        if (billType == "CASH" || a.EntitledClassCode is null) return result;
+        var ranks = (await c.QueryAsync<(string Code, int Rank)>("SELECT Code, SortOrder FROM core.LookupValue WHERE TypeCode = 'WARD_CLASS'", null, tx))
+            .ToDictionary(x => x.Code, x => x.Rank, StringComparer.OrdinalIgnoreCase);
+        if (!ranks.TryGetValue(a.EntitledClassCode, out var cover) || cover > RoomClassMaxRank) return result;
+        var up = charges.Where(x => x.Status == "ACTIVE" && x.CoveredBy is null && x.WardClassCode is { } wc
+                                    && ranks.TryGetValue(wc, out var r) && r <= RoomClassMaxRank && r > cover).ToList();
+        if (up.Count == 0) return result;
+        var prices = await Prices(c, tx, up.Select(x => x.ServiceId), a.EntitledClassCode, a.TariffId);
+        foreach (var x in up)
+            if (prices.TryGetValue(x.ServiceId, out var pr)) result[x.Id] = Math.Min(x.GrossAmount, R2(pr.Price * x.Qty));
+        return result;
+    }
+
+    private const string OpBillSql = @"
+        SELECT b.BillId AS Id, b.BillNo, b.BillDate, b.Status, b.NetAmount, b.PaidAmount, b.CreditAmount, b.DueAmount, b.CancelReason,
+               CAST(CASE WHEN b.MovedToAdmissionId = @id THEN 1 ELSE 0 END AS bit) AS Moved,
+               (SELECT COUNT(*) FROM bill.BillLine l WHERE l.BillId = b.BillId) AS LineCount,
+               (SELECT STRING_AGG(CAST(l.ServiceName AS nvarchar(max)), ', ') FROM bill.BillLine l WHERE l.BillId = b.BillId) AS Services
+          FROM bill.Bill b
+         WHERE b.PatientId = @pid AND b.FacilityId = @fac AND b.BillKind = 'OP'
+           AND (b.MovedToAdmissionId = @id OR (b.CreatedAt >= @from AND (@to IS NULL OR b.CreatedAt <= @to)))
+         ORDER BY b.BillId";
 
     private static async Task<List<IpPackageDto>> Packages(SqlConnection c, IDbTransaction? tx, long id)
     {
@@ -400,6 +434,31 @@ public sealed class IpBillingService
         acc.Bill = bills.FirstOrDefault(b => b.Status == "FINAL");
         acc.CancelledBills = bills.Where(b => b.Status != "FINAL").ToList();
         acc.DepositBalance = acc.Deposits - acc.Refunded - (acc.Bill?.DepositAdjusted ?? 0);
+
+        // room upgrade: the difference between the bed's class and the class the payer covers
+        acc.EntitledClassCode = a.EntitledClassCode;
+        if (a.EntitledClassCode is not null)
+        {
+            acc.EntitledClassName = await c.ExecuteScalarAsync<string?>("SELECT Name FROM core.LookupValue WHERE TypeCode = 'WARD_CLASS' AND Code = @code",
+                new { code = a.EntitledClassCode }, tx);
+            var unbilled = live.Where(x => x.BillId is null).ToList();
+            var ent = await EntitledGross(c, tx, a, type, unbilled);
+            foreach (var x in unbilled)
+                if (ent.TryGetValue(x.Id, out var eg) && x.GrossAmount > eg)
+                {
+                    acc.UpgradeGross += x.GrossAmount - eg;
+                    acc.UpgradeAmount += R2((x.GrossAmount - eg) * (100 + x.TaxPercent) / 100);
+                }
+            acc.UpgradeAmount = Math.Round(acc.UpgradeAmount, 0, MidpointRounding.AwayFromZero);
+        }
+
+        // an open discount request for the final bill (none once the bill is made)
+        if (acc.Bill is null)
+            acc.DiscountRequest = await c.QuerySingleOrDefaultAsync<IpDiscountRequestDto>(@"
+                SELECT TOP 1 RequestId AS Id, Status, GrossAmount, DiscountAmount, DiscountPercent, ApprovedAmount, Reason, RequestedBy, RequestedAt, DecidedBy, DecidedAt, DecisionNote
+                  FROM bill.DiscountRequest WHERE AdmissionId = @id AND Status IN ('PENDING', 'APPROVED', 'REJECTED')
+                 ORDER BY RequestId DESC", new { id = a.Id }, tx);
+        acc.OpBills = (await c.QueryAsync<IpOpBillDto>(OpBillSql, new { id = a.Id, pid = a.PatientId, fac = a.FacilityId, from = a.AdmittedAt, to = a.DischargedAt }, tx)).ToList();
         return acc;
     }
 
@@ -596,7 +655,7 @@ public sealed class IpBillingService
                 var prices = await Prices(c, tx, grp.Select(x => x.ServiceId), grp.Key, a.TariffId);
                 foreach (var x in grp)
                 {
-                    if (!prices.TryGetValue(x.ServiceId, out var p) || (x.Source == "MANUAL" && p.AllowPriceEdit)) continue;
+                    if (!prices.TryGetValue(x.ServiceId, out var p) || x.Source == "OPBILL" || (x.Source == "MANUAL" && p.AllowPriceEdit)) continue;
                     await c.ExecuteAsync("UPDATE bill.IpCharge SET UnitPrice = @price, BasePrice = @base, GrossAmount = @gross, TaxPercent = @tax WHERE IpChargeId = @Id",
                         new { price = p.Price, @base = p.BasePrice, gross = R2(p.Price * x.Qty), tax = p.GstPercent, x.Id }, tx);
                 }
@@ -662,6 +721,90 @@ public sealed class IpBillingService
         });
     }
 
+    // ================================================================== discount approval (change 052)
+
+    /// <summary>
+    /// Sends a discount above the biller's limit for approval. It is approved on the Discount approvals screen
+    /// (bill.discount.approve), then the final bill can be made with a discount up to the approved amount.
+    /// A new request replaces an open one for the same admission.
+    /// </summary>
+    public Task<IpAccountDto> RequestDiscountAsync(long admissionId, IpDiscountAsk b, int facilityId, string by) => Change(admissionId, facilityId, async (c, tx, a) =>
+    {
+        var reason = Clean(b.Reason, 200);
+        if (reason is null || reason.Length < 3) throw Invalid("discountReason", "Give the reason for the discount");
+        var charges = (await c.QueryAsync<IpChargeDto>(ChargeSql + " WHERE ch.AdmissionId = @id AND ch.Status = 'ACTIVE' AND ch.BillId IS NULL", new { id = a.Id }, tx)).ToList();
+        Cover(charges, await Packages(c, tx, a.Id));
+        var billed = charges.Where(x => x.CoveredBy is null).ToList();
+        var gross = billed.Sum(x => x.GrossAmount);
+        var disc = R2(b.DiscountAmount ?? 0);
+        if (gross <= 0) throw new OpdConflict("There is nothing on the account to discount");
+        if (disc <= 0 || disc > gross) throw Invalid("discountAmount", $"Enter a discount between ₹1 and ₹{gross:0.00}");
+        var pct = Math.Round(disc * 100 / gross, 2);
+        await c.ExecuteAsync("UPDATE bill.DiscountRequest SET Status = 'WITHDRAWN' WHERE AdmissionId = @id AND Status IN ('PENDING', 'APPROVED')", new { id = a.Id }, tx);
+        var lines = billed.GroupBy(x => x.GroupName ?? x.GroupCode)
+            .Select(g => new { ServiceName = g.Key, Qty = 1, UnitPrice = g.Sum(x => x.GrossAmount), GrossAmount = g.Sum(x => x.GrossAmount) });
+        var rid = await c.ExecuteScalarAsync<long>(@"INSERT bill.DiscountRequest (FacilityId, PatientId, TariffId, GrossAmount, DiscountAmount, DiscountPercent, Reason, LinesJson, RequestedBy, AdmissionId)
+            OUTPUT INSERTED.RequestId VALUES (@facilityId, @pid, @tariffId, @gross, @disc, @pct, @reason, @lines, @by, @id)",
+            new { facilityId, pid = a.PatientId, tariffId = a.TariffId, gross, disc, pct, reason, lines = JsonSerializer.Serialize(lines, Json), by, id = a.Id }, tx);
+        await Audit(c, tx, "DiscountRequest", rid.ToString(), "C", null, new { a.IpNo, gross, disc, pct, reason }, by);
+        return await Finish(c, tx, a.Id, facilityId, by);
+    });
+
+    public Task<IpAccountDto> WithdrawDiscountAsync(long admissionId, int facilityId, string by) => Change(admissionId, facilityId, async (c, tx, a) =>
+    {
+        var n = await c.ExecuteAsync("UPDATE bill.DiscountRequest SET Status = 'WITHDRAWN' WHERE AdmissionId = @id AND Status IN ('PENDING', 'APPROVED')", new { id = a.Id }, tx);
+        if (n > 0) await Audit(c, tx, "DiscountRequest", a.IpNo, "U", null, new { what = "IP discount request withdrawn" }, by);
+        return await Finish(c, tx, a.Id, facilityId, by);
+    });
+
+    // ================================================================== OP bills made during the stay (change 052)
+
+    /// <summary>
+    /// Moves an OP bill made during the stay onto the IP account: its lines become charges (at the price billed, after any
+    /// line discount), money taken on it becomes a deposit of the admission, and the OP bill is cancelled.
+    /// The visit, orders and lab samples stay as they are: the services were given.
+    /// </summary>
+    public Task<IpAccountDto> MoveOpBillAsync(long admissionId, long billId, int facilityId, string by) => Change(admissionId, facilityId, async (c, tx, a) =>
+    {
+        var bill = await c.QuerySingleOrDefaultAsync<(long Id, string BillNo, string Status, string BillKind, long PatientId, DateTime CreatedAt)>(
+            "SELECT BillId, BillNo, Status, BillKind, PatientId, CreatedAt FROM bill.Bill WITH (UPDLOCK) WHERE BillId = @billId AND FacilityId = @facilityId", new { billId, facilityId }, tx);
+        if (bill.BillNo is null || bill.BillKind != "OP" || bill.PatientId != a.PatientId) throw new NotFound("OP bill not found for this patient");
+        if (bill.Status != "FINAL") throw new OpdConflict($"{bill.BillNo} is cancelled");
+        if (bill.CreatedAt < a.AdmittedAt) throw new OpdConflict("Only OP bills made during this stay can be moved to the IP bill");
+        var lines = (await c.QueryAsync<(int ServiceId, string ServiceCode, string ServiceName, string GroupCode, int? DoctorId, int Qty, decimal UnitPrice, decimal BasePrice,
+                decimal GrossAmount, decimal DiscountAmount, decimal TaxPercent)>(@"
+            SELECT l.ServiceId, l.ServiceCode, l.ServiceName, s.GroupCode, l.DoctorId, l.Qty, l.UnitPrice, l.BasePrice, l.GrossAmount, l.DiscountAmount, l.TaxPercent
+              FROM bill.BillLine l JOIN bill.Service s ON s.ServiceId = l.ServiceId WHERE l.BillId = @billId ORDER BY l.[LineNo]", new { billId }, tx)).ToList();
+        if (lines.Count == 0) throw new OpdConflict($"{bill.BillNo} has no lines");
+        var date = Local(bill.CreatedAt);
+        foreach (var l in lines)
+        {
+            var gross = Math.Max(0, l.GrossAmount - l.DiscountAmount);
+            var whole = l.DiscountAmount == 0 && l.Qty is >= 1 and <= 999 && R2(l.Qty * l.UnitPrice) == l.GrossAmount;
+            var (qty, unit) = whole ? (l.Qty, l.UnitPrice) : (1, gross);
+            var note = $"From OP bill {bill.BillNo}" + (whole ? "" : $" ({l.Qty} × ₹{l.UnitPrice:0.00}" + (l.DiscountAmount > 0 ? $", less ₹{l.DiscountAmount:0.00}" : "") + ")");
+            await c.ExecuteAsync(@"INSERT bill.IpCharge (AdmissionId, ChargeDate, ServiceId, ServiceCode, ServiceName, GroupCode, DoctorId, Qty, UnitPrice, BasePrice, GrossAmount, TaxPercent, Source, Remarks, CreatedBy)
+                VALUES (@id, @date, @ServiceId, @ServiceCode, @ServiceName, @GroupCode, @DoctorId, @qty, @unit, @BasePrice, @gross, @TaxPercent, 'OPBILL', @note, @by)",
+                new { id = a.Id, date = date.ToDateTime(TimeOnly.MinValue), l.ServiceId, l.ServiceCode, l.ServiceName, l.GroupCode, l.DoctorId, qty, unit, l.BasePrice,
+                      gross = whole ? l.GrossAmount : gross, l.TaxPercent, note = note.Length > 200 ? note[..200] : note, by }, tx);
+        }
+        var pays = (await c.QueryAsync<(long PaymentId, string Mode, decimal Amount, string? Reference)>(
+            "SELECT PaymentId, Mode, Amount, Reference FROM bill.Payment WHERE BillId = @billId AND Status = 'ACTIVE'", new { billId }, tx)).ToList();
+        var fy = FinancialYear;
+        foreach (var pm in pays)
+        {
+            var dep = $"DEP/{fy}/{await NextNumber(c, tx, facilityId, "DEPOSIT", fy):D6}";
+            await c.ExecuteAsync("INSERT ipd.Deposit (AdmissionId, ReceiptNo, Mode, Amount, Reference, ReceivedBy) VALUES (@id, @dep, @Mode, @Amount, @refText, @by)",
+                new { id = a.Id, dep, pm.Mode, pm.Amount, refText = $"From {bill.BillNo}" + (pm.Reference is null ? "" : " · " + pm.Reference), by }, tx);
+            await c.ExecuteAsync("UPDATE bill.Payment SET Status = 'CANCELLED' WHERE PaymentId = @PaymentId", new { pm.PaymentId }, tx);
+        }
+        var why = $"Moved to IP bill {a.IpNo}";
+        await c.ExecuteAsync(@"UPDATE bill.Bill SET Status = 'CANCELLED', CancelReason = @why, CancelledAt = sysutcdatetime(), CancelledBy = @by, MovedToAdmissionId = @id
+            WHERE BillId = @billId", new { why, by, id = a.Id, billId }, tx);
+        await Audit(c, tx, "Bill", bill.BillNo, "U", new { status = "FINAL" }, new { status = "CANCELLED", what = why, lines = lines.Count, paymentsToDeposit = pays.Sum(x => x.Amount) }, by);
+        return await Finish(c, tx, a.Id, facilityId, by);
+    });
+
     // ================================================================== final bill
 
     private static async Task<bool> CanApproveDiscount(SqlConnection c, IDbTransaction tx, string username) =>
@@ -705,8 +848,19 @@ public sealed class IpBillingService
         if (disc > 0 && reason is null) throw Invalid("discountReason", "Give the reason for the discount");
         var pct = gross == 0 ? 0 : Math.Round(disc * 100 / gross, 2);
         var limit = await DiscountLimit(c, tx, by);
+        long? requestId = null;
         if (pct > limit && !await CanApproveDiscount(c, tx, by))
-            throw new OpdConflict($"A discount of {pct:0.##}% is above your limit of {limit:0.##}%. Ask someone who approves discounts to make the final bill.");
+        {
+            var req = await c.QuerySingleOrDefaultAsync<(long Id, string Status, decimal? ApprovedAmount)>(@"
+                SELECT TOP 1 RequestId, Status, ApprovedAmount FROM bill.DiscountRequest
+                 WHERE AdmissionId = @id AND Status IN ('PENDING', 'APPROVED', 'REJECTED') AND (@rid IS NULL OR RequestId = @rid)
+                 ORDER BY RequestId DESC", new { id = a.Id, rid = b.DiscountRequestId }, tx);
+            if (req.Id == 0) throw new OpdConflict($"A discount of {pct:0.##}% is above your limit of {limit:0.##}%. Send it for approval.");
+            if (req.Status == "PENDING") throw new OpdConflict("The discount is still waiting for approval");
+            if (req.Status == "REJECTED") throw new OpdConflict("The discount was not approved. Lower it to your limit, or send a new request.");
+            if (disc > (req.ApprovedAmount ?? 0)) throw new OpdConflict($"The approved discount is ₹{req.ApprovedAmount:0.00}. Lower the discount.");
+            requestId = req.Id;
+        }
 
         // spread the discount over the billed lines in proportion; the biggest takes the rounding
         var discs = new decimal[lines.Count];
@@ -728,13 +882,20 @@ public sealed class IpBillingService
         var net = Math.Round(exact, 0, MidpointRounding.AwayFromZero);
         var round = net - exact;
 
-        // who pays what
+        // who pays what: the room-upgrade difference is the patient's; the payer takes the rest, less any co-payment
         var (type, payerName, copay, _) = await Terms(c, tx, a);
+        var ent = await EntitledGross(c, tx, a, type, charges);
+        decimal upgExact = 0;
+        for (var n = 0; n < lines.Count; n++)
+            if (lines[n].Gross > 0 && ent.TryGetValue(lines[n].Ch.Id, out var eg) && lines[n].Gross > eg)
+                upgExact += (lines[n].Gross - eg) * (lines[n].Gross - discs[n] + taxes[n]) / lines[n].Gross;
+        var upgrade = Math.Min(net, Math.Round(upgExact, 0, MidpointRounding.AwayFromZero));
         decimal credit = 0, free = 0;
-        if (type == "FREE") free = net;
+        if (type == "FREE") free = net - upgrade;
         else if (type == "CREDIT")
         {
-            credit = b.PayerAmount is { } pa ? R2(pa) : net - Math.Round(net * copay / 100, 0, MidpointRounding.AwayFromZero);
+            var covered = net - upgrade;
+            credit = b.PayerAmount is { } pa ? R2(pa) : covered - Math.Round(covered * copay / 100, 0, MidpointRounding.AwayFromZero);
             if (credit < 0 || credit > net) throw Invalid("payerAmount", $"{payerName}'s share must be between 0 and ₹{net:0.00}");
         }
         var patient = net - credit - free;
@@ -763,14 +924,16 @@ public sealed class IpBillingService
         var billNo = $"IPB/{fy}/{await NextNumber(c, tx, facilityId, "IPBILL", fy):D6}";
         var billId = await c.ExecuteScalarAsync<long>(@"
             INSERT bill.Bill (BillNo, FacilityId, PatientId, TariffId, PayerId, SchemeCode, PayerTypeCode, BillType, BillKind, GrossAmount, DiscountAmount, TaxAmount, RoundOff, NetAmount,
-                              PaidAmount, CreditAmount, FreeAmount, DueAmount, DepositAdjusted, RefundAmount, DiscountReason, Remarks, ClaimNo, PolicyNo, CreatedBy, AdmissionId)
+                              PaidAmount, CreditAmount, FreeAmount, DueAmount, DepositAdjusted, RefundAmount, DiscountReason, Remarks, ClaimNo, PolicyNo, CreatedBy, AdmissionId,
+                              UpgradeAmount, DiscountRequestId)
             OUTPUT INSERTED.BillId
             VALUES (@billNo, @facilityId, @pid, @tariffId, @payerId, @scheme, @payerTypeCode, @type, 'IP', @gross, @disc, @tax, @round, @net,
-                    @paidTotal, @credit, @free, @due, @depAdj, @refund, @reason, @remarks, @claim, @policy, @by, @id)",
+                    @paidTotal, @credit, @free, @due, @depAdj, @refund, @reason, @remarks, @claim, @policy, @by, @id, @upgrade, @requestId)",
             new
             {
                 billNo, facilityId, pid = a.PatientId, tariffId = a.TariffId, payerId = type == "CASH" ? null : a.PayerId, scheme = a.SchemeCode, payerTypeCode = a.PayerTypeCode ?? a.PayerType, type,
-                gross, disc, tax, round, net, paidTotal = depAdj + paid, credit, free, due, depAdj, refund, reason, remarks, claim = Clean(b.ClaimNo, 50), policy = a.PolicyNumber, by, id = a.Id
+                gross, disc, tax, round, net, paidTotal = depAdj + paid, credit, free, due, depAdj, refund, reason, remarks, claim = Clean(b.ClaimNo, 50), policy = a.PolicyNumber, by, id = a.Id,
+                upgrade, requestId
             }, tx);
         short lineNo = 0;
         for (var n = 0; n < lines.Count; n++)
@@ -800,7 +963,9 @@ public sealed class IpBillingService
             await c.ExecuteAsync("INSERT ipd.Refund (AdmissionId, BillId, ReceiptNo, Mode, Amount, Reference, PaidBy) VALUES (@id, @billId, @refNo, @refundMode, @refund, @refundRef, @by)",
                 new { id = a.Id, billId, refNo, refundMode, refund, refundRef, by }, tx);
         }
-        await Audit(c, tx, "Bill", billNo, "C", null, new { billNo, a.IpNo, type, payerName, gross, disc, tax, net, credit, free, depAdj, paid, due, refund }, by);
+        if (requestId is { } usedId)
+            await c.ExecuteAsync("UPDATE bill.DiscountRequest SET Status = 'USED', BillId = @billId WHERE RequestId = @usedId AND Status = 'APPROVED'", new { billId, usedId }, tx);
+        await Audit(c, tx, "Bill", billNo, "C", null, new { billNo, a.IpNo, type, payerName, gross, disc, tax, net, upgrade, credit, free, depAdj, paid, due, refund, discountRequestId = requestId }, by);
         return await Finish(c, tx, a.Id, facilityId, by);
     });
 
@@ -823,6 +988,8 @@ public sealed class IpBillingService
             if (st != "ADMITTED") throw new OpdConflict("The patient is discharged, so the final bill cannot be cancelled");
             await c.ExecuteAsync("UPDATE bill.Bill SET Status = 'CANCELLED', CancelReason = @why, CancelledAt = sysutcdatetime(), CancelledBy = @by WHERE BillId = @billId", new { billId, why, by }, tx);
             await c.ExecuteAsync("UPDATE bill.IpCharge SET BillId = NULL WHERE BillId = @billId", new { billId }, tx);
+            // an approved discount used on the bill can be used again on the next one
+            await c.ExecuteAsync("UPDATE bill.DiscountRequest SET Status = 'APPROVED', BillId = NULL WHERE BillId = @billId AND Status = 'USED' AND AdmissionId IS NOT NULL", new { billId }, tx);
             // money taken on the bill stays with the hospital as a deposit of the admission
             var pays = (await c.QueryAsync<(long PaymentId, string Mode, decimal Amount, string? Reference)>(
                 "SELECT PaymentId, Mode, Amount, Reference FROM bill.Payment WHERE BillId = @billId AND Status = 'ACTIVE'", new { billId }, tx)).ToList();

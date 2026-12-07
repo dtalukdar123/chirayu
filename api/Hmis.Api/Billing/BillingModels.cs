@@ -339,6 +339,9 @@ public sealed class DiscountRequestDto
     public string? DecisionNote { get; set; }
     public long? BillId { get; set; }
     public string LinesJson { get; set; } = "[]";
+    /// <summary>Set for a request for an IP final bill (change 052).</summary>
+    public long? AdmissionId { get; set; }
+    public string? IpNo { get; set; }
 }
 
 // ------------------------------------------------------------------ internal rows

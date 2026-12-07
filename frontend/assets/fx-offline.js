@@ -27,11 +27,21 @@
   const roleList = (r) => (Array.isArray(r) ? r : String(r || '').split(',')).map((x) => String(x).trim().toUpperCase()).filter((x) => ROLES.some((y) => y.code === x));
   const fy = () => { const d = new Date(Date.now() + 330 * 60000); const y = d.getUTCFullYear() % 100, m = d.getUTCMonth() + 1; const s = m >= 4 ? y : y - 1; return `${String(s).padStart(2, '0')}-${String(s + 1).padStart(2, '0')}`; };
   const sessionRoles = (session) => (session && session.user.roles) || [];
-  const mayEnter = (form, session) => { const r = form.entryRoles || []; const mine = sessionRoles(session); return !r.length || mine.includes('ADMIN') || r.some((x) => mine.includes(x)); };
+  const mayIn = (r, session) => { const mine = sessionRoles(session); return !(r || []).length || mine.includes('ADMIN') || r.some((x) => mine.includes(x)); };
+  // Same rule as FxService.PublishedAsync: read = View, Create or Modify; add = Create (entryRoles); change or cancel = Modify.
+  // A View or Modify list that is null is the same as the Create list.
+  function mayDo(form, session, need) {
+    const create = form.entryRoles || [], view = form.viewRoles ?? create, modify = form.modifyRoles ?? create;
+    if (need === 'create') return mayIn(create, session);
+    if (need === 'modify') return mayIn(modify, session);
+    return mayIn(view, session) || mayIn(create, session) || mayIn(modify, session);
+  }
+  const NEED_MSG = { create: 'Your role cannot add records to this form. Ask IT to give your role Create on it.', modify: 'Your role cannot change records on this form. Ask IT to give your role Modify on it.', read: 'Your role cannot use this form. Ask IT to give your role View on it.' };
+  const levelList = (v) => (v == null ? null : roleList(v));
 
   function formDto(db, f, withDraft) {
     const o = { id: f.id, code: f.code, name: f.name, description: f.description, publishedVersion: f.publishedVersion, hasDraftChanges: f.hasDraftChanges,
-      entryRoles: f.entryRoles || [], pilotRoles: f.pilotRoles || [], releasedVersion: f.releasedVersion ?? f.publishedVersion, active: f.active, createdAt: f.createdAt, createdBy: f.createdBy, updatedAt: f.updatedAt, updatedBy: f.updatedBy,
+      entryRoles: f.entryRoles || [], viewRoles: f.viewRoles ?? null, modifyRoles: f.modifyRoles ?? null, pilotRoles: f.pilotRoles || [], releasedVersion: f.releasedVersion ?? f.publishedVersion, active: f.active, createdAt: f.createdAt, createdBy: f.createdBy, updatedAt: f.updatedAt, updatedBy: f.updatedBy,
       recordCount: db.records.filter((r) => r.formId === f.id).length };
     if (withDraft) {
       o.definition = f.draft;
@@ -40,14 +50,14 @@
     }
     return o;
   }
-  function published(db, code, session) {
+  function published(db, code, session, need = 'read') {
     const f = db.forms.find((x) => x.code === String(code || '').toUpperCase());
     if (!f || !f.active || !f.publishedVersion) err(404, 'This form is not published yet');
     const pilot = f.pilotRoles || [], mine = sessionRoles(session);
     const inPilot = pilot.length > 0 && (mine.includes('ADMIN') || pilot.some((r) => mine.includes(r)));
     const version = inPilot ? f.publishedVersion : (f.releasedVersion ?? f.publishedVersion);
     if (!version) err(404, 'This form is still being tried out by the pilot users');
-    if (!mayEnter(f, session)) err(403, 'Your role cannot use this form. Ask IT to add your role to the form.');
+    if (!mayDo(f, session, need)) err(403, NEED_MSG[need]);
     const v = db.versions.find((x) => x.formId === f.id && x.version === version);
     return { f, def: v.definition, version };
   }
@@ -58,7 +68,7 @@
     const def = body.definition && Array.isArray(body.definition.sections) ? body.definition : null;
     if (!def) err(400, 'The design is missing');
     if (JSON.stringify(def).length > 200000) err(400, 'The design is too large');
-    return { name, description: clean(body.description, 300), entryRoles: roleList(body.entryRoles), pilotRoles: roleList(body.pilotRoles), active: body.active !== false, def };
+    return { name, description: clean(body.description, 300), entryRoles: roleList(body.entryRoles), viewRoles: levelList(body.viewRoles), modifyRoles: levelList(body.modifyRoles), pilotRoles: roleList(body.pilotRoles), active: body.active !== false, def };
   }
 
   // ------------------------------------------------------------ record values (mirror of FormRules.Clean)
@@ -416,7 +426,7 @@
         const r = readDraft(body);
         if (db.forms.some((f) => f.name.toLowerCase() === r.name.toLowerCase())) err(409, 'A form with this name already exists');
         const n = next(db, 'form');
-        const f = { id: n, code: 'F' + String(n).padStart(4, '0'), name: r.name, description: r.description, draft: r.def, publishedVersion: 0, releasedVersion: 0, hasDraftChanges: true, entryRoles: r.entryRoles, pilotRoles: r.pilotRoles, active: r.active, createdAt: now, createdBy: who };
+        const f = { id: n, code: 'F' + String(n).padStart(4, '0'), name: r.name, description: r.description, draft: r.def, publishedVersion: 0, releasedVersion: 0, hasDraftChanges: true, entryRoles: r.entryRoles, viewRoles: r.viewRoles, modifyRoles: r.modifyRoles, pilotRoles: r.pilotRoles, active: r.active, createdAt: now, createdBy: who };
         db.forms.push(f); save(db); return formDto(db, f, true);
       }
       const f = db.forms.find((x) => x.id === Number(q.get('id')));
@@ -427,7 +437,7 @@
         const changed = JSON.stringify(f.draft) !== JSON.stringify(r.def);
         offline.audit('FxForm', f.code, 'U', { name: f.name, roles: (f.entryRoles || []).join(','), active: f.active, design: '' },
           { name: r.name, roles: r.entryRoles.join(','), active: r.active, design: changed ? 'changed' : '' }, who);
-        Object.assign(f, { name: r.name, description: r.description, entryRoles: r.entryRoles, pilotRoles: r.pilotRoles, active: r.active, draft: r.def, hasDraftChanges: f.hasDraftChanges || changed, updatedAt: now, updatedBy: who });
+        Object.assign(f, { name: r.name, description: r.description, entryRoles: r.entryRoles, viewRoles: r.viewRoles, modifyRoles: r.modifyRoles, pilotRoles: r.pilotRoles, active: r.active, draft: r.def, hasDraftChanges: f.hasDraftChanges || changed, updatedAt: now, updatedBy: who });
         save(db); return formDto(db, f, true);
       }
       if (method === 'POST' && p3 === 'publish') {
@@ -453,7 +463,7 @@
         let name = 'Copy of ' + f.name;
         for (let i = 2; db.forms.some((x) => x.name.toLowerCase() === name.toLowerCase()); i++) name = `Copy ${i} of ${f.name}`;
         const n = next(db, 'form');
-        const c = { id: n, code: 'F' + String(n).padStart(4, '0'), name: name.slice(0, 100), description: f.description, draft: JSON.parse(JSON.stringify(f.draft)), publishedVersion: 0, releasedVersion: 0, hasDraftChanges: true, entryRoles: f.entryRoles, pilotRoles: f.pilotRoles || [], active: true, createdAt: now, createdBy: who };
+        const c = { id: n, code: 'F' + String(n).padStart(4, '0'), name: name.slice(0, 100), description: f.description, draft: JSON.parse(JSON.stringify(f.draft)), publishedVersion: 0, releasedVersion: 0, hasDraftChanges: true, entryRoles: f.entryRoles, viewRoles: f.viewRoles ?? null, modifyRoles: f.modifyRoles ?? null, pilotRoles: f.pilotRoles || [], active: true, createdAt: now, createdBy: who };
         db.forms.push(c); save(db); return formDto(db, c, true);
       }
     }
@@ -483,7 +493,7 @@
         return recDto(db, r, true);
       }
       if (method === 'POST' && !p3) {
-        const { f, def, version } = published(db, q.get('form'), session);
+        const { f, def, version } = published(db, q.get('form'), session, 'create');
         await seedForForm(db, def);
         const c = cleanRecord(def, body, null, dataLists(db));
         const key = 'rec:' + f.code + ':' + fy();
@@ -495,7 +505,7 @@
       if (!r) err(404, 'Record not found');
       const fcode = db.forms.find((x) => x.id === r.formId).code;
       if (method === 'PUT' && !p3) {
-        const { def, version } = published(db, fcode, session);
+        const { def, version } = published(db, fcode, session, 'modify');
         if (r.status !== 'ACTIVE') err(409, 'This record is cancelled and cannot be changed');
         if (Number(body.rowVer) !== r.rowVer) err(409, 'Someone else changed this record after you opened it. Open it again to see their changes.');
         await seedForForm(db, def);
@@ -505,7 +515,7 @@
         save(db); return recDto(db, r, true);
       }
       if (method === 'POST' && p3 === 'cancel') {
-        published(db, fcode, session);
+        published(db, fcode, session, 'modify');
         if (r.status !== 'ACTIVE') err(409, 'This record is already cancelled');
         const reason = clean(body.reason, 300);
         if (!reason || reason.length < 5) err(400, 'Give the reason for cancelling (5 characters or more)', 'reason');

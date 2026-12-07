@@ -77,7 +77,9 @@ public sealed class DesignInvalid : Exception
 
 // ---------------------------------------------------------------- forms
 
-public sealed record FormSave(string? Name, string? Description, string[]? EntryRoles, bool? Active, FormDef? Definition, string[]? PilotRoles = null);
+/// <summary>ViewRoles and ModifyRoles: null = same as EntryRoles (who can add records); an empty list = every signed-in user.</summary>
+public sealed record FormSave(string? Name, string? Description, string[]? EntryRoles, bool? Active, FormDef? Definition, string[]? PilotRoles = null,
+    string[]? ViewRoles = null, string[]? ModifyRoles = null);
 
 public sealed class FormListDto
 {
@@ -88,6 +90,10 @@ public sealed class FormListDto
     public int PublishedVersion { get; set; }
     public bool HasDraftChanges { get; set; }
     public string[] EntryRoles { get; set; } = Array.Empty<string>();
+    /// <summary>null = same as EntryRoles.</summary>
+    public string[]? ViewRoles { get; set; }
+    /// <summary>null = same as EntryRoles.</summary>
+    public string[]? ModifyRoles { get; set; }
     public string[] PilotRoles { get; set; } = Array.Empty<string>();
     public int ReleasedVersion { get; set; }
     public bool Active { get; set; }
@@ -107,6 +113,10 @@ public sealed class FormDto
     public int PublishedVersion { get; set; }
     public bool HasDraftChanges { get; set; }
     public string[] EntryRoles { get; set; } = Array.Empty<string>();
+    /// <summary>null = same as EntryRoles.</summary>
+    public string[]? ViewRoles { get; set; }
+    /// <summary>null = same as EntryRoles.</summary>
+    public string[]? ModifyRoles { get; set; }
     public string[] PilotRoles { get; set; } = Array.Empty<string>();
     public int ReleasedVersion { get; set; }
     public bool Active { get; set; }

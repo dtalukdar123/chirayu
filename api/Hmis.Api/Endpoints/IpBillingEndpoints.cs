@@ -15,6 +15,8 @@ namespace Hmis.Api.Endpoints;
 ///   POST /api/ipbill/packages?admissionId=  { packageId, fromDate }
 ///   POST /api/ipbill/packages/cancel?id=  { reason }
 ///   POST /api/ipbill/final?admissionId=  { discountAmount, discountReason, payerAmount, payments, refundMode, refundReference, allowDue, remarks, claimNo }
+///   POST /api/ipbill/discount-request?admissionId=  { discountAmount, reason }   ·  /discount-request/withdraw?admissionId=
+///   POST /api/ipbill/op-bills/move?admissionId=&billId=   an OP bill made during the stay goes onto the IP account
 ///   POST /api/ipbill/bills/cancel?id=  { reason }           before discharge only
 ///   POST /api/ipbill/discharge?admissionId=                 after the final bill
 ///   GET  /api/ipbill/package-master?all=  ·  POST /api/ipbill/package-master?id=   (masters.billing)
@@ -56,6 +58,12 @@ public static class IpBillingEndpoints
             Run(http, async (fac, by) => Results.Ok(await svc.CancelPackageAsync(id, body.Reason, fac, by)))).RequireAuthorization(Write);
         g.MapPost("/final", (long admissionId, IpFinalRequest body, IpBillingService svc, HttpContext http) =>
             Run(http, async (fac, by) => Results.Ok(await svc.FinalBillAsync(admissionId, body, fac, by)))).RequireAuthorization(Write);
+        g.MapPost("/discount-request", (long admissionId, IpDiscountAsk body, IpBillingService svc, HttpContext http) =>
+            Run(http, async (fac, by) => Results.Ok(await svc.RequestDiscountAsync(admissionId, body, fac, by)))).RequireAuthorization(Write);
+        g.MapPost("/discount-request/withdraw", (long admissionId, IpBillingService svc, HttpContext http) =>
+            Run(http, async (fac, by) => Results.Ok(await svc.WithdrawDiscountAsync(admissionId, fac, by)))).RequireAuthorization(Write);
+        g.MapPost("/op-bills/move", (long admissionId, long billId, IpBillingService svc, HttpContext http) =>
+            Run(http, async (fac, by) => Results.Ok(await svc.MoveOpBillAsync(admissionId, billId, fac, by)))).RequireAuthorization(Write);
         g.MapPost("/bills/cancel", (long id, IpReason body, IpBillingService svc, HttpContext http) =>
             Run(http, async (fac, by) => Results.Ok(await svc.CancelBillAsync(id, body.Reason, fac, by)))).RequireAuthorization(Write);
         g.MapPost("/discharge", (long admissionId, IpBillingService svc, HttpContext http) =>
