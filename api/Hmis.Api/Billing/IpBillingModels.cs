@@ -7,7 +7,44 @@ public sealed record IpAccountSettings(int? TariffId, bool? ChooseTariff, bool? 
 public sealed record IpPackageApply(int? PackageId, DateOnly? FromDate);
 public sealed record IpReason(string? Reason);
 public sealed record IpFinalRequest(decimal? DiscountAmount, string? DiscountReason, decimal? PayerAmount, List<PaymentInput>? Payments,
-    string? RefundMode, string? RefundReference, bool? AllowDue, string? Remarks, string? ClaimNo);
+    string? RefundMode, string? RefundReference, bool? AllowDue, string? Remarks, string? ClaimNo, long? DiscountRequestId = null);
+
+/// <summary>A discount above the biller's limit, sent for approval (change 052).</summary>
+public sealed record IpDiscountAsk(decimal? DiscountAmount, string? Reason);
+
+/// <summary>The latest discount request for the admission's final bill.</summary>
+public sealed class IpDiscountRequestDto
+{
+    public long Id { get; set; }
+    public string Status { get; set; } = "";
+    public decimal GrossAmount { get; set; }
+    public decimal DiscountAmount { get; set; }
+    public decimal DiscountPercent { get; set; }
+    public decimal? ApprovedAmount { get; set; }
+    public string Reason { get; set; } = "";
+    public string RequestedBy { get; set; } = "";
+    public DateTime RequestedAt { get; set; }
+    public string? DecidedBy { get; set; }
+    public DateTime? DecidedAt { get; set; }
+    public string? DecisionNote { get; set; }
+}
+
+/// <summary>An OP bill made for the patient during the stay. Moved = taken onto this IP account.</summary>
+public sealed class IpOpBillDto
+{
+    public long Id { get; set; }
+    public string BillNo { get; set; } = "";
+    public DateTime BillDate { get; set; }
+    public string Status { get; set; } = "";
+    public decimal NetAmount { get; set; }
+    public decimal PaidAmount { get; set; }
+    public decimal CreditAmount { get; set; }
+    public decimal DueAmount { get; set; }
+    public string? CancelReason { get; set; }
+    public bool Moved { get; set; }
+    public int LineCount { get; set; }
+    public string? Services { get; set; }
+}
 public sealed record PackageRuleEdit(int? ServiceId, string? GroupCode);
 public sealed record PackageEdit(string? Name, decimal? Price, int? Days, string? Notes, bool? Active, List<PackageRuleEdit>? Rules);
 
@@ -43,6 +80,8 @@ public sealed class IpChargeDto
     /// <summary>Covered by this package of the admission (no charge to anyone).</summary>
     public long? CoveredBy { get; set; }
     public string? CoveredByName { get; set; }
+    /// <summary>For a charge above the covered ward class: what it would cost at the covered class (change 052).</summary>
+    public decimal? EntitledGross { get; set; }
 }
 
 public sealed class IpPackageDto
@@ -112,6 +151,8 @@ public sealed class IpBillSummary
     public string? ClaimNo { get; set; }
     public string CreatedBy { get; set; } = "";
     public string? CancelReason { get; set; }
+    /// <summary>Patient's part for the bed being above the covered ward class (change 052).</summary>
+    public decimal UpgradeAmount { get; set; }
 }
 
 /// <summary>An in-patient's running account: what is posted, what a package covers, deposits, and the final bill if made.</summary>
@@ -150,6 +191,15 @@ public sealed class IpAccountDto
     public IpBillSummary? Bill { get; set; }
     public List<IpBillSummary> CancelledBills { get; set; } = new();
     public List<IpRefundDto> Refunds { get; set; } = new();
+    /// <summary>Ward class the payer covers; charges taken at a higher room class are an upgrade.</summary>
+    public string? EntitledClassCode { get; set; }
+    public string? EntitledClassName { get; set; }
+    /// <summary>Upgrade difference on the unbilled charges, before discount: the patient's to pay on company, insurance and scheme bills.</summary>
+    public decimal UpgradeGross { get; set; }
+    /// <summary>The same with GST.</summary>
+    public decimal UpgradeAmount { get; set; }
+    public IpDiscountRequestDto? DiscountRequest { get; set; }
+    public List<IpOpBillDto> OpBills { get; set; } = new();
 }
 
 public sealed class IpAccountListItem

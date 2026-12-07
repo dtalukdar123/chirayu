@@ -104,7 +104,7 @@
       permissions: ['patient.view', 'patient.register', 'patient.edit', 'opd.book', 'opd.queue', 'bill.create'] },
     { id: 3, code: 'DOCTOR', name: 'Doctor', description: 'Clinical access, consultation queue', isSystem: true, active: true, discountLimit: null, permissions: ['patient.view', 'opd.queue'] },
     { id: 4, code: 'NURSE', name: 'Nurse', description: 'Ward and queue access', isSystem: true, active: true, discountLimit: null, permissions: ['patient.view', 'opd.queue'] },
-    { id: 5, code: 'BILLING', name: 'Billing executive', description: 'Billing access', isSystem: true, active: true, discountLimit: 10, permissions: ['patient.view', 'bill.create', 'bill.cancel'] },
+    { id: 5, code: 'BILLING', name: 'Billing executive', description: 'Billing access', isSystem: true, active: true, discountLimit: 10, permissions: ['patient.view', 'bill.create', 'bill.cancel', 'ipbill.manage'] },
     { id: 6, code: 'STORE_KEEPER', name: 'Store keeper', description: 'Runs a store: opening stock, indents, issues, receipts and stock checks', isSystem: true, active: true, discountLimit: null, permissions: ['scm.stock.view', 'scm.opening'] },
     { id: 7, code: 'PHARMACIST', name: 'Pharmacist', description: 'Runs the pharmacy store and sells to patients', isSystem: true, active: true, discountLimit: null, permissions: ['scm.stock.view', 'scm.opening'] },
     { id: 8, code: 'PURCHASE_OFFICER', name: 'Purchase officer', description: 'Maintains items and vendors, raises purchase orders and receives goods', isSystem: true, active: true, discountLimit: null, permissions: ['scm.masters', 'scm.stock.view'] },
@@ -172,8 +172,60 @@
       .sort((a, b) => (b.active - a.active) || a.displayName.localeCompare(b.displayName));
     return d;
   }
+  // Mirror of StaffService RoleAccess: forms (View, Modify, Create) and reports (View), kept on the items in hmis.mock.fx.
+  // Dashboards and data lists are not kept in offline test mode.
+  function itemAccess() {
+    const fx = store.get('hmis.mock.fx', {});
+    const codes = (v) => (v || []).map((x) => String(x).toUpperCase());
+    const forms = (fx.forms || []).map((f) => ({ kind: 'form', code: f.code, name: f.name, active: f.active !== false, levels: ['View', 'Modify', 'Create'],
+      view: codes(f.viewRoles ?? f.entryRoles), modify: codes(f.modifyRoles ?? f.entryRoles), create: codes(f.entryRoles) }));
+    const reps = (fx.reports || []).map((r) => ({ kind: 'report', code: r.code, name: r.name, active: r.active !== false, levels: ['View'], view: codes(r.roles), modify: [], create: [] }));
+    return [...forms, ...reps].sort((a, b) => a.kind.localeCompare(b.kind) || a.name.localeCompare(b.name));
+  }
+  function saveItemAccess(db, roleId, body, who) {
+    const role = db.roles.find((x) => x.id === roleId); if (!role) err(404, 'Role not found');
+    if (role.code === 'ADMIN') err(409, 'The Administrator role always has access to every form, report and dashboard. It cannot be changed here.');
+    const changes = (body && body.changes) || [];
+    if (!role.active && changes.some((x) => x.granted)) err(400, `The role '${role.name}' is inactive. Make it active first.`, 'roles');
+    const fx = store.get('hmis.mock.fx', {}), rc = role.code;
+    const groups = new Map();
+    changes.forEach((ch) => {
+      const kind = String(ch.kind || '').toLowerCase(), level = String(ch.level || '');
+      if (!['form', 'report'].includes(kind)) err(400, `Unknown kind '${ch.kind}'`, 'kind');
+      if (!['View', 'Modify', 'Create'].includes(level) || (kind !== 'form' && level !== 'View')) err(400, `Unknown level '${ch.level}'`, 'level');
+      const k = kind + '|' + String(ch.code || '').toUpperCase();
+      if (!groups.has(k)) groups.set(k, []); groups.get(k).push(Object.assign({}, ch, { kind, level }));
+    });
+    groups.forEach((list, k) => {
+      const [kind, code] = k.split('|');
+      const it = (kind === 'form' ? fx.forms : fx.reports || []).find((x) => x.code === code);
+      if (!it) err(400, `The ${kind} '${code}' does not exist`, 'code');
+      const create = [...(kind === 'form' ? it.entryRoles || [] : [])];
+      const view = [...(kind === 'form' ? (it.viewRoles ?? it.entryRoles ?? []) : (it.roles || []))];
+      const modify = [...(kind === 'form' ? (it.modifyRoles ?? it.entryRoles ?? []) : [])];
+      const before = { view: view.join(), modify: modify.join(), create: create.join() };
+      const add = (a) => { if (!a.includes(rc)) a.push(rc); }, del = (a) => { const i = a.indexOf(rc); if (i >= 0) a.splice(i, 1); };
+      list.forEach((ch) => {
+        if (ch.granted) { add(view); if (ch.level === 'Create') add(create); if (ch.level === 'Modify') add(modify); }
+        else if (ch.level === 'View') { del(view); del(create); del(modify); }
+        else if (ch.level === 'Create') del(create); else del(modify);
+      });
+      [['View', before.view, view], ['Modify', before.modify, modify], ['Create', before.create, create]].forEach(([lv, b, a]) => {
+        if (a.join() === b) return;
+        if (!b) err(400, `'${it.name}' is open to every signed-in user at ${lv}. Limiting it here would cut off everyone else. Set its roles in its designer first.`, 'access');
+        if (!a.length) err(400, `'${it.name}' would be open to every signed-in user at ${lv} if this role is taken off. Keep another role on it.`, 'access');
+      });
+      if (kind === 'form') Object.assign(it, { entryRoles: create, viewRoles: view, modifyRoles: modify });
+      else it.roles = view;
+      offline.audit(kind === 'form' ? 'FxForm' : 'FxReport', code, 'U', before, { view: view.join(), modify: modify.join(), create: create.join(), roleCode: rc }, who);
+    });
+    if (!store.set('hmis.mock.fx', fx)) err(507, 'This browser has no room left in offline test mode.');
+    return itemAccess();
+  }
+
   function rolesRoute(db, method, parts, q, body, who) {
     const find = () => { const r = db.roles.find((x) => x.id === Number(q.get('id'))); if (!r) err(404, 'Role not found'); return r; };
+    if (parts[2] === 'access') return method === 'GET' ? itemAccess() : saveItemAccess(db, Number(q.get('roleId')), body, who);
     if (method === 'GET' && parts[2] === 'one') return roleDto(db, find(), true);
     if (method === 'GET') return db.roles.filter((r) => r.active || q.get('all') === '1').map((r) => roleDto(db, r)).sort((a, b) => a.name.localeCompare(b.name));
     if (method === 'DELETE') {

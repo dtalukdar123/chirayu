@@ -58,6 +58,8 @@ DROP TABLE IF EXISTS ipd.Deposit;             -- change 030
 DROP TABLE IF EXISTS ipd.AdmissionBed;
 DROP TABLE IF EXISTS emr.AdmissionAdvice;
 IF OBJECT_ID('bill.FK_BillBill_Admission') IS NOT NULL ALTER TABLE bill.Bill DROP CONSTRAINT FK_BillBill_Admission;   -- change 040
+IF OBJECT_ID('bill.FK_Bill_MovedToAdmission') IS NOT NULL ALTER TABLE bill.Bill DROP CONSTRAINT FK_Bill_MovedToAdmission;   -- change 052
+IF OBJECT_ID('bill.FK_DiscountRequest_Admission') IS NOT NULL ALTER TABLE bill.DiscountRequest DROP CONSTRAINT FK_DiscountRequest_Admission;   -- change 052
 DROP TABLE IF EXISTS ipd.Admission;
 DROP TABLE IF EXISTS ipd.UserNursingAccess;   -- change 024
 DROP TABLE IF EXISTS ipd.Bed;

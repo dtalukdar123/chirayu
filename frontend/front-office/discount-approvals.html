@@ -58,7 +58,7 @@
       let lines = [];
       try { lines = JSON.parse(r.linesJson || '[]'); } catch { /* ignore */ }
       const st = { PENDING: ['warn', 'Waiting'], APPROVED: ['ok', 'Approved'], REJECTED: ['danger', 'Not approved'], USED: ['ok', 'Billed'], WITHDRAWN: ['muted', 'Withdrawn'] }[r.status] || ['', r.status];
-      return `<tr data-id="${r.id}"><td>${esc(H.fmtDateTime(r.requestedAt))}</td><td><strong>${esc(r.patientName)}</strong><div class="help-inline">${esc(r.uhid)}</div></td>
+      return `<tr data-id="${r.id}"><td>${esc(H.fmtDateTime(r.requestedAt))}</td><td><strong>${esc(r.patientName)}</strong><div class="help-inline">${esc(r.uhid)}${r.ipNo ? ' · IP bill ' + esc(r.ipNo) : ' · OP bill'}</div></td>
         <td class="lines-mini">${lines.slice(0, 4).map((l) => esc(l.serviceName) + (l.qty > 1 ? ' ×' + l.qty : '')).join('<br>')}${lines.length > 4 ? '<br>+' + (lines.length - 4) + ' more' : ''}</td>
         <td class="n">${esc(B.money(r.grossAmount))}</td><td class="n"><strong>${esc(B.money(r.discountAmount))}</strong><div class="help-inline">${esc(r.discountPercent)}%</div></td>
         <td>${esc(r.reason)}</td><td>${esc(r.requestedBy)}</td>

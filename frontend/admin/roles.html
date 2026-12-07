@@ -195,7 +195,7 @@
     return [...map.values()].sort((a, b) => a.sort - b.sort || a.name.localeCompare(b.name));
   }
   const qtext = (p, m) => (p.name + ' ' + p.code + ' ' + scr(p) + ' ' + (p.level || '') + ' ' + modName(m)).toLowerCase();
-  const permBox = (p, m, lock, sel, withName) => `<label class="perm ${withName ? 'act' : ''}" data-code="${esc(p.code)}" data-q="${esc(qtext(p, m))}" title="${esc(p.name)}">
+  const permBox = (p, m, lock, sel, withName) => `<label class="perm ${withName ? 'act' : ''}" data-lv="${esc(p.level || 'Action')}" data-code="${esc(p.code)}" data-q="${esc(qtext(p, m))}" title="${esc(p.name)}">
     <input type="checkbox" value="${esc(p.code)}" aria-label="${esc(p.name)}" ${sel.includes(p.code) || lock ? 'checked' : ''} ${lock ? 'disabled' : ''}>${withName ? `<span>${esc(p.name)}</span>` : ''}</label>`;
   function drawPerms(sel) {
     const lock = locked();
@@ -249,6 +249,13 @@
     const visibleBoxes = (scope) => $$('.perm input', scope).filter((b) => !b.closest('.perm').hidden);
     if (t.classList.contains('pg-all')) visibleBoxes(t.closest('.pg')).forEach((b) => { b.checked = t.checked; });
     else if (t.classList.contains('row-all')) visibleBoxes(t.closest('tr')).forEach((b) => { b.checked = t.checked; });
+    else if (t.closest('.perm') && t.closest('tr.scr')) {
+      // Modify and Create need View on the same screen; taking View off takes them off too.
+      const row = t.closest('tr.scr'), lv = t.closest('.perm').dataset.lv;
+      const at = (l) => $$(`.perm[data-lv="${l}"] input`, row);
+      if (t.checked && (lv === 'Modify' || lv === 'Create')) at('View').forEach((b) => { b.checked = true; });
+      if (!t.checked && lv === 'View' && !at('View').some((b) => b.checked)) [...at('Modify'), ...at('Create')].forEach((b) => { b.checked = false; });
+    }
     $('#perm-err').textContent = '';
     syncPerms(); touch();
   });
@@ -314,6 +321,12 @@
   $('#items').addEventListener('change', (e) => {
     const cb = e.target; if (!cb.dataset.k) return;
     itemTicks.set(cb.dataset.k, cb.checked);
+    const [kind, code, lv] = cb.dataset.k.split('|');
+    const others = (cb.checked && lv !== 'View') ? ['View'] : (!cb.checked && lv === 'View') ? ['Modify', 'Create'] : [];
+    others.forEach((l) => {
+      const o = $(`#items input[data-k="${CSS.escape(kind + '|' + code + '|' + l)}"]`);
+      if (o && o.checked !== cb.checked) { o.checked = cb.checked; itemTicks.set(o.dataset.k, cb.checked); o.closest('td').classList.toggle('changed', o.checked !== itemSaved.get(o.dataset.k)); }
+    });
     cb.closest('td').classList.toggle('changed', cb.checked !== itemSaved.get(cb.dataset.k));
     touch();
   });

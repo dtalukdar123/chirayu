@@ -197,8 +197,35 @@
     const d = doctors().find((x) => x.id === c.doctorId), bd = ipd().beds.find((x) => x.id === c.bedId);
     return Object.assign({}, c, { id: c.id, groupName: lookupName('SERVICE_GROUP', c.groupCode), doctorName: d ? d.name : null, bedCode: bd ? bd.code : null, coveredBy: null, coveredByName: null });
   }
-  function limit() { return 100; }
-  function account(db, a) {
+  // Same as the server: the highest discount limit of the user's roles; ADMIN and discount approvers are not limited.
+  function limit(session) {
+    const roles = (session && session.user.roles) || [];
+    if (roles.includes('ADMIN')) return 100;
+    return H.staffOffline ? H.staffOffline.discountLimit(roles) : 10;
+  }
+  const approver = (session) => { const s = session && session.user; return !!s && ((s.roles || []).includes('ADMIN') || (s.permissions || []).includes('bill.discount.approve')); };
+
+  // Room upgrade (change 052), as IpBillingService.EntitledGross: room classes in order; clinical units are never an upgrade.
+  const ROOM = ['GENERAL', 'SEMI_PVT', 'PRIVATE', 'DELUXE', 'SUITE'];
+  function entitledGross(a, type, tariffId, charges) {
+    const out = {};
+    const cover = ROOM.indexOf(a.entitledClassCode || '');
+    if (type === 'CASH' || cover < 0) return out;
+    charges.filter((c) => c.status === 'ACTIVE' && !c.coveredBy && ROOM.indexOf(c.wardClassCode || '') > cover).forEach((c) => {
+      const p = price(c.serviceId, a.entitledClassCode, tariffId);
+      if (p) out[c.id] = Math.min(c.grossAmount, r2(p.price * c.qty));
+    });
+    return out;
+  }
+  // OP bills made for the patient during the stay (kept in the billing mock).
+  function opBills(a) {
+    const b = bill();
+    return (b.bills || []).filter((x) => x.uhid === a.uhid && (x.movedToAdmissionId === a.id || (x.billDate >= a.admittedAt && (!a.dischargedAt || x.billDate <= a.dischargedAt))))
+      .sort((x, y) => x.id - y.id).map((x) => ({ id: x.id, billNo: x.billNo, billDate: x.billDate, status: x.status, netAmount: x.netAmount, paidAmount: x.paidAmount, creditAmount: x.creditAmount || 0,
+        dueAmount: x.dueAmount, cancelReason: x.cancelReason || null, moved: x.movedToAdmissionId === a.id, lineCount: (x.lines || []).length, services: (x.lines || []).map((l) => l.serviceName).join(', ') }));
+  }
+  const ipRequests = (a) => (bill().requests || []).filter((r) => r.admissionId === a.id).sort((x, y) => y.id - x.id);
+  function account(db, a, session) {
     const st = settings(db, a), t = terms(a), fb = finalBill(db, a), d = doctors().find((x) => x.id === a.doctorId);
     const tf = st.tariffId ? (bill().tariffs || []).find((x) => x.id === st.tariffId) : null;
     const [f, l] = chargeDays(a, a.status !== 'ADMITTED' || !!fb);
@@ -215,11 +242,19 @@
       tariffChosen: !!st.tariffChosen, autoVisit: st.autoVisit !== false, doctorId: a.doctorId, doctorName: d ? d.name : null, billType: t.type, payerName: t.payer, copayPercent: t.copay, billTypeNote: t.note,
       bedDays: dayNo(l) - dayNo(f) + 1, stays: stays(a), charges, packages: pkgs, grossAmount: gross, coveredAmount: r2(live.filter((c) => c.coveredBy).reduce((s, c) => s + c.grossAmount, 0)),
       taxAmount: tax, estimatedNet: r0(gross + tax), deposits, refunded, refunds, depositBalance: r2(deposits - refunded - (fb ? fb.depositAdjusted : 0)),
-      zeroPriced: live.filter((c) => c.unitPrice === 0 && !c.coveredBy).length, discountLimitPercent: limit(), bill: fb, cancelledBills: bills.filter((b) => b.status !== 'FINAL') };
+      zeroPriced: live.filter((c) => c.unitPrice === 0 && !c.coveredBy).length, discountLimitPercent: limit(session), bill: fb, cancelledBills: bills.filter((b) => b.status !== 'FINAL'),
+      ...upgradeOf(a, t.type, st.tariffId, live.filter((c) => !c.billId)), entitledClassCode: a.entitledClassCode || null, entitledClassName: a.entitledClassCode ? lookupName('WARD_CLASS', a.entitledClassCode) : null,
+      discountRequest: fb ? null : (ipRequests(a).find((r) => ['PENDING', 'APPROVED', 'REJECTED'].includes(r.status)) || null), opBills: opBills(a) };
+  }
+  function upgradeOf(a, type, tariffId, unbilled) {
+    const ent = entitledGross(a, type, tariffId, unbilled);
+    let g = 0, amt = 0;
+    unbilled.forEach((c) => { if (ent[c.id] != null && c.grossAmount > ent[c.id]) { c.entitledGross = ent[c.id]; g += c.grossAmount - ent[c.id]; amt += r2((c.grossAmount - ent[c.id]) * (100 + c.taxPercent) / 100); } });
+    return { upgradeGross: r2(g), upgradeAmount: r0(amt) };
   }
 
   /* ---------------- routes */
-  offline.handlers.push(async ({ method, parts, q, body, who }) => {
+  offline.handlers.push(async ({ method, parts, q, body, who, session }) => {
     if (parts[1] !== 'ipbill') return offline.PASS;
     if (!store.get('hmis.mock.billing', null)) await offline.route('GET', '/api/billing/services').catch(() => null);
     if (!store.get('hmis.mock.ipd', null)) await offline.route('GET', '/api/ipd/summary').catch(() => null);
@@ -255,7 +290,7 @@
     if (p2 === 'account' && method === 'GET') {
       const a = admission(aid); if (!a) err(404, 'Admission not found');
       if (a.status === 'ADMITTED') postAuto(db, a, false);
-      return done(account(db, a));
+      return done(account(db, a, session));
     }
     if (p2 === 'charges' && !p3 && method === 'POST') {
       const a = open(aid);
@@ -282,7 +317,7 @@
       db.charges.push({ id: next(db, 'charge'), admissionId: a.id, chargeDate: date, serviceId: p.serviceId, serviceCode: p.code, serviceName: p.name, groupCode: p.groupCode, doctorId,
         bedId: s ? s.bedId : null, wardClassCode: s ? s.wardClassCode : null, qty, unitPrice: unit, basePrice: p.basePrice, grossAmount: r2(unit * qty), taxPercent: p.gstPercent,
         source: 'MANUAL', autoKey: null, remarks: clean(body.remarks, 200), status: 'ACTIVE', cancelReason: null, cancelledAt: null, cancelledBy: null, billId: null, createdAt: new Date().toISOString(), createdBy: who });
-      return done(account(db, a));
+      return done(account(db, a, session));
     }
     if (p2 === 'charges' && p3 === 'cancel' && method === 'POST') {
       const why = clean(body.reason, 200); if (!why) err(400, 'Say why the charge is taken off', 'reason');
@@ -291,7 +326,7 @@
       if (c.status !== 'ACTIVE') err(409, 'This charge is already taken off');
       if (c.source === 'PACKAGE') err(409, 'Remove the package instead (Packages, Remove)');
       Object.assign(c, { status: 'CANCELLED', cancelReason: why, cancelledAt: new Date().toISOString(), cancelledBy: who });
-      return done(account(db, a));
+      return done(account(db, a, session));
     }
     if (p2 === 'settings' && method === 'POST') {
       const a = open(aid), st = settings(db, a), old = st.tariffId;
@@ -314,7 +349,7 @@
         });
       }
       postAuto(db, a, false);
-      return done(account(db, a));
+      return done(account(db, a, session));
     }
     if (p2 === 'packages' && !p3 && method === 'POST') {
       const a = open(aid);
@@ -331,7 +366,7 @@
         wardClassCode: stv ? stv.wardClassCode : null, qty: 1, unitPrice: p.price, basePrice: p.basePrice, grossAmount: p.price, taxPercent: p.gstPercent, source: 'PACKAGE', autoKey: null,
         remarks: `${from.split('-').reverse().join('-')} to ${to.split('-').reverse().join('-')} (${pk.days} day${pk.days === 1 ? '' : 's'})`, status: 'ACTIVE', billId: null, createdAt: new Date().toISOString(), createdBy: who });
       db.admPackages.push({ id: next(db, 'admpkg'), admissionId: a.id, packageId: pk.id, ipChargeId: cid, fromDate: from, toDate: to, status: 'ACTIVE', createdBy: who });
-      return done(account(db, a));
+      return done(account(db, a, session));
     }
     if (p2 === 'packages' && p3 === 'cancel' && method === 'POST') {
       const why = clean(body.reason, 200); if (!why) err(400, 'Say why the package is removed', 'reason');
@@ -341,7 +376,7 @@
       Object.assign(x, { status: 'CANCELLED', cancelReason: why });
       const c = db.charges.find((y) => y.id === x.ipChargeId && y.status === 'ACTIVE');
       if (c) Object.assign(c, { status: 'CANCELLED', cancelReason: why, cancelledAt: new Date().toISOString(), cancelledBy: who });
-      return done(account(db, a));
+      return done(account(db, a, session));
     }
     if (p2 === 'final' && method === 'POST') {
       const a = open(aid);
@@ -361,6 +396,16 @@
       const disc = r2(body.discountAmount || 0);
       if (disc < 0 || disc > gross) err(400, 'The discount must be between 0 and the bill amount', 'discountAmount');
       const reason = clean(body.discountReason, 200); if (disc > 0 && !reason) err(400, 'Give the reason for the discount', 'discountReason');
+      const pct = gross ? Math.round(disc * 10000 / gross) / 100 : 0, lim = limit(session);
+      let requestId = null;
+      if (pct > lim && !approver(session)) {
+        const req = ipRequests(a).find((r) => ['PENDING', 'APPROVED', 'REJECTED'].includes(r.status) && (!body.discountRequestId || r.id === Number(body.discountRequestId)));
+        if (!req) err(409, `A discount of ${pct}% is above your limit of ${lim}%. Send it for approval.`);
+        if (req.status === 'PENDING') err(409, 'The discount is still waiting for approval');
+        if (req.status === 'REJECTED') err(409, 'The discount was not approved. Lower it to your limit, or send a new request.');
+        if (disc > (req.approvedAmount || 0)) err(409, `The approved discount is ₹${(req.approvedAmount || 0).toFixed(2)}. Lower the discount.`);
+        requestId = req.id;
+      }
       const discs = lines.map(() => 0);
       if (disc > 0) {
         let left = disc; const big = lines.indexOf(lines.slice().sort((x, y) => y.gross - x.gross)[0]);
@@ -370,10 +415,14 @@
       const taxes = lines.map((x, n) => r2((x.gross - discs[n]) * x.c.taxPercent / 100));
       const tax = r2(taxes.reduce((s, x) => s + x, 0)), exact = r2(gross - disc + tax), net = r0(exact), round = r2(net - exact);
       const t = terms(a);
+      const ent = entitledGross(a, t.type, settings(db, a).tariffId, charges);
+      let upgExact = 0;
+      lines.forEach((x, n) => { if (x.gross > 0 && ent[x.c.id] != null && x.gross > ent[x.c.id]) upgExact += (x.gross - ent[x.c.id]) * (x.gross - discs[n] + taxes[n]) / x.gross; });
+      const upgrade = Math.min(net, r0(upgExact));
       let credit = 0, free = 0;
-      if (t.type === 'FREE') free = net;
+      if (t.type === 'FREE') free = net - upgrade;
       else if (t.type === 'CREDIT') {
-        credit = body.payerAmount != null && body.payerAmount !== '' ? r2(body.payerAmount) : net - r0(net * t.copay / 100);
+        credit = body.payerAmount != null && body.payerAmount !== '' ? r2(body.payerAmount) : (net - upgrade) - r0((net - upgrade) * t.copay / 100);
         if (credit < 0 || credit > net) err(400, `${t.payer}'s share must be between 0 and ₹${net.toFixed(2)}`, 'payerAmount');
       }
       const patient = r2(net - credit - free);
@@ -393,7 +442,7 @@
       const billId = next(db, 'bill'), billNo = `IPB/${fy()}/${pad(counter(db, 'IPBILL'), 6)}`;
       db.bills.push({ id: billId, billNo, admissionId: a.id, billDate: new Date().toISOString(), status: 'FINAL', billType: t.type, grossAmount: gross, discountAmount: disc, taxAmount: tax, roundOff: round,
         netAmount: net, creditAmount: credit, freeAmount: free, depositAdjusted: depAdj, paidAmount: r2(depAdj + paid), refundAmount: refund, dueAmount: due, discountReason: reason, remarks,
-        claimNo: clean(body.claimNo, 50), createdBy: who, cancelReason: null,
+        claimNo: clean(body.claimNo, 50), createdBy: who, cancelReason: null, upgradeAmount: upgrade, discountRequestId: requestId,
         lines: lines.map((x, n) => ({ lineNo: n + 1, serviceDate: x.c.chargeDate, serviceCode: x.c.serviceCode, serviceName: x.c.serviceName, groupCode: x.c.groupCode, doctorName: x.c.doctorName, qty: x.c.qty,
           unitPrice: x.c.coveredBy ? 0 : x.c.unitPrice, grossAmount: x.gross, discountAmount: discs[n], taxAmount: taxes[n], netAmount: r2(x.gross - discs[n] + taxes[n]), remarks: x.c.coveredBy ? `In package: ${x.c.coveredByName}` : x.c.remarks })) });
       charges.forEach((c) => { db.charges.find((x) => x.id === c.id).billId = billId; });
@@ -402,8 +451,60 @@
         payments.forEach((pm) => db.payments.push({ id: next(db, 'payment'), billId, receiptNo, mode: pm.mode.toUpperCase(), amount: r2(pm.amount), reference: clean(pm.reference, 60), status: 'ACTIVE', receivedAt: new Date().toISOString(), receivedBy: who }));
       }
       if (refund > 0) db.refunds.push({ id: next(db, 'refund'), admissionId: a.id, billId, receiptNo: `REF/${fy()}/${pad(counter(db, 'REFUND'), 6)}`, mode: refundMode, amount: refund, reference: refundRef, paidAt: new Date().toISOString(), paidBy: who, status: 'OK' });
-      offline.audit('Bill', billNo, 'C', null, { ipNo: a.ipNo, net, credit, depAdj, paid, due, refund }, who);
-      return done(account(db, a));
+      if (requestId) { const bm = bill(), r = bm.requests.find((x) => x.id === requestId); if (r && r.status === 'APPROVED') { r.status = 'USED'; r.billId = billId; store.set('hmis.mock.billing', bm); } }
+      offline.audit('Bill', billNo, 'C', null, { ipNo: a.ipNo, net, upgrade, credit, depAdj, paid, due, refund }, who);
+      return done(account(db, a, session));
+    }
+    if (p2 === 'discount-request' && method === 'POST') {
+      const a = open(aid), bm = bill();
+      if (p3 === 'withdraw') {
+        (bm.requests || []).filter((r) => r.admissionId === a.id && ['PENDING', 'APPROVED'].includes(r.status)).forEach((r) => { r.status = 'WITHDRAWN'; });
+        store.set('hmis.mock.billing', bm); return done(account(db, a, session));
+      }
+      const reason = clean(body.reason, 200); if (!reason || reason.length < 3) err(400, 'Give the reason for the discount', 'discountReason');
+      const charges = db.charges.filter((c) => c.admissionId === a.id && c.status === 'ACTIVE' && !c.billId).map(chargeDto);
+      cover(charges, packagesOf(db, a));
+      const billed = charges.filter((c) => !c.coveredBy), gross = r2(billed.reduce((s2, c) => s2 + c.grossAmount, 0)), disc = r2(body.discountAmount || 0);
+      if (gross <= 0) err(409, 'There is nothing on the account to discount');
+      if (!(disc > 0 && disc <= gross)) err(400, `Enter a discount between ₹1 and ₹${gross.toFixed(2)}`, 'discountAmount');
+      bm.requests = bm.requests || []; bm.seq = bm.seq || {};
+      bm.requests.filter((r) => r.admissionId === a.id && ['PENDING', 'APPROVED'].includes(r.status)).forEach((r) => { r.status = 'WITHDRAWN'; });
+      const groups = {};
+      billed.forEach((c) => { const k = c.groupName || c.groupCode; groups[k] = r2((groups[k] || 0) + c.grossAmount); });
+      bm.seq.request = (bm.seq.request || 0) + 1;
+      bm.requests.push({ id: bm.seq.request, uhid: a.uhid, tariffId: settings(db, a).tariffId, grossAmount: gross, discountAmount: disc, discountPercent: Math.round(disc * 10000 / gross) / 100,
+        reason, status: 'PENDING', approvedAmount: null, requestedBy: who, requestedAt: new Date().toISOString(), decidedBy: null, decidedAt: null, decisionNote: null, billId: null,
+        admissionId: a.id, ipNo: a.ipNo, linesJson: JSON.stringify(Object.keys(groups).map((k) => ({ serviceName: k, qty: 1, unitPrice: groups[k], grossAmount: groups[k] }))) });
+      store.set('hmis.mock.billing', bm);
+      return done(account(db, a, session));
+    }
+    if (p2 === 'op-bills' && p3 === 'move' && method === 'POST') {
+      const a = open(aid), bm = bill(), ob = (bm.bills || []).find((x) => x.id === Number(q.get('billId')));
+      if (!ob || ob.uhid !== a.uhid) err(404, 'OP bill not found for this patient');
+      if (ob.status !== 'FINAL') err(409, `${ob.billNo} is cancelled`);
+      if (ob.billDate < a.admittedAt) err(409, 'Only OP bills made during this stay can be moved to the IP bill');
+      const date = localDay(ob.billDate);
+      (ob.lines || []).forEach((l) => {
+        const s2 = bm.services.find((x) => x.id === l.serviceId) || {};
+        const disc = l.discountAmount || 0, gross = r2(Math.max(0, l.grossAmount - disc));
+        const whole = !disc && l.qty >= 1 && l.qty <= 999 && r2(l.qty * l.unitPrice) === l.grossAmount;
+        const note = `From OP bill ${ob.billNo}` + (whole ? '' : ` (${l.qty} × ₹${Number(l.unitPrice).toFixed(2)}` + (disc ? `, less ₹${disc.toFixed(2)}` : '') + ')');
+        db.charges.push({ id: next(db, 'charge'), admissionId: a.id, chargeDate: date, serviceId: l.serviceId, serviceCode: l.serviceCode || s2.code, serviceName: l.serviceName, groupCode: s2.groupCode || l.groupCode || 'MISC',
+          doctorId: l.doctorId || l.consultDoctorId || null, bedId: null, wardClassCode: null, qty: whole ? l.qty : 1, unitPrice: whole ? l.unitPrice : gross, basePrice: l.basePrice ?? l.unitPrice,
+          grossAmount: whole ? l.grossAmount : gross, taxPercent: l.taxPercent || 0, source: 'OPBILL', autoKey: null, remarks: note.slice(0, 200), status: 'ACTIVE', cancelReason: null, cancelledAt: null,
+          cancelledBy: null, billId: null, createdAt: new Date().toISOString(), createdBy: who });
+      });
+      adtDb = adt();
+      (ob.payments || []).filter((pm) => pm.status !== 'CANCELLED').forEach((pm) => {
+        pm.status = 'CANCELLED';
+        const f = fy(); adtDb.seq['dep' + f] = (adtDb.seq['dep' + f] || 0) + 1; adtDb.seq.deposit = (adtDb.seq.deposit || 0) + 1;
+        adtDb.deposits.push({ id: adtDb.seq.deposit, admissionId: a.id, receiptNo: `DEP/${f}/${pad(adtDb.seq['dep' + f], 6)}`, mode: pm.mode, amount: pm.amount,
+          reference: `From ${ob.billNo}` + (pm.reference ? ' · ' + pm.reference : ''), receivedAt: new Date().toISOString(), receivedBy: who, status: 'OK', cancelReason: null });
+      });
+      Object.assign(ob, { status: 'CANCELLED', cancelReason: `Moved to IP bill ${a.ipNo}`, cancelledAt: new Date().toISOString(), cancelledBy: who, movedToAdmissionId: a.id });
+      store.set('hmis.mock.billing', bm); store.set('hmis.mock.adt', adtDb); adtDb = null;
+      offline.audit('Bill', ob.billNo, 'U', { status: 'FINAL' }, { status: 'CANCELLED', what: `Moved to IP bill ${a.ipNo}` }, who);
+      return done(account(db, a, session));
     }
     if (p2 === 'bills' && p3 === 'cancel' && method === 'POST') {
       const why = clean(body.reason, 200); if (!why) err(400, 'Say why the bill is cancelled', 'reason');
@@ -413,6 +514,7 @@
       if (!a || a.status !== 'ADMITTED') err(409, 'The patient is discharged, so the final bill cannot be cancelled');
       Object.assign(b, { status: 'CANCELLED', cancelReason: why });
       db.charges.filter((c) => c.billId === b.id).forEach((c) => { c.billId = null; });
+      { const bm = bill(); (bm.requests || []).filter((r) => r.billId === b.id && r.status === 'USED' && r.admissionId).forEach((r) => { r.status = 'APPROVED'; r.billId = null; }); store.set('hmis.mock.billing', bm); }
       db.payments.filter((p) => p.billId === b.id && p.status === 'ACTIVE').forEach((p) => {
         p.status = 'CANCELLED';
         const f = fy(); adtDb.seq['dep' + f] = (adtDb.seq['dep' + f] || 0) + 1; adtDb.seq.deposit = (adtDb.seq.deposit || 0) + 1;
@@ -421,7 +523,7 @@
       });
       store.set('hmis.mock.adt', adtDb);
       adtDb = null;
-      return done(account(db, admission(a.id)));
+      return done(account(db, admission(a.id), session));
     }
     if (p2 === 'discharge' && method === 'POST') {
       adtDb = adt(); const a = adtDb.admissions.find((x) => x.id === aid); if (!a) err(404, 'Admission not found');
@@ -432,7 +534,7 @@
       adtDb.beds.filter((x) => x.admissionId === a.id && !x.toAt).forEach((x) => { x.toAt = now; });
       store.set('hmis.mock.adt', adtDb); adtDb = null;
       offline.audit('ipd.Admission', a.ipNo, 'U', { status: 'ADMITTED' }, { status: 'DISCHARGED' }, who);
-      return done(account(db, admission(a.id)));
+      return done(account(db, admission(a.id), session));
     }
     if (p2 === 'package-master' && method === 'GET') {
       const all = q.get('all') === 'true';

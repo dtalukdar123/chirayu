@@ -139,7 +139,7 @@
   const W_NAMES = { 1: '1/12', 2: '2/12 (narrow)', 3: '3/12 (quarter)', 4: '4/12 (third)', 5: '5/12', 6: '6/12 (half)', 7: '7/12', 8: '8/12 (two thirds)', 9: '9/12 (three quarters)', 10: '10/12', 11: '11/12', 12: '12/12 (full width)' };
 
   /* ------------------------------------------------------------ state helpers */
-  const state = () => JSON.stringify({ n: form && form.name, d: form && form.description, r: form && form.entryRoles, pr: form && form.pilotRoles, a: form && form.active, def });
+  const state = () => JSON.stringify({ n: form && form.name, d: form && form.description, r: form && form.entryRoles, vr: form && form.viewRoles, mr: form && form.modifyRoles, pr: form && form.pilotRoles, a: form && form.active, def });
   const dirty = () => !!form && state() !== saved;
   H.shell.isDirty = dirty;
   const fields = () => FX.allFields(def);
@@ -188,7 +188,7 @@
     } catch (e) { ui.toast(e.message, 'error'); }
   }
   function setForm(f) {
-    form = { id: f.id, code: f.code, name: f.name, description: f.description || '', entryRoles: f.entryRoles || [], pilotRoles: f.pilotRoles || [], active: f.active,
+    form = { id: f.id, code: f.code, name: f.name, description: f.description || '', entryRoles: f.entryRoles || [], viewRoles: f.viewRoles ?? null, modifyRoles: f.modifyRoles ?? null, pilotRoles: f.pilotRoles || [], active: f.active,
       publishedVersion: f.publishedVersion, releasedVersion: f.releasedVersion ?? f.publishedVersion, hasDraftChanges: f.hasDraftChanges, recordCount: f.recordCount };
     def = JSON.parse(JSON.stringify(f.definition || { sections: [] }));
     def.sections.forEach((s) => { s.id = s.id || uid(); s.fields = (s.fields || []).map((x) => Object.assign({ id: uid() }, x)); });
@@ -300,13 +300,24 @@
     return fieldProps(p, acts);
   }
 
+  // A View or Modify list: null = same as who can add records; [] = every signed-in user.
+  function levelRoles(k, label, key) {
+    const list = form[key], same = list == null;
+    return `<div class="field w12" id="pf-${k}"><span class="label">${label}</span>
+      <label class="check"><input type="checkbox" class="same" ${same ? 'checked' : ''} ${ro()}> Same as who can add records</label>
+      ${same ? '' : `<div class="roles-box">${roles.map((r) => `<label class="check"><input type="checkbox" value="${esc(r.code)}" ${list.includes(r.code) ? 'checked' : ''} ${ro()}> ${esc(r.name)}</label>`).join('')}</div>
+      <span class="help">Tick none to let every signed-in user ${k === 'view' ? 'read' : 'change'} records. People who can ${k === 'view' ? 'add or change' : 'change'} records can always read them.</span>`}</div>`;
+  }
+
   function formProps(p) {
     $('#p-title').textContent = 'Form settings';
     p.innerHTML = `<div class="fields">
       ${propField('w12', 'pf-name', 'Form name <span class="req">*</span>', `<input id="pf-name" type="text" maxlength="100" ${ro()}>`)}
       ${propField('w12', 'pf-desc', 'What it is for', `<textarea id="pf-desc" rows="2" maxlength="300" ${ro()}></textarea>`)}
       <div class="field w12"><span class="label">Who can enter records</span><div class="roles-box" id="pf-roles">${roles.map((r) => `<label class="check"><input type="checkbox" value="${esc(r.code)}" ${form.entryRoles.includes(r.code) ? 'checked' : ''} ${ro()}> ${esc(r.name)}</label>`).join('')}</div>
-        <span class="help">Tick none to let every signed-in user use the form. Administrators can always use it.</span></div>
+        <span class="help">Who can add new records. Tick none to let every signed-in user add records. Administrators can always use it.</span></div>
+      ${levelRoles('view', 'Who can open and read records', 'viewRoles')}
+      ${levelRoles('modify', 'Who can change or cancel records', 'modifyRoles')}
       <div class="field w12"><span class="label">Pilot users (get new versions first)</span><div class="roles-box" id="pf-pilot">${roles.map((r) => `<label class="check"><input type="checkbox" value="${esc(r.code)}" ${form.pilotRoles.includes(r.code) ? 'checked' : ''} ${ro()}> ${esc(r.name)}</label>`).join('')}</div>
         <span class="help">With pilot roles ticked, a newly published version goes to them only. Press “Release to all” when it has been tried.</span></div>
       ${propField('w12', 'pf-verify', 'How to check the records are right', `<textarea id="pf-verify" rows="2" maxlength="500" ${ro()} placeholder="Shown to staff under Info on the form screen"></textarea>`)}
@@ -320,6 +331,14 @@
     $('#pf-name').addEventListener('input', (e) => { form.name = e.target.value; $('#d-name').textContent = form.name || 'Untitled'; touched(false); });
     $('#pf-desc').addEventListener('input', (e) => { form.description = e.target.value; touched(false); });
     $('#pf-roles').addEventListener('change', () => { form.entryRoles = $$('#pf-roles input:checked').map((x) => x.value); touched(false); });
+    ['view', 'modify'].forEach((k) => {
+      const key = k + 'Roles';
+      $('#pf-' + k).addEventListener('change', (e) => {
+        if (e.target.classList.contains('same')) { form[key] = e.target.checked ? null : [...form.entryRoles]; drawProps(); }
+        else form[key] = $$(`#pf-${k} .roles-box input:checked`).map((x) => x.value);
+        touched(false);
+      });
+    });
     $('#pf-pilot').addEventListener('change', () => { form.pilotRoles = $$('#pf-pilot input:checked').map((x) => x.value); touched(false); });
     $('#pf-active').addEventListener('change', (e) => { form.active = e.target.checked; touched(false); });
     if (!canDesign) $('#pf-active').disabled = true;
@@ -693,7 +712,7 @@
   function payload() {
     const clean = JSON.parse(JSON.stringify(def));
     clean.sections.forEach((s) => s.fields.forEach((f) => Object.keys(f).forEach((k) => { if (f[k] === undefined || f[k] === '') delete f[k]; })));
-    return { name: form.name.trim(), description: (form.description || '').trim(), entryRoles: form.entryRoles, pilotRoles: form.pilotRoles, active: form.active, definition: clean };
+    return { name: form.name.trim(), description: (form.description || '').trim(), entryRoles: form.entryRoles, viewRoles: form.viewRoles, modifyRoles: form.modifyRoles, pilotRoles: form.pilotRoles, active: form.active, definition: clean };
   }
   async function save(quiet) {
     if (!form) return false;
