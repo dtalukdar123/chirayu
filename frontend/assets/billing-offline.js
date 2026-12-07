@@ -742,7 +742,7 @@
         const limit = myLimit(session);
         if (qt.discountPercent > limit) {
           if (!body.discountRequestId) err(409, `A discount of ${qt.discountPercent}% is above your limit of ${limit}%. Send it for approval.`);
-          const r = db.requests.find((x) => x.id === Number(body.discountRequestId));
+          const r = db.requests.find((x) => x.id === Number(body.discountRequestId) && !x.admissionId);
           if (!r) err(400, 'Approval not found', 'discountRequestId');
           if (r.status !== 'APPROVED') err(409, r.status === 'PENDING' ? 'The discount is still waiting for approval' : `The discount request is ${r.status.toLowerCase()}`);
           if (r.uhid !== p.uhid || (r.tariffId || null) !== (qt.tariffId || null) || Math.abs(r.grossAmount - qt.grossAmount) > 0.01) err(409, 'The bill has changed since the discount was approved. Send it for approval again.');
@@ -837,7 +837,7 @@
         if (!reason || reason.length < 3) err(400, 'Give the reason for the discount', 'discountReason');
         const { q: qt, p } = price(db, body.uhid, body.tariffId, body.lines, body.discountAmount);
         if (!(qt.discountAmount > 0)) err(400, 'Enter the discount to be approved', 'discountAmount');
-        db.requests.forEach((r) => { if (r.uhid === p.uhid && r.requestedBy === who && ['PENDING', 'APPROVED'].includes(r.status)) r.status = 'WITHDRAWN'; });
+        db.requests.forEach((r) => { if (r.uhid === p.uhid && !r.admissionId && r.requestedBy === who && ['PENDING', 'APPROVED'].includes(r.status)) r.status = 'WITHDRAWN'; });
         const r = { id: next(db, 'request'), uhid: p.uhid, tariffId: qt.tariffId, grossAmount: qt.grossAmount, discountAmount: qt.discountAmount, discountPercent: qt.discountPercent,
           reason, status: 'PENDING', approvedAmount: null, requestedBy: who, requestedAt: new Date().toISOString(), decidedBy: null, decidedAt: null, decisionNote: null, billId: null,
           linesJson: JSON.stringify(qt.lines.map((l) => ({ serviceName: l.serviceName, qty: l.qty, unitPrice: l.unitPrice, grossAmount: l.grossAmount }))) };

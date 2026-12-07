@@ -102,7 +102,7 @@
   if (!H.shell.render()) return;
   const B = H.billing, money = B.money;
   const PAY = { CASH: 'Self pay', CORP: 'Corporate', INS: 'Insurance / TPA', GOV: 'Government scheme', FREE: 'Free care' };
-  const SRC = { BED: 'auto', VISIT: 'auto', ORDER: 'ward order', MANUAL: '', PACKAGE: 'package' };
+  const SRC = { BED: 'auto', VISIT: 'auto', ORDER: 'ward order', MANUAL: '', PACKAGE: 'package', OPBILL: 'from OP bill' };
   const canWrite = H.auth.can ? H.auth.can('ipbill.manage') : true;
   let status = 'ADMITTED', rows = [], cur = null, adm = null, acc = null, view = 'service', tab = 'charges', services = null, docs = null, tariffs = null;
   const dmy = (d) => (d ? String(d).slice(0, 10).split('-').reverse().join('-') : '');
@@ -147,6 +147,15 @@
     const bal = acc.bill ? acc.bill.dueAmount : acc.estimatedNet - acc.depositBalance;
     return { bal };
   }
+  // The open discount request for the final bill, if any.
+  function discountNote(x) {
+    const r = x.discountRequest; if (!r || x.bill) return '';
+    const by = r.decidedBy ? ' by ' + esc(r.decidedBy) : '';
+    const wd = isOpen() && canWrite ? ' <button type="button" class="btn btn-sm btn-ghost" id="dr-withdraw">Withdraw</button>' : '';
+    if (r.status === 'PENDING') return `<div class="alert alert-info">Discount of <b>${money(r.discountAmount)}</b> (${r.discountPercent}%) sent for approval by ${esc(r.requestedBy)}: ${esc(r.reason)}. It is waiting on the Discount approvals screen.${wd}</div>`;
+    if (r.status === 'APPROVED') return `<div class="alert alert-ok">Discount of <b>${money(r.approvedAmount)}</b> approved${by}${r.decisionNote ? ' · ' + esc(r.decisionNote) : ''}. Use it in the final bill.${wd}</div>`;
+    return `<div class="alert alert-warn">The discount of ${money(r.discountAmount)} was not approved${by}${r.decisionNote ? ': ' + esc(r.decisionNote) : ''}.</div>`;
+  }
   function draw() {
     const a = adm, x = acc, stay = x.stays[x.stays.length - 1] || {};
     const billed = !!x.bill, bal = totals().bal;
@@ -174,6 +183,9 @@
         <div style="--c:var(--info-ink, var(--primary))"><b>${money(x.deposits - x.refunded)}</b><span>Deposits${x.refunded ? ` (after ${money(x.refunded)} refunded)` : ''}</span></div>
         <div style="--c:${bal > 0 ? 'var(--warn)' : 'var(--ok)'}"><b>${money(Math.abs(bal))}</b><span>${billed ? (bal > 0 ? 'Due from the patient' : 'Nothing due') : bal > 0 ? 'Balance (before payer share)' : 'Deposit left over'}</span></div>
       </div>
+      ${x.entitledClassCode && x.upgradeAmount > 0 && !billed ? `<div class="alert alert-warn">Room upgrade: the bed is above the ${esc(x.entitledClassName || x.entitledClassCode)} class ${esc(x.payerName || 'the payer')} covers. About <b>${money(x.upgradeAmount)}</b> of the charges so far is the patient's to pay; the final bill splits it out.</div>` : ''}
+      ${discountNote(x)}
+      ${!billed && (x.opBills || []).some((o) => o.status === 'FINAL') ? `<div class="alert alert-info">${(x.opBills || []).filter((o) => o.status === 'FINAL').length} OP bill(s) were made during the stay and are not on this account. See <a href="#" id="see-op">Deposits and bills</a>.</div>` : ''}
       ${x.zeroPriced ? `<div class="alert alert-warn">${x.zeroPriced} charge${x.zeroPriced > 1 ? 's have' : ' has'} no price (₹0). Set the ward-class prices in <a href="../admin/services.html">Services and prices</a>, then <b>Refresh</b>.</div>` : ''}
       <div class="acts-bar">
         ${isOpen() && canWrite ? `<button type="button" class="btn btn-primary" id="add">+ Add charge</button><button type="button" class="btn" id="pkg">+ Package</button>` : ''}
@@ -198,6 +210,11 @@
     on('#set', (e) => { e.preventDefault(); settings(); });
     on('#move', () => H.adt.transfer({ id: adm.id, ipNo: adm.ipNo, name: adm.name, genderCode: adm.genderCode, bedCode: stay.bedCode, wardName: stay.wardName }, { onDone: () => open(cur, true) }));
     on('#cancel-bill', cancelBill); on('#discharge', discharge);
+    on('#see-op', (e) => { e.preventDefault(); tab = 'money'; $$('#tabs [role=tab]').forEach((y) => y.setAttribute('aria-selected', String(y.dataset.tab === 'money'))); drawTab(); });
+    on('#dr-withdraw', async () => {
+      if (!(await ui.confirm('Withdraw discount request', 'Withdraw the discount request?', 'Withdraw'))) return;
+      try { setAcc(await api.post('/api/ipbill/discount-request/withdraw?admissionId=' + acc.admissionId)); ui.toast('Request withdrawn'); } catch (er) { ui.toast(er.message, 'error'); }
+    });
     $('#tabs').addEventListener('click', (e) => { const b = e.target.closest('[data-tab]'); if (!b) return; tab = b.dataset.tab; $$('#tabs [role=tab]').forEach((y) => y.setAttribute('aria-selected', String(y === b))); drawTab(); });
   }
 
@@ -276,15 +293,33 @@
             <td>${d.status === 'OK' ? 'Deposit' : '<span class="tag danger">cancelled</span>'}</td></tr>`).join('')}
           ${x.refunds.map((r) => `<tr><td>${esc(r.receiptNo)}</td><td>${dt(r.paidAt)}</td><td>${esc(B.modeName(r.mode))}${r.reference ? ' · ' + esc(r.reference) : ''}</td><td class="num">−${money(r.amount)}</td><td>Refund</td></tr>`).join('')}
           ${!deps.length && !x.refunds.length ? '<tr><td colspan="5" class="empty">No deposits.</td></tr>' : ''}</tbody></table></div>
+        ${opBillsHtml(x)}
         ${x.status === 'ADMITTED' && H.auth.can('ipd.admit') ? '<p class="help">Take a deposit from <a href="../ipd/admit.html?m=adt#list">Admitted patients</a>.</p>' : ''}
         ${[x.bill].concat(x.cancelledBills).filter(Boolean).map((b) => `<div class="pk-card ${b.status === 'FINAL' ? '' : 'off'}"><b>${esc(b.billNo)}</b> · ${dt(b.billDate)} · ${b.status === 'FINAL' ? 'final' : '<span class="tag danger">cancelled</span> ' + esc(b.cancelReason || '')}
-          <div class="help">Net ${money(b.netAmount)} · payer ${money(b.creditAmount)} · deposits set off ${money(b.depositAdjusted)} · paid ${money(b.paidAmount - b.depositAdjusted)} · refund ${money(b.refundAmount)} · due ${money(b.dueAmount)} · by ${esc(b.createdBy)}</div></div>`).join('')}`;
+          <div class="help">Net ${money(b.netAmount)}${b.upgradeAmount ? ` · room upgrade (patient) ${money(b.upgradeAmount)}` : ''} · payer ${money(b.creditAmount)} · deposits set off ${money(b.depositAdjusted)} · paid ${money(b.paidAmount - b.depositAdjusted)} · refund ${money(b.refundAmount)} · due ${money(b.dueAmount)} · by ${esc(b.createdBy)}</div></div>`).join('')}`;
+      el.onclick = async (e) => {
+        const b = e.target.closest('[data-move]'); if (!b) return;
+        const o = x.opBills.find((y) => String(y.id) === b.dataset.move);
+        if (!(await ui.confirm('Move ' + o.billNo + ' to the IP bill', `${o.billNo} (${money(o.netAmount)}) will be cancelled and its ${o.lineCount} service(s) added to this account at the price billed.${o.paidAmount ? ` The ${money(o.paidAmount)} paid on it becomes a deposit.` : ''} The visit, orders and lab samples stay as they are.`, 'Move to IP bill'))) return;
+        try { setAcc(await api.post(`/api/ipbill/op-bills/move?admissionId=${acc.admissionId}&billId=${o.id}`)); ui.toast(o.billNo + ' moved to the IP bill'); } catch (er) { ui.toast(er.message, 'error'); }
+      };
       return;
     }
     const off = x.charges.filter((c) => c.status !== 'ACTIVE');
     el.innerHTML = off.length ? `<div class="card" style="padding:0;overflow:auto"><table class="data"><thead><tr><th>Date</th><th>Service</th><th class="num">Amount</th><th>Why</th><th>By</th></tr></thead><tbody>
       ${off.map((c) => `<tr class="off"><td>${dmy(c.chargeDate)}</td><td>${esc(c.serviceName)}</td><td class="num">${money(c.grossAmount)}</td><td class="why">${esc(c.cancelReason || '')}</td><td class="why">${esc(c.cancelledBy === 'system' ? 'recalculated' : c.cancelledBy || '')}</td></tr>`).join('')}</tbody></table></div>`
       : '<div class="card empty">Nothing taken off.</div>';
+  }
+  function opBillsHtml(x) {
+    const list = x.opBills || []; if (!list.length) return '';
+    const can = isOpen() && canWrite;
+    return `<h3 style="margin:16px 0 6px">OP bills during the stay</h3>
+      <div class="card" style="padding:0;overflow:auto"><table class="data"><thead><tr><th>Bill</th><th>Date</th><th>Services</th><th class="num">Net</th><th class="num">Paid</th><th class="num">Due</th><th></th></tr></thead><tbody>
+      ${list.map((o) => `<tr class="${o.status === 'FINAL' ? '' : 'off'}"><td><b>${esc(o.billNo)}</b></td><td>${dt(o.billDate)}</td><td class="why">${esc(o.services || '')}</td>
+        <td class="num">${money(o.netAmount)}</td><td class="num">${money(o.paidAmount)}</td><td class="num">${money(o.dueAmount)}</td>
+        <td>${o.moved ? '<span class="tag info">on this account</span>' : o.status !== 'FINAL' ? '<span class="tag danger">cancelled</span>' : can ? `<button type="button" class="btn btn-sm" data-move="${o.id}">Move to IP bill</button>` : ''}</td></tr>`).join('')}
+      </tbody></table></div>
+      <p class="help">Moving an OP bill cancels it, adds its services to this account at the price billed, and turns money paid on it into a deposit.</p>`;
   }
   function bindSeg() { $$('input[name=cv]').forEach((r) => r.addEventListener('change', () => { view = r.value; drawTab(); })); }
 
@@ -383,18 +418,28 @@
     const d = Math.min(Math.max(discount || 0, 0), gross);
     const tax = lines.filter((c) => !c.coveredBy).reduce((s, c) => s + Math.round((c.grossAmount - (gross ? d * c.grossAmount / gross : 0)) * c.taxPercent) / 100, 0);
     const exact = gross - d + tax, net = Math.round(exact);
+    // room upgrade: the difference to the covered class is the patient's (same rule as the server)
+    let upgExact = 0;
+    lines.filter((c) => !c.coveredBy && c.entitledGross != null && c.grossAmount > c.entitledGross).forEach((c) => {
+      const dl = gross ? d * c.grossAmount / gross : 0, tl = Math.round((c.grossAmount - dl) * c.taxPercent) / 100;
+      upgExact += (c.grossAmount - c.entitledGross) * (c.grossAmount - dl + tl) / c.grossAmount;
+    });
+    const upgrade = x.billType === 'CASH' ? 0 : Math.min(net, Math.round(upgExact));
     let credit = 0, free = 0;
-    if (x.billType === 'FREE') free = net;
-    else if (x.billType === 'CREDIT') credit = payerAmount != null ? payerAmount : net - Math.round(net * x.copayPercent / 100);
+    if (x.billType === 'FREE') free = net - upgrade;
+    else if (x.billType === 'CREDIT') credit = payerAmount != null ? payerAmount : (net - upgrade) - Math.round((net - upgrade) * x.copayPercent / 100);
     const patient = net - credit - free, dep = Math.max(x.deposits - x.refunded, 0), adj = Math.min(dep, patient);
-    return { gross, d, tax, round: net - exact, net, credit, free, patient, adj, refund: dep - adj, toPay: patient - adj, today, first };
+    return { gross, d, tax, round: net - exact, net, upgrade, credit, free, patient, adj, refund: dep - adj, toPay: patient - adj, today, first };
   }
   function finalBill() {
     const x = acc, body = document.createElement('div');
     body.className = 'fb';
+    const approver = H.auth.can('bill.discount.approve') || H.auth.can('ADMIN');
+    const appr = x.discountRequest && x.discountRequest.status === 'APPROVED' ? x.discountRequest : null;
     body.innerHTML = `<p class="help" style="margin-top:0">Charges up to yesterday (one day per midnight; a same-day stay is one day). Today's day charges are not billed. After the final bill nothing more can be charged; discharge the patient from here.</p>
-      <div class="row2"><div class="field"><label for="fb-d">Discount (₹)</label><input id="fb-d" type="number" min="0" step="1" value="0"></div>
+      <div class="row2"><div class="field"><label for="fb-d">Discount (₹)</label><input id="fb-d" type="number" min="0" step="1" value="${appr ? appr.approvedAmount : 0}"></div>
         <div class="field"><label for="fb-dr">Reason for the discount</label><input id="fb-dr" maxlength="200" placeholder="Needed with a discount (your limit ${x.discountLimitPercent}%)"></div></div>
+      <div class="help" id="fb-lim"></div>
       ${x.billType === 'CREDIT' ? `<div class="row2"><div class="field"><label for="fb-p">${esc(x.payerName || 'Payer')} pays (₹)</label><input id="fb-p" type="number" min="0" step="1"></div>
         <div class="field"><label for="fb-claim">Claim / approval no.</label><input id="fb-claim" maxlength="50"></div></div>` : ''}
       <div class="totals" id="fb-tot"></div>
@@ -405,7 +450,8 @@
         <div class="field"><label for="fb-rr">Refund reference</label><input id="fb-rr" maxlength="60" placeholder="Cheque, UPI or UTR (not for cash)"></div></div></div>
       <div class="err" id="fb-err" role="alert" style="color:var(--danger)"></div>`;
     const pay = B.paymentEditor($('#fb-pay', body), { onChange: () => calc() });
-    let pv;
+    let pv, over = false;
+    if (appr) $('#fb-dr', body).value = appr.reason || '';
     function calc() {
       const d = Number($('#fb-d', body).value) || 0, pIn = $('#fb-p', body);
       pv = preview(d, pIn && pIn.value !== '' ? Number(pIn.value) : null);
@@ -414,23 +460,35 @@
         ${pv.d ? `<span>Discount</span><span class="v">−${money(pv.d)}</span>` : ''}${pv.tax ? `<span>GST</span><span class="v">${money(pv.tax)}</span>` : ''}
         ${Math.abs(pv.round) > 0.001 ? `<span>Round off</span><span class="v">${money(pv.round)}</span>` : ''}<span class="sep"></span><span><b>Bill amount</b></span><span class="v big">${money(pv.net)}</span>
         ${pv.credit ? `<span>${esc(x.payerName || 'Payer')} pays</span><span class="v">−${money(pv.credit)}</span>` : ''}${pv.free ? `<span>Free (${esc(x.payerName || '')})</span><span class="v">−${money(pv.free)}</span>` : ''}
+        ${pv.upgrade ? `<span>of which room upgrade (patient)</span><span class="v">${money(pv.upgrade)}</span>` : ''}
         <span>Patient's share</span><span class="v">${money(pv.patient)}</span><span>Deposits set off</span><span class="v">−${money(pv.adj)}</span><span class="sep"></span>
         ${pv.refund > 0 ? `<span><b>Refund to the patient</b></span><span class="v big" style="color:var(--ok)">${money(pv.refund)}</span>` : `<span><b>To collect</b></span><span class="v big">${money(pv.toPay)}</span>`}`;
+      const pct = pv.gross ? Math.round(pv.d * 10000 / pv.gross) / 100 : 0;
+      over = !approver && pct > x.discountLimitPercent && !(appr && pv.d <= appr.approvedAmount);
+      $('#fb-lim', body).innerHTML = appr ? `Approved discount: up to ${money(appr.approvedAmount)}.` : over
+        ? `<span style="color:var(--warn-ink, var(--warn))">${pct}% is above your limit of ${x.discountLimitPercent}%. Press <b>Send for approval</b>; make the bill once it is approved.</span>` : '';
       $('#fb-pay-w', body).hidden = !(pv.toPay > 0);
       $('#fb-ref-w', body).hidden = !(pv.refund > 0);
     }
     body.addEventListener('input', (e) => { if (['fb-d', 'fb-p'].includes(e.target.id)) calc(); });
     calc(); if (pv.toPay > 0) pay.setAmount(pv.toPay);
-    const dlg = ui.dialog({ title: 'Final bill · ' + adm.name, body, buttons: [{ label: 'Cancel', value: 'cancel' }, { label: 'Make final bill', value: 'ok', primary: true }] });
+    const dlg = ui.dialog({ title: 'Final bill · ' + adm.name, body, buttons: [{ label: 'Cancel', value: 'cancel' }].concat(approver ? [] : [{ label: 'Send for approval', value: 'ask' }], [{ label: 'Make final bill', value: 'ok', primary: true }]) });
     dlg.beforeClose = async (v) => {
+      if (v === 'ask') {
+        try {
+          setAcc(await api.post('/api/ipbill/discount-request?admissionId=' + acc.admissionId, { discountAmount: Number($('#fb-d', body).value) || 0, reason: $('#fb-dr', body).value.trim() || null }));
+          ui.toast('Discount sent for approval'); return true;
+        } catch (e) { $('#fb-err', body).textContent = e.message; return false; }
+      }
       if (v !== 'ok') return true;
+      if (over) { $('#fb-err', body).textContent = 'The discount is above your limit. Send it for approval first, or lower it.'; return false; }
       const pIn = $('#fb-p', body);
       try {
         const r = await api.post('/api/ipbill/final?admissionId=' + acc.admissionId, {
           discountAmount: Number($('#fb-d', body).value) || 0, discountReason: $('#fb-dr', body).value.trim() || null,
           payerAmount: pIn && pIn.value !== '' ? Number(pIn.value) : null, claimNo: $('#fb-claim', body) ? $('#fb-claim', body).value.trim() || null : null,
           payments: pv.toPay > 0 ? pay.list : [], allowDue: $('#fb-due', body).checked, remarks: $('#fb-rem', body).value.trim() || null,
-          refundMode: $('#fb-rm', body).value, refundReference: $('#fb-rr', body).value.trim() || null });
+          refundMode: $('#fb-rm', body).value, refundReference: $('#fb-rr', body).value.trim() || null, discountRequestId: appr ? appr.id : null });
         setAcc(r); ui.toast('Final bill ' + r.bill.billNo + ' made'); printBill(true);
         return true;
       } catch (e) { $('#fb-err', body).textContent = e.message; return false; }
@@ -462,7 +520,7 @@
       return `<tr class="g"><td colspan="4">${esc(g)}</td><td class="n">${gl.filter((c) => !c.coveredBy).reduce((s, c) => s + c.grossAmount, 0).toFixed(2)}</td></tr>${lines}`;
     }).join('');
     const tot = b ? [['Total', b.grossAmount], b.discountAmount ? ['Discount', -b.discountAmount] : null, b.taxAmount ? ['GST', b.taxAmount] : null, b.roundOff ? ['Round off', b.roundOff] : null, ['Bill amount', b.netAmount, 1],
-      b.creditAmount ? [(x.payerName || 'Payer') + ' pays', -b.creditAmount] : null, b.freeAmount ? ['Free', -b.freeAmount] : null, ['Deposits set off', -b.depositAdjusted],
+      b.upgradeAmount ? ['of which room upgrade (patient)', b.upgradeAmount] : null, b.creditAmount ? [(x.payerName || 'Payer') + ' pays', -b.creditAmount] : null, b.freeAmount ? ['Free', -b.freeAmount] : null, ['Deposits set off', -b.depositAdjusted],
       b.paidAmount - b.depositAdjusted ? ['Paid now', -(b.paidAmount - b.depositAdjusted)] : null, b.refundAmount ? ['Refunded', b.refundAmount] : null, ['Balance due', b.dueAmount, 1]].filter(Boolean)
       : [['Charges so far', x.grossAmount], x.taxAmount ? ['GST', x.taxAmount] : null, ['Estimated total', x.estimatedNet, 1], ['Deposits', -(x.deposits - x.refunded)], ['Balance', x.estimatedNet - (x.deposits - x.refunded), 1]].filter(Boolean);
     const html = `<div class="h"><b>${esc(H.config.hospitalName || '')}</b><div>${final ? 'IN-PATIENT FINAL BILL' : 'INTERIM BILL (not a final bill)'}</div></div>

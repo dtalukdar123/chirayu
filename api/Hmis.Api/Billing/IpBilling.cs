@@ -446,6 +446,7 @@ public sealed class IpBillingService
             foreach (var x in unbilled)
                 if (ent.TryGetValue(x.Id, out var eg) && x.GrossAmount > eg)
                 {
+                    x.EntitledGross = eg;
                     acc.UpgradeGross += x.GrossAmount - eg;
                     acc.UpgradeAmount += R2((x.GrossAmount - eg) * (100 + x.TaxPercent) / 100);
                 }

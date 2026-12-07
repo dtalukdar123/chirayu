@@ -80,6 +80,8 @@ public sealed class IpChargeDto
     /// <summary>Covered by this package of the admission (no charge to anyone).</summary>
     public long? CoveredBy { get; set; }
     public string? CoveredByName { get; set; }
+    /// <summary>For a charge above the covered ward class: what it would cost at the covered class (change 052).</summary>
+    public decimal? EntitledGross { get; set; }
 }
 
 public sealed class IpPackageDto
