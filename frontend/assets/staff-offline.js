@@ -104,7 +104,7 @@
       permissions: ['patient.view', 'patient.register', 'patient.edit', 'opd.book', 'opd.queue', 'bill.create'] },
     { id: 3, code: 'DOCTOR', name: 'Doctor', description: 'Clinical access, consultation queue', isSystem: true, active: true, discountLimit: null, permissions: ['patient.view', 'opd.queue'] },
     { id: 4, code: 'NURSE', name: 'Nurse', description: 'Ward and queue access', isSystem: true, active: true, discountLimit: null, permissions: ['patient.view', 'opd.queue'] },
-    { id: 5, code: 'BILLING', name: 'Billing executive', description: 'Billing access', isSystem: true, active: true, discountLimit: 10, permissions: ['patient.view', 'bill.create', 'bill.cancel'] },
+    { id: 5, code: 'BILLING', name: 'Billing executive', description: 'Billing access', isSystem: true, active: true, discountLimit: 10, permissions: ['patient.view', 'bill.create', 'bill.cancel', 'ipbill.manage'] },
     { id: 6, code: 'STORE_KEEPER', name: 'Store keeper', description: 'Runs a store: opening stock, indents, issues, receipts and stock checks', isSystem: true, active: true, discountLimit: null, permissions: ['scm.stock.view', 'scm.opening'] },
     { id: 7, code: 'PHARMACIST', name: 'Pharmacist', description: 'Runs the pharmacy store and sells to patients', isSystem: true, active: true, discountLimit: null, permissions: ['scm.stock.view', 'scm.opening'] },
     { id: 8, code: 'PURCHASE_OFFICER', name: 'Purchase officer', description: 'Maintains items and vendors, raises purchase orders and receives goods', isSystem: true, active: true, discountLimit: null, permissions: ['scm.masters', 'scm.stock.view'] },

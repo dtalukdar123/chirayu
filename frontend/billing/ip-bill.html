@@ -152,9 +152,9 @@
     const r = x.discountRequest; if (!r || x.bill) return '';
     const by = r.decidedBy ? ' by ' + esc(r.decidedBy) : '';
     const wd = isOpen() && canWrite ? ' <button type="button" class="btn btn-sm btn-ghost" id="dr-withdraw">Withdraw</button>' : '';
-    if (r.status === 'PENDING') return `<div class="alert alert-info">Discount of <b>${money(r.discountAmount)}</b> (${r.discountPercent}%) sent for approval by ${esc(r.requestedBy)}: ${esc(r.reason)}. It is waiting on the Discount approvals screen.${wd}</div>`;
-    if (r.status === 'APPROVED') return `<div class="alert alert-ok">Discount of <b>${money(r.approvedAmount)}</b> approved${by}${r.decisionNote ? ' · ' + esc(r.decisionNote) : ''}. Use it in the final bill.${wd}</div>`;
-    return `<div class="alert alert-warn">The discount of ${money(r.discountAmount)} was not approved${by}${r.decisionNote ? ': ' + esc(r.decisionNote) : ''}.</div>`;
+    if (r.status === 'PENDING') return `<div class="alert alert-info"><span>Discount of <b>${money(r.discountAmount)}</b> (${r.discountPercent}%) sent for approval by ${esc(r.requestedBy)}: ${esc(r.reason)}. It is waiting on the Discount approvals screen.</span>${wd}</div>`;
+    if (r.status === 'APPROVED') return `<div class="alert alert-ok"><span>Discount of <b>${money(r.approvedAmount)}</b> approved${by}${r.decisionNote ? ' · ' + esc(r.decisionNote) : ''}. Use it in the final bill.</span>${wd}</div>`;
+    return `<div class="alert alert-warn"><span>The discount of ${money(r.discountAmount)} was not approved${by}${r.decisionNote ? ': ' + esc(r.decisionNote) : ''}.</span></div>`;
   }
   function draw() {
     const a = adm, x = acc, stay = x.stays[x.stays.length - 1] || {};
@@ -183,9 +183,9 @@
         <div style="--c:var(--info-ink, var(--primary))"><b>${money(x.deposits - x.refunded)}</b><span>Deposits${x.refunded ? ` (after ${money(x.refunded)} refunded)` : ''}</span></div>
         <div style="--c:${bal > 0 ? 'var(--warn)' : 'var(--ok)'}"><b>${money(Math.abs(bal))}</b><span>${billed ? (bal > 0 ? 'Due from the patient' : 'Nothing due') : bal > 0 ? 'Balance (before payer share)' : 'Deposit left over'}</span></div>
       </div>
-      ${x.entitledClassCode && x.upgradeAmount > 0 && !billed ? `<div class="alert alert-warn">Room upgrade: the bed is above the ${esc(x.entitledClassName || x.entitledClassCode)} class ${esc(x.payerName || 'the payer')} covers. About <b>${money(x.upgradeAmount)}</b> of the charges so far is the patient's to pay; the final bill splits it out.</div>` : ''}
+      ${x.entitledClassCode && x.upgradeAmount > 0 && !billed ? `<div class="alert alert-warn"><span>Room upgrade: the bed is above the ${esc(x.entitledClassName || x.entitledClassCode)} class ${esc(x.payerName || 'the payer')} covers. About <b>${money(x.upgradeAmount)}</b> of the charges so far is the patient's to pay; the final bill splits it out.</span></div>` : ''}
       ${discountNote(x)}
-      ${!billed && (x.opBills || []).some((o) => o.status === 'FINAL') ? `<div class="alert alert-info">${(x.opBills || []).filter((o) => o.status === 'FINAL').length} OP bill(s) were made during the stay and are not on this account. See <a href="#" id="see-op">Deposits and bills</a>.</div>` : ''}
+      ${!billed && (x.opBills || []).some((o) => o.status === 'FINAL') ? `<div class="alert alert-info"><span>${(x.opBills || []).filter((o) => o.status === 'FINAL').length} OP bill(s) were made during the stay and are not on this account. See <a href="#" id="see-op">Deposits and bills</a>.</span></div>` : ''}
       ${x.zeroPriced ? `<div class="alert alert-warn">${x.zeroPriced} charge${x.zeroPriced > 1 ? 's have' : ' has'} no price (₹0). Set the ward-class prices in <a href="../admin/services.html">Services and prices</a>, then <b>Refresh</b>.</div>` : ''}
       <div class="acts-bar">
         ${isOpen() && canWrite ? `<button type="button" class="btn btn-primary" id="add">+ Add charge</button><button type="button" class="btn" id="pkg">+ Package</button>` : ''}

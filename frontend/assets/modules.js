@@ -197,7 +197,7 @@
     {
       id: 'billing', name: 'IP Billing', domain: 'revenue', icon: 'bill', phase: 2,
       summary: 'Interim and final bills, clearances, discounts',
-      groups: [{ name: 'Billing', screens: [s('IP bill', 'billing/ip-bill.html?m=billing'), s('Discharged patients', 'billing/ip-bill.html?m=billing#discharged'), s('Due settlement', 'front-office/bills.html?m=billing'), s('Discount approval', null, 3)] },
+      groups: [{ name: 'Billing', screens: [s('IP bill', 'billing/ip-bill.html?m=billing'), s('Discharged patients', 'billing/ip-bill.html?m=billing#discharged'), s('Due settlement', 'front-office/bills.html?m=billing'), s('Discount approvals', 'front-office/discount-approvals.html?m=billing')] },
         { name: 'Masters', screens: [s('Packages', 'billing/packages.html?m=billing'), s('Services and prices', 'admin/services.html?m=billing'), s('Tariffs', 'admin/tariffs.html?m=billing')] }]
     },
     {
