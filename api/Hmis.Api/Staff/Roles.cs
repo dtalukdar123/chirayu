@@ -43,6 +43,13 @@ public sealed partial class StaffService
         var grants = await c.QueryAsync<RolePermRow>("SELECT RoleId, PermissionCode FROM sec.RolePermission");
         var byRole = grants.GroupBy(g => g.RoleId).ToDictionary(g => g.Key, g => g.Select(x => x.PermissionCode).OrderBy(x => x).ToArray());
         foreach (var r in list) r.Permissions = byRole.TryGetValue(r.Id, out var p) ? p : Array.Empty<string>();
+        try
+        {
+            var set = (await c.QueryAsync<int>("SELECT RoleId FROM sec.Role WHERE ScreensSet = 1")).ToHashSet();
+            var scr = (await c.QueryAsync<RoleScreenRow>("SELECT RoleId, ScreenKey FROM sec.RoleScreen")).GroupBy(g => g.RoleId).ToDictionary(g => g.Key, g => g.Select(x => x.ScreenKey).ToArray());
+            foreach (var r in list) { r.ScreensSet = set.Contains(r.Id); r.Screens = scr.TryGetValue(r.Id, out var x) ? x : Array.Empty<string>(); }
+        }
+        catch (SqlException) { /* change 053 not run yet: every role keeps the permission-based menu */ }
         return list;
     }
 
@@ -58,10 +65,20 @@ public sealed partial class StaffService
         r.Permissions = (await c.QueryAsync<string>("SELECT PermissionCode FROM sec.RolePermission WHERE RoleId = @id ORDER BY PermissionCode", new { id }, tx)).ToArray();
         r.Users = (await c.QueryAsync<RoleUserDto>(@"SELECT u.UserId AS Id, u.Username, u.DisplayName, u.IsActive AS Active
               FROM sec.UserRole ur JOIN sec.AppUser u ON u.UserId = ur.UserId WHERE ur.RoleId = @id ORDER BY u.IsActive DESC, u.DisplayName", new { id }, tx)).ToArray();
+        if (await HasRoleScreens(c, tx))
+        {
+            r.ScreensSet = await c.ExecuteScalarAsync<bool>("SELECT ScreensSet FROM sec.Role WHERE RoleId = @id", new { id }, tx);
+            r.Screens = (await c.QueryAsync<string>("SELECT ScreenKey FROM sec.RoleScreen WHERE RoleId = @id ORDER BY ScreenKey", new { id }, tx)).ToArray();
+        }
         return r;
     }
 
-    private static object RoleSnapshot(RoleDto r) => new { r.Name, r.Description, r.Active, r.DiscountLimit, Permissions = string.Join(", ", r.Permissions) };
+    /// <summary>True once change 053 (sec.RoleScreen) has been run.</summary>
+    internal static async Task<bool> HasRoleScreens(IDbConnection c, IDbTransaction? tx = null) =>
+        await c.ExecuteScalarAsync<int>("SELECT CASE WHEN OBJECT_ID('sec.RoleScreen') IS NOT NULL AND COL_LENGTH('sec.Role','ScreensSet') IS NOT NULL THEN 1 ELSE 0 END", transaction: tx) == 1;
+
+    private static object RoleSnapshot(RoleDto r) => new { r.Name, r.Description, r.Active, r.DiscountLimit, Permissions = string.Join(", ", r.Permissions),
+        Screens = r.ScreensSet ? string.Join(", ", r.Screens) : null };
 
     public async Task<RoleDto> SaveRoleAsync(int? id, RoleEdit b, string by)
     {
@@ -114,6 +131,17 @@ public sealed partial class StaffService
             await c.ExecuteAsync(@"IF NOT EXISTS (SELECT 1 FROM sec.RolePermission WHERE RoleId = @id AND PermissionCode = @p)
                 INSERT sec.RolePermission (RoleId, PermissionCode) VALUES (@id, @p)", new { id, p }, tx);
 
+        if (b.Screens is not null)
+        {
+            if (!await HasRoleScreens(c, tx))
+                throw new OpdConflict("The database is missing change 053. Run database\\053_role_screens.sql on CHIRAYU (or restart the API so it applies it), then save again.");
+            var screens = b.Screens.Select(x => (x ?? "").Trim()).Where(x => x.Length is > 0 and <= 200).Distinct(StringComparer.Ordinal).ToArray();
+            await c.ExecuteAsync("DELETE sec.RoleScreen WHERE RoleId = @id", new { id }, tx);
+            foreach (var k in screens)
+                await c.ExecuteAsync("INSERT sec.RoleScreen (RoleId, ScreenKey) VALUES (@id, @k)", new { id, k }, tx);
+            await c.ExecuteAsync("UPDATE sec.Role SET ScreensSet = 1 WHERE RoleId = @id", new { id }, tx);
+        }
+
         if (limit is null) await c.ExecuteAsync("DELETE bill.DiscountLimit WHERE RoleId = @id", new { id }, tx);
         else await c.ExecuteAsync(@"UPDATE bill.DiscountLimit SET MaxPercent = @limit WHERE RoleId = @id;
             IF @@ROWCOUNT = 0 INSERT bill.DiscountLimit (RoleId, MaxPercent) VALUES (@id, @limit)", new { id, limit }, tx);
@@ -132,8 +160,14 @@ public sealed partial class StaffService
         var r = await LoadRole(c, tx, id);
         if (r.IsSystem) throw new OpdConflict("Built-in roles cannot be deleted. Switch the role off instead.");
         if (r.Users!.Length > 0) throw new OpdConflict($"{r.Users.Length} login(s) hold this role. Take it off them in Users first, or switch the role off.");
-        await c.ExecuteAsync("DELETE bill.DiscountLimit WHERE RoleId = @id; DELETE sec.RolePermission WHERE RoleId = @id; DELETE sec.Role WHERE RoleId = @id", new { id }, tx);
+        await c.ExecuteAsync("DELETE bill.DiscountLimit WHERE RoleId = @id; DELETE sec.RolePermission WHERE RoleId = @id; IF OBJECT_ID('sec.RoleScreen') IS NOT NULL DELETE sec.RoleScreen WHERE RoleId = @id; DELETE sec.Role WHERE RoleId = @id", new { id }, tx);
         await Audit(c, tx, "Role", r.Code, "D", RoleSnapshot(r), null, by);
         await tx.CommitAsync();
     }
+}
+
+internal sealed class RoleScreenRow
+{
+    public int RoleId { get; set; }
+    public string ScreenKey { get; set; } = "";
 }

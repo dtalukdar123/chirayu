@@ -286,7 +286,7 @@
     {
       id: 'reports', name: 'Reports', domain: 'governance', icon: 'chart', phase: 6,
       summary: 'Report library and dashboards',
-      groups: [{ name: 'Reports', screens: [s('Report library', 'framework/report.html'), s('Census', null, 2), s('Revenue dashboards', null, 'F3')] }]
+      groups: [{ name: 'Reports', screens: [s('Report library', 'framework/report.html', null, { open: true }), s('Census', null, 2), s('Revenue dashboards', null, 'F3')] }]
     },
     {
       id: 'studio', name: 'Studio', domain: 'governance', icon: 'studio', phase: 'F',
@@ -317,8 +317,10 @@
 
   // Which permission opens each built screen (any one of them is enough; the Administrator role opens all).
   // The menu and home tiles hide a screen the signed-in user cannot use. The server still checks every request.
-  // A screen not listed here shows for everyone.
+  // Ticking a screen on Roles and permissions also gives the role the first permission listed for it.
+  // A built screen not listed here needs no permission (raise a complaint, report library): its tick alone decides.
   const screenPerms = {
+    'queue/display.html': ['opd.queue', 'opd.book'],
     'front-office/patient-registration.html': ['patient.register', 'patient.edit'],
     'front-office/patient-search.html': ['patient.view'],
     'front-office/abha-queue.html': ['patient.register', 'patient.edit'],
@@ -381,5 +383,25 @@
     'nursing/station.html': ['nur.chart', 'nur.view', 'emr.view', 'emr.write', 'er.clinical']
   };
 
-  window.HMIS_MENU = { domains, modules, screenPerms };
+  /* ---- who sees which screen (used by the menu in hmis.js and by Roles and permissions) ----
+   * Each role ticks menu screens on Roles and permissions (key "module/screen name", stored in sec.RoleScreen).
+   * A role whose screens were never saved keeps the older rule, byPermissions() below.
+   * Planned screens (no href) are never shown in the menu, whatever is ticked. */
+  const screenKey = (m, sc) => m.id + '/' + sc.name;
+  const needOf = (href) => (href ? screenPerms[href.split(/[?#]/)[0]] || null : null);
+  /** Older rule: a listed screen shows with one of its permissions; an unlisted one marked open shows for everyone;
+   *  any other unlisted one shows only beside another screen of the same module that the role opens. */
+  function byPermissions(m, can) {
+    const out = new Set();
+    const listedOk = (sc) => { const n = needOf(sc.href); return !!n && (!n.length || n.some(can)); };
+    const any = m.groups.some((g) => g.screens.some((sc) => sc.href && listedOk(sc)));
+    m.groups.forEach((g) => g.screens.forEach((sc) => {
+      if (!sc.href) return;
+      const n = needOf(sc.href);
+      if (n ? listedOk(sc) : (sc.open || any)) out.add(screenKey(m, sc));
+    }));
+    return out;
+  }
+
+  window.HMIS_MENU = { domains, modules, screenPerms, screenKey, needOf, byPermissions };
 })();

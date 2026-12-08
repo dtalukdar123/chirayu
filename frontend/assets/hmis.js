@@ -844,25 +844,39 @@
   };
   let mergedMenu = null, mergedFrom = null;
   /** modules.js with the Studio changes applied, for the signed-in user's roles. */
-  /** The built-in menu without the screens the signed-in user's permissions do not open (see screenPerms in modules.js). */
+  /** The built-in menu cut down to what the signed-in user may open: planned screens never show, and a built screen shows
+   *  when one of their roles has it ticked (Roles and permissions) and they hold a permission it needs (screenPerms).
+   *  For a role whose screens were never saved, the older permission rule decides (HMIS_MENU.byPermissions). */
   function permittedBase() {
     const raw = window.HMIS_MENU;
     const map = raw.screenPerms || {};
-    const ok = (href) => {
-      if (!href) return true;
-      const need = map[href.split(/[?#]/)[0]];
-      return !need || !need.length || need.some((p) => auth.can(p));
-    };
-    const modules = raw.modules.map((m) => Object.assign({}, m, {
-      groups: m.groups.map((g) => Object.assign({}, g, { screens: g.screens.filter((x) => ok(x.href)) })).filter((g) => g.screens.length)
-    })).filter((m) => m.groups.length);
+    const s = auth.session();
+    const u = (s && s.user) || {};
+    const admin = (u.roles || []).includes('ADMIN');
+    const ticked = new Set(u.screens || []);
+    const byPerms = u.menuByPermissions !== false;   // sessions from before change 053 have no flag
+    const can = (p) => auth.can(p);
+    const modules = raw.modules.map((m) => {
+      const legacy = !admin && byPerms ? raw.byPermissions(m, can) : null;
+      const ok = (sc) => {
+        if (!sc.href) return false;
+        if (admin) return true;
+        const k = raw.screenKey(m, sc);
+        if (!(ticked.has(k) || (legacy && legacy.has(k)))) return false;
+        const need = raw.needOf(sc.href);
+        return !need || !need.length || need.some(can);
+      };
+      return Object.assign({}, m, {
+        groups: m.groups.map((g) => Object.assign({}, g, { screens: g.screens.filter(ok) })).filter((g) => g.screens.length)
+      });
+    }).filter((m) => m.groups.length);
     return { domains: raw.domains, modules, screenPerms: map };
   }
   function menu() {
     const ov = menuOverlay.get();
     const s = auth.session();
     const roles = (s && s.user.roles) || [];
-    const sig = JSON.stringify(ov) + '|' + roles.join(',') + '|' + ((s && s.user.permissions) || []).join(',');
+    const sig = JSON.stringify(ov) + '|' + roles.join(',') + '|' + ((s && s.user.permissions) || []).join(',') + '|' + ((s && s.user.screens) || []).join(',') + '|' + (s && s.user.menuByPermissions);
     if (mergedMenu && mergedFrom === sig) return mergedMenu;
     const base = permittedBase();
     if (!ov) { mergedMenu = base; mergedFrom = sig; return base; }

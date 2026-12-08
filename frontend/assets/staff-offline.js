@@ -167,7 +167,8 @@
   /* ---------------- roles: same rules as Staff/Roles.cs */
   const activeHolders = (db, code) => db.users.filter((u) => u.active && u.roles.includes(code));
   function roleDto(db, r, withUsers) {
-    const d = Object.assign({}, r, { userCount: activeHolders(db, r.code).length, permissions: r.code === 'ADMIN' ? ALL.slice() : r.permissions.slice().sort() });
+    const d = Object.assign({}, r, { userCount: activeHolders(db, r.code).length, permissions: r.code === 'ADMIN' ? ALL.slice() : r.permissions.slice().sort(),
+      screens: (r.screens || []).slice(), screensSet: !!r.screensSet });
     if (withUsers) d.users = db.users.filter((u) => u.roles.includes(r.code)).map((u) => ({ id: u.id, username: u.username, displayName: u.displayName, active: u.active }))
       .sort((a, b) => (b.active - a.active) || a.displayName.localeCompare(b.displayName));
     return d;
@@ -261,6 +262,7 @@
       db.roles.push(r);
     } else Object.assign(r, { updatedAt: new Date().toISOString(), updatedBy: who });
     Object.assign(r, { name, description, active, discountLimit: lim == null ? null : Math.round(lim * 100) / 100, permissions: perms });
+    if (Array.isArray(body.screens)) Object.assign(r, { screens: [...new Set(body.screens.map((x) => String(x).trim()).filter(Boolean))], screensSet: true });
     save(db);
     return roleDto(db, r, true);
   }

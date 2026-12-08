@@ -99,6 +99,10 @@ public sealed class RoleDto
     public DateTime? UpdatedAt { get; set; }
     public string? UpdatedBy { get; set; }
     public string[] Permissions { get; set; } = Array.Empty<string>();
+    /// <summary>Menu screens ticked for the role ("module/screen name"). Used only when ScreensSet.</summary>
+    public string[] Screens { get; set; } = Array.Empty<string>();
+    /// <summary>False until the role's screens are saved once; until then the menu follows its permissions.</summary>
+    public bool ScreensSet { get; set; }
     /// <summary>Only on a single role: the logins that hold it.</summary>
     public RoleUserDto[]? Users { get; set; }
 }
@@ -126,7 +130,8 @@ public sealed class PermissionDto
 }
 
 /// <summary>Role save. The code is made from the name when the role is created and never changes.</summary>
-public sealed record RoleEdit(string? Name, string? Description, bool? Active, decimal? DiscountLimit, string[]? Permissions);
+/// <summary>Screens: the menu screens ticked; null leaves them as they are.</summary>
+public sealed record RoleEdit(string? Name, string? Description, bool? Active, decimal? DiscountLimit, string[]? Permissions, string[]? Screens = null);
 
 internal sealed class RolePermRow
 {

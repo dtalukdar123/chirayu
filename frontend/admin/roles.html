@@ -47,6 +47,16 @@
   .perm:has(input:checked) { background: var(--primary-tint); }
   .perm.changed span::after { content: ' •'; color: var(--warn); }
   .perm[hidden] { display: none; }
+  .mn-dom { font-size: var(--fs-xs); font-weight: 700; color: var(--ink-3); text-transform: uppercase; letter-spacing: .04em; margin: 6px 0 -2px; }
+  .mn-mods { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 8px; }
+  .mn-g { padding: 4px 10px 6px; border-top: 1px solid var(--line); }
+  .mn-g:first-of-type { border-top: 0; }
+  .mn-g > b { display: block; font-size: var(--fs-xs); color: var(--ink-3); font-weight: 600; margin: 2px 0; }
+  .mn-s { display: flex; align-items: center; gap: 6px; padding: 2px 0; font-size: var(--fs-sm); cursor: pointer; }
+  .mn-s small { color: var(--ink-3); font-size: var(--fs-xs); }
+  .mn-s.planned span { color: var(--ink-2); font-style: italic; }
+  .mn-s.changed input { outline: 2px solid var(--warn); outline-offset: 1px; }
+  .mn-s[hidden], .pg[hidden], .mn-g[hidden], .mn-dom[hidden] { display: none; }
   .holders { display: flex; flex-wrap: wrap; gap: 4px; padding: 0 var(--pad-x) var(--pad-y); }
   .holders a.chip { text-decoration: none; }
   .holders .chip.off { opacity: .6; text-decoration: line-through; }
@@ -94,8 +104,21 @@
             </div>
           </section>
 
+          <section class="form-section" id="menu-wrap">
+            <header><h2>Menu: modules and screens</h2><p>Every module and screen of the system. Tick what people with this role should see; anything not ticked is hidden from their menu, home page and screen search. Ticking a screen also ticks the permission it needs under Permissions, and taking off the last screen that needs a permission takes that permission off. Screens in <em>italics</em> are planned: tick them now and they appear once they are built.</p></header>
+            <div class="lock-note" id="menu-note" hidden></div>
+            <div class="perm-tools">
+              <div class="field"><label for="m-q">Find screen</label><input id="m-q" type="search" autocomplete="off" placeholder="Screen or module" style="width:220px"></div>
+              <label class="check"><input type="checkbox" id="m-built"> Built screens only</label>
+              <button class="btn btn-sm" type="button" id="m-all">Tick all</button>
+              <button class="btn btn-sm" type="button" id="m-none">Clear all</button>
+              <span class="count" id="m-count"></span>
+            </div>
+            <div class="perm-groups" id="menu"></div>
+          </section>
+
           <section class="form-section" id="perm-wrap">
-            <header><h2>Permissions</h2><p>For each screen, form or report, tick what people with this role may do. <strong>View</strong> lets them see it, <strong>Modify</strong> change existing records, <strong>Create</strong> add new ones. Other actions such as cancel, approve or verify are listed on the right. A screen the role cannot use is hidden from their menu. Changes apply when they next sign in.</p></header>
+            <header><h2>Permissions</h2><p>What people with this role may do on the screens ticked above. <strong>View</strong> lets them see it, <strong>Modify</strong> change existing records, <strong>Create</strong> add new ones. Other actions such as cancel, approve or verify are listed on the right. Changes apply when they next sign in.</p></header>
             <div class="perm-tools">
               <div class="field"><label for="p-q">Find permission</label><input id="p-q" type="search" autocomplete="off" placeholder="Word or code" style="width:220px"></div>
               <div class="field"><label for="p-copy">Copy from role</label><select id="p-copy" style="width:220px"><option value="">Select a role</option></select></div>
@@ -257,9 +280,9 @@
       if (!t.checked && lv === 'View' && !at('View').some((b) => b.checked)) [...at('Modify'), ...at('Create')].forEach((b) => { b.checked = false; });
     }
     $('#perm-err').textContent = '';
-    syncPerms(); touch();
+    syncPerms(); dropUnreachable(); touch();
   });
-  function setAll(v) { if (locked()) return; $$('#perms .perm').filter((l) => !l.hidden).forEach((l) => { $('input', l).checked = v; }); syncPerms(); touch(); }
+  function setAll(v) { if (locked()) return; $$('#perms .perm').filter((l) => !l.hidden).forEach((l) => { $('input', l).checked = v; }); syncPerms(); dropUnreachable(); touch(); }
   $('#p-all').addEventListener('click', () => setAll(true));
   $('#p-none').addEventListener('click', () => setAll(false));
   $('#p-copy').addEventListener('change', async () => {
@@ -267,13 +290,114 @@
     $('#p-copy').value = '';
     if (!r || locked()) return;
     const has = ticked().length;
-    if (has && !(await ui.confirm('Copy permissions', `Replace the ticks with the permissions of '${r.name}' (${r.code === 'ADMIN' ? perms.length : r.permissions.length})?`, 'Copy'))) return;
+    if (has && !(await ui.confirm('Copy permissions', `Replace the ticks with the screens and permissions of '${r.name}' (${r.code === 'ADMIN' ? perms.length : r.permissions.length})?`, 'Copy'))) return;
     const take = r.code === 'ADMIN' ? perms.map((p) => p.code) : r.permissions;
     $$('#perms .perm input').forEach((b) => { b.checked = take.includes(b.value); });
+    scrTicks = screensOfRole(r); syncMenu();
     if (!$('#r-discountLimit').value && r.discountLimit != null && r.code !== 'ADMIN') $('#r-discountLimit').value = r.discountLimit;
     syncPerms(); touch();
     ui.toast(`Copied from ${r.name}. Save to keep it.`);
   });
+
+
+  /* ---------------- menu: every module and screen (modules.js), ticked per role */
+  const MENU = window.HMIS_MENU;
+  const ENTRIES = [];
+  MENU.modules.forEach((m) => m.groups.forEach((g) => g.screens.forEach((sc) => ENTRIES.push({ m, g, sc, key: MENU.screenKey(m, sc), need: MENU.needOf(sc.href) || [] }))));
+  let scrTicks = new Set(), scrSaved = new Set();
+  const permKnown = (p) => perms.some((x) => x.code === p);
+  const permBoxOf = (p) => $(`#perms .perm input[value="${CSS.escape(p)}"]`);
+  /** The screens a role sees: its ticks once saved, else what its permissions open (the older rule). */
+  function screensOfRole(r) {
+    if (!r) return new Set();
+    if (r.code === 'ADMIN') return new Set(ENTRIES.map((e) => e.key));
+    if (r.screensSet) return new Set(r.screens || []);
+    const out = new Set();
+    MENU.modules.forEach((m) => MENU.byPermissions(m, (p) => r.permissions.includes(p)).forEach((k) => out.add(k)));
+    return out;
+  }
+  function drawMenu() {
+    const lock = locked(), t = $('#m-q').value.trim().toLowerCase(), builtOnly = $('#m-built').checked;
+    $('#menu').innerHTML = MENU.domains.map((d) => {
+      const mods = MENU.modules.filter((m) => m.domain === d.id);
+      if (!mods.length) return '';
+      return `<div class="mn-dom">${esc(d.name)}</div><div class="mn-mods">${mods.map((m) => `
+        <section class="pg" data-m="${esc(m.id)}"><header><label><input type="checkbox" class="mn-all" ${lock ? 'disabled' : ''}> ${esc(m.name)}</label><small class="pg-n"></small></header>
+        ${m.groups.map((g) => `<div class="mn-g"><b>${esc(g.name)}</b>${g.screens.map((sc) => {
+          const k = MENU.screenKey(m, sc);
+          return `<label class="mn-s ${sc.href ? '' : 'planned'}" data-q="${esc((sc.name + ' ' + g.name + ' ' + m.name).toLowerCase())}" data-built="${sc.href ? 1 : 0}">
+            <input type="checkbox" value="${esc(k)}" ${scrTicks.has(k) ? 'checked' : ''} ${lock ? 'disabled' : ''}><span>${esc(sc.name)}</span>${sc.href ? '' : `<small>planned${sc.phase ? ' · phase ' + esc(String(sc.phase)) : ''}</small>`}</label>`;
+        }).join('')}</div>`).join('')}</section>`).join('')}</div>`;
+    }).join('');
+    filterMenu(t, builtOnly);
+    syncMenu();
+  }
+  function filterMenu(t, builtOnly) {
+    if (t === undefined) { t = $('#m-q').value.trim().toLowerCase(); builtOnly = $('#m-built').checked; }
+    $$('#menu .mn-s').forEach((l) => { l.hidden = (!!t && !l.dataset.q.includes(t)) || (builtOnly && l.dataset.built !== '1'); });
+    $$('#menu .mn-g').forEach((g) => { g.hidden = $$('.mn-s', g).every((l) => l.hidden); });
+    $$('#menu .pg').forEach((g) => { g.hidden = $$('.mn-s', g).every((l) => l.hidden); });
+    $$('#menu .mn-mods').forEach((b) => { const all = $$('.pg', b).every((g) => g.hidden); b.hidden = all; b.previousElementSibling.hidden = all; });
+  }
+  function syncMenu() {
+    $$('#menu .mn-s').forEach((l) => { const i = $('input', l); i.checked = scrTicks.has(i.value); l.classList.toggle('changed', !!current && !locked() && i.checked !== scrSaved.has(i.value)); });
+    $$('#menu .pg').forEach((g) => {
+      const boxes = $$('.mn-s input', g), on = boxes.filter((b) => b.checked).length, all = $('.mn-all', g);
+      all.checked = on === boxes.length && on > 0; all.indeterminate = on > 0 && on < boxes.length;
+      $('.pg-n', g).textContent = on + ' of ' + boxes.length;
+    });
+    const built = ENTRIES.filter((e) => e.sc.href);
+    $('#m-count').textContent = `${built.filter((e) => scrTicks.has(e.key)).length} of ${built.length} built screens ticked`;
+  }
+  /** Ticking screens: give each the first permission it needs when the role has none of them. */
+  function screensOn(keys) {
+    keys.forEach((k) => {
+      scrTicks.add(k);
+      const e = ENTRIES.find((x) => x.key === k);
+      if (!e || !e.need.length || e.need.some((p) => { const b = permBoxOf(p); return b && b.checked; })) return;
+      const p = e.need.find(permKnown), b = p && permBoxOf(p);
+      if (b) b.checked = true;
+    });
+    syncPerms();
+  }
+  /** Taking screens off: take off the permissions only they needed. */
+  function screensOff(keys) {
+    keys.forEach((k) => scrTicks.delete(k));
+    const still = new Set(ENTRIES.filter((e) => scrTicks.has(e.key)).flatMap((e) => e.need));
+    keys.forEach((k) => {
+      const e = ENTRIES.find((x) => x.key === k);
+      (e ? e.need : []).forEach((p) => { if (!still.has(p)) { const b = permBoxOf(p); if (b) b.checked = false; } });
+    });
+    syncPerms();
+  }
+  /** After permissions change: a built screen whose permissions are all taken off cannot open, so its tick goes too. */
+  function dropUnreachable() {
+    ENTRIES.forEach((e) => {
+      if (!scrTicks.has(e.key) || !e.sc.href || !e.need.length) return;
+      if (!e.need.some((p) => { const b = permBoxOf(p); return b && b.checked; })) scrTicks.delete(e.key);
+    });
+    syncMenu();
+  }
+  $('#menu').addEventListener('change', (e) => {
+    const t = e.target;
+    if (locked()) return;
+    if (t.classList.contains('mn-all')) {
+      const keys = $$('.mn-s', t.closest('.pg')).filter((l) => !l.hidden).map((l) => $('input', l).value);
+      t.checked ? screensOn(keys) : screensOff(keys);
+    } else if (t.closest('.mn-s')) (t.checked ? screensOn : screensOff)([t.value]);
+    syncMenu(); touch();
+  });
+  $('#m-q').addEventListener('input', () => filterMenu());
+  $('#m-built').addEventListener('change', () => filterMenu());
+  $('#m-all').addEventListener('click', () => { if (locked()) return; screensOn($$('#menu .mn-s').filter((l) => !l.hidden).map((l) => $('input', l).value)); syncMenu(); touch(); });
+  $('#m-none').addEventListener('click', () => { if (locked()) return; screensOff($$('#menu .mn-s').filter((l) => !l.hidden).map((l) => $('input', l).value)); syncMenu(); touch(); });
+  function initMenu(r) {
+    scrTicks = screensOfRole(r); scrSaved = new Set(scrTicks);
+    const note = $('#menu-note');
+    note.hidden = !(r && r.code !== 'ADMIN' && !r.screensSet);
+    note.textContent = 'This role’s menu still follows its permissions. The ticks below show what it sees today; save the role to fix the menu to these ticks.';
+    drawMenu();
+  }
 
   /* ---------------- forms, reports, dashboards and data lists, for this role */
   let items = [], itemsErr = '', itemTicks = new Map(), itemSaved = new Map();
@@ -348,6 +472,8 @@
     $('#r-active').disabled = lock;
     ['#p-q', '#p-copy', '#p-all', '#p-none'].forEach((s) => { $(s).disabled = lock && s !== '#p-q'; });
     drawPerms(r ? r.permissions : []);
+    initMenu(r);
+    ['#m-all', '#m-none'].forEach((x) => { $(x).disabled = lock; });
     drawCopy();
     initItemTicks(r); drawItems();
     $('#form-title').textContent = r ? r.name : 'New role';
@@ -368,7 +494,7 @@
     drawList();
   }
   async function open(id) { try { fill(await api.get('/api/roles/one?id=' + id)); } catch (e) { ui.toast(e.message, 'error'); } }
-  $('#form').addEventListener('input', (e) => { if (!e.target.closest('#perms') && e.target.id !== 'p-q') touch(); });
+  $('#form').addEventListener('input', (e) => { if (!e.target.closest('#perms') && !e.target.closest('#menu') && !['p-q', 'm-q', 'm-built'].includes(e.target.id)) touch(); });
 
   function fieldError(key, msg) {
     if (key === 'permissions') { $('#perm-err').textContent = msg; return true; }
@@ -385,12 +511,13 @@
     $('#perm-err').textContent = '';
     const lim = $('#r-discountLimit').value.trim();
     const body = { name: $('#r-name').value.trim(), description: $('#r-description').value.trim() || null, active: $('#r-active').checked,
-      discountLimit: lim === '' ? null : Number(lim), permissions: ticked() };
+      discountLimit: lim === '' ? null : Number(lim), permissions: ticked(), screens: [...scrTicks] };
     let bad = false;
     if (!body.name) bad = fieldError('name', 'Enter the role name') || bad;
     if (body.discountLimit != null && !(body.discountLimit >= 0 && body.discountLimit <= 100)) bad = fieldError('discountLimit', 'Enter a % from 0 to 100') || bad;
     if (bad) return;
     if (!body.permissions.length && !(await ui.confirm('No permission ticked', 'A login with only this role will be able to sign in but not use any screen. Save anyway?', 'Save anyway'))) return;
+    if (!ENTRIES.some((x) => x.sc.href && scrTicks.has(x.key)) && !(await ui.confirm('No screen ticked', 'People with only this role will see an empty menu. Save anyway?', 'Save anyway'))) return;
     if (current) {
       const lost = saved.filter((p) => !body.permissions.includes(p)).length, added = body.permissions.filter((p) => !saved.includes(p)).length;
       const n = (current.users || []).filter((u) => u.active).length;

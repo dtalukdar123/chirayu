@@ -6,7 +6,10 @@ namespace Hmis.Api.Auth;
 /// <summary>FacilityId: the unit / location chosen on the sign-in page (optional; else the user's last one).</summary>
 public sealed record LoginRequest(string? Username, string? Password, int? FacilityId = null);
 public sealed record ChangePasswordRequest(string? CurrentPassword, string? NewPassword);
-public sealed record SessionUser(string Username, string DisplayName, string[] Roles, string[] Permissions, int FacilityId, bool MustChangePassword);
+/// <summary>Screens: menu screens ticked on the user's roles ("module/screen name"). MenuByPermissions: one of their roles has not had
+/// its screens saved yet, so for that role a screen still shows when they have a permission it needs.</summary>
+public sealed record SessionUser(string Username, string DisplayName, string[] Roles, string[] Permissions, int FacilityId, bool MustChangePassword,
+    string[]? Screens = null, bool MenuByPermissions = true);
 public sealed record LoginResponse(string Token, SessionUser User);
 
 public sealed class AuthService
@@ -104,8 +107,20 @@ public sealed class AuthService
                 JOIN core.Facility f ON f.FacilityId = uf.FacilityId AND f.IsActive = 1
                WHERE uf.UserId = @userId ORDER BY CASE WHEN uf.FacilityId = @def THEN 0 ELSE 1 END, uf.FacilityId", new { userId, def = u.DefaultFacilityId })
             ?? u.DefaultFacilityId ?? 0;
+        // Menu screens (change 053). Before that change is run every role keeps the permission-based menu.
+        string[] screens = Array.Empty<string>();
+        var byPerms = true;
+        if (await Staff.StaffService.HasRoleScreens(c))
+        {
+            screens = (await c.QueryAsync<string>(@"SELECT DISTINCT rs.ScreenKey FROM sec.UserRole ur
+                    JOIN sec.Role r ON r.RoleId = ur.RoleId AND r.IsActive = 1 AND r.ScreensSet = 1
+                    JOIN sec.RoleScreen rs ON rs.RoleId = r.RoleId WHERE ur.UserId = @userId", new { userId })).ToArray();
+            byPerms = await c.ExecuteScalarAsync<int>(@"SELECT COUNT(*) FROM sec.UserRole ur JOIN sec.Role r ON r.RoleId = ur.RoleId AND r.IsActive = 1
+                    WHERE ur.UserId = @userId AND r.ScreensSet = 0", new { userId }) > 0;
+        }
         var token = _tokens.Issue(u.Username, u.DisplayName, facility, roles, perms, u.MustChangePassword);
-        return new LoginResponse(token, new SessionUser(u.Username, u.DisplayName, roles, u.MustChangePassword ? Array.Empty<string>() : perms, facility, u.MustChangePassword));
+        return new LoginResponse(token, new SessionUser(u.Username, u.DisplayName, roles, u.MustChangePassword ? Array.Empty<string>() : perms, facility, u.MustChangePassword,
+            screens, byPerms));
     }
 
     /// <summary>Re-issues the token for another unit the user is given; it also becomes the unit they land in next time.</summary>
