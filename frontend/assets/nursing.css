@@ -143,3 +143,44 @@
 @media (max-width: 900px) { .cfg-row { grid-template-columns: auto minmax(0, 1fr); } .fm-row { grid-template-columns: 1fr; } }
 .nf-t-number > input { max-width: 160px; } .nf-t-datetime > input, .nf-t-time > input { max-width: 240px; } .nf-t-text > input { max-width: 560px; }
 .nf-t-choice > select { max-width: 360px; }
+
+/* priced grids and the advance strip (change 054) */
+.gb { display: flex; flex-wrap: wrap; gap: 6px 18px; align-items: flex-end; padding: 8px 12px; margin-bottom: 10px; border-radius: 10px; background: var(--ok-tint); border: 1px solid var(--ok-line); }
+.gb.gb-low { background: var(--danger-tint); border-color: var(--danger-line); }
+.gb-c { display: flex; flex-direction: column; } .gb-c small { color: var(--ink-2); font-size: 11px; } .gb-c b { font-size: 15px; font-variant-numeric: tabular-nums; }
+.gb-c.pos b { color: var(--ok-ink); } .gb-c.neg b { color: var(--danger-ink); }
+.gb-warn { flex: 1 1 100%; color: var(--danger-ink); font-weight: 600; font-size: 12.5px; }
+.gb-note { flex: 1 1 100%; color: var(--ink-2); font-size: 12px; }
+.gb-chip { display: inline-flex; flex-direction: column; padding: 3px 10px; border-radius: 8px; background: var(--ok-tint); border: 1px solid var(--ok-line); font-size: 12px; line-height: 1.25; cursor: default; }
+.gb-chip b { font-size: 14px; font-variant-numeric: tabular-nums; } .gb-chip.low { background: var(--danger-tint); border-color: var(--danger-line); } .gb-chip.low b { color: var(--danger-ink); }
+.gd-top { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; margin-bottom: 8px; }
+.gd-top label { display: inline-flex; gap: 6px; align-items: center; font-weight: 600; font-size: 12.5px; }
+.gd-mode { font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 6px; background: var(--primary-tint); color: var(--primary); }
+.gd-mode.cash { background: var(--warn-tint); color: var(--warn-ink); }
+.gd-wrap { max-height: 52vh; overflow: auto; }
+.gd-tbl { width: 100%; border-collapse: collapse; font-size: 13px; }
+.gd-tbl th { position: sticky; top: 0; background: var(--surface-2); text-align: left; font-size: 11.5px; color: var(--ink-2); padding: 6px; border-bottom: 1px solid var(--line); white-space: nowrap; z-index: 1; }
+.gd-tbl td { padding: 4px 6px; border-bottom: 1px solid var(--line); vertical-align: top; }
+.gd-tbl .n { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.gd-tbl td.n[data-k="rate"], .gd-tbl td.n[data-k="amount"] { padding-top: 10px; }
+.gd-tbl input, .gd-tbl select { height: 30px; padding: 2px 6px; }
+.gd-tbl input[data-k="item"], .gd-tbl input[data-k="serviceId"], .gd-tbl input[data-k="remarks"] { width: 100%; }
+.gd-tbl input[readonly] { background: var(--surface-2); color: var(--ink-2); }
+.gd-tbl td.invalid input, .gd-tbl td.invalid select, .gd-more label.invalid input { border-color: var(--danger); box-shadow: 0 0 0 2px color-mix(in srgb, var(--danger) 20%, transparent); }
+.gd-tbl tfoot td { border-bottom: 0; padding-top: 8px; }
+.gd-tot { font-weight: 800; font-size: 15px; }
+.gd-no { color: var(--ink-3); width: 22px; padding-top: 10px !important; }
+.gd-sub { font-size: 11.5px; color: var(--ink-3); margin-top: 2px; }
+.gd-stock.neg { color: var(--danger-ink); font-weight: 700; }
+.gd-act { white-space: nowrap; }
+.gd-more td { background: var(--surface-2); }
+.gd-more-in { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; padding: 2px 0; }
+.gd-more-in label { display: inline-flex; gap: 6px; align-items: center; font-size: 12px; color: var(--ink-2); }
+.ind-list { display: grid; gap: 8px; }
+.ind { border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+.ind > header { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; padding: 6px 10px; border-bottom: 1px solid var(--line); background: var(--surface-2); border-radius: 10px 10px 0 0; font-size: 12.5px; }
+.ind table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.ind td, .ind th { padding: 4px 10px; border-top: 1px solid var(--line); text-align: left; }
+.ind th { color: var(--ink-2); font-weight: 600; font-size: 11.5px; border-top: 0; }
+.ind .n { text-align: right; font-variant-numeric: tabular-nums; }
+.ind tr.off td { color: var(--ink-3); text-decoration: line-through; }

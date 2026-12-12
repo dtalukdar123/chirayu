@@ -68,8 +68,15 @@
       <span>${N.newsChip(p.news2, p.news2Red)}</span>
       ${p.isMlc ? '<span class="ns-flag">MLC</span>' : ''}
       ${P.status !== 'ADMITTED' ? `<span class="ns-flag bad">${esc(P.status)}: chart closed</span>` : !P.mayChart ? '<span class="ns-flag">Read only</span>' : ''}
+      <span id="bal-chip"></span>
       <span class="ch-allergy">${allergy ? 'Allergies: ' + esc(p.allergies) : p.allergies ? 'No known drug allergy' : '<span style="color:var(--warn)">Allergies not recorded</span>'}${P.chronic ? ` <span style="color:var(--ink-2);font-weight:400">· ${esc(P.chronic)}</span>` : ''}</span>`;
     document.title = (p.bedCode ? p.bedCode + ' ' : '') + p.name + ' · Nursing chart · HMIS';
+    if (!H.config.offline && P.status === 'ADMITTED') N.loadBalance(p).then((b) => {
+      const el = $('#bal-chip'); if (!b || !el) return;
+      const low = b.balance < 0;
+      el.innerHTML = `<span class="gb-chip ${low ? 'low' : ''}" title="${esc(`Advance ${N.money(b.advance)} · charges so far ${N.money(b.charges)} · patient's share ${N.money(b.patientShare)}${b.note ? ' · ' + b.note : ''}`)}">
+        <small>${low ? 'Advance short' : 'Advance left'}</small><b>${low ? '−' : ''}${N.money(Math.abs(b.balance))}</b></span>`;
+    });
     $$('#tabs [data-tab]').forEach((b) => {
       const c = b.dataset.tab === 'forms' ? FS.filter((x) => x.state === 'OVERDUE' || x.state === 'DUE').length + FS.reduce((n, x) => n + (canSignCode(x.code) ? x.countersignPending : 0), 0) : b.dataset.tab === 'mar' ? p.medsOverdue + p.medsDue : b.dataset.tab === 'orders' ? p.pendingTests : b.dataset.tab === 'overview' ? p.newOrders : b.dataset.tab === 'vitals' && p.vitalsOverdue ? '!' : 0;
       b.innerHTML = b.textContent.replace(/\s*[\d!]+$/, '') + (c ? `<span class="cnt">${c}</span>` : '');
@@ -82,7 +89,7 @@
     const [io, notes] = await Promise.all([api.get('/api/nursing/io?admissionId=' + id), api.get('/api/nursing/notes?admissionId=' + id)]);
     const ack = p.newOrders && canChart() ? `<button type="button" class="btn btn-primary btn-sm" id="ack">Read: acknowledge ${p.newOrders}</button>` : '';
     $('#pane').innerHTML = `<div class="ch-bar">${canChart() ? '<button type="button" class="btn btn-primary" data-do="vitals">＋ Vitals</button><button type="button" class="btn" data-do="in">＋ Intake</button><button type="button" class="btn" data-do="out">＋ Output</button><button type="button" class="btn" data-do="note">＋ Nursing note</button><button type="button" class="btn" data-do="handover">＋ Handover</button>' : ''}
-        ${canOrder() ? '<button type="button" class="btn" data-do="med">＋ Order medicine</button><button type="button" class="btn" data-do="test">＋ Order investigation</button><button type="button" class="btn" data-do="progress">＋ Progress note</button>' : ''}</div>
+        ${canOrder() ? '<button type="button" class="btn" data-do="med">＋ Order medicine</button><button type="button" class="btn" data-do="test">＋ Order investigation</button><button type="button" class="btn" data-do="progress">＋ Progress note</button>' : canChart() && !H.config.offline ? '<button type="button" class="btn" data-do="ask">＋ Ask pharmacy</button>' : ''}</div>
       <div class="ch-cards">
         <div class="ch-card"><h3>Early warning score</h3><div class="big">${p.news2 == null ? '–' : p.news2} <span class="nb ${b.cls}">${esc(b.label)}</span></div>
           <div class="help">${p.vitalsAt ? 'Last vitals ' + esc(dt(p.vitalsAt)) : 'No vitals yet'}<br>${esc(b.act)}</div>
@@ -140,9 +147,11 @@
         <td>${canOrder() && o.status === 'ACTIVE' && !(o.isStat && o.doses.every((d) => d.adminId)) ? `<button type="button" class="btn btn-sm btn-danger" data-stop="${o.id}">Stop</button>` : ''}</td></tr>`).join('');
     $('#pane').innerHTML = `<div class="ch-bar"><div class="date-nav"><button type="button" class="btn btn-sm" data-day="-1" aria-label="Day before">‹</button> <b>${esc(dayLabel(marDate))}</b> <button type="button" class="btn btn-sm" data-day="1" aria-label="Next day">›</button>
         ${marDate !== today ? '<button type="button" class="btn btn-sm" data-day="0">Today</button>' : ''}</div><span class="spacer"></span>
-        ${canOrder() ? '<button type="button" class="btn btn-primary" data-do="med">＋ Order medicine</button>' : ''}</div>
+        ${canOrder() ? '<button type="button" class="btn btn-primary" data-do="med">＋ Order medicine</button>' : ''}${!canOrder() && canChart() && !H.config.offline ? '<button type="button" class="btn" data-do="ask">＋ Ask pharmacy (refill, consumable)</button>' : ''}</div>
       <p class="help" style="margin:0 0 8px">Tap a dose to record it. Due from an hour before its time; red when more than an hour late (STAT: 30 minutes).</p>
-      ${r.orders.length ? `<div class="table-wrap"><table class="ch-tbl"><thead><tr><th style="width:38%">Medicine</th><th>Doses of the day</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>` : '<div class="empty">No medicines ordered for this day.</div>'}`;
+      ${r.orders.length ? `<div class="table-wrap"><table class="ch-tbl"><thead><tr><th style="width:38%">Medicine</th><th>Doses of the day</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>` : '<div class="empty">No medicines ordered for this day.</div>'}
+      <div id="indents"></div>`;
+    if (!H.config.offline) indents();
     $$('[data-day]').forEach((b) => b.addEventListener('click', () => { const n = Number(b.dataset.day); marDate = n === 0 ? null : shiftDay(marDate, n); mar(); }));
     $$('[data-dose]').forEach((b) => b.addEventListener('click', async () => { const o = r.orders.find((x) => x.id === Number(b.dataset.dose)); if (await N.doseDialog(o, { at: b.dataset.at })) reload(); }));
     $$('[data-prn]').forEach((b) => b.addEventListener('click', async () => { const o = r.orders.find((x) => x.id === Number(b.dataset.prn)); if (await N.doseDialog(o, null)) reload(); }));
@@ -150,6 +159,29 @@
       const o = r.orders.find((x) => x.id === Number(b.dataset.stop));
       const why = await N.askText('Stop ' + o.drugName, 'Reason<span class="req">*</span>', 'Stop the medicine', true); if (!why) return;
       try { await api.post('/api/nursing/med-orders/stop?id=' + o.id, { text: why }); ui.toast(o.drugName + ' stopped'); reload(); } catch (e) { ui.toast(e.message, 'error'); }
+    }));
+  }
+
+  /* ---------------- what the ward asked the pharmacy for (change 054) */
+  async function indents() {
+    const el = $('#indents'); if (!el) return;
+    let list = [];
+    try { list = await api.get('/api/nursing/indents?admissionId=' + id); } catch (e) { el.innerHTML = `<div class="alert alert-danger">${esc(e.message)}</div>`; return; }
+    const ST = { PENDING: 'Waiting for the pharmacy', PARTIAL: 'Part issued', ISSUED: 'Issued', CANCELLED: 'Cancelled' };
+    const LST = { PENDING: 'Waiting', ISSUED: 'Issued', CANCELLED: 'Taken off' };
+    const mayCancel = canOrder() || canChart();
+    el.innerHTML = `<h3 class="er-h" style="margin:14px 0 8px;font-size:13px;text-transform:uppercase;letter-spacing:.04em;color:var(--ink-2)">Asked from the pharmacy</h3>
+      ${list.length ? `<div class="ind-list">${list.slice(0, 15).map((x) => `<div class="ind"><header><b>${esc(x.indentNo)}</b><span>${esc(dt(x.orderedAt))} · ${esc(x.orderedBy)}</span><span>${esc(x.storeName)}</span>
+          <span class="ns-flag ${x.status === 'PENDING' || x.status === 'PARTIAL' ? 'warn' : x.status === 'CANCELLED' ? '' : 'info'}">${esc(ST[x.status] || x.status)}</span>
+          ${x.payMode === 'CASH' ? '<span class="ns-flag warn">Paid at the pharmacy</span>' : '<span class="ns-flag">On the IP account</span>'}${x.priority !== 'ROUTINE' ? `<span class="ns-flag bad">${esc(x.priority)}</span>` : ''}</header>
+        <table><thead><tr><th>Item</th><th class="n">Asked</th><th class="n">Issued</th><th class="n">Rate</th><th class="n">Disc %</th><th class="n">Amount</th><th>Status</th><th></th></tr></thead><tbody>
+        ${x.lines.map((l) => `<tr class="${l.status === 'CANCELLED' ? 'off' : ''}"><td>${esc(l.itemName)}${l.dose ? ` <span class="help">${esc(l.dose)} ${esc(l.frequencyCode || '')}</span>` : ''}${l.cancelReason ? `<div class="help">${esc(l.cancelReason)}</div>` : ''}</td>
+          <td class="n">${l.qty}</td><td class="n">${l.issuedQty}</td><td class="n">${N.money(l.unitRate)}</td><td class="n">${l.discountPercent ? l.discountPercent : ''}</td><td class="n">${N.money(l.amount)}</td>
+          <td>${esc(LST[l.status] || l.status)}</td><td>${mayCancel && l.status === 'PENDING' && P.status === 'ADMITTED' ? `<button type="button" class="link-btn" data-unask="${l.id}" data-name="${esc(l.itemName)}">${l.issuedQty ? 'Close the rest' : 'Take off'}</button>` : ''}</td></tr>`).join('')}
+        </tbody></table></div>`).join('')}</div>` : '<div class="empty">Nothing asked from the pharmacy yet.</div>'}`;
+    $$('[data-unask]', el).forEach((b) => b.addEventListener('click', async () => {
+      const why = await N.askText('Take off ' + b.dataset.name, 'Reason<span class="req">*</span>', 'Take it off', true); if (!why) return;
+      try { await api.post('/api/nursing/indents/cancel-line?id=' + b.dataset.unask, { text: why }); ui.toast(b.dataset.name + ' taken off the request'); reload(); } catch (e) { ui.toast(e.message, 'error'); }
     }));
   }
 
@@ -314,7 +346,9 @@
     const a = t(), k = b.dataset.do;
     const r = k === 'vitals' ? await N.vitalsDialog(a) : k === 'in' ? await N.ioDialog(a, 'IN') : k === 'out' ? await N.ioDialog(a, 'OUT')
       : k === 'note' ? await N.noteDialog(a, 'NURSING') : k === 'handover' ? await N.noteDialog(a, 'HANDOVER') : k === 'progress' ? await N.noteDialog(a, 'PROGRESS')
-      : k === 'med' ? await N.medOrderDialog(a, setup) : k === 'test' ? await N.testOrderDialog(a) : null;
+      : k === 'med' ? await (H.config.offline ? N.medOrderDialog(a, setup) : N.medGridDialog(a, setup, { canOrder: canOrder() }))
+      : k === 'ask' ? await N.medGridDialog(a, setup, { canOrder: false })
+      : k === 'test' ? await (H.config.offline ? N.testOrderDialog(a) : N.serviceGridDialog(a)) : null;
     if (r) reload();
   });
   window.addEventListener('hashchange', () => { const h = location.hash.slice(1); if (h && h !== tab) show(h); });

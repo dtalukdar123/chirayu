@@ -82,6 +82,11 @@ public sealed class IpChargeDto
     public string? CoveredByName { get; set; }
     /// <summary>For a charge above the covered ward class: what it would cost at the covered class (change 052).</summary>
     public decimal? EntitledGross { get; set; }
+    /// <summary>Pharmacy charges: the item (change 054).</summary>
+    public int? ItemId { get; set; }
+    /// <summary>Line discount given when ordered (change 054); GrossAmount is after it.</summary>
+    public decimal DiscountPercent { get; set; }
+    public decimal DiscountAmount { get; set; }
 }
 
 public sealed class IpPackageDto

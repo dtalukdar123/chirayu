@@ -25,6 +25,9 @@
     };
     const close = () => { box.hidden = true; };
     const draw = () => {
+      // inside a modal dialog the list must live in the dialog: a modal sits above everything else on the page
+      const host = input.closest('dialog') || document.body;
+      if (box.parentNode !== host) host.appendChild(box);
       place();
       box.hidden = false;
       box.innerHTML = items.length ? items.map((it, i) => `<button type="button" class="pp-hit ${i === act ? 'active' : ''}" data-i="${i}">${opts.render(it)}</button>`).join('')

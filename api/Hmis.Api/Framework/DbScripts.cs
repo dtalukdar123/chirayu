@@ -98,7 +98,7 @@ IF @@ROWCOUNT = 0 INSERT dbo.HmisScriptProgress (ScriptName, PartsDone) VALUES (
                 await c.ExecuteAsync(@"INSERT dbo.HmisSchemaVersion (ScriptName) VALUES (@name);
 DELETE dbo.HmisScriptProgress WHERE ScriptName = @name;", new { name });
                 _log.LogInformation("Database script {Script} applied", name);
-                hasSchema = true;
+                // hasSchema stays as it was at the start: on an empty database 001 builds the tables and 002 must still seed them.
             }
             Status = todo.Count == 0 ? "up to date" : $"up to date ({todo.Count} new scripts applied)";
         }

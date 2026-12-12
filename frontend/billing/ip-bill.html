@@ -102,7 +102,7 @@
   if (!H.shell.render()) return;
   const B = H.billing, money = B.money;
   const PAY = { CASH: 'Self pay', CORP: 'Corporate', INS: 'Insurance / TPA', GOV: 'Government scheme', FREE: 'Free care' };
-  const SRC = { BED: 'auto', VISIT: 'auto', ORDER: 'ward order', MANUAL: '', PACKAGE: 'package', OPBILL: 'from OP bill' };
+  const SRC = { BED: 'auto', VISIT: 'auto', ORDER: 'ward order', MANUAL: '', PACKAGE: 'package', OPBILL: 'from OP bill', PHARM: 'pharmacy' };
   const canWrite = H.auth.can ? H.auth.can('ipbill.manage') : true;
   let status = 'ADMITTED', rows = [], cur = null, adm = null, acc = null, view = 'service', tab = 'charges', services = null, docs = null, tariffs = null;
   const dmy = (d) => (d ? String(d).slice(0, 10).split('-').reverse().join('-') : '');
@@ -119,7 +119,8 @@
     $('#list').innerHTML = rows.map((r) => `<li><button type="button" data-id="${r.id}" class="${cur === r.id ? 'sel' : ''}">
         <span class="nm">${esc(r.name)}</span><span class="am">${money(r.billNet != null ? r.billNet : r.charges).replace('.00', '')}</span>
         <span class="sm">${esc(r.ipNo)} · ${esc(r.bedCode || '—')}${r.wardName ? ' · ' + esc(r.wardName) : ''}</span>
-        <span class="sm" style="text-align:right">${r.billNo ? (r.billDue > 0 ? '<span class="tag warn">due</span>' : '<span class="tag ok">billed</span>') : 'dep. ' + money(r.deposits).replace('.00', '')}</span>
+        <span class="sm" style="text-align:right">${r.billNo ? (r.billDue > 0 ? '<span class="tag warn">due</span>' : '<span class="tag ok">billed</span>')
+          : r.payerType === 'CASH' && r.charges > r.deposits ? `<span class="tag danger" title="Charges so far are more than the advance: collect more">short ${money(r.charges - r.deposits).replace('.00', '')}</span>` : 'dep. ' + money(r.deposits).replace('.00', '')}</span>
         <span class="sm">${esc(r.doctorName || '')} · ${esc(PAY[r.payerType] || r.payerType)}${r.payerName ? ' · ' + esc(r.payerName) : ''}</span><span></span></button></li>`).join('')
       || `<li class="empty">${status === 'ADMITTED' ? 'Nobody is admitted.' : 'Nobody was discharged in the last 30 days.'}</li>`;
   }
@@ -231,12 +232,12 @@
         const groups = [...new Set(live.map((c) => c.groupName || c.groupCode))];
         const body = groups.map((g) => {
           const gl = live.filter((c) => (c.groupName || c.groupCode) === g);
-          const keyOf = (c) => [c.serviceId, c.unitPrice, c.coveredBy || 0, c.doctorName || ''].join('|');
+          const keyOf = (c) => [c.serviceId, c.itemId || 0, c.unitPrice, c.discountPercent || 0, c.coveredBy || 0, c.doctorName || ''].join('|');
           const keys = [...new Set(gl.map(keyOf))];
           const lines = keys.map((k) => {
             const cs = gl.filter((c) => keyOf(c) === k), c0 = cs[0], qty = cs.reduce((s, c) => s + c.qty, 0), amt = cs.reduce((s, c) => s + c.grossAmount, 0);
             const dates = [...new Set(cs.map((c) => c.chargeDate))].sort();
-            return `<tr class="${c0.coveredBy ? 'cov' : ''}"><td>${esc(c0.serviceName)}${c0.doctorName ? `<div class="help">Dr ${esc(c0.doctorName)}</div>` : ''}${c0.coveredBy ? `<div class="help" style="color:var(--ok)">In package: ${esc(c0.coveredByName)}</div>` : ''}</td>
+            return `<tr class="${c0.coveredBy ? 'cov' : ''}"><td>${esc(c0.serviceName)}${c0.doctorName ? `<div class="help">Dr ${esc(c0.doctorName)}</div>` : ''}${c0.coveredBy ? `<div class="help" style="color:var(--ok)">In package: ${esc(c0.coveredByName)}</div>` : ''}${c0.discountPercent > 0 ? `<div class="help">Less ${c0.discountPercent}%</div>` : ''}</td>
               <td class="help">${dates.length > 1 ? dmy(dates[0]) + ' – ' + dmy(dates[dates.length - 1]) : dmy(dates[0])}</td>
               <td class="num">${qty}</td><td class="num ${c0.unitPrice === 0 && !c0.coveredBy ? 'zero' : ''}">${money(c0.unitPrice)}</td><td class="num amt">${c0.coveredBy ? '<span class="help">covered</span> ' : ''}${money(c0.coveredBy ? 0 : amt)}</td></tr>`;
           }).join('');
@@ -249,7 +250,7 @@
       } else {
         el.innerHTML = seg + `<div class="card" style="padding:0;overflow:auto"><table class="data"><thead><tr><th>Date</th><th>Service</th><th>Bed</th><th class="num">Qty</th><th class="num">Rate</th><th class="num">Amount</th><th></th></tr></thead><tbody>
           ${live.map((c) => `<tr class="${c.coveredBy ? 'cov' : ''}"><td>${dmy(c.chargeDate)}</td>
-            <td>${esc(c.serviceName)}${SRC[c.source] ? `<span class="src">${SRC[c.source]}</span>` : ''}${c.doctorName ? `<div class="help">Dr ${esc(c.doctorName)}</div>` : ''}${c.remarks ? `<div class="help">${esc(c.remarks)}</div>` : ''}${c.coveredBy ? `<div class="help" style="color:var(--ok)">In package: ${esc(c.coveredByName)}</div>` : ''}</td>
+            <td>${esc(c.serviceName)}${SRC[c.source] ? `<span class="src">${SRC[c.source]}</span>` : ''}${c.doctorName ? `<div class="help">Dr ${esc(c.doctorName)}</div>` : ''}${c.remarks ? `<div class="help">${esc(c.remarks)}</div>` : ''}${c.coveredBy ? `<div class="help" style="color:var(--ok)">In package: ${esc(c.coveredByName)}</div>` : ''}${c.discountAmount > 0 ? `<div class="help">Less ${c.discountPercent}% (${money(c.discountAmount)})</div>` : ''}</td>
             <td>${esc(c.bedCode || '')}</td><td class="num">${c.qty}</td><td class="num ${c.unitPrice === 0 && !c.coveredBy ? 'zero' : ''}">${money(c.unitPrice)}</td><td class="num amt">${money(c.coveredBy ? 0 : c.grossAmount)}</td>
             <td class="acts">${isOpen() && canWrite && c.source !== 'PACKAGE' && !c.billId ? `<button type="button" class="btn btn-ghost btn-sm" data-off="${c.id}" title="Take off the bill" aria-label="Take off">✕</button>` : ''}</td></tr>`).join('')}
           </tbody></table></div>`;

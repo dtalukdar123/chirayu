@@ -15,6 +15,12 @@ namespace Hmis.Api.Endpoints;
 ///   GET  /api/nursing/med-orders?admissionId=   POST /api/nursing/med-orders   POST /api/nursing/med-orders/stop?id=
 ///   GET  /api/nursing/mar?admissionId=&amp;date=   POST /api/nursing/mar
 ///   GET  /api/nursing/orders?admissionId=   POST /api/nursing/orders   POST /api/nursing/orders/done?id=   POST /api/nursing/orders/cancel?id=
+///   priced grids (change 054):
+///   GET  /api/nursing/balance?admissionId=        advance, charges so far, patient's share, what is left
+///   GET  /api/nursing/pharmacy?admissionId=       pharmacies, the ward's pharmacy, how medicines are paid
+///   GET  /api/nursing/pharmacy/items?storeId=&amp;q=   items with rate and stock   ·   GET /api/nursing/prices?admissionId=&amp;ids=1,2
+///   POST /api/nursing/med-grid  { admissionId, storeId, priority, remarks, lines }   POST /api/nursing/service-grid  { admissionId, lines }
+///   GET  /api/nursing/indents?admissionId=        POST /api/nursing/indents/cancel-line?id=  { text }
 ///   POST /api/nursing/ack?admissionId=
 ///   GET  /api/nursing/io?admissionId=&amp;date=   POST /api/nursing/io
 ///   GET  /api/nursing/assessments?admissionId=   POST /api/nursing/assessments
@@ -33,7 +39,7 @@ public static class NursingEndpoints
         var fac = u.FacilityId();
         if (fac == 0) return Results.Problem(title: "Your account has no facility. Ask IT to assign one.", statusCode: 403);
         var admin = u.HasClaim("role", "ADMIN");
-        var me = new NurUser(fac, u.Username(), admin, admin || Has(u, Permissions.NurChart), admin || Has(u, Permissions.EmrWrite), true);
+        var me = new NurUser(fac, u.Username(), admin, admin || Has(u, Permissions.NurChart), admin || Has(u, Permissions.EmrWrite), true, admin || Has(u, Permissions.IpBill));
         try { return await work(me); }
         catch (ValidationFailed v) { return Results.ValidationProblem(v.Errors, title: v.Errors.Count == 1 ? v.Errors.Values.First().First() : v.Message); }
         catch (NotFound n) { return Results.Problem(title: n.Message, statusCode: 404); }
@@ -62,6 +68,19 @@ public static class NursingEndpoints
         g.MapPost("/orders", (NurOrderInput body, NursingService s, HttpContext h) => Run(h, async me => Results.Ok(await s.OrderTestAsync(me, body))));
         g.MapPost("/orders/done", (long id, NurTextRequest body, NursingService s, HttpContext h) => Run(h, async me => Results.Ok(await s.TestDoneAsync(me, id, body.Text))));
         g.MapPost("/orders/cancel", (long id, NurTextRequest body, NursingService s, HttpContext h) => Run(h, async me => Results.Ok(await s.CancelTestAsync(me, id, body.Text))));
+        g.MapGet("/balance", (long admissionId, Hmis.Api.Billing.IpBillingService b, HttpContext h) => Run(h, async me => Results.Ok(await b.WardBalanceAsync(admissionId, me.FacilityId, me.Username))));
+        g.MapGet("/pharmacy", (long admissionId, Hmis.Api.Billing.IpBillingService b, HttpContext h) => Run(h, async me => Results.Ok(await b.WardPharmacyAsync(admissionId, me.FacilityId, me.Username, me.CanDiscount))));
+        g.MapGet("/pharmacy/items", (int storeId, string? q, Hmis.Api.Billing.IpBillingService b, HttpContext h) => Run(h, async me => Results.Ok(await b.WardItemsAsync(storeId, q, me.FacilityId))));
+        g.MapGet("/prices", (long admissionId, string? ids, Hmis.Api.Billing.IpBillingService b, HttpContext h) => Run(h, async me => Results.Ok(await b.WardPricesAsync(admissionId,
+            (ids ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries).Select(x => int.TryParse(x, out var n) ? n : 0).ToArray(), me.FacilityId))));
+        g.MapPost("/med-grid", (NurGridOrder body, NursingService s, HttpContext h) => Run(h, async me => Results.Ok(await s.OrderGridAsync(me, body))));
+        g.MapPost("/service-grid", (NurServiceOrder body, NursingService s, HttpContext h) => Run(h, async me => Results.Ok(await s.OrderServicesAsync(me, body))));
+        g.MapGet("/indents", (long admissionId, Hmis.Api.Billing.IpBillingService b, HttpContext h) => Run(h, async me => Results.Ok(await b.WardIndentsAsync(admissionId, me.FacilityId))));
+        g.MapPost("/indents/cancel-line", (long id, NurTextRequest body, Hmis.Api.Billing.IpBillingService b, HttpContext h) => Run(h, async me =>
+        {
+            if (!me.CanOrder && !me.CanChart) throw new Forbidden("Only doctors and nurses take lines off a pharmacy request.");
+            return Results.Ok(await b.CancelIndentLineAsync(id, body.Text, me.FacilityId, me.Username));
+        }));
         g.MapPost("/ack", (long admissionId, NursingService s, HttpContext h) => Run(h, async me => Results.Ok(await s.AcknowledgeAsync(me, admissionId))));
 
         g.MapGet("/io", (long admissionId, DateOnly? date, NursingService s, HttpContext h) => Run(h, async me => Results.Ok(await s.IoAsync(me, admissionId, date))));

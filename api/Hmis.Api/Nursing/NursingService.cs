@@ -36,7 +36,9 @@ public sealed class NursingService
     private readonly int _off;
     private readonly Hmis.Api.Emr.EmrService _emr;
     private readonly NursingFormService _forms;
-    public NursingService(Db db, IConfiguration cfg, Hmis.Api.Emr.EmrService emr, NursingFormService forms) { _db = db; _off = cfg.GetValue("Hospital:UtcOffsetMinutes", 330); _emr = emr; _forms = forms; }
+    private readonly Hmis.Api.Billing.IpBillingService _ipbill;
+    public NursingService(Db db, IConfiguration cfg, Hmis.Api.Emr.EmrService emr, NursingFormService forms, Hmis.Api.Billing.IpBillingService ipbill)
+    { _db = db; _off = cfg.GetValue("Hospital:UtcOffsetMinutes", 330); _emr = emr; _forms = forms; _ipbill = ipbill; }
 
     /// <summary>For the e-forms: the admission is open and in one of this nurse's stations.</summary>
     public Task CheckChartAsync(SqlConnection c, NurUser me, long admissionId, IDbTransaction tx) => ForChartAsync(c, me, admissionId, tx);
@@ -446,6 +448,19 @@ public sealed class NursingService
 
     public async Task<NurMedOrderDto> OrderMedicineAsync(NurUser me, NurMedOrderInput r)
     {
+        await using var c = await _db.OpenAsync();
+        await using var tx = (SqlTransaction)await c.BeginTransactionAsync();
+        var a = await ForOrderAsync(c, me, r.AdmissionId, tx);
+        var id = await InsertMedOrderAsync(c, tx, me, a, r, null);
+        await tx.CommitAsync();
+        var o = await c.QuerySingleAsync<NurMedOrderDto>(MedOrderSql + " WHERE m.MedOrderId = @id", new { id });
+        o.Times = o.TimesText.Length == 0 ? new() : o.TimesText.Split(',').ToList();
+        return o;
+    }
+
+    /// <summary>Checks a medicine order and writes it (with its dose times) in the caller's transaction. Returns its id.</summary>
+    private async Task<long> InsertMedOrderAsync(SqlConnection c, SqlTransaction tx, NurUser me, AdmRow a, NurMedOrderInput r, int? itemId)
+    {
         var e = new Dictionary<string, string[]>();
         var name = Clean(r.DrugName, 150); var dose = Clean(r.Dose, 40);
         var route = Clean(r.RouteCode, 20)?.ToUpperInvariant(); var freq = Clean(r.FrequencyCode, 20)?.ToUpperInvariant();
@@ -475,15 +490,12 @@ public sealed class NursingService
         if (start > DateTime.UtcNow.AddDays(30)) throw Invalid("startAt", "The start is too far ahead");
         if (stat) start = DateTime.UtcNow;
 
-        await using var c = await _db.OpenAsync();
-        var drug = r.DrugId is { } did ? await c.QuerySingleOrDefaultAsync<NameRow>("SELECT Name, Generic FROM emr.Drug WHERE DrugId = @did", new { did }) : null;
+        var drug = r.DrugId is { } did ? await c.QuerySingleOrDefaultAsync<NameRow>("SELECT Name, Generic FROM emr.Drug WHERE DrugId = @did", new { did }, tx) : null;
         if (r.DrugId is not null && drug is null) throw Invalid("drugId", "This medicine is not in the drug list any more");
         name = drug?.Name ?? name!; var generic = drug?.Generic ?? Clean(r.Generic, 250);
-        if (await c.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM emr.Frequency WHERE Code = @freq AND IsActive = 1", new { freq }) == 0) throw Invalid("frequencyCode", "Choose how often");
-        if (await c.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM core.LookupValue WHERE TypeCode = 'MED_ROUTE' AND Code = @route AND IsActive = 1", new { route }) == 0) throw Invalid("routeCode", "Choose the route");
+        if (await c.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM emr.Frequency WHERE Code = @freq AND IsActive = 1", new { freq }, tx) == 0) throw Invalid("frequencyCode", "Choose how often");
+        if (await c.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM core.LookupValue WHERE TypeCode = 'MED_ROUTE' AND Code = @route AND IsActive = 1", new { route }, tx) == 0) throw Invalid("routeCode", "Choose the route");
         var intervalDays = freq == "ALT" ? 2 : freq == "WEEKLY" ? 7 : 1;
-        await using var tx = (SqlTransaction)await c.BeginTransactionAsync();
-        var a = await ForOrderAsync(c, me, r.AdmissionId, tx);
         var allergy = AllergyMatch(a.Allergies, name, generic);
         var overrideWhy = Clean(r.AllergyOverride, 200);
         if (allergy is not null && overrideWhy is null)
@@ -495,17 +507,112 @@ public sealed class NursingService
         var startDate = DateOnly.FromDateTime(start.AddMinutes(_off));
         DateTime? endAt = r.Days is { } days && !stat ? DateTime.SpecifyKind(startDate.AddDays(days).ToDateTime(TimeOnly.MinValue).AddMinutes(-_off), DateTimeKind.Utc) : null;
         var id = await c.ExecuteScalarAsync<long>(@"INSERT nur.MedOrder (FacilityId, AdmissionId, PatientId, DrugId, DrugName, Generic, Dose, RouteCode, FrequencyCode, IntervalDays, IsPrn, PrnReason, IsStat,
-                StartAt, StartDate, EndAt, Instructions, AllergyOverride, DoctorId, OrderedBy)
+                StartAt, StartDate, EndAt, Instructions, AllergyOverride, DoctorId, OrderedBy, ItemId)
             OUTPUT INSERTED.MedOrderId
-            VALUES (@f, @aid, @pid, @drugId, @name, @generic, @dose, @route, @freq, @intervalDays, @prn, @prnReason, @stat, @start, @startDate, @endAt, @instr, @ovr, @doc, @by)",
+            VALUES (@f, @aid, @pid, @drugId, @name, @generic, @dose, @route, @freq, @intervalDays, @prn, @prnReason, @stat, @start, @startDate, @endAt, @instr, @ovr, @doc, @by, @itemId)",
             new { f = me.FacilityId, aid = a.Id, pid = a.PatientId, drugId = r.DrugId, name, generic, dose, route, freq, intervalDays, prn, prnReason = prn ? Clean(r.PrnReason, 100) : null, stat,
-                  start, startDate, endAt, instr = Clean(r.Instructions, 200), ovr = allergy is null ? null : overrideWhy, doc = doc?.Id, by = me.Username }, tx);
+                  start, startDate, endAt, instr = Clean(r.Instructions, 200), ovr = allergy is null ? null : overrideWhy, doc = doc?.Id, by = me.Username, itemId }, tx);
         foreach (var t in times) await c.ExecuteAsync("INSERT nur.MedOrderTime (MedOrderId, AtTime) VALUES (@id, @t)", new { id, t = t.ToTimeSpan() }, tx);
-        await Audit(c, tx, "NurMedOrder", id.ToString(), "C", new { a.Id, name, dose, route, freq, times = times.Select(t => t.ToString("HH:mm")), r.Days, allergyOverride = overrideWhy }, me.Username, allergy is null ? null : "Allergy override: " + overrideWhy);
+        await Audit(c, tx, "NurMedOrder", id.ToString(), "C", new { a.Id, name, dose, route, freq, times = times.Select(t => t.ToString("HH:mm")), r.Days, allergyOverride = overrideWhy, itemId }, me.Username, allergy is null ? null : "Allergy override: " + overrideWhy);
+        return id;
+    }
+
+    // ================================================================ priced grid: medicines and items from the pharmacy (change 054)
+
+    /// <summary>
+    /// The ward's medicine grid. A line with dose, route and frequency is also a medicine order on the chart (doctors only);
+    /// a line without them only asks the pharmacy for the item (a refill, or a consumable), which a nurse may also do.
+    /// Everything is one request to the pharmacy, priced at its rates; how it is paid follows the patient's payer type.
+    /// </summary>
+    public async Task<object> OrderGridAsync(NurUser me, NurGridOrder r)
+    {
+        var lines = r.Lines ?? new();
+        if (lines.Count == 0) throw Invalid("lines", "Add at least one medicine or item");
+        if (lines.Count > 40) throw Invalid("lines", "At most 40 lines in one request");
+        var pri = (Clean(r.Priority, 10) ?? "ROUTINE").ToUpperInvariant();
+        if (pri is not ("ROUTINE" or "URGENT" or "STAT")) throw Invalid("priority", "Routine, urgent or STAT");
+        static bool Has(string? v) => !string.IsNullOrWhiteSpace(v);
+        var anyChart = lines.Any(l => Has(l.Dose) || Has(l.RouteCode) || Has(l.FrequencyCode));
+        await using var c = await _db.OpenAsync();
+        await using var tx = (SqlTransaction)await c.BeginTransactionAsync();
+        AdmRow a;
+        if (anyChart || me.CanOrder) a = await ForOrderAsync(c, me, r.AdmissionId, tx);
+        else a = await ForChartAsync(c, me, r.AdmissionId, tx);
+        var pl = new List<Hmis.Api.Billing.PharmLine>();
+        var chart = 0;
+        for (var i = 0; i < lines.Count; i++)
+        {
+            var l = lines[i];
+            var f = $"lines.{i}.";
+            if (l.ItemId is not { } itemId) throw Invalid(f + "itemId", $"Row {i + 1}: choose the medicine or item from the list");
+            var qty = l.Qty ?? 0;
+            if (qty is < 1 or > 999) throw Invalid(f + "qty", $"Row {i + 1}: quantity 1 to 999");
+            long? medId = null;
+            if (Has(l.Dose) || Has(l.RouteCode) || Has(l.FrequencyCode))
+            {
+                var it = await c.QuerySingleOrDefaultAsync<(string Name, string? GenericName, int? DrugId)>(
+                    "SELECT Name, GenericName, DrugId FROM scm.Item WHERE ItemId = @itemId", new { itemId }, tx);
+                if (it.Name is null) throw Invalid(f + "itemId", $"Row {i + 1}: choose the medicine or item from the list");
+                try
+                {
+                    medId = await InsertMedOrderAsync(c, tx, me, a, new NurMedOrderInput
+                    {
+                        AdmissionId = a.Id, DrugId = it.DrugId, DrugName = it.Name, Generic = it.GenericName, Dose = l.Dose, RouteCode = l.RouteCode, FrequencyCode = l.FrequencyCode,
+                        Times = l.Times, StartAt = l.StartAt, Days = l.Days, PrnReason = l.PrnReason, Instructions = l.Instructions, AllergyOverride = l.AllergyOverride
+                    }, itemId);
+                    chart++;
+                }
+                catch (ValidationFailed v)
+                {
+                    throw new ValidationFailed(v.Errors.ToDictionary(x => f + x.Key, x => x.Value.Select(m => $"Row {i + 1}: {m}").ToArray()));
+                }
+                catch (OpdConflict x) { throw new OpdConflict($"Row {i + 1}: {x.Message} To only ask the pharmacy for more, leave dose, route and how often empty."); }
+            }
+            pl.Add(new Hmis.Api.Billing.PharmLine(i, itemId, qty, l.DiscountPercent, medId));
+        }
+        var doc = await _emr.MeAsync(me.Username);
+        var res = await _ipbill.CreateIndentAsync(c, tx, a.Id, me.FacilityId, r.StoreId, pri, Clean(r.Remarks, 200), doc?.Id, pl, me.CanDiscount || me.IsAdmin, me.Username);
         await tx.CommitAsync();
-        var o = await c.QuerySingleAsync<NurMedOrderDto>(MedOrderSql + " WHERE m.MedOrderId = @id", new { id });
-        o.Times = o.TimesText.Length == 0 ? new() : o.TimesText.Split(',').ToList();
-        return o;
+        return new { res.IndentId, res.IndentNo, res.PayMode, res.StoreName, res.Lines, res.Total, chartOrders = chart };
+    }
+
+    /// <summary>The ward's service grid: investigations and procedures, priced for the patient's bed class and tariff, charged to the account at once.</summary>
+    public async Task<object> OrderServicesAsync(NurUser me, NurServiceOrder r)
+    {
+        var lines = r.Lines ?? new();
+        if (lines.Count == 0) throw Invalid("lines", "Add at least one investigation or procedure");
+        if (lines.Count > 40) throw Invalid("lines", "At most 40 lines at a time");
+        await using var c = await _db.OpenAsync();
+        await using var tx = (SqlTransaction)await c.BeginTransactionAsync();
+        var a = await ForOrderAsync(c, me, r.AdmissionId, tx);
+        var doc = await _emr.MeAsync(me.Username);
+        var ids = new List<long>();
+        for (var i = 0; i < lines.Count; i++)
+        {
+            var l = lines[i];
+            var f = $"lines.{i}.";
+            var pri = (Clean(l.Priority, 10) ?? "ROUTINE").ToUpperInvariant();
+            if (pri is not ("ROUTINE" or "URGENT" or "STAT")) throw Invalid(f + "priority", $"Row {i + 1}: routine, urgent or STAT");
+            var qty = l.Qty ?? 1;
+            if (qty is < 1 or > 99) throw Invalid(f + "qty", $"Row {i + 1}: quantity 1 to 99");
+            var svc = await c.QuerySingleOrDefaultAsync<NameRow>(
+                "SELECT Name, GroupCode AS Generic FROM bill.Service WHERE ServiceId = @id AND FacilityId = @f AND IsActive = 1", new { id = l.ServiceId, f = me.FacilityId }, tx)
+                ?? throw Invalid(f + "serviceId", $"Row {i + 1}: choose the investigation or procedure from the list");
+            if (lines.Take(i).Any(x => x.ServiceId == l.ServiceId)) throw Invalid(f + "serviceId", $"Row {i + 1}: {svc.Name} is already in the list");
+            if (await c.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM nur.[Order] WHERE AdmissionId = @aid AND ServiceId = @sid AND Status = 'ORDERED'", new { aid = a.Id, sid = l.ServiceId }, tx) > 0)
+                throw new OpdConflict($"Row {i + 1}: {svc.Name} is already ordered and not done yet.");
+            var pct = Math.Round(l.DiscountPercent ?? 0, 2);
+            await _ipbill.CheckLineDiscount(c, tx, f + "discountPercent", pct, 0, me.CanDiscount || me.IsAdmin, me.Username);
+            var id = await c.ExecuteScalarAsync<long>(@"INSERT nur.[Order] (FacilityId, AdmissionId, PatientId, ServiceId, ServiceName, GroupCode, Qty, Priority, Remarks, DoctorId, OrderedBy, DiscountPercent)
+                OUTPUT INSERTED.OrderId VALUES (@f, @aid, @pid, @sid, @name, @grp, @qty, @pri, @rem, @doc, @by, @pct)",
+                new { f = me.FacilityId, aid = a.Id, pid = a.PatientId, sid = l.ServiceId, name = svc.Name, grp = svc.Generic, qty, pri, rem = Clean(l.Remarks, 200), doc = doc?.Id, by = me.Username, pct }, tx);
+            await Audit(c, tx, "NurOrder", id.ToString(), "C", new { a.Id, svc.Name, qty, pri, discountPercent = pct }, me.Username);
+            ids.Add(id);
+        }
+        await tx.CommitAsync();
+        // put them on the account now, so the balance shows them
+        try { await _ipbill.AccountAsync(a.Id, me.FacilityId, me.Username); } catch (OpdConflict) { /* account closed or busy: the hourly run posts them */ }
+        return new { ordered = ids.Count };
     }
 
     public async Task<object> StopMedicineAsync(NurUser me, long id, string? reason)

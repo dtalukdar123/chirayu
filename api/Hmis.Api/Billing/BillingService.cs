@@ -783,6 +783,9 @@ public sealed partial class BillingService
         var bill = await c.QuerySingleOrDefaultAsync<BillStateRow>(@"SELECT BillId AS Id, BillNo, Status, DueAmount, PaidAmount, NetAmount
               FROM bill.Bill WITH (UPDLOCK) WHERE BillId = @id AND FacilityId = @facilityId", new { id, facilityId }, tx) ?? throw new NotFound("Bill not found");
         if (bill.Status != "FINAL") throw new OpdConflict("This bill is already cancelled");
+        var kind = await c.ExecuteScalarAsync<string>("SELECT BillKind FROM bill.Bill WHERE BillId = @id", new { id }, tx);
+        if (kind == "IP") throw new OpdConflict("This is an in-patient final bill. Cancel it from the patient's IP account.");
+        if (kind == "PH") throw new OpdConflict("This is a pharmacy bill for medicines already issued, so it cannot be cancelled here.");
         await c.ExecuteAsync(@"UPDATE bill.Bill SET Status = 'CANCELLED', CancelReason = @why, CancelledAt = SYSUTCDATETIME(), CancelledBy = @by WHERE BillId = @id;
             UPDATE bill.Payment SET Status = 'CANCELLED' WHERE BillId = @id;
             UPDATE opd.Visit SET BillStatus = 'UNBILLED', UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @by
