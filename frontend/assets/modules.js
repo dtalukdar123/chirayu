@@ -218,7 +218,7 @@
         t('ph.expiring', 'Batches expiring in 90 days', 'scm/stock.html?m=pharmacy', 'todo'),
         t('ph.low', 'Items below reorder level', 'scm/stock.html?m=pharmacy', 'todo')],
       groups: [
-        { name: 'Pharmacy', screens: [s('OP sale', null, 1), s('IP issue', null, 2), s('IP return', null, 2), s('Prescription review', null, 2)] },
+        { name: 'Pharmacy', screens: [s('OP sale', null, 1), s('IP issue', 'scm/ip-issue.html?m=pharmacy'), s('IP return', null, 2), s('Prescription review', null, 2)] },
         { name: 'Stock', screens: [s('Stock enquiry', 'scm/stock.html?m=pharmacy'), s('Opening stock', 'scm/opening.html?m=pharmacy')] },
         { name: 'Masters', screens: [s('Stores', 'admin/stores.html?m=pharmacy'), s('Item master', 'admin/items.html?m=pharmacy'), s('Vendors', 'admin/vendors.html?m=pharmacy'), s('Item groups, categories and PO approval', 'admin/scm-setup.html?m=pharmacy')] }
       ]
@@ -321,6 +321,7 @@
   // A built screen not listed here needs no permission (raise a complaint, report library): its tick alone decides.
   const screenPerms = {
     'queue/display.html': ['opd.queue', 'opd.book'],
+    'scm/ip-issue.html': ['phm.ipissue'],
     'front-office/patient-registration.html': ['patient.register', 'patient.edit'],
     'front-office/patient-search.html': ['patient.view'],
     'front-office/abha-queue.html': ['patient.register', 'patient.edit'],

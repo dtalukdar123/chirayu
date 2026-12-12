@@ -7,6 +7,9 @@
  *   HMIS.nur.doseDialog(order, dose)     record a dose: given, held, refused, missed, not available
  *   HMIS.nur.medOrderDialog(adm, setup)  the doctor orders a medicine
  *   HMIS.nur.testOrderDialog(adm)        the doctor orders an investigation or procedure
+ *   HMIS.nur.medGridDialog(adm, setup, { canOrder })   medicines and items from the pharmacy as a priced grid (change 054)
+ *   HMIS.nur.serviceGridDialog(adm)      investigations and procedures as a priced grid, charged to the IP account
+ *   HMIS.nur.balanceHtml(b, after), loadBalance(adm)   the advance strip (advance, charges, patient's share, what is left)
  *   HMIS.nur.assessDialog(adm, kind)     Morse fall scale or Braden scale
  *   HMIS.nur.noteDialog(adm, kind)       nursing note, SBAR handover, doctor's progress note
  *   HMIS.nur.strike(kind, id)            strike off a wrong entry, with a reason
@@ -540,6 +543,302 @@
     await d.result; return out;
   }
 
+  /* ================================================================ priced grids (change 054) */
+  const rs = (n) => '₹' + Number(n || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const r2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
+
+  /** The advance strip: advance, used so far, the patient's share, what is left. after: this order's amount, if it goes on the account. */
+  function balanceHtml(b, after) {
+    if (!b) return '';
+    const left = r2(b.balance - (after || 0));
+    const low = left < 0;
+    const cell = (k, v, cls) => `<span class="gb-c ${cls || ''}"><small>${k}</small><b>${v}</b></span>`;
+    return `<div class="gb ${low ? 'gb-low' : ''}">
+      ${cell('Advance paid', rs(b.advance))}
+      ${cell('Charges so far', rs(b.charges))}
+      ${b.billType !== 'CASH' ? cell(esc(b.payerName || 'Payer') + ' pays', rs(b.payerShare)) : ''}
+      ${cell('Patient\'s share', rs(b.patientShare))}
+      ${after ? cell('This order', rs(after)) : ''}
+      ${cell(after ? 'Left after this' : 'Advance left', (left < 0 ? '−' : '') + rs(Math.abs(left)), low ? 'neg' : 'pos')}
+      ${low ? `<span class="gb-warn">Advance short by ${rs(-left)}: ask the family to pay more at the billing counter.</span>` : ''}
+      ${b.note ? `<span class="gb-note">${esc(b.note)}</span>` : ''}</div>`;
+  }
+  const loadBalance = (adm) => api.get('/api/nursing/balance?admissionId=' + adm.admissionId).catch(() => null);
+
+  /**
+   * Medicines and items from the pharmacy, as a priced grid. A row with dose, route and how often is also a medicine order on the
+   * chart (doctors); a row without them only asks the pharmacy (a refill or a consumable). Rate: the pharmacy's; amount = qty × rate less discount.
+   */
+  async function medGridDialog(adm, setup, opts = {}) {
+    const chartOk = !!opts.canOrder;
+    const [ph, bal] = await Promise.all([api.get('/api/nursing/pharmacy?admissionId=' + adm.admissionId), loadBalance(adm)]);
+    if (!ph.stores.length) { ui.toast('No pharmacy is set up to sell to patients. Tick "Sells to patients" on a store in the store master.', 'error'); return null; }
+    const freqs = setup.frequencies || [], routes = setup.routes || [];
+    const times = setup.defaultTimes || DEFAULT_TIMES;
+    const lastStore = Number(store.get('hmis.nur.pharmacy', 0));
+    let storeId = ph.stores.some((s) => s.id === lastStore) ? lastStore : (ph.defaultStoreId || ph.stores[0].id);
+    const onAccount = ph.pharmacyMode === 'ACCOUNT';
+    const body = document.createElement('div');
+    body.className = 'gd';
+    body.innerHTML = (adm.allergies && !/^(nkda|nil|none|no)$/i.test(adm.allergies.trim()) ? `<div class="alert alert-danger" style="margin-bottom:8px">Allergies: <b>${esc(adm.allergies)}</b></div>` : '')
+      + `<div id="g-bal"></div>
+      <div class="gd-top">
+        <label>Pharmacy <select id="g-store">${ph.stores.map((s) => `<option value="${s.id}" ${s.id === storeId ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select></label>
+        <label>Priority <select id="g-pri"><option value="ROUTINE">Routine</option><option value="URGENT">Urgent</option><option value="STAT">STAT</option></select></label>
+        <span class="gd-mode ${onAccount ? '' : 'cash'}">${onAccount ? 'Charged to the IP account' : 'Paid at the pharmacy counter (not from the advance)'}</span>
+        ${chartOk ? '' : '<span class="help">Nurses ask for refills and consumables here; medicine orders are written by doctors.</span>'}
+      </div>
+      <div class="table-wrap gd-wrap"><table class="gd-tbl"><thead><tr><th>#</th><th style="min-width:230px">Medicine or item</th>
+        ${chartOk ? '<th>Dose</th><th>Route</th><th>How often</th><th>Days</th>' : ''}
+        <th class="n">Qty</th><th class="n">Rate</th><th class="n">Disc %</th><th class="n">Amount</th><th></th></tr></thead><tbody id="g-rows"></tbody>
+        <tfoot><tr><td colspan="${chartOk ? 9 : 5}"><button type="button" class="btn btn-sm" id="g-add">＋ Add a row</button>
+          <span class="help" style="margin-left:8px">${chartOk ? 'Fill dose, route and how often to chart the medicine; leave them empty to only ask the pharmacy (refill, consumable). ' : ''}Rates are the pharmacy's today; the pharmacy issues the first batch to expire.</span></td>
+          <td class="n gd-tot" id="g-total"></td><td></td></tr></tfoot></table></div>
+      <div class="fields" style="display:grid;grid-template-columns:repeat(12,1fr);gap:10px 14px;margin-top:8px">${F(12, 'g-remarks', 'Note to the pharmacy', '<input id="g-remarks" type="text" maxlength="200" placeholder="e.g. send with the porter; patient going to OT at 2 pm">')}</div>`;
+    const tbody = $('#g-rows', body);
+    const rows = [];
+    const total = () => r2(rows.reduce((a, r) => a + (r.item ? r.amount : 0), 0));
+    const drawTotals = () => {
+      $('#g-total', body).textContent = rs(total());
+      $('#g-bal', body).innerHTML = balanceHtml(bal, onAccount ? total() : 0);
+    };
+    const perDay = (r) => r.freq === 'STAT' || r.freq === 'SOS' ? 1 : (r.times && r.times.length) || (times[r.freq] || []).length || 1;
+    function calc(r, tr) {
+      if (r.item && r.isDrug && !r.qtyTyped && r.freq) {
+        const units = Number((String(r.dose || '').match(/^\s*(\d+(?:\.\d+)?)/) || [])[1]);
+        const unitDose = /\b(tab|tabs|tablet|cap|caps|capsule|amp|ampoule|vial|inj|sachet|no|nos|unit)\b/i.test(r.dose || '') && units > 0 ? units : 1;
+        r.qty = Math.max(1, Math.min(999, Math.ceil(perDay(r) * (r.freq === 'STAT' ? 1 : (r.days || 1)) * unitDose)));
+        $('[data-k="qty"]', tr).value = r.qty;
+      }
+      r.amount = r.item && r.rate != null ? r2(r2(r.qty * r.rate) * (100 - (r.disc || 0)) / 100) : 0;
+      $('[data-k="amount"]', tr).textContent = r.item ? rs(r.amount) : '';
+      const st = $('.gd-stock', tr);
+      if (st) st.classList.toggle('neg', !!r.item && r.qty > r.item.stock);
+      drawTotals();
+    }
+    function addRow() {
+      const r = { item: null, qty: 1, rate: null, disc: 0, amount: 0, dose: '', route: '', freq: '', days: null, timesText: '', start: '', instr: '', prn: '', override: '', qtyTyped: false, isDrug: false };
+      rows.push(r);
+      const tr = document.createElement('tr');
+      tr.innerHTML = `<td class="gd-no"></td>
+        <td data-c="item"><input data-k="item" type="text" autocomplete="off" placeholder="Type name, generic or code"><div class="gd-sub"></div></td>
+        ${chartOk ? `<td><input data-k="dose" type="text" maxlength="40" placeholder="1 tab" style="width:80px"></td>
+        <td><select data-k="routeCode" style="width:90px"><option value=""></option>${routes.map((x) => `<option value="${esc(x.code)}">${esc(x.name)}</option>`).join('')}</select></td>
+        <td><select data-k="frequencyCode" style="width:110px"><option value=""></option>${freqs.map((f) => `<option value="${esc(f.code)}" title="${esc(f.name)}">${esc(f.code)}</option>`).join('')}</select></td>
+        <td><input data-k="days" type="number" min="1" max="90" style="width:58px" placeholder="—"></td>` : ''}
+        <td class="n"><input data-k="qty" type="number" min="1" max="999" value="1" style="width:64px"></td>
+        <td class="n" data-k="rate"></td>
+        <td class="n"><input data-k="discountPercent" type="number" min="0" max="100" step="0.01" value="0" style="width:62px" ${ph.mayDiscount ? '' : 'readonly tabindex="-1" title="Only IP billing staff can change the discount"'}></td>
+        <td class="n" data-k="amount"></td>
+        <td class="gd-act">${chartOk ? '<button type="button" class="btn btn-ghost btn-sm" data-more title="Times, start, instructions">⋯</button>' : ''}<button type="button" class="btn btn-ghost btn-sm" data-del title="Remove the row" aria-label="Remove the row">✕</button></td>`;
+      tbody.appendChild(tr);
+      const more = document.createElement('tr');
+      more.className = 'gd-more'; more.hidden = true;
+      if (chartOk) more.innerHTML = `<td></td><td colspan="10"><div class="gd-more-in">
+          <label>Dose times <input data-m="times" type="text" placeholder="08:00, 20:00" style="width:150px"></label>
+          <label>Start <input data-m="start" type="datetime-local" value="${localInput()}"></label>
+          <label data-prn hidden>Give when <input data-m="prn" type="text" maxlength="100" placeholder="fever above 100 °F" style="width:180px"></label>
+          <label style="flex:1">Instructions <input data-m="instr" type="text" maxlength="200" placeholder="dilute in 100 ml NS over 30 min" style="width:100%"></label>
+          <label data-ovr hidden style="flex:1 1 100%">Reason to order despite the allergy <input data-m="override" type="text" maxlength="200" style="width:100%"></label></div></td>`;
+      tr.after(more);
+      tr._r = r; tr._more = more; more._r = r;
+      const inp = $('[data-k="item"]', tr), sub = $('.gd-sub', tr);
+      const setItem = (x) => {
+        r.item = x; r.rate = x.rate; r.isDrug = x.itemType === 'DRUG'; r.disc = x.discountPercent || 0;
+        inp.value = x.name;
+        sub.innerHTML = `${x.generic ? esc(x.generic) + ' · ' : ''}<span class="gd-stock">stock ${Number(x.stock)} ${esc(x.issueUom || '')}</span>${x.mrp != null ? ' · MRP ' + rs(x.mrp) : ''}${x.rate == null ? ' · <b class="ch-hi">never stocked here: no rate</b>' : ''}`;
+        $('[data-k="rate"]', tr).textContent = x.rate == null ? '—' : rs(x.rate);
+        $('[data-k="discountPercent"]', tr).value = r.disc;
+        if (chartOk) {
+          const dis = !r.isDrug;
+          ['dose', 'routeCode', 'frequencyCode', 'days'].forEach((k) => { const el = $(`[data-k="${k}"]`, tr); el.disabled = dis; if (dis) el.value = ''; });
+          $('[data-more]', tr).disabled = dis;
+          if (r.isDrug) {
+            if (x.defaultDose && !$('[data-k="dose"]', tr).value) { $('[data-k="dose"]', tr).value = r.dose = x.defaultDose; }
+            if (x.defaultRoute && !$('[data-k="routeCode"]', tr).value) { $('[data-k="routeCode"]', tr).value = r.route = x.defaultRoute; }
+            if (x.defaultFrequency && !$('[data-k="frequencyCode"]', tr).value) { $('[data-k="frequencyCode"]', tr).value = r.freq = x.defaultFrequency; $('[data-m="times"]', more).value = (times[r.freq] || []).join(', '); }
+          }
+        }
+        calc(r, tr);
+        if (tbody.lastElementChild === more || tbody.lastElementChild === tr) addRow();
+        const next = chartOk && r.isDrug ? $('[data-k="dose"]', tr) : $('[data-k="qty"]', tr);
+        setTimeout(() => next.focus(), 30);
+      };
+      if (H.emr && H.emr.typeahead) H.emr.typeahead(inp, { minChars: 2, width: 520, emptyText: 'No pharmacy item matches.',
+        fetch: (t) => api.get(`/api/nursing/pharmacy/items?storeId=${storeId}&q=${encodeURIComponent(t)}`),
+        render: (x) => `<span class="ta-row"><strong>${esc(x.name)}</strong><span class="pp-meta">${esc(x.generic || x.itemType)} · stock ${Number(x.stock)} ${esc(x.issueUom || '')} · ${x.rate == null ? 'no rate' : rs(x.rate)}</span></span>`,
+        onPick: setItem });
+      inp.addEventListener('input', () => { if (r.item && inp.value !== r.item.name) { r.item = null; r.rate = null; sub.textContent = ''; $('[data-k="rate"]', tr).textContent = ''; calc(r, tr); } });
+      renumber();
+      return tr;
+    }
+    const renumber = () => $$('tr:not(.gd-more)', tbody).forEach((tr, i) => { $('.gd-no', tr).textContent = i + 1; });
+    tbody.addEventListener('input', (e) => {
+      const tr = e.target.closest('tr'); if (!tr) return;
+      const r = tr._r, k = e.target.dataset.k, m = e.target.dataset.m;
+      if (k === 'qty') { r.qty = Number(e.target.value) || 0; r.qtyTyped = true; }
+      if (k === 'discountPercent') r.disc = Number(e.target.value) || 0;
+      if (k === 'dose') r.dose = e.target.value;
+      if (k === 'days') r.days = e.target.value ? Number(e.target.value) : null;
+      if (m) { r[m === 'times' ? 'timesText' : m] = e.target.value; if (m === 'times') r.times = e.target.value.split(/[,\s]+/).filter(Boolean); }
+      if (k || m === 'times') calc(r, tr.classList.contains('gd-more') ? tr.previousElementSibling : tr);
+    });
+    tbody.addEventListener('change', (e) => {
+      const tr = e.target.closest('tr'); if (!tr || tr.classList.contains('gd-more')) return;
+      const r = tr._r, k = e.target.dataset.k;
+      if (k === 'routeCode') r.route = e.target.value;
+      if (k === 'frequencyCode') {
+        r.freq = e.target.value;
+        const t = (times[r.freq] || []);
+        r.times = t.slice(); $('[data-m="times"]', tr._more).value = t.join(', ');
+        $('[data-prn]', tr._more).hidden = r.freq !== 'SOS';
+        if (r.freq === 'SOS') tr._more.hidden = false;
+        calc(r, tr);
+      }
+    });
+    tbody.addEventListener('click', (e) => {
+      const tr = e.target.closest('tr'); if (!tr) return;
+      if (e.target.closest('[data-del]')) {
+        const i = rows.indexOf(tr._r); if (i >= 0) rows.splice(i, 1);
+        tr._more.remove(); tr.remove();
+        if (!tbody.children.length) addRow();
+        renumber(); drawTotals();
+      }
+      if (e.target.closest('[data-more]')) tr._more.hidden = !tr._more.hidden;
+    });
+    $('#g-add', body).addEventListener('click', () => { const tr = addRow(); $('[data-k="item"]', tr).focus(); });
+    $('#g-store', body).addEventListener('change', (e) => {
+      storeId = Number(e.target.value); store.set('hmis.nur.pharmacy', storeId);
+      if (rows.some((r) => r.item)) ui.toast('Pharmacy changed: pick the items again for its rates and stock', 'warn');
+      rows.splice(0); tbody.innerHTML = ''; addRow(); drawTotals();
+    });
+    addRow();
+    drawTotals();
+
+    const d = ui.dialog({ title: (chartOk ? 'Order medicines · ' : 'Ask the pharmacy · ') + adm.name, body, wide: true,
+      buttons: [{ label: 'Cancel', value: 'cancel' }, { label: onAccount ? 'Order and charge' : 'Order', value: 'save', primary: true }] });
+    d.style.width = 'min(1280px, calc(100vw - 24px))';
+    let out = null;
+    d.beforeClose = (b) => {
+      if (b !== 'save') return true;
+      const trs = $$('tr:not(.gd-more)', tbody).filter((tr) => tr._r.item || $('[data-k="item"]', tr).value.trim());
+      if (!trs.length) { ui.toast('Add at least one medicine or item', 'error'); return false; }
+      const bad = trs.find((tr) => !tr._r.item);
+      if (bad) { $('[data-k="item"]', bad).closest('td').classList.add('invalid'); ui.toast('Choose each item from the list', 'error'); return false; }
+      const lines = trs.map((tr) => {
+        const r = tr._r, chart = chartOk && r.isDrug && (r.dose || r.route || r.freq);
+        return { itemId: r.item.id, qty: r.qty, discountPercent: ph.mayDiscount ? r.disc : null,
+          dose: chart ? r.dose.trim() || null : null, routeCode: chart ? r.route || null : null, frequencyCode: chart ? r.freq || null : null,
+          days: chart ? r.days : null, times: chart && r.times ? r.times : null,
+          startAt: chart && r.start ? new Date(r.start).toISOString() : null, prnReason: chart ? r.prn.trim() || null : null,
+          instructions: chart ? r.instr.trim() || null : null, allergyOverride: chart ? r.override.trim() || null : null };
+      });
+      return api.post('/api/nursing/med-grid', { admissionId: adm.admissionId, storeId, priority: $('#g-pri', body).value, remarks: $('#g-remarks', body).value.trim() || null, lines })
+        .then((r) => { out = r; ui.toast(`${r.indentNo} sent to ${r.storeName}: ${r.lines} line${r.lines === 1 ? '' : 's'}, ${rs(r.total)}${r.payMode === 'CASH' ? ' (paid at the pharmacy)' : ''}`); return true; })
+        .catch((e) => {
+          $$('.invalid', tbody).forEach((x) => x.classList.remove('invalid'));
+          Object.keys((e && e.errors) || {}).forEach((k) => {
+            const m = /^lines\.(\d+)\.(\w+)/.exec(k); if (!m) return;
+            const tr = trs[Number(m[1])]; if (!tr) return;
+            if (m[2] === 'allergyOverride') { tr._more.hidden = false; $('[data-ovr]', tr._more).hidden = false; $('[data-m="override"]', tr._more).focus(); }
+            const cell = tr.querySelector(`[data-k="${m[2]}"]`) || tr._more.querySelector(`[data-m="${m[2] === 'times' ? 'times' : m[2] === 'startAt' ? 'start' : m[2] === 'prnReason' ? 'prn' : 'x'}"]`) || tr.querySelector('[data-k="item"]');
+            if (cell) (cell.closest('td') || cell.closest('label') || cell).classList.add('invalid');
+          });
+          ui.toast(e.message, 'error'); return false;
+        });
+    };
+    setTimeout(() => { const i = $('[data-k="item"]', tbody); if (i) i.focus(); }, 60);
+    await d.result; return out;
+  }
+
+  /** Investigations and procedures as a priced grid: rate for the patient's bed class and tariff, qty, discount (IP billing), amount. */
+  async function serviceGridDialog(adm) {
+    const [ph, bal] = await Promise.all([api.get('/api/nursing/pharmacy?admissionId=' + adm.admissionId).catch(() => ({ mayDiscount: false })), loadBalance(adm)]);
+    const body = document.createElement('div');
+    body.className = 'gd';
+    body.innerHTML = `<div id="g-bal"></div>
+      <div class="table-wrap gd-wrap"><table class="gd-tbl"><thead><tr><th>#</th><th style="min-width:260px">Investigation or procedure</th><th>Priority</th><th class="n">Qty</th><th class="n">Rate</th><th class="n">Disc %</th><th class="n">Amount</th><th style="min-width:180px">Remarks</th><th></th></tr></thead>
+        <tbody id="g-rows"></tbody>
+        <tfoot><tr><td colspan="6"><button type="button" class="btn btn-sm" id="g-add">＋ Add a row</button>
+          <span class="help" style="margin-left:8px">Prices for the patient's bed class and tariff today. Charged to the IP account when ordered.</span></td><td class="n gd-tot" id="g-total"></td><td colspan="2"></td></tr></tfoot></table></div>`;
+    const tbody = $('#g-rows', body);
+    const rows = [];
+    const total = () => r2(rows.reduce((a, r) => a + (r.svc ? r.amount : 0), 0));
+    const drawTotals = () => { $('#g-total', body).textContent = rs(total()); $('#g-bal', body).innerHTML = balanceHtml(bal, total()); };
+    function calc(r, tr) {
+      r.amount = r.svc && r.rate != null ? r2(r2(r.qty * r.rate) * (100 - (r.disc || 0)) / 100) : 0;
+      $('[data-k="amount"]', tr).textContent = r.svc ? rs(r.amount) : '';
+      drawTotals();
+    }
+    function addRow() {
+      const r = { svc: null, qty: 1, rate: null, disc: 0, amount: 0 };
+      rows.push(r);
+      const tr = document.createElement('tr');
+      tr._r = r;
+      tr.innerHTML = `<td class="gd-no"></td><td><input data-k="serviceId" type="text" autocomplete="off" placeholder="Type to search: CBC, X-ray chest, dressing"><div class="gd-sub"></div></td>
+        <td><select data-k="priority"><option value="ROUTINE">Routine</option><option value="URGENT">Urgent</option><option value="STAT">STAT</option></select></td>
+        <td class="n"><input data-k="qty" type="number" min="1" max="99" value="1" style="width:60px"></td><td class="n" data-k="rate"></td>
+        <td class="n"><input data-k="discountPercent" type="number" min="0" max="100" step="0.01" value="0" style="width:62px" ${ph.mayDiscount ? '' : 'readonly tabindex="-1" title="Only IP billing staff can give a discount"'}></td>
+        <td class="n" data-k="amount"></td><td><input data-k="remarks" type="text" maxlength="200" placeholder="fasting sample; with contrast"></td>
+        <td class="gd-act"><button type="button" class="btn btn-ghost btn-sm" data-del title="Remove the row" aria-label="Remove the row">✕</button></td>`;
+      tbody.appendChild(tr);
+      const inp = $('[data-k="serviceId"]', tr), sub = $('.gd-sub', tr);
+      if (H.emr && H.emr.typeahead) H.emr.typeahead(inp, { fetch: (t) => api.get('/api/emr/orderables?q=' + encodeURIComponent(t)),
+        render: (s) => `<span class="ta-row"><strong>${esc(s.name)}</strong><span class="pp-meta">${esc(s.code)} · ${esc(s.groupName || s.groupCode)}</span></span>`,
+        onPick: async (s) => {
+          if (rows.some((x) => x !== r && x.svc && x.svc.id === s.id)) { ui.toast(s.name + ' is already in the list', 'warn'); inp.value = ''; return; }
+          r.svc = s; inp.value = s.name; sub.textContent = (s.groupName || s.groupCode) + ' · ' + s.code;
+          $('[data-k="rate"]', tr).textContent = '…';
+          try { const p = await api.get(`/api/nursing/prices?admissionId=${adm.admissionId}&ids=${s.id}`); r.rate = p.length ? p[0].rate : 0; }
+          catch (e) { r.rate = null; }
+          $('[data-k="rate"]', tr).textContent = r.rate == null ? '—' : rs(r.rate) + (r.rate === 0 ? ' ' : '');
+          if (r.rate === 0) sub.innerHTML += ' · <b class="ch-hi">no price set</b>';
+          calc(r, tr);
+          if (tbody.lastElementChild === tr) addRow();
+          setTimeout(() => $('[data-k="qty"]', tr).focus(), 30);
+        } });
+      inp.addEventListener('input', () => { if (r.svc && inp.value !== r.svc.name) { r.svc = null; r.rate = null; sub.textContent = ''; $('[data-k="rate"]', tr).textContent = ''; calc(r, tr); } });
+      renumber();
+      return tr;
+    }
+    const renumber = () => $$('tr', tbody).forEach((tr, i) => { $('.gd-no', tr).textContent = i + 1; });
+    tbody.addEventListener('input', (e) => {
+      const tr = e.target.closest('tr'); if (!tr) return;
+      const r = tr._r, k = e.target.dataset.k;
+      if (k === 'qty') r.qty = Number(e.target.value) || 0;
+      if (k === 'discountPercent') r.disc = Number(e.target.value) || 0;
+      if (k === 'qty' || k === 'discountPercent') calc(r, tr);
+    });
+    tbody.addEventListener('click', (e) => {
+      const tr = e.target.closest('tr'); if (!tr || !e.target.closest('[data-del]')) return;
+      const i = rows.indexOf(tr._r); if (i >= 0) rows.splice(i, 1);
+      tr.remove(); if (!tbody.children.length) addRow(); renumber(); drawTotals();
+    });
+    $('#g-add', body).addEventListener('click', () => { const tr = addRow(); $('[data-k="serviceId"]', tr).focus(); });
+    addRow(); drawTotals();
+    const d = ui.dialog({ title: 'Order investigations and procedures · ' + adm.name, body, wide: true, buttons: [{ label: 'Cancel', value: 'cancel' }, { label: 'Order and charge', value: 'save', primary: true }] });
+    d.style.width = 'min(1180px, calc(100vw - 24px))';
+    let out = null;
+    d.beforeClose = (b) => {
+      if (b !== 'save') return true;
+      const trs = $$('tr', tbody).filter((tr) => tr._r.svc || $('[data-k="serviceId"]', tr).value.trim());
+      if (!trs.length) { ui.toast('Add at least one investigation or procedure', 'error'); return false; }
+      const bad = trs.find((tr) => !tr._r.svc);
+      if (bad) { $('[data-k="serviceId"]', bad).closest('td').classList.add('invalid'); ui.toast('Choose each one from the list', 'error'); return false; }
+      const lines = trs.map((tr) => ({ serviceId: tr._r.svc.id, qty: tr._r.qty, priority: $('[data-k="priority"]', tr).value,
+        remarks: $('[data-k="remarks"]', tr).value.trim() || null, discountPercent: ph.mayDiscount ? tr._r.disc : null }));
+      return api.post('/api/nursing/service-grid', { admissionId: adm.admissionId, lines })
+        .then((r) => { out = r; ui.toast(`${r.ordered} ordered and charged`); return true; })
+        .catch((e) => {
+          $$('.invalid', tbody).forEach((x) => x.classList.remove('invalid'));
+          Object.keys((e && e.errors) || {}).forEach((k) => { const m = /^lines\.(\d+)\.(\w+)/.exec(k); const tr = m && trs[Number(m[1])]; const cell = tr && (tr.querySelector(`[data-k="${m[2]}"]`) || tr.querySelector('[data-k="serviceId"]')); if (cell) cell.closest('td').classList.add('invalid'); });
+          ui.toast(e.message, 'error'); return false;
+        });
+    };
+    setTimeout(() => { const i = $('[data-k="serviceId"]', tbody); if (i) i.focus(); }, 60);
+    await d.result; return out;
+  }
+
   async function askText(title, label, okLabel, danger) {
     const body = document.createElement('div');
     body.innerHTML = grid(F(12, 'f-text', label, '<input id="f-text" type="text" maxlength="200">'));
@@ -557,5 +856,6 @@
   }
 
   H.nur = { IO, IO_IN, IO_OUT, DOSE, AVPU, RISK, NOTE, MORSE, BRADEN, news2, newsBand, newsChip, hm, dayOfStay, ageSex, localInput,
-    vitalsDialog, ioDialog, doseDialog, medOrderDialog, testOrderDialog, assessDialog, noteDialog, strike, askText };
+    vitalsDialog, ioDialog, doseDialog, medOrderDialog, testOrderDialog, assessDialog, noteDialog, strike, askText,
+    medGridDialog, serviceGridDialog, balanceHtml, loadBalance, money: rs };
 })();

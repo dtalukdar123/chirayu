@@ -1,0 +1,205 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>IP issue · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<link rel="stylesheet" href="../assets/scm.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/tools.js"></script>
+<script src="../assets/billing.js"></script>
+<style>
+  .ii-cols { display: grid; grid-template-columns: 420px minmax(0, 1fr); gap: var(--section-gap); min-height: 0; }
+  .ii-tools { display: grid; grid-template-columns: 1fr 1fr; gap: 8px var(--gap-x); align-items: end; }
+  .ii-tools .field { margin: 0; grid-column: auto; }
+  .ii-tools .wide { grid-column: 1 / -1; }
+  .ii-list { overflow: auto; min-height: 0; padding: 0; }
+  .ii-item { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; padding: 8px 12px; border-bottom: 1px solid var(--line); cursor: pointer; background: none; border-left: 4px solid transparent; width: 100%; text-align: left; font: inherit; color: inherit; }
+  .ii-item:hover { background: var(--surface-2); }
+  .ii-item[aria-current="true"] { background: var(--primary-tint); border-left-color: var(--primary); }
+  .ii-item .nm { font-weight: 600; } .ii-item small { color: var(--ink-2); font-size: 12px; } .ii-item .amt { text-align: right; font-variant-numeric: tabular-nums; }
+  .ii-item.stat { border-left-color: var(--danger); } .ii-item.urgent { border-left-color: var(--warn); }
+  .ii-detail { overflow: auto; min-height: 0; padding: 0; display: flex; flex-direction: column; }
+  .ii-head { display: flex; flex-wrap: wrap; gap: 6px 18px; align-items: center; padding: 10px var(--pad-x); border-bottom: 1px solid var(--line); }
+  .ii-head h3 { margin: 0; font-size: var(--fs-lg); }
+  .ii-head .meta { color: var(--ink-2); font-size: 12.5px; }
+  .ii-body { padding: 10px var(--pad-x); }
+  .ii-tbl { width: 100%; border-collapse: collapse; font-size: 13px; }
+  .ii-tbl th { text-align: left; font-size: 11.5px; color: var(--ink-2); padding: 6px; border-bottom: 1px solid var(--line); background: var(--surface-2); white-space: nowrap; }
+  .ii-tbl td { padding: 6px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  .ii-tbl .n { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .ii-tbl input[type=number] { width: 70px; height: 30px; text-align: right; }
+  .ii-tbl tr.done td { color: var(--ink-3); }
+  .ii-tbl tr.off td { color: var(--ink-3); text-decoration: line-through; }
+  .ii-tbl small { display: block; color: var(--ink-3); font-size: 11.5px; }
+  .ii-tbl .short { color: var(--danger-ink); font-weight: 700; }
+  .ii-foot { display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: flex-start; padding: 10px var(--pad-x); border-top: 1px solid var(--line); background: var(--surface-2); }
+  .ii-foot .tot { font-size: 20px; font-weight: 800; font-variant-numeric: tabular-nums; }
+  .ii-foot .sp { flex: 1; }
+  .ii-pay { min-width: 420px; }
+  .flag { font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 6px; background: var(--surface-2); border: 1px solid var(--line); color: var(--ink-2); }
+  .flag.bad { background: var(--danger-tint); border-color: var(--danger-line); color: var(--danger-ink); }
+  .flag.warn { background: var(--warn-tint); border-color: var(--warn-line); color: var(--warn-ink); }
+  .flag.info { background: var(--primary-tint); color: var(--primary); }
+  @media (max-width: 1100px) { .ii-cols { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body data-root="../" data-module="pharmacy" data-title="IP issue" class="fill-page">
+<main id="page">
+  <div class="page-head">
+    <div><div class="crumbs"></div><h1 class="page-title">IP issue</h1></div>
+    <div class="page-actions"><a class="btn" href="stock.html?m=pharmacy">Stock enquiry</a></div>
+  </div>
+  <div class="page-body">
+    <div class="ii-cols grow">
+      <div class="card" style="display:flex;flex-direction:column;min-height:0;padding:0">
+        <div style="padding:10px 12px;border-bottom:1px solid var(--line)">
+          <div class="ii-tools">
+            <div class="field wide"><label for="f-store">Pharmacy</label><select id="f-store"></select></div>
+            <div class="field"><label for="f-status">Show</label><select id="f-status"><option value="open">Waiting to issue</option><option value="issued">Issued</option><option value="cancelled">Cancelled</option><option value="all">All</option></select></div>
+            <div class="field"><label for="f-q">Find</label><input id="f-q" type="search" placeholder="IP no, UHID, name, request no" autocomplete="off"></div>
+          </div>
+        </div>
+        <div class="ii-list grow" id="list"></div>
+      </div>
+      <div class="card ii-detail" id="detail"><div class="empty" style="margin:auto">Choose a request on the left.</div></div>
+    </div>
+  </div>
+</main>
+<script>
+(function () {
+  const H = HMIS, B = H.billing;
+  const { $, $$, esc, api, ui, store } = H;
+  if (!H.shell.render()) return;
+  const money = B.money;
+  const r2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
+  const dt = (iso) => iso ? H.fmtDateTime(iso) : '';
+  const ST = { PENDING: 'Waiting', PARTIAL: 'Part issued', ISSUED: 'Issued', CANCELLED: 'Cancelled' };
+  let stores = [], list = [], cur = null, pay = null, timer = null;
+
+  async function loadList() {
+    const sid = $('#f-store').value; if (!sid) return;
+    const qs = new URLSearchParams({ storeId: sid, status: $('#f-status').value });
+    if ($('#f-q').value.trim()) qs.set('q', $('#f-q').value.trim());
+    try { list = await api.get('/api/pharmacy/indents?' + qs.toString()); } catch (e) { ui.toast(e.message, 'error'); return; }
+    $('#list').innerHTML = list.length ? list.map((x) => `<button type="button" class="ii-item ${x.priority.toLowerCase()}" data-id="${x.id}" aria-current="${cur && cur.id === x.id}">
+        <span class="nm">${esc(x.patientName)} <small style="display:inline">${esc(x.bedCode || '')}${x.wardName ? ' · ' + esc(x.wardName) : ''}</small></span><span class="amt">${money(x.amount)}</span>
+        <small>${esc(x.indentNo)} · ${esc(x.ipNo)} · ${esc(dt(x.orderedAt))}</small>
+        <small style="text-align:right">${x.priority !== 'ROUTINE' ? `<span class="flag bad">${esc(x.priority)}</span> ` : ''}${x.payMode === 'CASH' ? '<span class="flag warn">Cash</span>' : '<span class="flag">Account</span>'}</small>
+        <small>${x.pendingLines ? `${x.pendingLines} of ${x.lineCount} line${x.lineCount === 1 ? '' : 's'} to issue` : esc(ST[x.status] || x.status)}</small></button>`).join('')
+      : `<div class="empty" style="margin:20px">${$('#f-status').value === 'open' ? 'Nothing waiting. New requests from the wards show here.' : 'No requests in the last 7 days.'}</div>`;
+  }
+
+  /** How much the qty would cost, first expiry first, at each batch's rate. */
+  function valueOf(line, qty) {
+    let left = qty, v = 0;
+    for (const b of line.batches || []) { if (left <= 0) break; const take = Math.min(left, Math.floor(b.qty)); v += take * b.rate; left -= take; }
+    return { value: r2(v), short: left > 0 ? left : 0 };
+  }
+  function batchText(line, qty) {
+    let left = qty; const out = [];
+    for (const b of line.batches || []) { if (left <= 0) break; const take = Math.min(left, Math.floor(b.qty)); if (take > 0) { out.push(`${take} × ${b.batchNo || 'no batch'}${b.expiryDate ? ' (exp ' + H.fmtDate(b.expiryDate) + ')' : ''} @ ${money(b.rate)}`); left -= take; } }
+    return out.join(', ');
+  }
+
+  function totals() {
+    if (!cur) return { gross: 0, disc: 0, net: 0 };
+    let gross = 0, disc = 0;
+    $$('#lines tr[data-line]').forEach((tr) => {
+      const l = cur.lines.find((x) => x.id === Number(tr.dataset.line));
+      const q = Number($('[data-q]', tr).value) || 0;
+      const v = valueOf(l, q);
+      const d = r2(v.value * l.discountPercent / 100);
+      gross += v.value; disc += d;
+      $('[data-amt]', tr).textContent = q ? money(v.value - d) : '';
+      $('[data-bt]', tr).textContent = q ? batchText(l, q) : '';
+      $('[data-short]', tr).textContent = v.short ? `Only ${q - v.short} in stock` : '';
+    });
+    const exact = r2(gross - disc);
+    return { gross: r2(gross), disc: r2(disc), net: Math.round(exact) };
+  }
+  function drawFoot() {
+    const t = totals();
+    $('#tot').textContent = money(cur.payMode === 'CASH' ? t.net : r2(t.gross - t.disc));
+    if (pay && cur.payMode === 'CASH') { pay.reset(t.net); }
+  }
+
+  async function open(id) {
+    try { cur = await api.get('/api/pharmacy/indent?id=' + id); } catch (e) { ui.toast(e.message, 'error'); return; }
+    $$('#list .ii-item').forEach((b) => b.setAttribute('aria-current', String(Number(b.dataset.id) === id)));
+    const c = cur, pending = c.lines.filter((l) => l.status === 'PENDING');
+    const cash = c.payMode === 'CASH';
+    const age = c.dateOfBirth ? H.ageFrom(c.dateOfBirth) : null;
+    $('#detail').innerHTML = `<div class="ii-head"><div><h3>${esc(c.patientName)}</h3><div class="meta">${esc([age && age.text, c.genderCode && H.lookupName('GENDER', c.genderCode)].filter(Boolean).join(' · '))} · ${esc(c.uhid)} · ${esc(c.ipNo)}${c.bedCode ? ' · bed ' + esc(c.bedCode) : ''}${c.wardName ? ' · ' + esc(c.wardName) : ''}</div></div>
+        <div class="meta">${esc(c.indentNo)} · ${esc(dt(c.orderedAt))}<br>${esc(c.doctorName || c.orderedBy)}</div>
+        <div>${c.priority !== 'ROUTINE' ? `<span class="flag bad">${esc(c.priority)}</span> ` : ''}${cash ? `<span class="flag warn">Cash: collect at issue</span>` : '<span class="flag info">On the IP account</span>'} <span class="flag">${esc(c.payerTypeName || '')}</span> <span class="flag">${esc(ST[c.status] || c.status)}</span></div>
+        ${c.admissionStatus !== 'ADMITTED' ? `<span class="flag bad">Patient ${esc(c.admissionStatus.toLowerCase())}</span>` : ''}</div>
+      <div class="ii-body">
+        ${c.remarks ? `<div class="alert" style="margin-bottom:8px">Note from the ward: ${esc(c.remarks)}</div>` : ''}
+        <table class="ii-tbl"><thead><tr><th>Item</th><th class="n">Asked</th><th class="n">Issued</th><th class="n">In stock</th><th class="n">Issue now</th><th>Batches (first expiry first)</th><th class="n">Disc %</th><th class="n">Amount now</th><th>Rest not available</th></tr></thead>
+        <tbody id="lines">${c.lines.map((l) => {
+          if (l.status !== 'PENDING') return `<tr class="${l.status === 'CANCELLED' ? 'off' : 'done'}"><td>${esc(l.itemName)}${l.cancelReason ? `<small>${esc(l.cancelReason)}</small>` : ''}${l.issues.length ? `<small>${l.issues.map((x) => `${x.qty} × ${esc(x.batchNo || 'no batch')} @ ${money(x.unitRate)}${x.billNo ? ' · ' + esc(x.billNo) : ''}`).join(', ')}</small>` : ''}</td>
+              <td class="n">${l.qty}</td><td class="n">${l.issuedQty}</td><td></td><td></td><td>${esc(l.status === 'ISSUED' ? 'Issued' : 'Taken off')}</td><td class="n">${l.discountPercent || ''}</td><td class="n">${money(l.amount)}</td><td></td></tr>`;
+          const left = l.qty - l.issuedQty, now = Math.min(left, Math.floor(l.stock));
+          return `<tr data-line="${l.id}"><td><b>${esc(l.itemName)}</b>${l.generic ? `<small>${esc(l.generic)}</small>` : ''}${l.dose ? `<small>${esc(l.dose)} ${esc(l.frequencyCode || '')}</small>` : ''}${l.issues.length ? `<small>Issued: ${l.issues.map((x) => `${x.qty} × ${esc(x.batchNo || 'no batch')}`).join(', ')}</small>` : ''}</td>
+            <td class="n">${l.qty} ${esc(l.issueUom || '')}</td><td class="n">${l.issuedQty}</td><td class="n ${l.stock < left ? 'short' : ''}">${Number(l.stock)}</td>
+            <td class="n"><input type="number" min="0" max="${left}" value="${now}" data-q aria-label="Issue now"><small data-short class="short"></small></td>
+            <td><small data-bt></small></td><td class="n">${l.discountPercent || ''}</td><td class="n" data-amt></td>
+            <td><label class="check"><input type="checkbox" data-close ${now < left ? 'checked' : ''}> close</label></td></tr>`;
+        }).join('')}</tbody></table>
+        ${c.bills.length ? `<h4 style="margin:12px 0 4px;font-size:12px;color:var(--ink-2);text-transform:uppercase">Pharmacy bills</h4>${c.bills.map((b) => `<div>${esc(b.billNo)} · ${esc(dt(b.billDate))} · ${money(b.netAmount)} <button type="button" class="link-btn" data-print="${b.id}">Print</button></div>`).join('')}` : ''}
+      </div>
+      ${pending.length ? `<div class="ii-foot"><div><div class="help">${cash ? 'To collect now' : 'Charged to the IP account'}</div><div class="tot" id="tot"></div>
+          ${cash ? '<div class="help">Rounded to the rupee; printed on a pharmacy bill</div>' : '<div class="help">The account charge follows what is issued</div>'}</div>
+        ${cash ? '<div class="ii-pay" id="pay"></div>' : ''}<span class="sp"></span>
+        <button type="button" class="btn btn-primary" id="btn-issue">${cash ? 'Collect and issue' : 'Issue'}</button></div>` : ''}`;
+    pay = cash && pending.length ? B.paymentEditor($('#pay')) : null;
+    if (pending.length) drawFoot();
+    $$('[data-print]').forEach((b) => b.addEventListener('click', async () => { try { B.printBill(await api.get('/api/pharmacy/bill?id=' + b.dataset.print)); } catch (e) { ui.toast(e.message, 'error'); } }));
+    const btn = $('#btn-issue');
+    if (btn) btn.addEventListener('click', issue);
+  }
+
+  async function issue() {
+    const lines = $$('#lines tr[data-line]').map((tr) => ({ lineId: Number(tr.dataset.line), qty: Number($('[data-q]', tr).value) || 0, closeRest: $('[data-close]', tr).checked }))
+      .filter((x) => x.qty > 0 || x.closeRest);
+    if (!lines.length) { ui.toast('Enter what to issue, or tick "close" for what is not available', 'error'); return; }
+    const closing = lines.filter((x) => x.closeRest).length;
+    if (closing && !(await ui.confirm('Close lines', `${closing} line(s): what is not issued now is taken off the request${cur.payMode === 'ACCOUNT' ? ' and off the patient\'s account' : ''}. The ward sees it as not available.`, 'Continue'))) return;
+    const t = totals();
+    const body = { lines, payments: cur.payMode === 'CASH' ? pay.list : null };
+    if (cur.payMode === 'CASH' && t.net > 0 && pay.sum !== t.net) { pay.error(`Collect ${money(t.net)}`); return; }
+    const btn = $('#btn-issue'); btn.disabled = true;
+    try {
+      const r = await api.post('/api/pharmacy/indent/issue?id=' + cur.id, body);
+      ui.toast('Issued');
+      const newBill = r.bills.find((b) => !cur.bills.some((x) => x.id === b.id));
+      await loadList(); await open(r.id);
+      if (newBill && await ui.confirm('Pharmacy bill', `${newBill.billNo} for ${money(newBill.netAmount)} is made. Print it now?`, 'Print')) B.printBill(await api.get('/api/pharmacy/bill?id=' + newBill.id));
+    } catch (e) { ui.toast(e.message, 'error'); btn.disabled = false; }
+  }
+
+  $('#detail').addEventListener('input', (e) => { if (cur && e.target.matches('[data-q]')) drawFoot(); });
+  $('#list').addEventListener('click', (e) => { const b = e.target.closest('[data-id]'); if (b) open(Number(b.dataset.id)); });
+  $('#f-store').addEventListener('change', () => { store.set('hmis.phm.store', $('#f-store').value); cur = null; $('#detail').innerHTML = '<div class="empty" style="margin:auto">Choose a request on the left.</div>'; loadList(); });
+  $('#f-status').addEventListener('change', loadList);
+  $('#f-q').addEventListener('input', H.debounce(loadList, 300));
+
+  (async () => {
+    try { stores = await api.get('/api/pharmacy/stores'); } catch (e) { $('#list').innerHTML = `<div class="alert alert-danger" style="margin:12px">${esc(e.message)}</div>`; return; }
+    if (!stores.length) { $('#list').innerHTML = '<div class="empty" style="margin:20px">You are not assigned to a pharmacy that sells to patients. Ask the administrator (store master: users, and "Sells to patients").</div>'; return; }
+    const last = String(store.get('hmis.phm.store', ''));
+    $('#f-store').innerHTML = stores.map((s) => `<option value="${s.id}" ${String(s.id) === last ? 'selected' : ''}>${esc(s.name)}</option>`).join('');
+    await loadList();
+    const want = Number(new URLSearchParams(location.search).get('id'));
+    if (want) open(want);
+    timer = setInterval(() => { if ($('#f-status').value === 'open' && !document.hidden) loadList(); }, 60000);
+  })();
+})();
+</script>
+</body>
+</html>
