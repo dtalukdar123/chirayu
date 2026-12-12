@@ -15,8 +15,10 @@ def shot(page, name):
     import base64
     path = f"/tmp/shots/{name}.jpg"
     page.screenshot(path=path, full_page=False, type="jpeg", quality=55)
-    print("shot", name)
-    print(f"=====SHOT {name}=====" + base64.b64encode(open(path, "rb").read()).decode() + "=====END=====")
+    print("shot", name, flush=True)
+    data = base64.b64encode(open(path, "rb").read()).decode()
+    for i in range(0, len(data), 1500):
+        print(f"B64|{name}|{i // 1500}|{data[i:i + 1500]}", flush=True)
 
 
 with sync_playwright() as p:
