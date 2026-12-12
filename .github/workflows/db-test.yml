@@ -26,7 +26,7 @@ jobs:
         run: dotnet build api/Hmis.Api/Hmis.Api.csproj -c Release --nologo -v q
       - name: Start the API (applies the scripts)
         run: |
-          echo "ADMIN_PW=Adm$(openssl rand -hex 10)9" >> "$GITHUB_ENV"
+          AP="Adm$(openssl rand -hex 10)9"; echo "::add-mask::$AP"; echo "ADMIN_PW=$AP" >> "$GITHUB_ENV"
           source "$GITHUB_ENV"
           export ConnectionStrings__Hmis="Server=localhost;Database=HMIS;User Id=sa;Password=$SA_PW;TrustServerCertificate=True"
           export Database__ApplyScripts=true Database__ScriptsPath="$GITHUB_WORKSPACE/database"
