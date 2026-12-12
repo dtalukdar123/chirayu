@@ -63,8 +63,9 @@ with sync_playwright() as p:
         shot(pg, "3-after-order")
 
     def services():
-        pg.goto(f"{BASE}/nursing/chart.html?admissionId={ids['aid']}#orders")
-        pg.wait_for_timeout(2000)
+        pg.goto(f"{BASE}/nursing/chart.html?admissionId={ids['aid2']}#orders")
+        pg.reload()
+        pg.wait_for_timeout(2500)
         pg.locator("[data-do=test]").first.click()
         pg.wait_for_selector(".gd-tbl")
         pg.fill("#g-rows tr:first-child [data-k=serviceId]", "blood count")

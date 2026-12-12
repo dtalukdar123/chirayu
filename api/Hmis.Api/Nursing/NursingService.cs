@@ -566,7 +566,7 @@ public sealed class NursingService
                 {
                     throw new ValidationFailed(v.Errors.ToDictionary(x => f + x.Key, x => x.Value.Select(m => $"Row {i + 1}: {m}").ToArray()));
                 }
-                catch (OpdConflict x) { throw new OpdConflict($"Row {i + 1}: {x.Message}"); }
+                catch (OpdConflict x) { throw new OpdConflict($"Row {i + 1}: {x.Message} To only ask the pharmacy for more, leave dose, route and how often empty."); }
             }
             pl.Add(new Hmis.Api.Billing.PharmLine(i, itemId, qty, l.DiscountPercent, medId));
         }
