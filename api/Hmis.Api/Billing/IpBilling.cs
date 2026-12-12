@@ -22,7 +22,7 @@ namespace Hmis.Api.Billing;
 /// A charge a user cancels is not posted again. Prices follow the in-patient price rule (change 025) for the
 /// ward class of the bed on the day, under the admission's tariff (the payer's tariff unless the biller chose one).
 /// </summary>
-public sealed class IpBillingService
+public sealed partial class IpBillingService
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     private static readonly string[] PayModes = { "CASH", "CARD", "UPI", "CHEQUE", "NEFT" };
@@ -131,7 +131,7 @@ public sealed class IpBillingService
         public string DoctorRequirement { get; set; } = "NONE";
     }
 
-    private sealed record Want(string Key, string Source, DateOnly Date, int ServiceId, int Qty, int? DoctorId, int? BedId, string? WardClass, string? Remarks);
+    private sealed record Want(string Key, string Source, DateOnly Date, int ServiceId, int Qty, int? DoctorId, int? BedId, string? WardClass, string? Remarks, decimal DiscPct = 0);
 
     private static Task<AdmRow?> LoadAdm(SqlConnection c, IDbTransaction? tx, long id, int? facilityId, bool forUpdate = false) =>
         c.QuerySingleOrDefaultAsync<AdmRow>($@"
@@ -236,12 +236,12 @@ public sealed class IpBillingService
             if (visitSvc is { } vs) want.Add(new($"VISIT|{d:yyyyMMdd}", "VISIT", d, vs, 1, a.DoctorId, s.BedId, s.WardClassCode, null));
         }
         // ward orders (investigations and procedures), until cancelled
-        var orders = await c.QueryAsync<(long OrderId, int ServiceId, short Qty, int? DoctorId, DateTime OrderedAt, string? Remarks)>(
-            "SELECT OrderId, ServiceId, Qty, DoctorId, OrderedAt, Remarks FROM nur.[Order] WHERE AdmissionId = @id AND Status <> 'CANCELLED'", new { id = a.Id }, tx);
+        var orders = await c.QueryAsync<(long OrderId, int ServiceId, short Qty, int? DoctorId, DateTime OrderedAt, string? Remarks, decimal DiscountPercent)>(
+            "SELECT OrderId, ServiceId, Qty, DoctorId, OrderedAt, Remarks, DiscountPercent FROM nur.[Order] WHERE AdmissionId = @id AND Status <> 'CANCELLED'", new { id = a.Id }, tx);
         foreach (var o in orders)
         {
             var s = StayAt(stays, o.OrderedAt)!;
-            want.Add(new($"ORDER|{o.OrderId}", "ORDER", Local(o.OrderedAt), o.ServiceId, o.Qty, o.DoctorId, s.BedId, s.WardClassCode, "Ward order"));
+            want.Add(new($"ORDER|{o.OrderId}", "ORDER", Local(o.OrderedAt), o.ServiceId, o.Qty, o.DoctorId, s.BedId, s.WardClassCode, "Ward order", o.DiscountPercent));
         }
 
         var have = (await c.QueryAsync<(long Id, string AutoKey, string Status, string? CancelledBy, long? BillId)>(
@@ -262,12 +262,15 @@ public sealed class IpBillingService
             foreach (var w in grp)
             {
                 if (!prices.TryGetValue(w.ServiceId, out var p)) continue;
-                await c.ExecuteAsync(@"INSERT bill.IpCharge (AdmissionId, ChargeDate, ServiceId, ServiceCode, ServiceName, GroupCode, DoctorId, BedId, WardClassCode, Qty, UnitPrice, BasePrice, GrossAmount, TaxPercent, Source, AutoKey, Remarks, CreatedBy)
-                    VALUES (@id, @date, @svc, @code, @name, @grp, @doc, @bed, @wc, @qty, @price, @base, @gross, @tax, @src, @key, @remarks, @sys)",
+                var full = R2(p.Price * w.Qty);
+                var off = R2(full * w.DiscPct / 100);
+                await c.ExecuteAsync(@"INSERT bill.IpCharge (AdmissionId, ChargeDate, ServiceId, ServiceCode, ServiceName, GroupCode, DoctorId, BedId, WardClassCode, Qty, UnitPrice, BasePrice, GrossAmount, TaxPercent, Source, AutoKey, Remarks, CreatedBy,
+                        DiscountPercent, DiscountAmount)
+                    VALUES (@id, @date, @svc, @code, @name, @grp, @doc, @bed, @wc, @qty, @price, @base, @gross, @tax, @src, @key, @remarks, @sys, @pct, @off)",
                     new
                     {
                         id = a.Id, date = w.Date.ToDateTime(TimeOnly.MinValue), svc = p.ServiceId, code = p.Code, name = p.Name, grp = p.GroupCode, doc = w.DoctorId, bed = w.BedId, wc = w.WardClass,
-                        qty = w.Qty, price = p.Price, @base = p.BasePrice, gross = R2(p.Price * w.Qty), tax = p.GstPercent, src = w.Source, key = w.Key, remarks = w.Remarks, sys = System
+                        qty = w.Qty, price = p.Price, @base = p.BasePrice, gross = full - off, tax = p.GstPercent, src = w.Source, key = w.Key, remarks = w.Remarks, sys = System, pct = w.DiscPct, off
                     }, tx);
             }
         }
@@ -323,7 +326,7 @@ public sealed class IpBillingService
     private const string ChargeSql = @"
         SELECT ch.IpChargeId AS Id, ch.ChargeDate, ch.ServiceId, ch.ServiceCode, ch.ServiceName, ch.GroupCode, g.Name AS GroupName, ch.DoctorId, d.FullName AS DoctorName,
                ch.BedId, bd.Code AS BedCode, ch.WardClassCode, ch.Qty, ch.UnitPrice, ch.BasePrice, ch.GrossAmount, ch.TaxPercent, ch.Source, ch.AutoKey, ch.Remarks,
-               ch.Status, ch.CancelReason, ch.CancelledBy, ch.CancelledAt, ch.BillId, ch.CreatedAt, ch.CreatedBy
+               ch.Status, ch.CancelReason, ch.CancelledBy, ch.CancelledAt, ch.BillId, ch.CreatedAt, ch.CreatedBy, ch.ItemId, ch.DiscountPercent, ch.DiscountAmount
           FROM bill.IpCharge ch
           LEFT JOIN core.LookupValue g ON g.TypeCode = 'SERVICE_GROUP' AND g.Code = ch.GroupCode
           LEFT JOIN opd.Doctor d ON d.DoctorId = ch.DoctorId
@@ -611,6 +614,9 @@ public sealed class IpBillingService
                 "SELECT Status, Source, ServiceCode, GrossAmount, BillId FROM bill.IpCharge WHERE IpChargeId = @chargeId", new { chargeId }, tx);
             if (ch.Status != "ACTIVE") throw new OpdConflict("This charge is already taken off");
             if (ch.Source == "PACKAGE") throw new OpdConflict("Remove the package instead (Packages, Remove)");
+            if (ch.Source == "PHARM")
+                await c.ExecuteAsync(@"UPDATE ipd.PharmacyIndentLine SET Status = 'CANCELLED', CancelReason = @why, CancelledAt = sysutcdatetime(), CancelledBy = @by
+                     WHERE IpChargeId = @chargeId AND Status = 'PENDING' AND IssuedQty = 0", new { chargeId, why, by }, tx);
             await c.ExecuteAsync("UPDATE bill.IpCharge SET Status = 'CANCELLED', CancelReason = @why, CancelledAt = sysutcdatetime(), CancelledBy = @by WHERE IpChargeId = @chargeId",
                 new { chargeId, why, by }, tx);
             await Audit(c, tx, "bill.IpCharge", chargeId.ToString(), "U", new { ch.Status }, new { what = "IP charge taken off", a.IpNo, ch.ServiceCode, ch.GrossAmount, why }, by);
@@ -656,9 +662,11 @@ public sealed class IpBillingService
                 var prices = await Prices(c, tx, grp.Select(x => x.ServiceId), grp.Key, a.TariffId);
                 foreach (var x in grp)
                 {
-                    if (!prices.TryGetValue(x.ServiceId, out var p) || x.Source == "OPBILL" || (x.Source == "MANUAL" && p.AllowPriceEdit)) continue;
-                    await c.ExecuteAsync("UPDATE bill.IpCharge SET UnitPrice = @price, BasePrice = @base, GrossAmount = @gross, TaxPercent = @tax WHERE IpChargeId = @Id",
-                        new { price = p.Price, @base = p.BasePrice, gross = R2(p.Price * x.Qty), tax = p.GstPercent, x.Id }, tx);
+                    if (!prices.TryGetValue(x.ServiceId, out var p) || x.Source is "OPBILL" or "PHARM" || (x.Source == "MANUAL" && p.AllowPriceEdit)) continue;
+                    var full = R2(p.Price * x.Qty);
+                    await c.ExecuteAsync(@"UPDATE bill.IpCharge SET UnitPrice = @price, BasePrice = @base, DiscountAmount = ROUND(@full * DiscountPercent / 100, 2),
+                            GrossAmount = @full - ROUND(@full * DiscountPercent / 100, 2), TaxPercent = @tax WHERE IpChargeId = @Id",
+                        new { price = p.Price, @base = p.BasePrice, full, tax = p.GstPercent, x.Id }, tx);
                 }
             }
         }
@@ -828,6 +836,10 @@ public sealed class IpBillingService
             if (mode != "CASH" && Clean(pm.Reference, 60) is null) throw Invalid("payments", "Enter the card, UPI, cheque or bank reference");
         }
         await PostAuto(c, tx, a, true);
+        var pendingPharmacy = await c.ExecuteScalarAsync<int>(@"SELECT COUNT(*) FROM ipd.PharmacyIndentLine l JOIN ipd.PharmacyIndent i ON i.IndentId = l.IndentId
+              WHERE i.AdmissionId = @id AND i.PayMode = 'ACCOUNT' AND l.Status = 'PENDING'", new { id = a.Id }, tx);
+        if (pendingPharmacy > 0)
+            throw new OpdConflict($"{pendingPharmacy} medicine line(s) asked from the pharmacy are not issued yet. The pharmacy issues them, or the ward cancels them, before the final bill.");
         var charges = (await c.QueryAsync<IpChargeDto>(ChargeSql + " WHERE ch.AdmissionId = @id AND ch.Status = 'ACTIVE' AND ch.BillId IS NULL ORDER BY ch.ChargeDate, ch.GroupCode, ch.IpChargeId",
             new { id = a.Id }, tx)).ToList();
         if (charges.Count == 0) throw new OpdConflict("There is nothing on the account to bill");
@@ -940,7 +952,9 @@ public sealed class IpBillingService
         for (var n = 0; n < lines.Count; n++)
         {
             var x = lines[n];
-            var remark = x.Ch.CoveredBy is null ? x.Ch.Remarks : $"In package: {x.Ch.CoveredByName}";
+            var remark = x.Ch.CoveredBy is not null ? $"In package: {x.Ch.CoveredByName}"
+                : x.Ch.DiscountAmount > 0 ? Clean($"Less {x.Ch.DiscountPercent:0.##}% (Rs {x.Ch.DiscountAmount:0.00}){(x.Ch.Remarks is null ? "" : "; " + x.Ch.Remarks)}", 250)
+                : x.Ch.Remarks;
             await c.ExecuteAsync(@"INSERT bill.BillLine (BillId, [LineNo], ServiceId, ServiceCode, ServiceName, DoctorId, Qty, UnitPrice, BasePrice, GrossAmount, DiscountAmount, TaxPercent, TaxAmount, NetAmount, Remarks, ServiceDate)
                 VALUES (@billId, @lineNo, @ServiceId, @ServiceCode, @ServiceName, @DoctorId, @Qty, @unit, @BasePrice, @gross, @disc, @TaxPercent, @tax, @net, @remark, @date)",
                 new

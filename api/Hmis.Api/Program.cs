@@ -262,6 +262,7 @@ app.MapAssetEndpoints();
 app.MapTaskEndpoints();
 app.MapErEndpoints();
 app.MapNursingEndpoints();
+app.MapPharmacyEndpoints();
 
 // Give the first administrator a password on first start, if configured.
 var hmisDb = app.Services.GetRequiredService<Db>();

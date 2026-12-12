@@ -27,6 +27,8 @@ public sealed class PayerTypeDto
     public bool ReasonRequired { get; set; }
     public string? DefaultReason { get; set; }   // FREE: filled in at registration, staff can change it
     public string? Note { get; set; }
+    /// <summary>In-patients' medicines: ACCOUNT (on the IP account, against the advance) or CASH (paid at the pharmacy). Change 054.</summary>
+    public string? PharmacyMode { get; set; }
     public int Sort { get; set; }
     public bool Active { get; set; } = true;
     public bool System { get; set; }
@@ -50,7 +52,7 @@ public sealed partial class BillingService
     [GeneratedRegex("^[A-Z][A-Z0-9_]{1,9}$")] private static partial Regex PayerTypeCodeRx();
 
     private const string PayerTypeSql = @"
-        SELECT t.Code, t.Name, t.ButtonLabel, t.Kind, t.OrgLabel, t.AskPolicy, t.AskEmployeeCode, t.AskMemberId, t.ReasonRequired, t.DefaultReason, t.Note,
+        SELECT t.Code, t.Name, t.ButtonLabel, t.Kind, t.OrgLabel, t.AskPolicy, t.AskEmployeeCode, t.AskMemberId, t.ReasonRequired, t.DefaultReason, t.Note, t.PharmacyMode,
                t.SortOrder AS Sort, t.IsActive AS Active, t.IsSystem AS System,
                (SELECT COUNT(*) FROM core.Payer p WHERE p.IsActive = 1 AND ISNULL(p.PayerTypeCode, p.PayerType) = t.Code) AS OrgCount,
                (SELECT COUNT(*) FROM pat.PatientPayer pp WHERE pp.IsDefault = 1 AND pp.IsActive = 1 AND ISNULL(pp.PayerTypeCode, pp.PayerType) = t.Code) AS PatientCount
@@ -77,12 +79,14 @@ public sealed partial class BillingService
             OrgLabel = Clean(b.OrgLabel, 40),
             Note = Clean(b.Note, 200),
             DefaultReason = Clean(b.DefaultReason, 200),
+            PharmacyMode = Clean(b.PharmacyMode, 10)?.ToUpperInvariant(),
             Sort = b.Sort,
             Active = b.Active
         };
         if (!PayerTypeCodeRx().IsMatch(t.Code)) Bad("code", "Use 2 to 10 capital letters, digits or _, starting with a letter");
         if (t.Name.Length < 2) Bad("name", "Enter the name");
         if (t.Kind is null || !PayerKinds.Contains(t.Kind)) Bad("kind", "Choose how this type works");
+        if (t.PharmacyMode is not (null or "ACCOUNT" or "CASH")) Bad("pharmacyMode", "Choose how in-patients pay for medicines");
         // Only the options that make sense for the kind are kept.
         t.AskPolicy = t.Kind == "ORG" && b.AskPolicy;
         t.AskEmployeeCode = t.Kind == "ORG" && b.AskEmployeeCode;
@@ -110,14 +114,16 @@ public sealed partial class BillingService
             if (t.Code == "CASH" && !t.Active) Bad("active", "Self pay is always available");
         }
         if (e.Count > 0) throw new ValidationFailed(e);
+        // not sent (an older screen): keep what it was; a new type starts as the migration set the old ones
+        t.PharmacyMode ??= old?.PharmacyMode ?? (t.Kind == "FREE" ? "CASH" : "ACCOUNT");
 
-        var args = new { t.Code, t.Name, t.ButtonLabel, t.Kind, t.OrgLabel, t.AskPolicy, t.AskEmployeeCode, t.AskMemberId, t.ReasonRequired, t.DefaultReason, t.Note, t.Sort, t.Active, by };
+        var args = new { t.Code, t.Name, t.ButtonLabel, t.Kind, t.OrgLabel, t.AskPolicy, t.AskEmployeeCode, t.AskMemberId, t.ReasonRequired, t.DefaultReason, t.Note, t.PharmacyMode, t.Sort, t.Active, by };
         if (old is null)
-            await c.ExecuteAsync(@"INSERT core.PayerType (Code, Name, ButtonLabel, Kind, OrgLabel, AskPolicy, AskEmployeeCode, AskMemberId, ReasonRequired, DefaultReason, Note, SortOrder, IsActive, CreatedBy)
-                VALUES (@Code, @Name, @ButtonLabel, @Kind, @OrgLabel, @AskPolicy, @AskEmployeeCode, @AskMemberId, @ReasonRequired, @DefaultReason, @Note, @Sort, @Active, @by)", args, tx);
+            await c.ExecuteAsync(@"INSERT core.PayerType (Code, Name, ButtonLabel, Kind, OrgLabel, AskPolicy, AskEmployeeCode, AskMemberId, ReasonRequired, DefaultReason, Note, PharmacyMode, SortOrder, IsActive, CreatedBy)
+                VALUES (@Code, @Name, @ButtonLabel, @Kind, @OrgLabel, @AskPolicy, @AskEmployeeCode, @AskMemberId, @ReasonRequired, @DefaultReason, @Note, @PharmacyMode, @Sort, @Active, @by)", args, tx);
         else
             await c.ExecuteAsync(@"UPDATE core.PayerType SET Name = @Name, ButtonLabel = @ButtonLabel, Kind = @Kind, OrgLabel = @OrgLabel, AskPolicy = @AskPolicy,
-                    AskEmployeeCode = @AskEmployeeCode, AskMemberId = @AskMemberId, ReasonRequired = @ReasonRequired, DefaultReason = @DefaultReason, Note = @Note, SortOrder = @Sort,
+                    AskEmployeeCode = @AskEmployeeCode, AskMemberId = @AskMemberId, ReasonRequired = @ReasonRequired, DefaultReason = @DefaultReason, Note = @Note, PharmacyMode = @PharmacyMode, SortOrder = @Sort,
                     IsActive = @Active, UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @by
                 WHERE Code = @Code", args, tx);
 
@@ -135,7 +141,7 @@ public sealed partial class BillingService
 
     private static object Snap(PayerTypeDto t) => new
     {
-        t.Name, t.ButtonLabel, t.Kind, t.OrgLabel, t.AskPolicy, t.AskEmployeeCode, t.AskMemberId, t.ReasonRequired, t.DefaultReason, t.Note, t.Sort, t.Active
+        t.Name, t.ButtonLabel, t.Kind, t.OrgLabel, t.AskPolicy, t.AskEmployeeCode, t.AskMemberId, t.ReasonRequired, t.DefaultReason, t.Note, t.PharmacyMode, t.Sort, t.Active
     };
 
     /// <summary>A type as registration needs it (null when the code is unknown). Used by PatientService.</summary>

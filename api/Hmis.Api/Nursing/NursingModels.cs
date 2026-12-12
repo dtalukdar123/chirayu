@@ -1,7 +1,49 @@
 namespace Hmis.Api.Nursing;
 
 /// <summary>Who is asking: nurses chart for their nursing stations; doctors (emr.write) order; viewers read.</summary>
-public sealed record NurUser(int FacilityId, string Username, bool IsAdmin, bool CanChart, bool CanOrder, bool CanView);
+/// <summary>CanDiscount: IP billing (ipbill.manage) may change the discount on a priced ward line (change 054).</summary>
+public sealed record NurUser(int FacilityId, string Username, bool IsAdmin, bool CanChart, bool CanOrder, bool CanView, bool CanDiscount = false);
+
+/// <summary>One line of the ward's medicine grid. Dose, route and how often make it a chart order too; without them it only asks the pharmacy.</summary>
+public sealed class NurGridLine
+{
+    public int? ItemId { get; set; }
+    public int? Qty { get; set; }
+    public decimal? DiscountPercent { get; set; }
+    public string? Dose { get; set; }
+    public string? RouteCode { get; set; }
+    public string? FrequencyCode { get; set; }
+    public string[]? Times { get; set; }
+    public int? Days { get; set; }
+    public DateTime? StartAt { get; set; }
+    public string? PrnReason { get; set; }
+    public string? Instructions { get; set; }
+    public string? AllergyOverride { get; set; }
+}
+
+public sealed class NurGridOrder
+{
+    public long AdmissionId { get; set; }
+    public int? StoreId { get; set; }
+    public string? Priority { get; set; }
+    public string? Remarks { get; set; }
+    public List<NurGridLine>? Lines { get; set; }
+}
+
+public sealed class NurServiceLine
+{
+    public int ServiceId { get; set; }
+    public int? Qty { get; set; }
+    public string? Priority { get; set; }
+    public string? Remarks { get; set; }
+    public decimal? DiscountPercent { get; set; }
+}
+
+public sealed class NurServiceOrder
+{
+    public long AdmissionId { get; set; }
+    public List<NurServiceLine>? Lines { get; set; }
+}
 
 public sealed class NurStationDto
 {

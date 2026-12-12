@@ -19,6 +19,10 @@ END
 
 PRINT 'Removing HMIS objects from database ' + DB_NAME() + ' ...';
 
+-- Ward pharmacy requests (change 054); refer to med orders, charges, bills and stock batches
+DROP TABLE IF EXISTS ipd.PharmacyIssue;
+DROP TABLE IF EXISTS ipd.PharmacyIndentLine;
+DROP TABLE IF EXISTS ipd.PharmacyIndent;
 -- Nursing (changes 043, 044); refers to admissions, drugs, services and doctors
 DROP TABLE IF EXISTS nur.FormEntryHistory;
 DROP TABLE IF EXISTS nur.FormEntry;
