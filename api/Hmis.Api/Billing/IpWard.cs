@@ -115,25 +115,25 @@ public sealed partial class IpBillingService
         await using var c = await _db.OpenAsync();
         if (await c.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM scm.Store WHERE StoreId = @storeId AND FacilityId = @facilityId AND IsActive = 1 AND IsSaleCounter = 1",
                 new { storeId, facilityId }) == 0) throw new NotFound("Pharmacy not found");
-        var like = "%" + term.Replace("[", "[[]").Replace("%", "[%]").Replace("_", "[_]") + "%";
-        var starts = term.Replace("[", "[[]").Replace("%", "[%]").Replace("_", "[_]") + "%";
+        // Best matches first (fast on a big item master), then the 30 shown: in-stock ones first.
+        var ids = await Hmis.Api.Scm.ItemFinder.FindAsync(c, term, 120, "i.IsActive = 1 AND i.IsSaleable = 1 AND i.ItemStatus IN ('ACTIVE', 'NO_PURCHASE')");
+        if (ids.Count == 0) return new();
         return (await c.QueryAsync<WardItemDto>($@"
             SELECT TOP 30 i.ItemId AS Id, i.Code, i.Name, i.GenericName AS Generic, cat.ItemType, i.IssueUom, i.DrugId,
                    d.DefaultDose, COALESCE(d.DefaultRoute, i.RouteCode) AS DefaultRoute, d.DefaultFrequency, ISNULL(i.IpDiscountPercent, 0) AS DiscountPercent,
                    ISNULL((SELECT SUM(b.Qty) FROM scm.StockBatch b WHERE b.StoreId = @storeId AND b.ItemId = i.ItemId AND {Sellable}), 0) AS Stock,
                    (SELECT COUNT(*) FROM scm.StockBatch b WHERE b.StoreId = @storeId AND b.ItemId = i.ItemId AND {Sellable}) AS Batches,
                    r.Rate, r.Mrp, r.BatchNo, r.ExpiryDate, r.BatchQty, i.FormCode AS Form, i.Strength
-              FROM scm.Item i
+              FROM OPENJSON(@ids) j
+              JOIN scm.Item i ON i.ItemId = CAST(j.[value] AS int)
               JOIN scm.ItemCategory cat ON cat.CategoryId = i.CategoryId
               LEFT JOIN emr.Drug d ON d.DrugId = i.DrugId
               OUTER APPLY (SELECT TOP 1 {BatchRate} AS Rate, CAST(ROUND(b.UnitMrp, 2) AS decimal(12,2)) AS Mrp,
                                    NULLIF(b.BatchNo, '') AS BatchNo, b.ExpiryDate, CASE WHEN {Sellable} THEN b.Qty ELSE 0 END AS BatchQty
                              FROM scm.StockBatch b WHERE b.StoreId = @storeId AND b.ItemId = i.ItemId
                             ORDER BY CASE WHEN {Sellable} THEN 0 ELSE 1 END, CASE WHEN {Sellable} THEN ISNULL(b.ExpiryDate, '9999-12-31') END, b.BatchId DESC) r
-             WHERE i.IsActive = 1 AND i.IsSaleable = 1 AND i.ItemStatus IN ('ACTIVE', 'NO_PURCHASE')
-               AND (i.Name LIKE @like OR i.GenericName LIKE @like OR i.Code LIKE @starts)
-             ORDER BY CASE WHEN r.Rate IS NULL THEN 1 ELSE 0 END, CASE WHEN i.Name LIKE @starts THEN 0 ELSE 1 END, i.Name",
-            new { storeId, like, starts, today = Today.ToDateTime(TimeOnly.MinValue) })).ToList();
+             ORDER BY CASE WHEN r.Rate IS NULL THEN 1 ELSE 0 END, CAST(j.[key] AS int)",
+            new { storeId, ids = System.Text.Json.JsonSerializer.Serialize(ids), today = Today.ToDateTime(TimeOnly.MinValue) })).ToList();
     }
 
     /// <summary>Today's in-patient prices of services for this patient's bed class and tariff.</summary>

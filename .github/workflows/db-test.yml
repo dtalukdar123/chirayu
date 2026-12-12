@@ -1,0 +1,60 @@
+# TEMPORARY (branch ip-pharmacy only): builds a fresh database from the numbered scripts in SQL Server,
+# starts the API on it and runs the change-054 checks (.github/ci). Not merged to main.
+name: DB and API test
+on:
+  push:
+    branches: [item-search]
+  workflow_dispatch: {}
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: SQL Server
+        run: |
+          PW="Ci$(openssl rand -hex 12)Aa1!"
+          echo "::add-mask::$PW"
+          echo "SA_PW=$PW" >> "$GITHUB_ENV"
+          docker run -d --name sql -e ACCEPT_EULA=Y -e "MSSQL_SA_PASSWORD=$PW" -p 1433:1433 mcr.microsoft.com/mssql/server:2022-latest
+          for i in $(seq 1 60); do docker exec sql /opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P "$PW" -Q "SELECT 1" >/dev/null 2>&1 && break; sleep 2; done
+          docker exec sql /opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P "$PW" -Q "CREATE DATABASE HMIS"
+      - name: Build
+        run: dotnet build api/Hmis.Api/Hmis.Api.csproj -c Release --nologo -v q
+      - name: Start the API (applies the scripts)
+        run: |
+          AP="Adm$(openssl rand -hex 10)9"; echo "::add-mask::$AP"; echo "ADMIN_PW=$AP" >> "$GITHUB_ENV"
+          source "$GITHUB_ENV"
+          export ConnectionStrings__Hmis="Server=localhost;Database=HMIS;User Id=sa;Password=$SA_PW;TrustServerCertificate=True"
+          export Database__ApplyScripts=true Database__ScriptsPath="$GITHUB_WORKSPACE/database"
+          export Jwt__Key="$(openssl rand -hex 32)" Security__IdHashKey="$(openssl rand -hex 32)" Bootstrap__AdminPassword="$ADMIN_PW"
+          export Frontend__Path="$GITHUB_WORKSPACE/frontend" ASPNETCORE_URLS=http://localhost:5080 ASPNETCORE_ENVIRONMENT=Production
+          cd api/Hmis.Api && nohup dotnet bin/Release/net10.0/Hmis.Api.dll > /tmp/api.log 2>&1 &
+          for i in $(seq 1 180); do
+            h=$(curl -s http://localhost:5080/api/health || true)
+            echo "$h" | grep -qi "up to date" && break
+            echo "$h" | grep -qi "failed" && { echo "$h"; tail -80 /tmp/api.log; exit 1; }
+            sleep 5
+          done
+          curl -s http://localhost:5080/api/health; echo
+      - name: Test data
+        run: |
+          S="docker exec -i sql /opt/mssql-tools18/bin/sqlcmd -C -I -S localhost -U sa -P $SA_PW -d HMIS -b"
+          $S < database/test-data/test_patients.sql > /dev/null
+          $S < .github/ci/seed.sql
+      - name: API checks
+        run: python3 .github/ci/test_ip_pharmacy.py
+      - name: Item search
+        run: python3 .github/ci/test_item_search.py
+      - name: API log
+        if: always()
+        run: tail -150 /tmp/api.log || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screens
+          path: /tmp/shots
+          if-no-files-found: ignore
