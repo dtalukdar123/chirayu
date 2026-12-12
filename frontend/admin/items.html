@@ -215,7 +215,7 @@
       <p class="help" style="margin:6px 0 0">↑ ↓ to move, Enter or double-click to open the item for changes.</p>`,
       buttons: [{ label: 'Cancel', value: 'close' }, { label: 'Open for changes', value: 'ok', primary: true }] });
     d.classList.add('find');
-    let rows = [], sel = 0;
+    let rows = [], sel = 0, ask = 0;
     const draw = () => {
       $('#f-rows', d).innerHTML = rows.length ? rows.map((i, n) => `<tr class="clickable ${n === sel ? 'sel' : ''}" data-n="${n}"><td><b>${esc(i.name)}</b><span class="g" style="display:block">${esc([i.genericName, i.manufacturerName].filter(Boolean).join(' · '))}</span></td>
         <td>${esc(i.code)}${i.manualCode ? `<span class="g" style="display:block">old ${esc(i.manualCode)}</span>` : ''}</td><td class="g">${esc(i.itemGroupPath || '')}</td>
@@ -225,13 +225,17 @@
       const tr = $('#f-rows tr.sel', d); if (tr) tr.scrollIntoView({ block: 'nearest' });
     };
     const load = async () => {
-      const qs = new URLSearchParams({ limit: 300 });
+      const my = ++ask;
+      const qs = new URLSearchParams({ limit: 150 });
       if ($('#f-q', d).value.trim()) qs.set('q', $('#f-q', d).value.trim());
       if ($('#f-grp', d).value) qs.set('groupId', $('#f-grp', d).value);
       if ($('#f-all', d).checked) qs.set('all', '1');
-      try { rows = await api.get('/api/scm/items?' + qs.toString()); sel = 0; draw(); } catch (e) { ui.toast(e.message, 'error'); }
+      $('#f-rows', d).style.opacity = '.55';
+      try { const r = await api.get('/api/scm/items?' + qs.toString()); if (my !== ask) return; rows = r; sel = 0; draw(); }
+      catch (e) { if (my === ask) ui.toast(e.message, 'error'); }
+      finally { if (my === ask) $('#f-rows', d).style.opacity = ''; }
     };
-    $('#f-q', d).addEventListener('input', H.debounce(load, 200));
+    $('#f-q', d).addEventListener('input', H.debounce(load, 250));
     $('#f-grp', d).addEventListener('change', load);
     $('#f-all', d).addEventListener('change', load);
     $('#f-rows', d).addEventListener('click', (e) => { const tr = e.target.closest('[data-n]'); if (tr) { sel = Number(tr.dataset.n); draw(); } });

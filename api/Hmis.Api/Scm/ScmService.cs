@@ -278,16 +278,18 @@ public sealed partial class ScmService
 
     public async Task<List<ItemDto>> ItemsAsync(string? q, int? categoryId, bool includeInactive, int limit, int? groupId = null)
     {
-        var t = Clean(q, 60) ?? "";
         await using var c = await _db.OpenAsync();
-        return (await c.QueryAsync<ItemDto>(ItemSql.Replace("SELECT i.ItemId", "SELECT TOP (@limit) i.ItemId") + @"
-             WHERE (@all = 1 OR i.IsActive = 1) AND (@categoryId IS NULL OR i.CategoryId = @categoryId)
-               AND (@groupId IS NULL OR i.ItemGroupId IN (SELECT g1.GroupId FROM scm.ItemGroup g1 LEFT JOIN scm.ItemGroup g2 ON g2.GroupId = g1.ParentId
-                     LEFT JOIN scm.ItemGroup g3 ON g3.GroupId = g2.ParentId LEFT JOIN scm.ItemGroup g4 ON g4.GroupId = g3.ParentId
-                     WHERE @groupId IN (g1.GroupId, g2.GroupId, g3.GroupId, g4.GroupId)))
-               AND (@t = '' OR i.Name LIKE @any OR i.GenericName LIKE @any OR i.Code = @t OR i.ManualCode = @t OR m.Name LIKE @start)
-             ORDER BY CASE WHEN i.Name LIKE @start THEN 0 WHEN i.GenericName LIKE @start THEN 1 ELSE 2 END, i.Name",
-            new { t, any = "%" + t + "%", start = t + "%", all = includeInactive, categoryId, groupId, limit = Math.Clamp(limit, 1, 5000) })).ToList();
+        var ids = await ItemFinder.FindAsync(c, Clean(q, 60), limit,
+            "(@all = 1 OR i.IsActive = 1) AND (@categoryId IS NULL OR i.CategoryId = @categoryId)", new { all = includeInactive, categoryId }, groupId);
+        return await ItemsByIdsAsync(c, ids);
+    }
+
+    /// <summary>Full item rows for these ids, in the same order.</summary>
+    private static async Task<List<ItemDto>> ItemsByIdsAsync(SqlConnection c, List<int> ids)
+    {
+        if (ids.Count == 0) return new();
+        return (await c.QueryAsync<ItemDto>(ItemSql.Replace("FROM scm.Item i ", "FROM OPENJSON(@ids) j JOIN scm.Item i ON i.ItemId = CAST(j.[value] AS int) ") +
+            " ORDER BY CAST(j.[key] AS int)", new { ids = JsonSerializer.Serialize(ids) })).ToList();
     }
 
     public async Task<ItemDto> ItemAsync(int id, int facilityId)
