@@ -47,6 +47,7 @@ with sync_playwright() as p:
         pg.wait_for_selector(".emr-ta:not([hidden]) .pp-hit")
         pg.click(".emr-ta:not([hidden]) .pp-hit")
         pg.wait_for_timeout(400)
+        pg.fill("#g-rows tr:first-child [data-k=dose]", "1 tab")
         pg.select_option("#g-rows tr:first-child [data-k=routeCode]", "ORAL")
         pg.select_option("#g-rows tr:first-child [data-k=frequencyCode]", "BD")
         pg.fill("#g-rows tr:first-child [data-k=days]", "5")

@@ -622,7 +622,7 @@
       const tr = document.createElement('tr');
       tr.innerHTML = `<td class="gd-no"></td>
         <td data-c="item"><input data-k="item" type="text" autocomplete="off" placeholder="Type name, generic or code"><div class="gd-sub"></div></td>
-        ${chartOk ? `<td><input data-k="dose" type="text" maxlength="40" placeholder="1 tab" style="width:80px"></td>
+        ${chartOk ? `<td><input data-k="dose" type="text" maxlength="40" placeholder="e.g. 1 tab" style="width:80px"></td>
         <td><select data-k="routeCode" style="width:90px"><option value=""></option>${routes.map((x) => `<option value="${esc(x.code)}">${esc(x.name)}</option>`).join('')}</select></td>
         <td><select data-k="frequencyCode" style="width:110px"><option value=""></option>${freqs.map((f) => `<option value="${esc(f.code)}" title="${esc(f.name)}">${esc(f.code)}</option>`).join('')}</select></td>
         <td><input data-k="days" type="number" min="1" max="90" style="width:58px" placeholder="—"></td>` : ''}
@@ -651,7 +651,7 @@
         $('[data-k="discountPercent"]', tr).value = r.disc;
         if (chartOk) {
           const dis = !r.isDrug;
-          ['dose', 'routeCode', 'frequencyCode', 'days'].forEach((k) => { const el = $(`[data-k="${k}"]`, tr); el.disabled = dis; if (dis) el.value = ''; });
+          ['dose', 'routeCode', 'frequencyCode', 'days'].forEach((k) => { const el = $(`[data-k="${k}"]`, tr); el.disabled = dis; if (dis) { el.value = ''; if (el.placeholder) el.placeholder = ''; } });
           $('[data-more]', tr).disabled = dis;
           if (r.isDrug) {
             if (x.defaultDose && !$('[data-k="dose"]', tr).value) { $('[data-k="dose"]', tr).value = r.dose = x.defaultDose; }
