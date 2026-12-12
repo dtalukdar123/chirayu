@@ -14,6 +14,7 @@ namespace Hmis.Api.Endpoints;
 ///   GET  /api/scm/generics?q=&all=1  POST/PUT /api/scm/generics(?id=)
 ///   GET  /api/scm/item-groups?all=1  POST/PUT /api/scm/item-groups(?id=)   (up to four levels)
 ///   GET  /api/scm/items?q=&categoryId=&groupId=&all=1&limit=      GET /api/scm/items/one?id=     POST/PUT /api/scm/items(?id=)
+///   GET  /api/scm/items/sheet?after=&limit=   items for the Excel sheet     POST /api/scm/items/import  { dryRun, firstRow, rows }
 ///   GET  /api/scm/vendors?q=&all=1    GET /api/scm/vendors/one?id=   POST/PUT /api/scm/vendors(?id=)
 ///   GET  /api/scm/po-levels           PUT /api/scm/po-levels  { levels }      GET /api/scm/roles (to choose approvers)
 ///   GET  /api/scm/stock?storeId=&q=&categoryId=&show=all|zero|low|near|expired
@@ -97,6 +98,11 @@ public static class ScmEndpoints
             Run(http, async (fac, by) => Results.Ok(await svc.SaveItemAsync(null, body, fac, by)))).RequireAuthorization(Permissions.ScmMasters);
         g.MapPut("/items", (int id, ItemEdit body, ScmService svc, HttpContext http) =>
             Run(http, async (fac, by) => Results.Ok(await svc.SaveItemAsync(id, body, fac, by)))).RequireAuthorization(Permissions.ScmMasters);
+        // the item sheet for Excel: with the items (a page at a time), and the import (up to 2000 rows a call)
+        g.MapGet("/items/sheet", (int? after, int? limit, ScmService svc, HttpContext http) =>
+            Run(http, async (_, _) => Results.Ok(await svc.ItemSheetAsync(after ?? 0, limit ?? 5000)))).RequireAuthorization(Permissions.ScmAny);
+        g.MapPost("/items/import", (ItemImport body, ScmService svc, HttpContext http) =>
+            Run(http, async (_, by) => Results.Ok(await svc.ImportItemsAsync(body, by)))).RequireAuthorization(Permissions.ScmMasters);
 
         // ---------------- vendors
         g.MapGet("/vendors", (string? q, string? all, ScmService svc, HttpContext http) =>
