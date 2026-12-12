@@ -362,7 +362,7 @@ public sealed partial class IpBillingService
                (SELECT STRING_AGG(CAST(l.ServiceName AS nvarchar(max)), ', ') FROM bill.BillLine l WHERE l.BillId = b.BillId) AS Services
           FROM bill.Bill b
          WHERE b.PatientId = @pid AND b.FacilityId = @fac AND b.BillKind = 'OP'
-           AND (b.MovedToAdmissionId = @id OR (b.CreatedAt >= @from AND (@to IS NULL OR b.CreatedAt <= @to)))
+           AND (b.MovedToAdmissionId = @id OR (b.BillDate >= @from AND (@to IS NULL OR b.BillDate <= @to)))
          ORDER BY b.BillId";
 
     private static async Task<List<IpPackageDto>> Packages(SqlConnection c, IDbTransaction? tx, long id)
@@ -776,7 +776,7 @@ public sealed partial class IpBillingService
     public Task<IpAccountDto> MoveOpBillAsync(long admissionId, long billId, int facilityId, string by) => Change(admissionId, facilityId, async (c, tx, a) =>
     {
         var bill = await c.QuerySingleOrDefaultAsync<(long Id, string BillNo, string Status, string BillKind, long PatientId, DateTime CreatedAt)>(
-            "SELECT BillId, BillNo, Status, BillKind, PatientId, CreatedAt FROM bill.Bill WITH (UPDLOCK) WHERE BillId = @billId AND FacilityId = @facilityId", new { billId, facilityId }, tx);
+            "SELECT BillId, BillNo, Status, BillKind, PatientId, BillDate FROM bill.Bill WITH (UPDLOCK) WHERE BillId = @billId AND FacilityId = @facilityId", new { billId, facilityId }, tx);
         if (bill.BillNo is null || bill.BillKind != "OP" || bill.PatientId != a.PatientId) throw new NotFound("OP bill not found for this patient");
         if (bill.Status != "FINAL") throw new OpdConflict($"{bill.BillNo} is cancelled");
         if (bill.CreatedAt < a.AdmittedAt) throw new OpdConflict("Only OP bills made during this stay can be moved to the IP bill");
