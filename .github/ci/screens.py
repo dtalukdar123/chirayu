@@ -12,8 +12,11 @@ errors = []
 
 
 def shot(page, name):
-    page.screenshot(path=f"/tmp/shots/{name}.png", full_page=False)
+    import base64
+    path = f"/tmp/shots/{name}.jpg"
+    page.screenshot(path=path, full_page=False, type="jpeg", quality=55)
     print("shot", name)
+    print(f"=====SHOT {name}=====" + base64.b64encode(open(path, "rb").read()).decode() + "=====END=====")
 
 
 with sync_playwright() as p:
@@ -35,7 +38,7 @@ with sync_playwright() as p:
         pg.goto(f"{BASE}/nursing/chart.html?admissionId={ids['aid']}#mar")
         pg.wait_for_timeout(2500)
         shot(pg, "1-chart-medicines")
-        pg.click("[data-do=med]")
+        pg.locator("[data-do=med]").first.click()
         pg.wait_for_selector(".gd-tbl")
         pg.wait_for_timeout(800)
         pg.fill("#g-rows tr:first-child [data-k=item]", "panto")
@@ -57,7 +60,7 @@ with sync_playwright() as p:
     def services():
         pg.goto(f"{BASE}/nursing/chart.html?admissionId={ids['aid']}#orders")
         pg.wait_for_timeout(2000)
-        pg.click("[data-do=test]")
+        pg.locator("[data-do=test]").first.click()
         pg.wait_for_selector(".gd-tbl")
         pg.fill("#g-rows tr:first-child [data-k=serviceId]", "blood count")
         pg.wait_for_selector(".emr-ta .pp-hit")
