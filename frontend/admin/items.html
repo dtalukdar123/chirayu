@@ -500,10 +500,40 @@
     const want = new URLSearchParams(location.search).get('id');
     if (want) { try { await fill(await api.get('/api/scm/items/one?id=' + encodeURIComponent(want))); } catch (e) { ui.toast(e.message, 'error'); } }
   })();
+  const SHEET_COLS = ['code', 'name', 'genericName', 'category', 'itemGroup', 'manufacturer', 'purchaseUom', 'packSize', 'issueUom', 'gstPercent', 'hsnCode', 'scheduleCode',
+    'formCode', 'strength', 'routeCode', 'brandType', 'itemStatus', 'salePriceBasis', 'marginPercent', 'opDiscountPercent', 'ipDiscountPercent', 'storageType',
+    'batchControl', 'expiryControl', 'isSaleable', 'isReturnable', 'reorderLevel', 'minLevel', 'maxLevel', 'minShelfLifeDays', 'saleBlockDays', 'billHeadCode',
+    'manualCode', 'remarks'];
   H.tools.attach({
     info: { what: 'One list of everything the hospital buys and stocks: medicines, consumables, implants, reagents and general items, with how they are packed, taxed, priced, stored and controlled.',
       verify: 'The screen opens for a new item. Press 🔍 next to the item name (or F3) to find an item and change it. Once stock has moved, the pack size and issue unit are locked. Ctrl+S saves.' },
-    history: () => (current ? { entity: 'Item', key: current.code, title: current.name } : null)
+    history: () => (current ? { entity: 'Item', key: current.code, title: current.name } : null),
+    importCsv: canEdit ? {
+      title: 'Import items from Excel',
+      help: `Save the sheet from Excel as <strong>CSV</strong> (the template has the right columns). A row <strong>with a code</strong> updates that item; a row with no code but an
+        <strong>old code</strong> (manualCode) that an item already has updates that item; any other row <strong>adds</strong> an item. On an update only the columns with a value change.
+        <br>New items need <strong>name, category, itemGroup, purchaseUom, issueUom</strong> and <strong>gstPercent</strong> (or a category that has a GST rate).
+        <strong>category</strong> is the name or code (Medicines or CAT01); <strong>itemGroup</strong> is the full path, e.g. <em>Pharmacy &gt; Medicines &gt; Tablets</em> (missing groups are made).
+        Manufacturers and generics are matched by name or added. Units, form, route and schedule are codes from their lists (TAB, STRIP, ORAL…); yes/no columns take Y or N.
+        Check the sheet first; nothing is saved until you press “Import now”. Large files are sent 2,000 rows at a time.`,
+      template: {
+        fileName: 'item-master.csv', what: 'items',
+        columns: SHEET_COLS.map((k) => ({ key: k })),
+        rows: async (progress) => {
+          const out = []; let after = 0;
+          for (;;) {
+            const page = await api.get('/api/scm/items/sheet?limit=5000&after=' + after);
+            out.push(...page); progress(out.length);
+            if (page.length < 5000) break;
+            after = page[page.length - 1].id;
+          }
+          return out;
+        }
+      },
+      chunk: 2000, maxMb: 80,
+      run: (rows, dryRun, firstRow) => api.post('/api/scm/items/import', { dryRun, firstRow, rows }),
+      done: () => {}
+    } : null
   });
 })();
 </script>
