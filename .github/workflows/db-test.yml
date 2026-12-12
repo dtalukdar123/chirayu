@@ -42,7 +42,7 @@ jobs:
           curl -s http://localhost:5080/api/health; echo
       - name: Test data
         run: |
-          S="docker exec -i sql /opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P $SA_PW -d HMIS -b"
+          S="docker exec -i sql /opt/mssql-tools18/bin/sqlcmd -C -I -S localhost -U sa -P $SA_PW -d HMIS -b"
           $S < database/test-data/test_patients.sql > /dev/null
           $S < .github/ci/seed.sql
       - name: API checks

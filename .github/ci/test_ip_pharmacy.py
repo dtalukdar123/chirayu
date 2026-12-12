@@ -6,7 +6,7 @@ FAILS = []
 
 
 def sql(q):
-    out = subprocess.run(["docker", "exec", "sql", "/opt/mssql-tools18/bin/sqlcmd", "-C", "-S", "localhost", "-U", "sa", "-P", os.environ["SA_PW"],
+    out = subprocess.run(["docker", "exec", "sql", "/opt/mssql-tools18/bin/sqlcmd", "-C", "-I", "-S", "localhost", "-U", "sa", "-P", os.environ["SA_PW"],
                           "-d", "HMIS", "-h", "-1", "-W", "-b", "-Q", "SET NOCOUNT ON; " + q], capture_output=True, text=True)
     if out.returncode:
         raise SystemExit("SQL failed: " + q + "\n" + out.stdout + out.stderr)
