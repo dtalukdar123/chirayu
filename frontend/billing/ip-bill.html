@@ -232,12 +232,12 @@
         const groups = [...new Set(live.map((c) => c.groupName || c.groupCode))];
         const body = groups.map((g) => {
           const gl = live.filter((c) => (c.groupName || c.groupCode) === g);
-          const keyOf = (c) => [c.serviceId, c.unitPrice, c.coveredBy || 0, c.doctorName || ''].join('|');
+          const keyOf = (c) => [c.serviceId, c.itemId || 0, c.unitPrice, c.discountPercent || 0, c.coveredBy || 0, c.doctorName || ''].join('|');
           const keys = [...new Set(gl.map(keyOf))];
           const lines = keys.map((k) => {
             const cs = gl.filter((c) => keyOf(c) === k), c0 = cs[0], qty = cs.reduce((s, c) => s + c.qty, 0), amt = cs.reduce((s, c) => s + c.grossAmount, 0);
             const dates = [...new Set(cs.map((c) => c.chargeDate))].sort();
-            return `<tr class="${c0.coveredBy ? 'cov' : ''}"><td>${esc(c0.serviceName)}${c0.doctorName ? `<div class="help">Dr ${esc(c0.doctorName)}</div>` : ''}${c0.coveredBy ? `<div class="help" style="color:var(--ok)">In package: ${esc(c0.coveredByName)}</div>` : ''}</td>
+            return `<tr class="${c0.coveredBy ? 'cov' : ''}"><td>${esc(c0.serviceName)}${c0.doctorName ? `<div class="help">Dr ${esc(c0.doctorName)}</div>` : ''}${c0.coveredBy ? `<div class="help" style="color:var(--ok)">In package: ${esc(c0.coveredByName)}</div>` : ''}${c0.discountPercent > 0 ? `<div class="help">Less ${c0.discountPercent}%</div>` : ''}</td>
               <td class="help">${dates.length > 1 ? dmy(dates[0]) + ' – ' + dmy(dates[dates.length - 1]) : dmy(dates[0])}</td>
               <td class="num">${qty}</td><td class="num ${c0.unitPrice === 0 && !c0.coveredBy ? 'zero' : ''}">${money(c0.unitPrice)}</td><td class="num amt">${c0.coveredBy ? '<span class="help">covered</span> ' : ''}${money(c0.coveredBy ? 0 : amt)}</td></tr>`;
           }).join('');

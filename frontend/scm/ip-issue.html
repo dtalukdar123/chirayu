@@ -140,7 +140,7 @@
         ${c.admissionStatus !== 'ADMITTED' ? `<span class="flag bad">Patient ${esc(c.admissionStatus.toLowerCase())}</span>` : ''}</div>
       <div class="ii-body">
         ${c.remarks ? `<div class="alert" style="margin-bottom:8px">Note from the ward: ${esc(c.remarks)}</div>` : ''}
-        <table class="ii-tbl"><thead><tr><th>Item</th><th class="n">Asked</th><th class="n">Issued</th><th class="n">In stock</th><th class="n">Issue now</th><th>Batches (first expiry first)</th><th class="n">Disc %</th><th class="n">Amount now</th><th>Rest not available</th></tr></thead>
+        <table class="ii-tbl"><thead><tr><th>Item</th><th class="n">Asked</th><th class="n">Issued</th><th class="n">In stock</th><th class="n">Issue now</th><th>Batches (first expiry first)</th><th class="n">Disc %</th><th class="n">Amount now</th><th>Not available</th></tr></thead>
         <tbody id="lines">${c.lines.map((l) => {
           if (l.status !== 'PENDING') return `<tr class="${l.status === 'CANCELLED' ? 'off' : 'done'}"><td>${esc(l.itemName)}${l.cancelReason ? `<small>${esc(l.cancelReason)}</small>` : ''}${l.issues.length ? `<small>${l.issues.map((x) => `${x.qty} × ${esc(x.batchNo || 'no batch')} @ ${money(x.unitRate)}${x.billNo ? ' · ' + esc(x.billNo) : ''}`).join(', ')}</small>` : ''}</td>
               <td class="n">${l.qty}</td><td class="n">${l.issuedQty}</td><td></td><td></td><td>${esc(l.status === 'ISSUED' ? 'Issued' : 'Taken off')}</td><td class="n">${l.discountPercent || ''}</td><td class="n">${money(l.amount)}</td><td></td></tr>`;
