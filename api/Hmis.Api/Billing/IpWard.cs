@@ -133,7 +133,7 @@ public sealed partial class IpBillingService
                              FROM scm.StockBatch b WHERE b.StoreId = @storeId AND b.ItemId = i.ItemId
                             ORDER BY CASE WHEN {Sellable} THEN 0 ELSE 1 END, CASE WHEN {Sellable} THEN ISNULL(b.ExpiryDate, '9999-12-31') END, b.BatchId DESC) r
              ORDER BY CASE WHEN r.Rate IS NULL THEN 1 ELSE 0 END, CAST(j.[key] AS int)",
-            new { storeId, ids = System.Text.Json.JsonSerializer.Serialize(ids), today = Today.ToDateTime(TimeOnly.MinValue) })).ToList();
+            new { storeId, ids = global::System.Text.Json.JsonSerializer.Serialize(ids), today = Today.ToDateTime(TimeOnly.MinValue) })).ToList();
     }
 
     /// <summary>Today's in-patient prices of services for this patient's bed class and tariff.</summary>
