@@ -11,6 +11,8 @@ public sealed class WardBalanceDto
     /// <summary>CASH, CREDIT or FREE.</summary>
     public string BillType { get; set; } = "CASH";
     public string? PayerName { get; set; }
+    /// <summary>The patient's payer type (Cash, Corporate, Free care…).</summary>
+    public string? PayerTypeName { get; set; }
     /// <summary>ACCOUNT: medicines go on the IP account. CASH: paid at the pharmacy counter.</summary>
     public string PharmacyMode { get; set; } = "ACCOUNT";
     /// <summary>Deposits less refunds.</summary>
@@ -61,6 +63,14 @@ public sealed class WardItemDto
     /// <summary>Null when the pharmacy has never stocked it.</summary>
     public decimal? Rate { get; set; }
     public decimal? Mrp { get; set; }
+    /// <summary>The batch the pharmacy issues first (first to expire, in stock), its expiry and quantity.</summary>
+    public string? BatchNo { get; set; }
+    public DateOnly? ExpiryDate { get; set; }
+    public decimal BatchQty { get; set; }
+    /// <summary>Batches in stock that can be sold.</summary>
+    public int Batches { get; set; }
+    public string? Form { get; set; }
+    public string? Strength { get; set; }
 }
 
 public sealed class WardServicePrice
