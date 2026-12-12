@@ -37,7 +37,8 @@ public sealed partial class IpBillingService
         var r = new WardBalanceDto
         {
             AdmissionId = a.Id, IpNo = a.IpNo, BillType = acc.BillType, PayerName = acc.PayerName,
-            PharmacyMode = await PharmacyModeOf(c, null, a), Advance = acc.Deposits - acc.Refunded
+            PharmacyMode = await PharmacyModeOf(c, null, a), Advance = acc.Deposits - acc.Refunded,
+            PayerTypeName = await c.ExecuteScalarAsync<string?>("SELECT Name FROM core.PayerType WHERE Code = @code", new { code = a.PayerTypeCode ?? a.PayerType })
         };
         r.PendingCash = await c.ExecuteScalarAsync<decimal>(@"
             SELECT ISNULL(SUM(ROUND((l.Qty - l.IssuedQty) * l.UnitRate * (100 - l.DiscountPercent) / 100, 2)), 0)
@@ -118,13 +119,15 @@ public sealed partial class IpBillingService
         var starts = term.Replace("[", "[[]").Replace("%", "[%]").Replace("_", "[_]") + "%";
         return (await c.QueryAsync<WardItemDto>($@"
             SELECT TOP 30 i.ItemId AS Id, i.Code, i.Name, i.GenericName AS Generic, cat.ItemType, i.IssueUom, i.DrugId,
-                   d.DefaultDose, d.DefaultRoute, d.DefaultFrequency, ISNULL(i.IpDiscountPercent, 0) AS DiscountPercent,
+                   d.DefaultDose, COALESCE(d.DefaultRoute, i.RouteCode) AS DefaultRoute, d.DefaultFrequency, ISNULL(i.IpDiscountPercent, 0) AS DiscountPercent,
                    ISNULL((SELECT SUM(b.Qty) FROM scm.StockBatch b WHERE b.StoreId = @storeId AND b.ItemId = i.ItemId AND {Sellable}), 0) AS Stock,
-                   r.Rate, r.Mrp
+                   (SELECT COUNT(*) FROM scm.StockBatch b WHERE b.StoreId = @storeId AND b.ItemId = i.ItemId AND {Sellable}) AS Batches,
+                   r.Rate, r.Mrp, r.BatchNo, r.ExpiryDate, r.BatchQty, i.FormCode AS Form, i.Strength
               FROM scm.Item i
               JOIN scm.ItemCategory cat ON cat.CategoryId = i.CategoryId
               LEFT JOIN emr.Drug d ON d.DrugId = i.DrugId
-              OUTER APPLY (SELECT TOP 1 {BatchRate} AS Rate, CAST(ROUND(b.UnitMrp, 2) AS decimal(12,2)) AS Mrp
+              OUTER APPLY (SELECT TOP 1 {BatchRate} AS Rate, CAST(ROUND(b.UnitMrp, 2) AS decimal(12,2)) AS Mrp,
+                                   NULLIF(b.BatchNo, '') AS BatchNo, b.ExpiryDate, CASE WHEN {Sellable} THEN b.Qty ELSE 0 END AS BatchQty
                              FROM scm.StockBatch b WHERE b.StoreId = @storeId AND b.ItemId = i.ItemId
                             ORDER BY CASE WHEN {Sellable} THEN 0 ELSE 1 END, CASE WHEN {Sellable} THEN ISNULL(b.ExpiryDate, '9999-12-31') END, b.BatchId DESC) r
              WHERE i.IsActive = 1 AND i.IsSaleable = 1 AND i.ItemStatus IN ('ACTIVE', 'NO_PURCHASE')
