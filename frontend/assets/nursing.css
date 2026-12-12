@@ -215,7 +215,7 @@ dialog.os-dlg .modal-body { flex: 1; min-height: 0; overflow: hidden; display: f
 .os-tbl input[disabled], .os-tbl select[disabled] { background: repeating-linear-gradient(135deg, transparent 0 6px, var(--surface-2) 6px 8px); }
 .os-tbl input[readonly] { color: var(--ink-2); }
 .os-tbl .c-no { width: 34px; text-align: center; color: var(--ink-3); font-size: 12px; background: var(--surface-2); padding: 0 !important; }
-.os-tbl .c-item { min-width: 260px; width: 26%; }
+.os-tbl .c-item { min-width: 260px; }
 .os-tbl .c-item .os-sub { font-size: 11px; color: var(--ink-3); padding: 0 8px 3px; margin-top: -4px; line-height: 1.2; }
 .os-tbl .c-item .os-sub:empty { display: none; }
 .os-tbl .w-num { min-width: 62px; } .os-tbl .w-dose { min-width: 90px; } .os-tbl .w-route { min-width: 100px; } .os-tbl .w-freq { min-width: 88px; }

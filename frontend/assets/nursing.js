@@ -647,9 +647,9 @@
         <span class="gd-mode ${onAccount ? '' : 'cash'}">${onAccount ? 'Charged to the IP account' : 'Paid at the pharmacy counter, not from the advance'}</span>
         <span class="help">${chartOk ? 'Dose, route and how often chart the medicine; leave them empty to only ask the pharmacy (refill, consumable).' : 'Refills and consumables. Medicine orders are written by doctors.'} Enter moves to the next cell.</span>
       </div>
-      <div class="os-wrap"><table class="os-tbl"><thead><tr><th class="c-no">#</th><th class="c-item">Medicine or item</th><th>Batch</th><th>Expiry</th><th class="n">Stock</th>
-        ${chartOk ? '<th>Dose</th><th>Route</th><th>How often</th><th class="n">Days</th>' : ''}
-        <th class="n">Qty</th><th class="n">MRP</th><th class="n">Rate</th><th class="n">Disc %</th><th class="n">Amount</th><th class="c-act"></th></tr></thead>
+      <div class="os-wrap"><table class="os-tbl"><thead><tr><th class="c-no">#</th><th class="c-item">Medicine or item</th><th style="width:96px">Batch</th><th style="width:84px">Expiry</th><th class="n" style="width:78px">Stock</th>
+        ${chartOk ? '<th style="width:110px">Dose</th><th style="width:120px">Route</th><th style="width:96px">How often</th><th class="n" style="width:62px">Days</th>' : ''}
+        <th class="n" style="width:68px">Qty</th><th class="n" style="width:84px">MRP</th><th class="n" style="width:84px">Rate</th><th class="n" style="width:70px">Disc %</th><th class="n" style="width:104px">Amount</th><th class="c-act"></th></tr></thead>
         <tbody id="g-rows"></tbody></table></div>
       <div class="os-foot"><span id="g-count"></span><span class="sp"></span>
         <span>Gross <b id="g-gross"></b></span><span>Discount <b id="g-disc"></b></span><span class="os-net">Net <b id="g-total"></b></span></div>
@@ -836,7 +836,7 @@
     body.className = 'os';
     body.innerHTML = `${patientBanner(adm, bal)}<div id="g-bal"></div>
       <div class="os-bar"><span class="gd-mode">Charged to the IP account when ordered</span><span class="help">Prices for the patient's bed class and tariff today. Enter moves to the next cell.</span></div>
-      <div class="os-wrap"><table class="os-tbl"><thead><tr><th class="c-no">#</th><th class="c-item">Investigation or procedure</th><th>Department</th><th>Priority</th><th class="n">Qty</th><th class="n">Rate</th><th class="n">Disc %</th><th class="n">Amount</th><th style="min-width:220px">Remarks</th><th class="c-act"></th></tr></thead>
+      <div class="os-wrap"><table class="os-tbl"><thead><tr><th class="c-no">#</th><th class="c-item">Investigation or procedure</th><th style="width:150px">Department</th><th style="width:110px">Priority</th><th class="n" style="width:68px">Qty</th><th class="n" style="width:96px">Rate</th><th class="n" style="width:70px">Disc %</th><th class="n" style="width:110px">Amount</th><th style="width:24%">Remarks</th><th class="c-act"></th></tr></thead>
         <tbody id="g-rows"></tbody></table></div>
       <div class="os-foot"><span id="g-count"></span><span class="sp"></span><span>Gross <b id="g-gross"></b></span><span>Discount <b id="g-disc"></b></span><span class="os-net">Net <b id="g-total"></b></span></div>`;
     const tbody = $('#g-rows', body);
