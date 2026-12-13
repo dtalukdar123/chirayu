@@ -126,7 +126,7 @@
   }
   async function open(id) {
     if (H.shell.isDirty() && !(await ui.confirm('Unsaved changes', 'Leave this dashboard without saving?', 'Leave without saving'))) return;
-    try { const d = await D.api.one({ id }); show({ id: d.id, code: d.code, name: d.name, description: d.description || '', roles: d.roles || [], sort: d.sort || 0, active: d.active !== false, definition: D.normalize(d.definition || {}) }); }
+    try { const d = await D.api.one({ id }); show({ id: d.id, code: d.code, name: d.name, description: d.description || '', roles: d.roles || [], module: d.module || null, sort: d.sort || 0, active: d.active !== false, definition: D.normalize(d.definition || {}) }); }
     catch (e) { ui.toast(e.message, 'error'); }
   }
   function show(d) {
@@ -451,6 +451,8 @@
       <div class="field w5"><label for="d-rf">Refresh</label><select id="d-rf" data-def="refresh">${opt([[0, 'By hand'], [5, 'Every 5 min'], [15, 'Every 15 min'], [30, 'Every 30 min'], [60, 'Every hour']], def.refresh || 0)}</select></div>
       <div class="field w5"><label for="d-so">Order in the list</label><input id="d-so" type="number" min="0" max="9999" data-d="sort" value="${esc(dash.sort || 0)}"></div>
       <div class="field w7"><span class="label">Status</span><label class="check"><input type="checkbox" data-d="active" ${dash.active ? 'checked' : ''}> In use</label></div>
+      <div class="field w12"><label for="d-mod">Module</label><select id="d-mod" data-d="module"><option value="">Dashboards list only</option>${(window.HMIS_MENU ? HMIS_MENU.modules.filter((m) => m.groups.some((g) => g.screens.some((x) => x.href))) : []).map((m) => `<option value="${esc(m.id)}" ${m.id === (dash.module || '') ? 'selected' : ''}>${esc(m.name)}</option>`).join('')}</select>
+        <p class="note">The module whose menu lists it under Reports, and where Roles and permissions shows it.</p></div>
       <div class="field w12"><span class="label">Who sees it (none ticked = everyone)</span><div class="roles-box">${roles.map((r) => `<label class="check"><input type="checkbox" data-role="${esc(r.code)}" ${dash.roles.includes(r.code) ? 'checked' : ''}> ${esc(r.name)}</label>`).join('')}</div>
         <p class="note">Tiles on SQL queries show their data to everyone who may open the dashboard, like a report on a query. Tiles on views, forms and reports still check each viewer's own permissions.</p></div>
     </div>`;
@@ -471,7 +473,7 @@
     if (bad >= 0) { ui.toast(`“${tiles()[bad].title || 'Tile ' + (bad + 1)}” has no data yet`, 'error'); select(bad); tab('build'); return; }
     $('#btn-save').disabled = true;
     try {
-      const r = await D.api.save(dash.id, { name: dash.name.trim(), description: dash.description || null, roles: dash.roles, sort: dash.sort || 0, active: dash.active, definition: dash.definition });
+      const r = await D.api.save(dash.id, { name: dash.name.trim(), description: dash.description || null, roles: dash.roles, module: dash.module || null, sort: dash.sort || 0, active: dash.active, definition: dash.definition });
       dash.id = r.id; dash.code = r.code; saved = state();
       $('#btn-open').hidden = false; $('#btn-open').href = 'dashboard.html?d=' + encodeURIComponent(r.code);
       ui.toast('Saved ' + dash.name); head(); loadList();

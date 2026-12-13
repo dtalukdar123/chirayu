@@ -28,6 +28,7 @@ public sealed partial class StaffService
         public string? Roles { get; set; }
         public string? ViewRoles { get; set; }
         public string? ModifyRoles { get; set; }
+        public string? Module { get; set; }
     }
 
     private sealed class AccessRoleRow
@@ -45,6 +46,8 @@ public sealed partial class StaffService
         public bool Active { get; set; }
         /// <summary>Which levels this kind has: forms View, Modify and Create; the others View only.</summary>
         public string[] Levels { get; set; } = Array.Empty<string>();
+        /// <summary>The menu module it belongs to: a report's or dashboard's module, or the module whose menu opens the form; null = none.</summary>
+        public string? Module { get; set; }
         public string[] View { get; set; } = Array.Empty<string>();
         public string[] Modify { get; set; } = Array.Empty<string>();
         public string[] Create { get; set; } = Array.Empty<string>();
@@ -67,6 +70,13 @@ public sealed partial class StaffService
         var cols = kind == "form"
             ? "Code, Name, IsActive AS Active, EntryRoles AS Roles, ViewRoles, ModifyRoles"
             : "Code, Name, IsActive AS Active, Roles, CAST(NULL AS varchar(400)) AS ViewRoles, CAST(NULL AS varchar(400)) AS ModifyRoles";
+        if (!locked)
+            cols += kind switch
+            {
+                "form" => ", (SELECT TOP (1) mi.ModuleCode FROM fx.MenuItem mi WHERE mi.FormId = fx.Form.FormId AND mi.IsActive = 1 ORDER BY mi.SortOrder) AS Module",
+                "report" or "dashboard" => ", ModuleCode AS Module",
+                _ => ", CAST(NULL AS varchar(30)) AS Module",
+            };
         return $"SELECT {cols} FROM {table}{(locked ? " WITH (UPDLOCK)" : "")}{where}";
     }
 
@@ -94,7 +104,7 @@ public sealed partial class StaffService
                 var (view, modify, create) = Lists(kind, r);
                 result.Add(new ItemAccessDto
                 {
-                    Kind = kind, Code = r.Code, Name = r.Name, Active = r.Active,
+                    Kind = kind, Code = r.Code, Name = r.Name, Active = r.Active, Module = r.Module,
                     Levels = kind == "form" ? LevelNames : new[] { "View" },
                     View = view.ToArray(), Modify = modify.ToArray(), Create = create.ToArray(),
                 });

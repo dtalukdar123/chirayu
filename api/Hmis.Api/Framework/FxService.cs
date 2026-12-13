@@ -735,6 +735,11 @@ public sealed partial class FxService
               FROM fx.MenuItem i LEFT JOIN fx.Form f ON f.FormId = i.FormId LEFT JOIN fx.Report rp ON rp.ReportId = i.ReportId
              WHERE i.IsActive = 1 AND (i.TargetType = 'LINK' OR (f.IsActive = 1 AND f.PublishedVersion > 0) OR rp.IsActive = 1)");
         var hidden = await c.QueryAsync<HiddenEntry>("SELECT ModuleCode AS Module, ScreenName AS Screen FROM fx.MenuHidden");
+        // Reports and dashboards given a module (change 057) show in that module's menu under Reports, for the roles that may run them.
+        var own = await c.QueryAsync<(string Module, string Kind, string Code, string Name, string? Roles)>(@"
+            SELECT ModuleCode, 'R', Code, Name, Roles FROM fx.Report WHERE IsActive = 1 AND ModuleCode IS NOT NULL
+            UNION ALL SELECT ModuleCode, 'D', Code, Name, Roles FROM fx.Dashboard WHERE IsActive = 1 AND ModuleCode IS NOT NULL
+            ORDER BY 2 DESC, 4");
         return new MenuOverlay(
             mods.Select(m => (object)new { code = m.Code, name = m.Name, domain = m.Domain, icon = m.Icon, summary = m.Summary, sort = m.Sort }),
             items.Select(i => (object)new
@@ -742,7 +747,12 @@ public sealed partial class FxService
                 module = i.Module, group = i.Group, name = i.Name,
                 href = i.TargetType switch { "FORM" => "framework/form.html?f=" + i.FormCode, "REPORT" => "framework/report.html?r=" + i.ReportCode, _ => i.Url },
                 roles = SplitRoles(i.RolesText), sort = i.Sort
-            }),
+            }).Concat(own.Select((o, n) => (object)new
+            {
+                module = o.Module, group = "Reports", name = o.Name,
+                href = (o.Kind == "R" ? "framework/report.html?r=" : "framework/dashboard.html?d=") + o.Code + "&m=" + o.Module,
+                roles = SplitRoles(o.Roles), sort = 10000 + n
+            })),
             hidden);
     }
 

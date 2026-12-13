@@ -12,7 +12,7 @@
 <script src="../assets/tools.js"></script>
 <script src="../assets/staff-offline.js"></script>
 <style>
-  .rl-cols { grid-template-columns: 300px minmax(0, 1fr); }
+  .rl-cols { grid-template-columns: 280px minmax(0, 1fr); }
   .list-tools { display: grid; gap: 6px; margin-bottom: 6px; }
   .form-card { padding: 0; display: flex; flex-direction: column; min-height: 0; }
   .form-card .form-section { border: 0; border-radius: 0; margin: 0; border-bottom: 1px solid var(--line); }
@@ -20,43 +20,35 @@
   .form-foot .status { margin-right: auto; color: var(--ink-2); font-size: var(--fs-sm); }
   .doc-item .n .tag { margin-left: 4px; }
   .lock-note { margin: 6px var(--pad-x) 0; padding: 6px 10px; border: 1px solid var(--info-line); background: var(--primary-tint); color: var(--info-ink); border-radius: var(--r-md); font-size: var(--fs-sm); }
-  .perm-tools { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; padding: 0 var(--pad-x) 6px; }
-  .perm-tools .field { grid-column: auto; margin: 0; }
-  .perm-tools .count { margin-left: auto; font-size: var(--fs-sm); color: var(--ink-2); }
-  .perm-groups { display: grid; grid-template-columns: 1fr; gap: 8px; padding: 0 var(--pad-x) var(--pad-y); }
-  table.lv { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); }
-  table.lv th, table.lv td { border-top: 1px solid var(--line); padding: 5px 8px; text-align: left; vertical-align: middle; }
-  table.lv thead th { font-size: var(--fs-xs); color: var(--ink-3); font-weight: 600; background: var(--surface-2); white-space: nowrap; }
-  table.lv .lv-c { text-align: center; width: 84px; }
-  table.lv td.na, table.lv .na { color: var(--ink-3); }
-  table.lv td:has(input:checked) { background: var(--primary-tint); }
-  table.lv .scr-name { display: flex; gap: 6px; align-items: center; cursor: pointer; font-weight: 600; }
-  table.lv .perm { display: inline-flex; align-items: center; gap: 6px; padding: 0; border: 0; background: none; cursor: pointer; }
-  table.lv .perm.act { display: flex; padding: 2px 0; }
-  table.lv .perm.changed input { outline: 2px solid var(--warn); outline-offset: 1px; }
-  table.lv .perm:has(input:checked) { background: none; }
-  table.lv td.changed input { outline: 2px solid var(--warn); outline-offset: 1px; }
-  .pg { border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface); }
-  .pg > header { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-bottom: 1px solid var(--line); background: var(--surface-2); border-radius: var(--r-md) var(--r-md) 0 0; }
-  .pg > header label { display: flex; align-items: center; gap: 8px; font-weight: 600; cursor: pointer; flex: 1; }
-  .pg > header small { color: var(--ink-3); font-size: var(--fs-xs); }
-  .perm { display: grid; grid-template-columns: auto 1fr; gap: 0 8px; padding: 5px 10px; cursor: pointer; border-top: 1px solid var(--line); }
-  .perm:first-of-type { border-top: 0; }
-  .perm input { margin-top: 3px; }
-  .perm small { grid-column: 2; color: var(--ink-3); font-size: var(--fs-xs); font-family: var(--font-mono, monospace); }
-  .perm:has(input:checked) { background: var(--primary-tint); }
-  .perm.changed span::after { content: ' •'; color: var(--warn); }
-  .perm[hidden] { display: none; }
-  .mn-dom { font-size: var(--fs-xs); font-weight: 700; color: var(--ink-3); text-transform: uppercase; letter-spacing: .04em; margin: 6px 0 -2px; }
-  .mn-mods { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 8px; }
-  .mn-g { padding: 4px 10px 6px; border-top: 1px solid var(--line); }
-  .mn-g:first-of-type { border-top: 0; }
-  .mn-g > b { display: block; font-size: var(--fs-xs); color: var(--ink-3); font-weight: 600; margin: 2px 0; }
-  .mn-s { display: flex; align-items: center; gap: 6px; padding: 2px 0; font-size: var(--fs-sm); cursor: pointer; }
-  .mn-s small { color: var(--ink-3); font-size: var(--fs-xs); }
-  .mn-s.planned span { color: var(--ink-2); font-style: italic; }
-  .mn-s.changed input { outline: 2px solid var(--warn); outline-offset: 1px; }
-  .mn-s[hidden], .pg[hidden], .mn-g[hidden], .mn-dom[hidden] { display: none; }
+  .ag-tools { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; padding: 0 var(--pad-x) 8px; }
+  .ag-tools .field { grid-column: auto; margin: 0; }
+  .ag-tools .count { margin-left: auto; font-size: var(--fs-sm); color: var(--ink-2); }
+  .ag-wrap { padding: 0 var(--pad-x) var(--pad-y); }
+  table.ag { width: 100%; border-collapse: separate; border-spacing: 0; font-size: var(--fs-sm); border: 1px solid var(--line); border-radius: var(--r-md); }
+  table.ag th, table.ag td { border-top: 1px solid var(--line); padding: 4px 8px; text-align: left; vertical-align: middle; }
+  table.ag thead th { position: sticky; top: 0; z-index: 2; background: var(--surface-2); font-size: var(--fs-xs); color: var(--ink-2); font-weight: 700; border-top: 0; text-transform: uppercase; letter-spacing: .03em; }
+  table.ag .c { text-align: center; width: 76px; }
+  table.ag .c input { width: 16px; height: 16px; cursor: pointer; }
+  table.ag td.na { color: var(--ink-3); text-align: center; }
+  table.ag tr.mod > th, table.ag tr.mod > td { background: var(--surface-2); border-top: 2px solid var(--line-strong, var(--line)); }
+  table.ag tr.mod .mod-name { display: flex; align-items: center; gap: 8px; font-weight: 700; cursor: pointer; user-select: none; }
+  table.ag tr.mod .caret { display: inline-block; width: 12px; transition: transform .12s; color: var(--ink-3); }
+  table.ag tr.mod.open .caret { transform: rotate(90deg); }
+  table.ag tr.mod small { font-weight: 400; color: var(--ink-3); }
+  table.ag tr.dom > th { background: var(--surface); font-size: var(--fs-xs); color: var(--ink-3); text-transform: uppercase; letter-spacing: .05em; padding-top: 10px; border-top: 0; }
+  table.ag tr.grp > th { font-size: var(--fs-xs); color: var(--ink-3); font-weight: 600; padding: 3px 8px 2px 30px; background: var(--surface); }
+  table.ag tr.row > th { font-weight: 400; padding-left: 30px; }
+  table.ag tr.row:hover > * { background: var(--primary-tint); }
+  table.ag tr.row.planned > th span.nm { font-style: italic; color: var(--ink-2); }
+  table.ag tr.row .kind { font-size: var(--fs-xs); color: var(--ink-3); border: 1px solid var(--line); border-radius: 8px; padding: 0 6px; margin-left: 6px; }
+  table.ag tr.row .sp { display: inline-flex; align-items: center; gap: 4px; margin-left: 12px; font-size: var(--fs-xs); color: var(--ink-2); cursor: pointer; white-space: nowrap; }
+  table.ag tr.row .sub { font-size: var(--fs-xs); color: var(--ink-3); }
+  table.ag td.on { background: var(--primary-tint); }
+  table.ag .changed { outline: 2px solid var(--warn); outline-offset: 1px; }
+  table.ag tr.none > th { font-weight: 400; color: var(--ink-3); font-size: var(--fs-xs); padding-left: 30px; }
+  table.ag [hidden] { display: none; }
+  .other-rights { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 4px 16px; padding: 0 var(--pad-x) var(--pad-y); font-size: var(--fs-sm); }
+  .other-rights label { display: flex; gap: 8px; align-items: center; cursor: pointer; }
   .holders { display: flex; flex-wrap: wrap; gap: 4px; padding: 0 var(--pad-x) var(--pad-y); }
   .holders a.chip { text-decoration: none; }
   .holders .chip.off { opacity: .6; text-decoration: line-through; }
@@ -65,8 +57,7 @@
   table.mx th, table.mx td { border: 1px solid var(--line); padding: 4px 8px; }
   table.mx thead th { position: sticky; top: 0; background: var(--surface-2); z-index: 1; vertical-align: bottom; white-space: nowrap; }
   table.mx tbody th { text-align: left; font-weight: normal; position: sticky; left: 0; background: var(--surface); }
-  table.mx td { text-align: center; min-width: 70px; }
-  table.mx td.y { color: var(--ok); font-weight: 700; }
+  table.mx td { text-align: center; min-width: 70px; font-family: var(--font-mono, monospace); }
   table.mx tr.mod th { background: var(--surface-2); font-weight: 600; }
   @media (max-width: 1100px) { .rl-cols { grid-template-columns: 1fr; } }
 </style>
@@ -91,10 +82,10 @@
       </section>
 
       <form class="card form-card" id="form" novalidate>
-        <div class="col-scroll" style="flex:1">
+        <div class="col-scroll" style="flex:1" id="form-scroll">
           <section class="form-section">
-            <header><h2 id="form-title">New role</h2><p id="form-sub">Give the role a name, then tick what it may do. The code is made from the name.</p></header>
-            <div class="lock-note" id="lock-note" hidden>The Administrator role always has every permission and cannot be changed or switched off.</div>
+            <header><h2 id="form-title">New role</h2><p id="form-sub">Give the role a name, then tick what it may do.</p></header>
+            <div class="lock-note" id="lock-note" hidden>The Administrator role always has every screen and every right. It cannot be changed or switched off.</div>
             <div class="fields">
               <div class="field w4"><label for="r-name">Role name <span class="req">*</span></label><input id="r-name" type="text" maxlength="100" autocomplete="off"><span class="err" role="alert"></span></div>
               <div class="field w2"><label for="r-code">Code</label><input id="r-code" type="text" readonly tabindex="-1" placeholder="Made on save"></div>
@@ -104,35 +95,30 @@
             </div>
           </section>
 
-          <section class="form-section" id="menu-wrap">
-            <header><h2>Menu: modules and screens</h2><p>Every module and screen of the system. Tick what people with this role should see; anything not ticked is hidden from their menu, home page and screen search. Ticking a screen also ticks the permission it needs under Permissions, and taking off the last screen that needs a permission takes that permission off. Screens in <em>italics</em> are planned: tick them now and they appear once they are built.</p></header>
-            <div class="lock-note" id="menu-note" hidden></div>
-            <div class="perm-tools">
-              <div class="field"><label for="m-q">Find screen</label><input id="m-q" type="search" autocomplete="off" placeholder="Screen or module" style="width:220px"></div>
-              <label class="check"><input type="checkbox" id="m-built"> Built screens only</label>
-              <button class="btn btn-sm" type="button" id="m-all">Tick all</button>
-              <button class="btn btn-sm" type="button" id="m-none">Clear all</button>
-              <span class="count" id="m-count"></span>
+          <section class="form-section">
+            <header><h2>What this role may do</h2><p>Every module with its screens, forms, reports and dashboards. <strong>View</strong> shows it in the menu and lets them look, <strong>Create</strong> add new records, <strong>Modify</strong> change existing ones, <strong>All</strong> ticks the three. Create and Modify need View, so it is ticked with them. Small ticks beside a name are extra rights on that screen (cancel bills, verify results). “–” means that kind of access does not apply there. People see changes when they next sign in.</p></header>
+            <div class="lock-note" id="legacy-note" hidden></div>
+            <div class="ag-tools">
+              <div class="field"><label for="g-q">Find</label><input id="g-q" type="search" autocomplete="off" placeholder="Screen, report or module" style="width:230px"></div>
+              <div class="field"><label for="g-copy">Copy from role</label><select id="g-copy" style="width:210px"><option value="">Select a role</option></select></div>
+              <label class="check"><input type="checkbox" id="g-planned"> Show planned screens</label>
+              <label class="check"><input type="checkbox" id="g-ticked"> Only what is ticked</label>
+              <button class="btn btn-sm" type="button" id="g-open">Open all</button>
+              <button class="btn btn-sm" type="button" id="g-close">Close all</button>
+              <span class="count" id="g-count"></span>
             </div>
-            <div class="perm-groups" id="menu"></div>
-          </section>
-
-          <section class="form-section" id="perm-wrap">
-            <header><h2>Permissions</h2><p>What people with this role may do on the screens ticked above. <strong>View</strong> lets them see it, <strong>Modify</strong> change existing records, <strong>Create</strong> add new ones. Other actions such as cancel, approve or verify are listed on the right. Changes apply when they next sign in.</p></header>
-            <div class="perm-tools">
-              <div class="field"><label for="p-q">Find permission</label><input id="p-q" type="search" autocomplete="off" placeholder="Word or code" style="width:220px"></div>
-              <div class="field"><label for="p-copy">Copy from role</label><select id="p-copy" style="width:220px"><option value="">Select a role</option></select></div>
-              <button class="btn btn-sm" type="button" id="p-all">Tick all</button>
-              <button class="btn btn-sm" type="button" id="p-none">Clear all</button>
-              <span class="count" id="p-count"></span>
+            <div class="ag-wrap">
+              <table class="ag" id="grid">
+                <thead><tr><th>Module · screen, form, report or dashboard</th><th class="c">View</th><th class="c">Create</th><th class="c">Modify</th><th class="c">All</th></tr></thead>
+                <tbody id="g-body"></tbody>
+              </table>
             </div>
-            <div class="perm-groups" id="perms"></div>
             <div class="roles-err" id="perm-err" role="alert" style="color:var(--danger);font-size:var(--fs-xs);padding:0 var(--pad-x) 6px"></div>
           </section>
 
-          <section class="form-section" id="items-wrap">
-            <header><h2>Forms, reports and dashboards</h2><p>Who may open, change and add records of each form, and who may run each report, dashboard or data list. A list with no roles is open to every signed-in user, so it cannot be limited here; set its roles in its designer first. Create and Modify also give View.</p></header>
-            <div class="perm-groups" id="items"></div>
+          <section class="form-section" id="other-wrap" hidden>
+            <header><h2>Other rights</h2><p>Rights that belong to no screen above.</p></header>
+            <div class="other-rights" id="other"></div>
           </section>
 
           <section class="form-section" id="holders-wrap">
@@ -156,43 +142,299 @@
   const H = HMIS;
   const { $, $$, esc, api, ui } = H;
   if (!H.shell.render()) return;
-  const MODULES = { FRONT_OFFICE: 'Patients (front office)', OPD: 'OPD and appointments', BILLING: 'Billing', ADMIN: 'Masters and access', STUDIO: 'Studio', ASSETS: 'Asset Management', MAINT: 'Complaints & Maintenance', ER: 'Emergency', NUR: 'Nursing', ABDM: 'ABDM' };
-  const ORDER = ['FRONT_OFFICE', 'OPD', 'BILLING', 'ADMIN', 'STUDIO'];
-  let perms = [], roles = [], current = null, dirty = false, saved = [];
+  const MENU = window.HMIS_MENU;
+  const LV = ['V', 'C', 'M'];
+  const LVKEY = { V: 'v', C: 'c', M: 'm' };
+  let perms = [], roles = [], current = null, dirty = false;
   H.shell.isDirty = () => dirty;
   const status = (t) => { $('#status').textContent = t; };
   const touch = () => { dirty = true; status('Unsaved changes'); };
   const locked = () => !!(current && current.code === 'ADMIN');
-  const modName = (m) => MODULES[m] || m.replace(/_/g, ' ').toLowerCase().replace(/^./, (c) => c.toUpperCase());
-  const modules = () => [...new Set(perms.map((p) => p.module))].sort((a, b) => ((ORDER.indexOf(a) + 1) || 99) - ((ORDER.indexOf(b) + 1) || 99) || a.localeCompare(b));
+  const permName = (code) => { const p = perms.find((x) => x.code === code); return p ? p.name : code; };
 
-  /* ---------------- list */
+  /* ---------------- rows: every menu screen (modules.js) and every form, report and dashboard (Studio) */
+  // Screen rows: { id, type:'screen', key, mod, group, name, planned, acc: {v,c,m,x} }
+  // Item rows:   { id, type:'item', kind, code, mod, name, levels, item }
+  let rows = [], items = [], itemsErr = '';
+  const ITEM_KIND = { form: 'Form', report: 'Report', dashboard: 'Dashboard', datalist: 'Data list' };
+  const ITEM_LV = { V: 'View', C: 'Create', M: 'Modify' };
+  function buildRows() {
+    rows = [];
+    let n = 0;
+    MENU.modules.forEach((m) => {
+      m.groups.forEach((g) => g.screens.forEach((sc) => {
+        const acc = sc.href ? MENU.accessOf(sc.href) : null;
+        rows.push({ id: 'r' + (n++), type: 'screen', key: MENU.screenKey(m, sc), mod: m.id, group: g.name, name: sc.name, planned: !sc.href,
+          phase: sc.phase, acc: acc || { v: [], c: null, m: null, x: [] } });
+      }));
+      items.filter((it) => it.module === m.id).forEach((it) => rows.push(itemRow(it, m.id, n++)));
+    });
+    items.filter((it) => !it.module || !MENU.modules.some((m) => m.id === it.module)).forEach((it) => rows.push(itemRow(it, '_studio', n++)));
+  }
+  const itemRow = (it, mod, n) => ({ id: 'r' + n, type: 'item', kind: it.kind, code: it.code, mod, group: 'Reports, dashboards and forms', name: it.name, item: it,
+    levels: it.levels.map((l) => l[0]), active: it.active });
+  const applies = (r, l) => (r.type === 'item' ? r.levels.includes(l) : r.acc[LVKEY[l]] !== null && r.acc[LVKEY[l]] !== undefined) && !(r.planned && l !== 'V');
+  const itemOpen = (r, l) => r.type === 'item' && listFor(r.item, l).length === 0;   // open to everyone: cannot be set here
+  const listFor = (it, l) => (l === 'V' ? it.view : l === 'M' ? it.modify : it.create) || [];
+
+  /* ---------------- state for the open role */
+  let tick = new Map(), saved = new Map();       // rowId -> Set of 'V','C','M'
+  let special = new Set(), specialSaved = new Set();   // permission codes ticked as extra rights
+  let other = new Set(), otherSaved = new Set();       // permissions not on any screen
+  const specialCodes = () => [...new Set(rows.filter((r) => r.type === 'screen').flatMap((r) => r.acc.x || []))];
+  const screenCodes = () => new Set(rows.filter((r) => r.type === 'screen').flatMap((r) => [...(r.acc.v || []), ...(r.acc.c || []), ...(r.acc.m || []), ...(r.acc.x || [])]));
+  const otherCodes = () => { const on = screenCodes(); return perms.map((p) => p.code).filter((c) => !on.has(c)); };
+
+  /** The levels a role has on each row, from what was saved (change 057) or, for an older role, from its permissions. */
+  function levelsOf(r) {
+    const out = new Map();
+    if (!r) return out;
+    const admin = r.code === 'ADMIN';
+    const has = (list) => admin || list.every((p) => r.permissions.includes(p));
+    const shown = admin ? null : screensShown(r);
+    rows.forEach((row) => {
+      const s = new Set();
+      if (row.type === 'item') {
+        LV.forEach((l) => { if (applies(row, l) && (admin || listFor(row.item, l).includes(r.code))) s.add(l); });
+      } else if (admin) {
+        LV.forEach((l) => { if (applies(row, l)) s.add(l); });
+      } else if (r.access && r.access[row.key] !== undefined && r.access[row.key] !== null) {
+        LV.forEach((l) => { if (applies(row, l) && r.access[row.key].includes(l)) s.add(l); });
+      } else if (shown.has(row.key)) {
+        LV.forEach((l) => { const list = row.acc[LVKEY[l]]; if (applies(row, l) && list && (list.length === 0 ? l === 'V' : has(list))) s.add(l); });
+        if ((s.has('C') || s.has('M')) && applies(row, 'V')) s.add('V');
+        if (!s.size && applies(row, 'V') && row.planned) s.add('V');
+      }
+      if (s.size) out.set(row.id, s);
+    });
+    return out;
+  }
+  /** The screens an older role sees: its ticks once saved, else what its permissions open. */
+  function screensShown(r) {
+    if (r.screensSet) return new Set(r.screens || []);
+    const out = new Set();
+    MENU.modules.forEach((m) => MENU.byPermissions(m, (p) => r.permissions.includes(p)).forEach((k) => out.add(k)));
+    return out;
+  }
+  function initState(r) {
+    tick = levelsOf(r);
+    saved = new Map([...tick].map(([k, v]) => [k, new Set(v)]));
+    const own = r ? (r.code === 'ADMIN' ? perms.map((p) => p.code) : r.permissions) : [];
+    special = new Set(specialCodes().filter((c) => own.includes(c))); specialSaved = new Set(special);
+    other = new Set(otherCodes().filter((c) => own.includes(c))); otherSaved = new Set(other);
+  }
+  const lvOf = (id) => tick.get(id) || new Set();
+
+  /** Permissions the ticks give: each ticked level's permissions, the extra rights and the other rights. */
+  function derivedPerms() {
+    const out = new Set([...special, ...other]);
+    rows.forEach((r) => {
+      if (r.type !== 'screen' || r.planned) return;
+      lvOf(r.id).forEach((l) => (r.acc[LVKEY[l]] || []).forEach((p) => out.add(p)));
+    });
+    return [...out].filter((p) => perms.some((x) => x.code === p)).sort();
+  }
+
+  /* ---------------- drawing */
+  let openMods = new Set();
+  const modName = (id) => (id === '_studio' ? 'Studio items not in a module' : (MENU.modules.find((m) => m.id === id) || {}).name || id);
+  function modsInOrder() {
+    const ids = [];
+    MENU.domains.forEach((d) => MENU.modules.filter((m) => m.domain === d.id).forEach((m) => ids.push({ id: m.id, domain: d.name })));
+    MENU.modules.filter((m) => !MENU.domains.some((d) => d.id === m.domain)).forEach((m) => ids.push({ id: m.id, domain: 'Other' }));
+    if (rows.some((r) => r.mod === '_studio')) ids.push({ id: '_studio', domain: 'Studio' });
+    return ids;
+  }
+  function cell(r, l, lock) {
+    if (!applies(r, l)) return '<td class="na" title="Does not apply here">–</td>';
+    if (itemOpen(r, l) && !lock) return '<td class="na" title="Open to every signed-in user. Choose its roles in its designer first, then it can be set here."><small>everyone</small></td>';
+    const on = lvOf(r.id).has(l);
+    return `<td class="c ${on ? 'on' : ''}"><input type="checkbox" data-row="${r.id}" data-l="${l}" ${on ? 'checked' : ''} ${lock ? 'disabled' : ''} aria-label="${esc(r.name + ' ' + ITEM_LV[l])}"></td>`;
+  }
+  function rowHtml(r, lock) {
+    const lvs = LV.filter((l) => applies(r, l) && !(itemOpen(r, l) && !lock));
+    const all = lvs.length && lvs.every((l) => lvOf(r.id).has(l)) && (r.type !== 'screen' || (r.acc.x || []).every((p) => special.has(p)));
+    const sp = r.type === 'screen' && !r.planned ? (r.acc.x || []).map((p) => `<label class="sp" title="${esc(permName(p))}"><input type="checkbox" data-sp="${esc(p)}" ${special.has(p) || lock ? 'checked' : ''} ${lock ? 'disabled' : ''}> ${esc(shortName(p))}</label>`).join('') : '';
+    const tag = r.type === 'item' ? `<span class="kind">${ITEM_KIND[r.kind]}${r.active ? '' : ' · inactive'}</span>` : r.planned ? `<span class="kind">planned${r.phase ? ' · phase ' + esc(String(r.phase)) : ''}</span>` : '';
+    const q = (r.name + ' ' + r.group + ' ' + modName(r.mod) + ' ' + (r.type === 'item' ? r.kind + ' ' + r.code : '')).toLowerCase();
+    return `<tr class="row ${r.planned ? 'planned' : ''}" data-id="${r.id}" data-mod="${esc(r.mod)}" data-q="${esc(q)}" data-planned="${r.planned ? 1 : 0}">
+      <th><span class="nm">${esc(r.name)}</span>${tag}${sp}</th>${LV.map((l) => cell(r, l, lock)).join('')}
+      <td class="c">${lvs.length ? `<input type="checkbox" data-all="${r.id}" ${all ? 'checked' : ''} ${lock ? 'disabled' : ''} aria-label="${esc(r.name)}: all">` : '<span class="na">–</span>'}</td></tr>`;
+  }
+  const SHORT = { 'bill.cancel': 'Cancel bills', 'bill.discount.approve': 'Approve discounts', 'lab.verify': 'Verify results', 'mnt.manage': 'Assign and close jobs' };
+  const shortName = (p) => SHORT[p] || permName(p);
+  function draw() {
+    const lock = locked();
+    let lastDom = '', html = '';
+    modsInOrder().forEach(({ id, domain }) => {
+      const mine = rows.filter((r) => r.mod === id);
+      if (!mine.length) return;
+      if (domain !== lastDom) { html += `<tr class="dom"><th colspan="5">${esc(domain)}</th></tr>`; lastDom = domain; }
+      const isOpen = openMods.has(id);
+      html += `<tr class="mod ${isOpen ? 'open' : ''}" data-mod-head="${esc(id)}"><th><span class="mod-name"><span class="caret">▶</span>${esc(modName(id))} <small class="mod-n"></small></span></th>
+        ${LV.map((l) => `<td class="c"><input type="checkbox" data-mod="${esc(id)}" data-l="${l}" ${lock ? 'disabled' : ''} aria-label="${esc(modName(id) + ': ' + ITEM_LV[l] + ' for every screen')}" title="${ITEM_LV[l]} for every screen of this module"></td>`).join('')}
+        <td class="c"><input type="checkbox" data-mod="${esc(id)}" data-l="A" ${lock ? 'disabled' : ''} aria-label="${esc(modName(id))}: all" title="Everything in this module"></td></tr>`;
+      let lastGroup = '';
+      mine.forEach((r) => {
+        if (r.group !== lastGroup) { html += `<tr class="grp" data-mod="${esc(id)}" data-g="${esc(r.group)}"><th colspan="5">${esc(r.group)}</th></tr>`; lastGroup = r.group; }
+        html += rowHtml(r, lock);
+      });
+      if (id !== '_studio' && mine.some((r) => r.type === 'screen' && !r.planned) && !mine.some((r) => r.type === 'item' && r.kind !== 'form'))
+        html += `<tr class="none" data-mod="${esc(id)}" data-q=""><th colspan="5">No reports or dashboards for this module yet. Make one in <a href="../framework/report-designer.html">Report designer</a> or <a href="../framework/dashboard-designer.html">Dashboard designer</a> and choose this module; it then shows here and in the module's menu.</th></tr>`;
+    });
+    $('#g-body').innerHTML = html;
+    if (itemsErr) $('#g-body').insertAdjacentHTML('beforeend', `<tr><th colspan="5" class="na">${esc(itemsErr)}</th></tr>`);
+    filter(); sync();
+    drawOther();
+  }
+  function drawOther() {
+    const codes = otherCodes(), lock = locked();
+    $('#other-wrap').hidden = !codes.length;
+    $('#other').innerHTML = codes.map((c) => `<label><input type="checkbox" data-other="${esc(c)}" ${other.has(c) || lock ? 'checked' : ''} ${lock ? 'disabled' : ''}> ${esc(permName(c))}</label>`).join('');
+  }
+  function filter() {
+    const t = $('#g-q').value.trim().toLowerCase(), planned = $('#g-planned').checked, onlyOn = $('#g-ticked').checked;
+    const shown = new Set();
+    $$('#g-body tr.row').forEach((tr) => {
+      const id = tr.dataset.id;
+      const hit = (!t || tr.dataset.q.includes(t)) && (planned || tr.dataset.planned !== '1') && (!onlyOn || lvOf(id).size > 0 || $$('[data-sp]:checked', tr).length > 0);
+      if (hit) shown.add(tr.dataset.mod);
+      tr.hidden = !hit || (!t && !onlyOn && !openMods.has(tr.dataset.mod));
+      tr.dataset.match = hit ? '1' : '0';
+    });
+    $$('#g-body tr.grp').forEach((tr) => {
+      let n = tr.nextElementSibling, any = false;
+      while (n && n.classList.contains('row')) { if (!n.hidden) any = true; n = n.nextElementSibling; }
+      tr.hidden = !any;
+    });
+    $$('#g-body tr.none').forEach((tr) => { tr.hidden = !!t || onlyOn || !openMods.has(tr.dataset.mod); });
+    $$('#g-body tr.mod').forEach((tr) => {
+      tr.hidden = !shown.has(tr.dataset.modHead);
+      tr.classList.toggle('open', !!t || onlyOn || openMods.has(tr.dataset.modHead));
+    });
+    $$('#g-body tr.dom').forEach((tr) => {
+      let n = tr.nextElementSibling, any = false;
+      while (n && !n.classList.contains('dom')) { if (n.classList.contains('mod') && !n.hidden) any = true; n = n.nextElementSibling; }
+      tr.hidden = !any;
+    });
+  }
+  /** Rows of a module that the module's ticks act on: the ones that match the search and the planned filter. */
+  const modRows = (id) => rows.filter((r) => r.mod === id && (() => { const tr = $(`#g-body tr.row[data-id="${r.id}"]`); return tr && tr.dataset.match === '1'; })());
+  function sync() {
+    const lock = locked();
+    $$('#g-body tr.row').forEach((tr) => {
+      const r = rows.find((x) => x.id === tr.dataset.id), s = lvOf(r.id), was = saved.get(r.id) || new Set();
+      $$('input[data-l]', tr).forEach((b) => { b.checked = lock || s.has(b.dataset.l); b.closest('td').classList.toggle('on', b.checked); b.classList.toggle('changed', !lock && !!current && b.checked !== was.has(b.dataset.l)); });
+      $$('input[data-sp]', tr).forEach((b) => { b.checked = lock || special.has(b.dataset.sp); b.classList.toggle('changed', !lock && !!current && b.checked !== specialSaved.has(b.dataset.sp)); });
+      const all = $('input[data-all]', tr);
+      if (all) {
+        const lvs = LV.filter((l) => applies(r, l) && !(itemOpen(r, l) && !lock));
+        const sp = r.type === 'screen' && !r.planned ? (r.acc.x || []) : [];
+        const on = lvs.filter((l) => s.has(l)).length + sp.filter((p) => special.has(p)).length, of = lvs.length + sp.length;
+        all.checked = lock || (of > 0 && on === of); all.indeterminate = !lock && on > 0 && on < of;
+      }
+    });
+    $$('#g-body tr.mod').forEach((tr) => {
+      const id = tr.dataset.modHead, mine = modRows(id);
+      let total = 0, onCount = 0;
+      LV.forEach((l) => {
+        const can = mine.filter((r) => applies(r, l) && !(itemOpen(r, l) && !lock)), on = can.filter((r) => lvOf(r.id).has(l));
+        const b = $(`input[data-l="${l}"]`, tr);
+        b.disabled = lock || !can.length; b.checked = lock ? can.length > 0 : can.length > 0 && on.length === can.length; b.indeterminate = !lock && on.length > 0 && on.length < can.length;
+        total += can.length; onCount += on.length;
+      });
+      const a = $('input[data-l="A"]', tr); a.checked = lock || (total > 0 && onCount === total); a.indeterminate = !lock && onCount > 0 && onCount < total; a.disabled = lock || !total;
+      const screens = mine.filter((r) => lvOf(r.id).size > 0 || lock).length;
+      $('.mod-n', tr).textContent = lock ? 'everything' : `${screens} of ${mine.length} ticked`;
+    });
+    const p = locked() ? perms.length : derivedPerms().length;
+    const n = locked() ? rows.length : [...tick.values()].filter((s) => s.size).length;
+    $('#g-count').textContent = `${n} of ${rows.length} ticked · ${p} of ${perms.length} rights`;
+  }
+
+  /* ---------------- ticking */
+  function setLevel(r, l, on) {
+    if (!applies(r, l) || (itemOpen(r, l) && !locked())) return;
+    const s = new Set(lvOf(r.id));
+    if (on) { s.add(l); if (l !== 'V' && applies(r, 'V') && !itemOpen(r, 'V')) s.add('V'); }
+    else { s.delete(l); if (l === 'V') { s.delete('C'); s.delete('M'); if (r.type === 'screen') (r.acc.x || []).forEach((p) => { if (!stillNeeded(p, r.id)) special.delete(p); }); } }
+    if (s.size) tick.set(r.id, s); else tick.delete(r.id);
+  }
+  /** An extra right stays while another ticked screen also offers it. */
+  const stillNeeded = (p, exceptId) => rows.some((x) => x.id !== exceptId && x.type === 'screen' && (x.acc.x || []).includes(p) && lvOf(x.id).size > 0);
+  function setAll(r, on) {
+    LV.forEach((l) => setLevel(r, l, on));
+    if (r.type === 'screen' && !r.planned) (r.acc.x || []).forEach((p) => { if (on) special.add(p); else if (!stillNeeded(p, r.id)) special.delete(p); });
+  }
+  $('#g-body').addEventListener('change', (e) => {
+    const t = e.target;
+    if (locked()) return;
+    if (t.dataset.row) setLevel(rows.find((r) => r.id === t.dataset.row), t.dataset.l, t.checked);
+    else if (t.dataset.all) setAll(rows.find((r) => r.id === t.dataset.all), t.checked);
+    else if (t.dataset.sp) {
+      if (t.checked) { special.add(t.dataset.sp); const r = rows.find((x) => x.id === t.closest('tr').dataset.id); if (r && applies(r, 'V') && !lvOf(r.id).has('V')) setLevel(r, 'V', true); }
+      else special.delete(t.dataset.sp);
+    } else if (t.dataset.mod) {
+      const mine = modRows(t.dataset.mod);
+      if (t.dataset.l === 'A') mine.forEach((r) => setAll(r, t.checked));
+      else mine.forEach((r) => setLevel(r, t.dataset.l, t.checked));
+      openMods.add(t.dataset.mod);
+    } else return;
+    $('#perm-err').textContent = '';
+    filter(); sync(); touch();
+  });
+  $('#g-body').addEventListener('click', (e) => {
+    const h = e.target.closest('.mod-name'); if (!h) return;
+    const id = h.closest('tr').dataset.modHead;
+    if (openMods.has(id)) openMods.delete(id); else openMods.add(id);
+    filter();
+  });
+  $('#other').addEventListener('change', (e) => { const c = e.target.dataset.other; if (!c || locked()) return; if (e.target.checked) other.add(c); else other.delete(c); sync(); touch(); });
+  ['#g-q', '#g-planned', '#g-ticked'].forEach((s) => $(s).addEventListener(s === '#g-q' ? 'input' : 'change', () => { filter(); sync(); }));
+  $('#g-open').addEventListener('click', () => { modsInOrder().forEach((m) => openMods.add(m.id)); filter(); });
+  $('#g-close').addEventListener('click', () => { openMods.clear(); filter(); });
+  $('#g-copy').addEventListener('change', async () => {
+    const r = roles.find((x) => x.id === Number($('#g-copy').value));
+    $('#g-copy').value = '';
+    if (!r || locked()) return;
+    if (tick.size && !(await ui.confirm('Copy from role', `Replace the ticks with those of '${r.name}'?`, 'Copy'))) return;
+    const from = levelsOf(r);
+    // Forms, reports and dashboards are copied too; their open-to-everyone lists stay as they are.
+    tick = new Map([...from].map(([k, v]) => [k, new Set(v)]));
+    const own = r.code === 'ADMIN' ? perms.map((p) => p.code) : r.permissions;
+    special = new Set(specialCodes().filter((c) => own.includes(c)));
+    other = new Set(otherCodes().filter((c) => own.includes(c)));
+    if (!$('#r-discountLimit').value && r.discountLimit != null && r.code !== 'ADMIN') $('#r-discountLimit').value = r.discountLimit;
+    modsInOrder().forEach((m) => { if (rows.some((x) => x.mod === m.id && lvOf(x.id).size)) openMods.add(m.id); });
+    draw(); touch();
+    ui.toast(`Copied from ${r.name}. Save to keep it.`);
+  });
+
+  /* ---------------- list of roles */
   function drawList() {
     const term = $('#l-q').value.trim().toLowerCase(), all = $('#l-inactive').checked;
     const shown = roles.filter((r) => (all || r.active) && (!term || r.name.toLowerCase().includes(term) || r.code.toLowerCase().includes(term)));
     $('#list').innerHTML = shown.length ? shown.map((r) => `<button type="button" role="option" class="doc-item ${current && current.id === r.id ? 'active' : ''} ${r.active ? '' : 'inactive'}" data-id="${r.id}">
         <span class="n">${esc(r.name)}${r.active ? '' : '<span class="tag muted">inactive</span>'}${r.isSystem ? '<span class="tag muted">built-in</span>' : ''}</span>
-        <span class="m">${esc(r.code)} · ${r.code === 'ADMIN' ? 'every permission' : r.permissions.length + ' of ' + perms.length + ' permissions'}</span>
+        <span class="m">${esc(r.code)} · ${r.code === 'ADMIN' ? 'everything' : (r.screensSet ? (r.screens || []).length + ' screens' : 'menu by rights') + ' · ' + r.permissions.length + ' rights'}</span>
         <span class="m">${r.userCount ? r.userCount + ' active login' + (r.userCount === 1 ? '' : 's') : 'No active login'}${r.discountLimit != null ? ' · discount up to ' + esc(String(r.discountLimit)) + '%' : ''}</span></button>`).join('')
       : '<div class="empty" style="padding:12px"><strong>No role</strong>Nothing matches.</div>';
   }
-  // Shown when the server cannot give the roles or permissions (usually: change 015 not run, or the API not rebuilt).
   function loadFailed(what, e) {
-    const hint = e.status === 404 || e.status === 405 ? 'The API is an older build. Rebuild and restart the API in Visual Studio.'
-      : e.status === 500 ? 'The database is missing change 015. Run database\\015_roles.sql on CHIRAYU, then restart the API.'
-      : e.status === 403 ? 'Your role does not have “Manage logins, roles and permissions”. Sign out and in again after it is given.' : '';
+    const hint = e.status === 404 || e.status === 405 ? 'The API is an older build. Rebuild and restart the API.'
+      : e.status === 403 ? 'Your role cannot manage logins, roles and permissions. Sign out and in again after it is given.' : '';
     const html = `<div class="lock-note" style="border-color:var(--danger-line);background:var(--danger-tint);color:var(--danger)"><strong>Could not load ${esc(what)}.</strong> ${esc(e.message)}${hint ? '<br>' + esc(hint) : ''}</div>`;
-    $('#perms').innerHTML = html;
     $('#list').innerHTML = html;
   }
   let failed = false;
   async function fetchRoles() {
-    try {
-      const r = await api.get('/api/roles?all=1');
-      if (!Array.isArray(r) || (r.length && !Array.isArray(r[0].permissions))) { const e = new Error('The server sent roles without permissions.'); e.status = 404; throw e; }
-      roles = r;
-    } catch (e) { failed = true; loadFailed('the roles', e); return; }
+    try { roles = await api.get('/api/roles?all=1'); } catch (e) { failed = true; loadFailed('the roles', e); return; }
     drawList(); drawCopy();
+  }
+  async function fetchItems() {
+    try { items = await api.get('/api/roles/access'); itemsErr = ''; }
+    catch (e) { items = []; itemsErr = 'Could not load forms, reports and dashboards. ' + e.message; }
+    buildRows();
   }
   $('#l-q').addEventListener('input', drawList);
   $('#l-inactive').addEventListener('change', drawList);
@@ -202,263 +444,13 @@
     open(Number(b.dataset.id));
   });
   function drawCopy() {
-    $('#p-copy').innerHTML = '<option value="">Select a role</option>' + roles.filter((r) => !current || r.id !== current.id)
+    $('#g-copy').innerHTML = '<option value="">Select a role</option>' + roles.filter((r) => !current || r.id !== current.id)
       .map((r) => `<option value="${r.id}">${esc(r.name)}${r.active ? '' : ' (inactive)'}</option>`).join('');
   }
-
-  /* ---------------- permissions, by screen and level */
-  const scr = (p) => (p.screenName || 'Other permissions');
-  function screensOf(m) {
-    const map = new Map();
-    perms.filter((p) => p.module === m).forEach((p) => {
-      const k = p.screenCode || '';
-      if (!map.has(k)) map.set(k, { key: k, name: scr(p), sort: p.screenCode ? (p.screenSort || 0) : 9999, items: [] });
-      map.get(k).items.push(p);
-    });
-    return [...map.values()].sort((a, b) => a.sort - b.sort || a.name.localeCompare(b.name));
-  }
-  const qtext = (p, m) => (p.name + ' ' + p.code + ' ' + scr(p) + ' ' + (p.level || '') + ' ' + modName(m)).toLowerCase();
-  const permBox = (p, m, lock, sel, withName) => `<label class="perm ${withName ? 'act' : ''}" data-lv="${esc(p.level || 'Action')}" data-code="${esc(p.code)}" data-q="${esc(qtext(p, m))}" title="${esc(p.name)}">
-    <input type="checkbox" value="${esc(p.code)}" aria-label="${esc(p.name)}" ${sel.includes(p.code) || lock ? 'checked' : ''} ${lock ? 'disabled' : ''}>${withName ? `<span>${esc(p.name)}</span>` : ''}</label>`;
-  function drawPerms(sel) {
-    const lock = locked();
-    $('#perms').innerHTML = modules().map((m) => {
-      const rows = screensOf(m).map((s) => {
-        const cell = (lv) => {
-          const items = s.items.filter((p) => (p.level || 'Action') === lv);
-          return items.length ? `<td class="lv-c">${items.map((p) => permBox(p, m, lock, sel, false)).join('')}</td>` : '<td class="lv-c na">–</td>';
-        };
-        const acts = s.items.filter((p) => (p.level || 'Action') === 'Action');
-        return `<tr class="scr" data-q="${esc(s.name.toLowerCase())}">
-          <th><label class="scr-name"><input type="checkbox" class="row-all" ${lock ? 'disabled' : ''}><span>${esc(s.name)}</span></label></th>
-          ${cell('View')}${cell('Modify')}${cell('Create')}
-          <td>${acts.length ? acts.map((p) => permBox(p, m, lock, sel, true)).join('') : '<span class="na">–</span>'}</td></tr>`;
-      }).join('');
-      return `<section class="pg" data-module="${esc(m)}"><header><label><input type="checkbox" class="pg-all" ${lock ? 'disabled' : ''}> ${esc(modName(m))}</label><small class="pg-n"></small></header>
-        <table class="lv"><thead><tr><th>Screen, form or report</th><th class="lv-c">View</th><th class="lv-c">Modify</th><th class="lv-c">Create</th><th>Other actions</th></tr></thead><tbody>${rows}</tbody></table></section>`;
-    }).join('');
-    syncPerms();
-    filterPerms();
-  }
-  const ticked = () => $$('#perms .perm input:checked').map((x) => x.value);
-  function syncPerms() {
-    $$('#perms tr.scr').forEach((row) => {
-      const boxes = $$('.perm input', row), on = boxes.filter((b) => b.checked).length, all = $('.row-all', row);
-      all.checked = boxes.length > 0 && on === boxes.length; all.indeterminate = on > 0 && on < boxes.length;
-    });
-    $$('#perms .pg').forEach((g) => {
-      const boxes = $$('.perm input', g), on = boxes.filter((b) => b.checked).length;
-      const all = $('.pg-all', g);
-      all.checked = on === boxes.length && on > 0; all.indeterminate = on > 0 && on < boxes.length;
-      $('.pg-n', g).textContent = on + ' of ' + boxes.length;
-    });
-    $$('#perms .perm').forEach((l) => l.classList.toggle('changed', !!current && !locked() && $('input', l).checked !== saved.includes(l.dataset.code)));
-    const n = locked() ? perms.length : ticked().length;
-    $('#p-count').textContent = `${n} of ${perms.length} ticked`;
-  }
-  function filterPerms() {
-    const t = $('#p-q').value.trim().toLowerCase();
-    $$('#perms tr.scr').forEach((row) => {
-      const rowHit = !t || row.dataset.q.includes(t);
-      const labels = $$('.perm', row);
-      labels.forEach((l) => { l.hidden = !!t && !rowHit && !l.dataset.q.includes(t); });
-      row.hidden = !!t && !rowHit && labels.every((l) => l.hidden);
-    });
-    $$('#perms .pg').forEach((g) => { g.hidden = !!t && $$('tr.scr', g).every((r) => r.hidden); });
-  }
-  $('#p-q').addEventListener('input', filterPerms);
-  $('#perms').addEventListener('change', (e) => {
-    const t = e.target;
-    const visibleBoxes = (scope) => $$('.perm input', scope).filter((b) => !b.closest('.perm').hidden);
-    if (t.classList.contains('pg-all')) visibleBoxes(t.closest('.pg')).forEach((b) => { b.checked = t.checked; });
-    else if (t.classList.contains('row-all')) visibleBoxes(t.closest('tr')).forEach((b) => { b.checked = t.checked; });
-    else if (t.closest('.perm') && t.closest('tr.scr')) {
-      // Modify and Create need View on the same screen; taking View off takes them off too.
-      const row = t.closest('tr.scr'), lv = t.closest('.perm').dataset.lv;
-      const at = (l) => $$(`.perm[data-lv="${l}"] input`, row);
-      if (t.checked && (lv === 'Modify' || lv === 'Create')) at('View').forEach((b) => { b.checked = true; });
-      if (!t.checked && lv === 'View' && !at('View').some((b) => b.checked)) [...at('Modify'), ...at('Create')].forEach((b) => { b.checked = false; });
-    }
-    $('#perm-err').textContent = '';
-    syncPerms(); dropUnreachable(); touch();
-  });
-  function setAll(v) { if (locked()) return; $$('#perms .perm').filter((l) => !l.hidden).forEach((l) => { $('input', l).checked = v; }); syncPerms(); dropUnreachable(); touch(); }
-  $('#p-all').addEventListener('click', () => setAll(true));
-  $('#p-none').addEventListener('click', () => setAll(false));
-  $('#p-copy').addEventListener('change', async () => {
-    const r = roles.find((x) => x.id === Number($('#p-copy').value));
-    $('#p-copy').value = '';
-    if (!r || locked()) return;
-    const has = ticked().length;
-    if (has && !(await ui.confirm('Copy permissions', `Replace the ticks with the screens and permissions of '${r.name}' (${r.code === 'ADMIN' ? perms.length : r.permissions.length})?`, 'Copy'))) return;
-    const take = r.code === 'ADMIN' ? perms.map((p) => p.code) : r.permissions;
-    $$('#perms .perm input').forEach((b) => { b.checked = take.includes(b.value); });
-    scrTicks = screensOfRole(r); syncMenu();
-    if (!$('#r-discountLimit').value && r.discountLimit != null && r.code !== 'ADMIN') $('#r-discountLimit').value = r.discountLimit;
-    syncPerms(); touch();
-    ui.toast(`Copied from ${r.name}. Save to keep it.`);
-  });
-
-
-  /* ---------------- menu: every module and screen (modules.js), ticked per role */
-  const MENU = window.HMIS_MENU;
-  const ENTRIES = [];
-  MENU.modules.forEach((m) => m.groups.forEach((g) => g.screens.forEach((sc) => ENTRIES.push({ m, g, sc, key: MENU.screenKey(m, sc), need: MENU.needOf(sc.href) || [] }))));
-  let scrTicks = new Set(), scrSaved = new Set();
-  const permKnown = (p) => perms.some((x) => x.code === p);
-  const permBoxOf = (p) => $(`#perms .perm input[value="${CSS.escape(p)}"]`);
-  /** The screens a role sees: its ticks once saved, else what its permissions open (the older rule). */
-  function screensOfRole(r) {
-    if (!r) return new Set();
-    if (r.code === 'ADMIN') return new Set(ENTRIES.map((e) => e.key));
-    if (r.screensSet) return new Set(r.screens || []);
-    const out = new Set();
-    MENU.modules.forEach((m) => MENU.byPermissions(m, (p) => r.permissions.includes(p)).forEach((k) => out.add(k)));
-    return out;
-  }
-  function drawMenu() {
-    const lock = locked(), t = $('#m-q').value.trim().toLowerCase(), builtOnly = $('#m-built').checked;
-    $('#menu').innerHTML = MENU.domains.map((d) => {
-      const mods = MENU.modules.filter((m) => m.domain === d.id);
-      if (!mods.length) return '';
-      return `<div class="mn-dom">${esc(d.name)}</div><div class="mn-mods">${mods.map((m) => `
-        <section class="pg" data-m="${esc(m.id)}"><header><label><input type="checkbox" class="mn-all" ${lock ? 'disabled' : ''}> ${esc(m.name)}</label><small class="pg-n"></small></header>
-        ${m.groups.map((g) => `<div class="mn-g"><b>${esc(g.name)}</b>${g.screens.map((sc) => {
-          const k = MENU.screenKey(m, sc);
-          return `<label class="mn-s ${sc.href ? '' : 'planned'}" data-q="${esc((sc.name + ' ' + g.name + ' ' + m.name).toLowerCase())}" data-built="${sc.href ? 1 : 0}">
-            <input type="checkbox" value="${esc(k)}" ${scrTicks.has(k) ? 'checked' : ''} ${lock ? 'disabled' : ''}><span>${esc(sc.name)}</span>${sc.href ? '' : `<small>planned${sc.phase ? ' · phase ' + esc(String(sc.phase)) : ''}</small>`}</label>`;
-        }).join('')}</div>`).join('')}</section>`).join('')}</div>`;
-    }).join('');
-    filterMenu(t, builtOnly);
-    syncMenu();
-  }
-  function filterMenu(t, builtOnly) {
-    if (t === undefined) { t = $('#m-q').value.trim().toLowerCase(); builtOnly = $('#m-built').checked; }
-    $$('#menu .mn-s').forEach((l) => { l.hidden = (!!t && !l.dataset.q.includes(t)) || (builtOnly && l.dataset.built !== '1'); });
-    $$('#menu .mn-g').forEach((g) => { g.hidden = $$('.mn-s', g).every((l) => l.hidden); });
-    $$('#menu .pg').forEach((g) => { g.hidden = $$('.mn-s', g).every((l) => l.hidden); });
-    $$('#menu .mn-mods').forEach((b) => { const all = $$('.pg', b).every((g) => g.hidden); b.hidden = all; b.previousElementSibling.hidden = all; });
-  }
-  function syncMenu() {
-    $$('#menu .mn-s').forEach((l) => { const i = $('input', l); i.checked = scrTicks.has(i.value); l.classList.toggle('changed', !!current && !locked() && i.checked !== scrSaved.has(i.value)); });
-    $$('#menu .pg').forEach((g) => {
-      const boxes = $$('.mn-s input', g), on = boxes.filter((b) => b.checked).length, all = $('.mn-all', g);
-      all.checked = on === boxes.length && on > 0; all.indeterminate = on > 0 && on < boxes.length;
-      $('.pg-n', g).textContent = on + ' of ' + boxes.length;
-    });
-    const built = ENTRIES.filter((e) => e.sc.href);
-    $('#m-count').textContent = `${built.filter((e) => scrTicks.has(e.key)).length} of ${built.length} built screens ticked`;
-  }
-  /** Ticking screens: give each the first permission it needs when the role has none of them. */
-  function screensOn(keys) {
-    keys.forEach((k) => {
-      scrTicks.add(k);
-      const e = ENTRIES.find((x) => x.key === k);
-      if (!e || !e.need.length || e.need.some((p) => { const b = permBoxOf(p); return b && b.checked; })) return;
-      const p = e.need.find(permKnown), b = p && permBoxOf(p);
-      if (b) b.checked = true;
-    });
-    syncPerms();
-  }
-  /** Taking screens off: take off the permissions only they needed. */
-  function screensOff(keys) {
-    keys.forEach((k) => scrTicks.delete(k));
-    const still = new Set(ENTRIES.filter((e) => scrTicks.has(e.key)).flatMap((e) => e.need));
-    keys.forEach((k) => {
-      const e = ENTRIES.find((x) => x.key === k);
-      (e ? e.need : []).forEach((p) => { if (!still.has(p)) { const b = permBoxOf(p); if (b) b.checked = false; } });
-    });
-    syncPerms();
-  }
-  /** After permissions change: a built screen whose permissions are all taken off cannot open, so its tick goes too. */
-  function dropUnreachable() {
-    ENTRIES.forEach((e) => {
-      if (!scrTicks.has(e.key) || !e.sc.href || !e.need.length) return;
-      if (!e.need.some((p) => { const b = permBoxOf(p); return b && b.checked; })) scrTicks.delete(e.key);
-    });
-    syncMenu();
-  }
-  $('#menu').addEventListener('change', (e) => {
-    const t = e.target;
-    if (locked()) return;
-    if (t.classList.contains('mn-all')) {
-      const keys = $$('.mn-s', t.closest('.pg')).filter((l) => !l.hidden).map((l) => $('input', l).value);
-      t.checked ? screensOn(keys) : screensOff(keys);
-    } else if (t.closest('.mn-s')) (t.checked ? screensOn : screensOff)([t.value]);
-    syncMenu(); touch();
-  });
-  $('#m-q').addEventListener('input', () => filterMenu());
-  $('#m-built').addEventListener('change', () => filterMenu());
-  $('#m-all').addEventListener('click', () => { if (locked()) return; screensOn($$('#menu .mn-s').filter((l) => !l.hidden).map((l) => $('input', l).value)); syncMenu(); touch(); });
-  $('#m-none').addEventListener('click', () => { if (locked()) return; screensOff($$('#menu .mn-s').filter((l) => !l.hidden).map((l) => $('input', l).value)); syncMenu(); touch(); });
-  function initMenu(r) {
-    scrTicks = screensOfRole(r); scrSaved = new Set(scrTicks);
-    const note = $('#menu-note');
-    note.hidden = !(r && r.code !== 'ADMIN' && !r.screensSet);
-    note.textContent = 'This role’s menu still follows its permissions. The ticks below show what it sees today; save the role to fix the menu to these ticks.';
-    drawMenu();
-  }
-
-  /* ---------------- forms, reports, dashboards and data lists, for this role */
-  let items = [], itemsErr = '', itemTicks = new Map(), itemSaved = new Map();
-  const ITEM_KIND = { form: 'Forms', report: 'Reports', dashboard: 'Dashboards', datalist: 'Data lists' };
-  const ITEM_ORDER = ['form', 'report', 'dashboard', 'datalist'];
-  const LEVELS3 = ['View', 'Modify', 'Create'];
-  const ikey = (it, lv) => `${it.kind}|${it.code}|${lv}`;
-  const listFor = (it, lv) => (lv === 'View' ? it.view : lv === 'Modify' ? it.modify : it.create) || [];
-  async function fetchItems() {
-    try { items = await api.get('/api/roles/access'); itemsErr = ''; }
-    catch (e) { items = []; itemsErr = 'Could not load forms, reports and dashboards. ' + e.message; }
-  }
-  function initItemTicks(r) {
-    itemTicks = new Map(); itemSaved = new Map();
-    items.forEach((it) => LEVELS3.forEach((lv) => {
-      if (!it.levels.includes(lv)) return;
-      const on = !!r && (r.code === 'ADMIN' || listFor(it, lv).includes(r.code));
-      itemTicks.set(ikey(it, lv), on); itemSaved.set(ikey(it, lv), on);
-    }));
-  }
-  function itemCell(it, lv, lock) {
-    if (!it.levels.includes(lv)) return '<td class="lv-c na">–</td>';
-    const k = ikey(it, lv), on = itemTicks.get(k), open = listFor(it, lv).length === 0;
-    if (open && !lock) return '<td class="lv-c"><small class="na" title="Open to every signed-in user. Set its roles in its designer first.">everyone</small></td>';
-    return `<td class="lv-c"><input type="checkbox" data-k="${esc(k)}" ${on ? 'checked' : ''} ${lock ? 'disabled' : ''} aria-label="${esc(it.name + ' ' + lv)}"></td>`;
-  }
-  function drawItems() {
-    const lock = locked();
-    if (!items.length) { $('#items').innerHTML = `<div class="lock-note">${itemsErr ? esc(itemsErr) : 'No forms, reports or dashboards yet.'}</div>`; return; }
-    $('#items').innerHTML = ITEM_ORDER.map((k) => ({ k, list: items.filter((i) => i.kind === k) })).filter((g) => g.list.length).map((g) => `
-      <section class="pg"><header><label>${esc(ITEM_KIND[g.k])}</label><small>${g.list.length}</small></header>
-      <table class="lv"><thead><tr><th>Name</th><th class="lv-c">View</th><th class="lv-c">Modify</th><th class="lv-c">Create</th></tr></thead><tbody>
-      ${g.list.map((it) => `<tr><th>${esc(it.name)} <small class="na">${esc(it.code)}${it.active ? '' : ' · inactive'}</small></th>${LEVELS3.map((lv) => itemCell(it, lv, lock)).join('')}</tr>`).join('')}
-      </tbody></table></section>`).join('');
-  }
-  function itemChanges() {
-    const out = [];
-    itemTicks.forEach((v, k) => {
-      if (v === itemSaved.get(k)) return;
-      const [kind, code, level] = k.split('|');
-      out.push({ kind, code, level, granted: v });
-    });
-    return out;
-  }
-  $('#items').addEventListener('change', (e) => {
-    const cb = e.target; if (!cb.dataset.k) return;
-    itemTicks.set(cb.dataset.k, cb.checked);
-    const [kind, code, lv] = cb.dataset.k.split('|');
-    const others = (cb.checked && lv !== 'View') ? ['View'] : (!cb.checked && lv === 'View') ? ['Modify', 'Create'] : [];
-    others.forEach((l) => {
-      const o = $(`#items input[data-k="${CSS.escape(kind + '|' + code + '|' + l)}"]`);
-      if (o && o.checked !== cb.checked) { o.checked = cb.checked; itemTicks.set(o.dataset.k, cb.checked); o.closest('td').classList.toggle('changed', o.checked !== itemSaved.get(o.dataset.k)); }
-    });
-    cb.closest('td').classList.toggle('changed', cb.checked !== itemSaved.get(cb.dataset.k));
-    touch();
-  });
 
   /* ---------------- form */
   function fill(r) {
     current = r;
-    saved = r ? r.permissions.slice() : [];
     $$('#form .field.invalid').forEach((f) => f.classList.remove('invalid'));
     $('#perm-err').textContent = '';
     const lock = locked();
@@ -469,13 +461,15 @@
     $('#r-discountLimit').value = r && r.discountLimit != null ? r.discountLimit : '';
     $('#r-active').checked = r ? r.active : true;
     ['#r-name', '#r-description', '#r-discountLimit'].forEach((s) => { $(s).readOnly = lock; });
-    $('#r-active').disabled = lock;
-    ['#p-q', '#p-copy', '#p-all', '#p-none'].forEach((s) => { $(s).disabled = lock && s !== '#p-q'; });
-    drawPerms(r ? r.permissions : []);
-    initMenu(r);
-    ['#m-all', '#m-none'].forEach((x) => { $(x).disabled = lock; });
-    drawCopy();
-    initItemTicks(r); drawItems();
+    $('#r-active').disabled = lock; $('#g-copy').disabled = lock;
+    initState(r);
+    const legacy = r && r.code !== 'ADMIN' && (!r.screensSet || Object.values(r.access || {}).some((v) => v === null || v === undefined));
+    $('#legacy-note').hidden = !legacy;
+    $('#legacy-note').textContent = 'This role was set up on the older screen. The ticks below are worked out from what it can do today; check them and save to keep them in this grid.';
+    openMods = new Set();
+    modsInOrder().forEach((m) => { if (rows.some((x) => x.mod === m.id && lvOf(x.id).size)) openMods.add(m.id); });
+    if (!r || lock) openMods.clear();
+    draw(); drawCopy();
     $('#form-title').textContent = r ? r.name : 'New role';
     $('#form-sub').textContent = r ? `${r.code}${r.isSystem ? ' · built-in role' : ''}` : 'Give the role a name, then tick what it may do. The code is made from the name.';
     $('#btn-save').textContent = r ? 'Save changes' : 'Create role';
@@ -494,7 +488,7 @@
     drawList();
   }
   async function open(id) { try { fill(await api.get('/api/roles/one?id=' + id)); } catch (e) { ui.toast(e.message, 'error'); } }
-  $('#form').addEventListener('input', (e) => { if (!e.target.closest('#perms') && !e.target.closest('#menu') && !['p-q', 'm-q', 'm-built'].includes(e.target.id)) touch(); });
+  $('#form').addEventListener('input', (e) => { if (e.target.closest('.fields')) touch(); });
 
   function fieldError(key, msg) {
     if (key === 'permissions') { $('#perm-err').textContent = msg; return true; }
@@ -503,6 +497,16 @@
     f.classList.add('invalid'); const er = $('.err', f); if (er) er.textContent = msg;
     return true;
   }
+  /** Changes to forms, reports and dashboards (their role lists live on the items). */
+  function itemChanges(roleCode) {
+    const out = [];
+    rows.filter((r) => r.type === 'item').forEach((r) => LV.forEach((l) => {
+      if (!applies(r, l) || itemOpen(r, l)) return;
+      const now = lvOf(r.id).has(l), was = (saved.get(r.id) || new Set()).has(l);
+      if (now !== was) out.push({ kind: r.kind, code: r.code, level: ITEM_LV[l], granted: now });
+    }));
+    return out;
+  }
 
   $('#form').addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -510,29 +514,33 @@
     $$('#form .field.invalid').forEach((f) => f.classList.remove('invalid'));
     $('#perm-err').textContent = '';
     const lim = $('#r-discountLimit').value.trim();
+    const access = rows.filter((r) => r.type === 'screen' && lvOf(r.id).size).map((r) => ({ key: r.key, levels: LV.filter((l) => lvOf(r.id).has(l)).join('') }));
     const body = { name: $('#r-name').value.trim(), description: $('#r-description').value.trim() || null, active: $('#r-active').checked,
-      discountLimit: lim === '' ? null : Number(lim), permissions: ticked(), screens: [...scrTicks] };
+      discountLimit: lim === '' ? null : Number(lim), permissions: derivedPerms(), access };
     let bad = false;
     if (!body.name) bad = fieldError('name', 'Enter the role name') || bad;
     if (body.discountLimit != null && !(body.discountLimit >= 0 && body.discountLimit <= 100)) bad = fieldError('discountLimit', 'Enter a % from 0 to 100') || bad;
     if (bad) return;
-    if (!body.permissions.length && !(await ui.confirm('No permission ticked', 'A login with only this role will be able to sign in but not use any screen. Save anyway?', 'Save anyway'))) return;
-    if (!ENTRIES.some((x) => x.sc.href && scrTicks.has(x.key)) && !(await ui.confirm('No screen ticked', 'People with only this role will see an empty menu. Save anyway?', 'Save anyway'))) return;
+    if (!access.some((x) => !rows.find((r) => r.key === x.key).planned) && !(await ui.confirm('Nothing ticked', 'People with only this role will see an empty menu. Save anyway?', 'Save anyway'))) return;
     if (current) {
-      const lost = saved.filter((p) => !body.permissions.includes(p)).length, added = body.permissions.filter((p) => !saved.includes(p)).length;
+      const before = current.permissions, lost = before.filter((p) => !body.permissions.includes(p)), added = body.permissions.filter((p) => !before.includes(p));
       const n = (current.users || []).filter((u) => u.active).length;
-      if ((lost || added) && n && !(await ui.confirm('Change permissions',
-        `${added ? added + ' permission(s) added' : ''}${added && lost ? ' and ' : ''}${lost ? lost + ' taken away' : ''} for ${n} active login(s). They see the change when they next sign in.`, 'Save changes'))) return;
+      if (lost.length || added.length) {
+        const list = (a) => a.slice(0, 6).map(permName).join('; ') + (a.length > 6 ? `; and ${a.length - 6} more` : '');
+        const msg = [added.length ? `Rights added: ${list(added)}.` : '', lost.length ? `Rights taken away: ${list(lost)}.` : '',
+          n ? `${n} active login(s) get this when they next sign in.` : ''].filter(Boolean).join(' ');
+        if (!(await ui.confirm('Save the role', msg, 'Save changes'))) return;
+      }
     }
     const btn = $('#btn-save'); btn.disabled = true; status('Saving…');
     try {
       const r = current ? await api.put('/api/roles?id=' + current.id, body) : await api.post('/api/roles', body);
-      const ch = itemChanges();
+      const ch = itemChanges(r.code);
       if (ch.length) await api.put('/api/roles/access?roleId=' + r.id, { changes: ch });
       ui.toast(current ? 'Role saved' : `Role created (${r.code})`);
       await fetchItems();
       await fetchRoles();
-      fill(r);
+      fill(await api.get('/api/roles/one?id=' + r.id));
     } catch (ex) {
       if (ex.errors) Object.entries(ex.errors).forEach(([k, m]) => fieldError(k, m[0]));
       ui.toast(ex.message, 'error'); status('Not saved');
@@ -553,21 +561,27 @@
   /* ---------------- all roles side by side */
   $('#btn-matrix').addEventListener('click', () => {
     const rs = roles.filter((r) => r.active || $('#l-inactive').checked);
-    const has = (r, code) => r.code === 'ADMIN' || r.permissions.includes(code);
-    const rows = modules().map((m) => `<tr class="mod"><th colspan="${rs.length + 1}">${esc(modName(m))}</th></tr>` +
-      perms.filter((p) => p.module === m).sort((a, b) => a.sortOrder - b.sortOrder).map((p) => `<tr><th title="${esc(p.code)}">${esc(p.name)}</th>${rs.map((r) => has(r, p.code) ? '<td class="y">✓</td>' : '<td></td>').join('')}</tr>`).join('')).join('');
-    const body = `<div class="mx-wrap"><table class="mx"><thead><tr><th>Permission</th>${rs.map((r) => `<th>${esc(r.name)}${r.active ? '' : '<br><small>inactive</small>'}</th>`).join('')}</tr></thead>
-      <tbody>${rows}<tr class="mod"><th>Discount limit %</th>${rs.map((r) => `<td>${r.code === 'ADMIN' ? '100' : r.discountLimit != null ? esc(String(r.discountLimit)) : '–'}</td>`).join('')}</tr>
+    const lv = rs.map((r) => levelsOf(r));
+    const word = (s) => (s && s.size ? LV.filter((l) => s.has(l)).join(' ') : '');
+    let body = '';
+    modsInOrder().forEach(({ id }) => {
+      const mine = rows.filter((r) => r.mod === id && !r.planned && lv.some((m) => m.has(r.id)));
+      if (!mine.length) return;
+      body += `<tr class="mod"><th colspan="${rs.length + 1}">${esc(modName(id))}</th></tr>` +
+        mine.map((r) => `<tr><th>${esc(r.name)}</th>${lv.map((m) => `<td>${word(m.get(r.id))}</td>`).join('')}</tr>`).join('');
+    });
+    const html = `<p class="help" style="margin:0 0 6px">V view · C create · M modify</p><div class="mx-wrap"><table class="mx"><thead><tr><th>Screen</th>${rs.map((r) => `<th>${esc(r.name)}${r.active ? '' : '<br><small>inactive</small>'}</th>`).join('')}</tr></thead>
+      <tbody>${body}<tr class="mod"><th>Discount limit %</th>${rs.map((r) => `<td>${r.code === 'ADMIN' ? '100' : r.discountLimit != null ? esc(String(r.discountLimit)) : '–'}</td>`).join('')}</tr>
       <tr><th>Active logins</th>${rs.map((r) => `<td>${r.userCount}</td>`).join('')}</tr></tbody></table></div>`;
-    ui.dialog({ title: 'Compare roles', body, wide: true });
+    ui.dialog({ title: 'Compare roles', body: html, wide: true });
   });
 
   (async () => {
     if (!H.auth.can('admin.users')) { ui.toast('Your role cannot manage roles', 'error'); return; }
     try { perms = await api.get('/api/permissions'); } catch (e) { loadFailed('the permissions', e); return; }
+    await fetchItems();
     await fetchRoles();
     if (failed) return;
-    await fetchItems();
     const want = Number(new URLSearchParams(location.search).get('id'));
     const first = roles.find((r) => r.active);
     if (want) open(want); else if (first) open(first.id); else fill(null);

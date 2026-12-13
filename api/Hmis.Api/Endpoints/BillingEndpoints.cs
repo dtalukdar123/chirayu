@@ -101,7 +101,7 @@ public static class BillingEndpoints
         // ---------------- billing
         g.MapGet("/orders-to-bill", (DateOnly? from, DateOnly? to, string? q, BillingService svc, HttpContext http) =>
             Run(http, async (fac, _) => Results.Ok(await svc.OrdersToBillAsync(fac, from, to, q))))
-            .RequireAuthorization(Permissions.BillCreate);
+            .RequireAuthorization(Permissions.BillingAny);
         g.MapGet("/context", (string uhid, BillingService svc, HttpContext http) =>
             Run(http, async (fac, _) => Results.Ok(await svc.ContextAsync(uhid, fac))))
             .RequireAuthorization(Permissions.BillCreate);
@@ -110,7 +110,7 @@ public static class BillingEndpoints
             .RequireAuthorization(Permissions.BillCreate);
         g.MapGet("/my-discount-limit", (BillingService svc, HttpContext http) =>
             Run(http, async (_, by) => Results.Ok(new { maxPercent = http.User.HasClaim("role", "ADMIN") ? 100m : await svc.DiscountLimitAsync(by) })))
-            .RequireAuthorization(Permissions.BillCreate);
+            .RequireAuthorization(Permissions.BillingAny);
         g.MapPost("/bills", (BillRequest body, BillingService svc, HttpContext http) =>
             Run(http, async (fac, by) => Results.Ok(await svc.CreateBillAsync(body, fac, by))))
             .RequireAuthorization(Permissions.BillCreate);

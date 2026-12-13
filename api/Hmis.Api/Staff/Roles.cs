@@ -46,8 +46,15 @@ public sealed partial class StaffService
         try
         {
             var set = (await c.QueryAsync<int>("SELECT RoleId FROM sec.Role WHERE ScreensSet = 1")).ToHashSet();
-            var scr = (await c.QueryAsync<RoleScreenRow>("SELECT RoleId, ScreenKey FROM sec.RoleScreen")).GroupBy(g => g.RoleId).ToDictionary(g => g.Key, g => g.Select(x => x.ScreenKey).ToArray());
-            foreach (var r in list) { r.ScreensSet = set.Contains(r.Id); r.Screens = scr.TryGetValue(r.Id, out var x) ? x : Array.Empty<string>(); }
+            var rows = (await c.QueryAsync<RoleScreenRow>(await HasLevels(c, null) ? "SELECT RoleId, ScreenKey, Levels FROM sec.RoleScreen" : "SELECT RoleId, ScreenKey FROM sec.RoleScreen")).ToList();
+            var scr = rows.GroupBy(g => g.RoleId).ToDictionary(g => g.Key, g => g.ToList());
+            foreach (var r in list)
+            {
+                r.ScreensSet = set.Contains(r.Id);
+                var mine = scr.TryGetValue(r.Id, out var x) ? x : new List<RoleScreenRow>();
+                r.Screens = mine.Select(s => s.ScreenKey).ToArray();
+                r.Access = mine.ToDictionary(s => s.ScreenKey, s => s.Levels);
+            }
         }
         catch (SqlException) { /* change 053 not run yet: every role keeps the permission-based menu */ }
         return list;
@@ -68,9 +75,24 @@ public sealed partial class StaffService
         if (await HasRoleScreens(c, tx))
         {
             r.ScreensSet = await c.ExecuteScalarAsync<bool>("SELECT ScreensSet FROM sec.Role WHERE RoleId = @id", new { id }, tx);
-            r.Screens = (await c.QueryAsync<string>("SELECT ScreenKey FROM sec.RoleScreen WHERE RoleId = @id ORDER BY ScreenKey", new { id }, tx)).ToArray();
+            var rows = (await c.QueryAsync<RoleScreenRow>((await HasLevels(c, tx) ? "SELECT RoleId, ScreenKey, Levels" : "SELECT RoleId, ScreenKey") +
+                " FROM sec.RoleScreen WHERE RoleId = @id ORDER BY ScreenKey", new { id }, tx)).ToList();
+            r.Screens = rows.Select(s => s.ScreenKey).ToArray();
+            r.Access = rows.ToDictionary(s => s.ScreenKey, s => s.Levels);
         }
         return r;
+    }
+
+    /// <summary>True once change 057 (sec.RoleScreen.Levels) has been run.</summary>
+    internal static async Task<bool> HasLevels(IDbConnection c, IDbTransaction? tx) =>
+        await c.ExecuteScalarAsync<int>("SELECT CASE WHEN COL_LENGTH('sec.RoleScreen','Levels') IS NOT NULL THEN 1 ELSE 0 END", transaction: tx) == 1;
+
+    /// <summary>"cmv" -> "VCM": only V, C and M, each once, in that order; null when none.</summary>
+    internal static string? NormLevels(string? s)
+    {
+        var u = (s ?? "").ToUpperInvariant();
+        var o = string.Concat("VCM".Where(ch => u.Contains(ch)));
+        return o.Length == 0 ? null : o;
     }
 
     /// <summary>True once change 053 (sec.RoleScreen) has been run.</summary>
@@ -78,7 +100,7 @@ public sealed partial class StaffService
         await c.ExecuteScalarAsync<int>("SELECT CASE WHEN OBJECT_ID('sec.RoleScreen') IS NOT NULL AND COL_LENGTH('sec.Role','ScreensSet') IS NOT NULL THEN 1 ELSE 0 END", transaction: tx) == 1;
 
     private static object RoleSnapshot(RoleDto r) => new { r.Name, r.Description, r.Active, r.DiscountLimit, Permissions = string.Join(", ", r.Permissions),
-        Screens = r.ScreensSet ? string.Join(", ", r.Screens) : null };
+        Screens = r.ScreensSet ? string.Join(", ", r.Screens.Select(k => r.Access.TryGetValue(k, out var l) && l is not null ? k + " [" + l + "]" : k)) : null };
 
     public async Task<RoleDto> SaveRoleAsync(int? id, RoleEdit b, string by)
     {
@@ -131,14 +153,22 @@ public sealed partial class StaffService
             await c.ExecuteAsync(@"IF NOT EXISTS (SELECT 1 FROM sec.RolePermission WHERE RoleId = @id AND PermissionCode = @p)
                 INSERT sec.RolePermission (RoleId, PermissionCode) VALUES (@id, @p)", new { id, p }, tx);
 
-        if (b.Screens is not null)
+        if (b.Access is not null || b.Screens is not null)
         {
             if (!await HasRoleScreens(c, tx))
                 throw new OpdConflict("The database is missing change 053. Run database\\053_role_screens.sql on CHIRAYU (or restart the API so it applies it), then save again.");
-            var screens = b.Screens.Select(x => (x ?? "").Trim()).Where(x => x.Length is > 0 and <= 200).Distinct(StringComparer.Ordinal).ToArray();
+            // With levels (change 057): each screen with what the role may do on it; a screen with nothing ticked is left out.
+            var access = b.Access is not null
+                ? b.Access.Select(a => (Key: (a.Key ?? "").Trim(), Levels: NormLevels(a.Levels))).Where(a => a.Key.Length is > 0 and <= 200 && a.Levels is not null)
+                    .GroupBy(a => a.Key, StringComparer.Ordinal).Select(g => (g.Key, Levels: NormLevels(string.Concat(g.Select(x => x.Levels))))).ToList()
+                : b.Screens!.Select(x => (x ?? "").Trim()).Where(x => x.Length is > 0 and <= 200).Distinct(StringComparer.Ordinal).Select(k => (Key: k, Levels: (string?)null)).ToList();
+            var levels = await HasLevels(c, tx);
+            if (b.Access is not null && !levels)
+                throw new OpdConflict("The database is missing change 057. Restart the API so it applies database\\057_access_grid.sql, then save again.");
             await c.ExecuteAsync("DELETE sec.RoleScreen WHERE RoleId = @id", new { id }, tx);
-            foreach (var k in screens)
-                await c.ExecuteAsync("INSERT sec.RoleScreen (RoleId, ScreenKey) VALUES (@id, @k)", new { id, k }, tx);
+            foreach (var a in access)
+                await c.ExecuteAsync(levels ? "INSERT sec.RoleScreen (RoleId, ScreenKey, Levels) VALUES (@id, @k, @l)" : "INSERT sec.RoleScreen (RoleId, ScreenKey) VALUES (@id, @k)",
+                    new { id, k = a.Key, l = a.Levels }, tx);
             await c.ExecuteAsync("UPDATE sec.Role SET ScreensSet = 1 WHERE RoleId = @id", new { id }, tx);
         }
 
@@ -170,4 +200,5 @@ internal sealed class RoleScreenRow
 {
     public int RoleId { get; set; }
     public string ScreenKey { get; set; } = "";
+    public string? Levels { get; set; }
 }

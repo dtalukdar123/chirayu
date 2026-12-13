@@ -96,7 +96,8 @@ public sealed class ReportAbout
 
 // ---------------------------------------------------------------- API shapes
 
-public sealed record ReportSave(string? Name, string? Description, string[]? Roles, bool? Active, ReportDef? Definition);
+/// <summary>Module: the menu module that lists it under Reports (modules.js id); empty = Report library only.</summary>
+public sealed record ReportSave(string? Name, string? Description, string[]? Roles, bool? Active, ReportDef? Definition, string? Module = null);
 
 /// <summary>Values for one run: the date range and the answers to the report's questions (one value or several).</summary>
 public sealed record ReportRunInput(DateOnly? From, DateOnly? To, Dictionary<string, JsonElement>? Params, int? Limit);
@@ -110,6 +111,7 @@ public sealed class ReportListDto
     public string? Description { get; set; }
     public string Source { get; set; } = "";
     public string? SourceName { get; set; }
+    public string? Module { get; set; }
     public string[] Roles { get; set; } = Array.Empty<string>();
     public bool Active { get; set; }
     public DateTime? UpdatedAt { get; set; }
@@ -122,6 +124,7 @@ public sealed class ReportDto
     public string Code { get; set; } = "";
     public string Name { get; set; } = "";
     public string? Description { get; set; }
+    public string? Module { get; set; }
     public string[] Roles { get; set; } = Array.Empty<string>();
     public bool Active { get; set; }
     public ReportDef Definition { get; set; } = new();

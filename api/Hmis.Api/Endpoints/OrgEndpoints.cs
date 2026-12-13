@@ -42,16 +42,16 @@ public static class OrgEndpoints
             Run(http, async (fac, by) => Results.Ok(await svc.MyUnitsAsync(by, fac)))).RequireAuthorization();
 
         g.MapGet("", (OrgService svc, HttpContext http) =>
-            Run(http, async (_, _) => Results.Ok(await svc.OrganisationAsync()))).RequireAuthorization(Permissions.MastersFacilities);
+            Run(http, async (_, _) => Results.Ok(await svc.OrganisationAsync()))).RequireAuthorization(Permissions.MastersRead);
         g.MapPut("", (OrganisationEdit body, OrgService svc, HttpContext http) =>
             Run(http, async (_, by) => Results.Ok(await svc.SaveOrganisationAsync(body, by)))).RequireAuthorization(Permissions.MastersFacilities);
         g.MapPut("/logo", (LogoEdit body, OrgService svc, HttpContext http) =>
             Run(http, async (_, by) => Results.Ok(await svc.SaveLogoAsync(body, by)))).RequireAuthorization(Permissions.MastersFacilities);
 
         g.MapGet("/units", (string? all, OrgService svc, HttpContext http) =>
-            Run(http, async (_, _) => Results.Ok(await svc.UnitsAsync(all is "1" or "true")))).RequireAuthorization(Permissions.MastersFacilities);
+            Run(http, async (_, _) => Results.Ok(await svc.UnitsAsync(all is "1" or "true")))).RequireAuthorization(Permissions.MastersRead);
         g.MapGet("/units/one", (int id, OrgService svc, HttpContext http) =>
-            Run(http, async (_, _) => Results.Ok(await svc.UnitAsync(id)))).RequireAuthorization(Permissions.MastersFacilities);
+            Run(http, async (_, _) => Results.Ok(await svc.UnitAsync(id)))).RequireAuthorization(Permissions.MastersRead);
         g.MapPost("/units", (UnitEdit body, OrgService svc, HttpContext http) =>
             Run(http, async (fac, by) => Results.Ok(await svc.SaveUnitAsync(null, body, fac, by)))).RequireAuthorization(Permissions.MastersFacilities);
         g.MapPut("/units", (int id, UnitEdit body, OrgService svc, HttpContext http) =>

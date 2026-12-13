@@ -344,12 +344,19 @@ public sealed partial class ReportService
         public string? Description { get; set; }
         public string Definition { get; set; } = "{}";
         public string? Roles { get; set; }
+        public string? Module { get; set; }
         public bool Active { get; set; }
         public DateTime? UpdatedAt { get; set; }
         public string? UpdatedBy { get; set; }
     }
 
-    private const string ReportSql = "SELECT ReportId AS Id, Code, Name, Description, Definition, Roles, IsActive AS Active, UpdatedAt, UpdatedBy FROM fx.Report";
+    private const string ReportSql = "SELECT ReportId AS Id, Code, Name, Description, Definition, Roles, ModuleCode AS Module, IsActive AS Active, UpdatedAt, UpdatedBy FROM fx.Report";
+    /// <summary>A module id as modules.js writes it (letters, digits and dashes), or null.</summary>
+    internal static string? ModuleId(string? m)
+    {
+        var t = (m ?? "").Trim().ToLowerInvariant();
+        return t.Length is > 0 and <= 30 && t.All(ch => char.IsAsciiLetterOrDigit(ch) || ch == '-' || ch == '_') ? t : null;
+    }
     private static ReportDef ParseDef(string json) => JsonSerializer.Deserialize<ReportDef>(json, Json) ?? new ReportDef();
 
     public async Task<IEnumerable<ReportListDto>> ReportsAsync(bool includeInactive)
@@ -362,7 +369,7 @@ public sealed partial class ReportService
             return new ReportListDto
             {
                 Id = r.Id, Code = r.Code, Name = r.Name, Description = r.Description, Source = d.Source, SourceName = Find(d.Source)?.Name ?? (d.Source.StartsWith("sql:") ? "SQL query " + d.Source[4..] : d.Source),
-                Roles = SplitRoles(r.Roles), Active = r.Active, UpdatedAt = r.UpdatedAt, UpdatedBy = r.UpdatedBy
+                Roles = SplitRoles(r.Roles), Module = r.Module, Active = r.Active, UpdatedAt = r.UpdatedAt, UpdatedBy = r.UpdatedBy
             };
         });
     }
@@ -371,7 +378,7 @@ public sealed partial class ReportService
     {
         await using var c = await _db.OpenAsync();
         var r = await c.QuerySingleOrDefaultAsync<ReportRow>(ReportSql + " WHERE ReportId = @id", new { id }) ?? throw new NotFound("Report not found");
-        return new ReportDto { Id = r.Id, Code = r.Code, Name = r.Name, Description = r.Description, Roles = SplitRoles(r.Roles), Active = r.Active, Definition = ParseDef(r.Definition) };
+        return new ReportDto { Id = r.Id, Code = r.Code, Name = r.Name, Description = r.Description, Module = r.Module, Roles = SplitRoles(r.Roles), Active = r.Active, Definition = ParseDef(r.Definition) };
     }
 
     public async Task<ReportDto> SaveReportAsync(int? id, ReportSave body, Caller who)
@@ -396,7 +403,7 @@ public sealed partial class ReportService
             throw new OpdConflict("A report with this name already exists");
         await using var tx = await c.BeginTransactionAsync();
         var isNew = id is null;
-        var args = new { id, name, desc = Clean(body.Description, 300), json, roles, active = body.Active ?? true, by = who.Username };
+        var args = new { id, name, desc = Clean(body.Description, 300), json, roles, active = body.Active ?? true, by = who.Username, module = ModuleId(body.Module) };
         string code;
         if (id is null)
         {
@@ -404,13 +411,13 @@ public sealed partial class ReportService
             p.Add("@Kind", "REPORT"); p.Add("@Period", "-"); p.Add("@Number", dbType: DbType.Int32, direction: ParameterDirection.Output);
             await c.ExecuteAsync("fx.usp_NextNumber", p, tx, commandType: CommandType.StoredProcedure);
             code = "R" + p.Get<int>("@Number").ToString("D4");
-            id = await c.ExecuteScalarAsync<int>(@"INSERT fx.Report (Code, Name, Description, Definition, Roles, IsActive, CreatedBy) OUTPUT INSERTED.ReportId
-                VALUES (@code, @name, @desc, @json, @roles, @active, @by)", new { code, args.name, args.desc, args.json, args.roles, args.active, args.by }, tx);
+            id = await c.ExecuteScalarAsync<int>(@"INSERT fx.Report (Code, Name, Description, Definition, Roles, ModuleCode, IsActive, CreatedBy) OUTPUT INSERTED.ReportId
+                VALUES (@code, @name, @desc, @json, @roles, @module, @active, @by)", new { code, args.name, args.desc, args.json, args.roles, args.module, args.active, args.by }, tx);
         }
         else
         {
             code = await c.ExecuteScalarAsync<string?>("SELECT Code FROM fx.Report WITH (UPDLOCK) WHERE ReportId = @id", new { id }, tx) ?? throw new NotFound("Report not found");
-            await c.ExecuteAsync(@"UPDATE fx.Report SET Name = @name, Description = @desc, Definition = @json, Roles = @roles, IsActive = @active,
+            await c.ExecuteAsync(@"UPDATE fx.Report SET Name = @name, Description = @desc, Definition = @json, Roles = @roles, ModuleCode = @module, IsActive = @active,
                 UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @by WHERE ReportId = @id", args, tx);
         }
         await c.ExecuteAsync(@"INSERT audit.ChangeLog (EntityName, EntityKey, Action, NewValues, ChangedBy) VALUES ('FxReport', @code, @action, @json, @by)",

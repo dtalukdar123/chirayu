@@ -14,6 +14,8 @@ public sealed class DashboardDto
     public string Name { get; set; } = "";
     public string? Description { get; set; }
     public string[] Roles { get; set; } = Array.Empty<string>();
+    /// <summary>The menu module that lists it (modules.js id); null = only under Dashboards.</summary>
+    public string? Module { get; set; }
     public JsonElement? Definition { get; set; }
     public int Sort { get; set; }
     public bool Active { get; set; } = true;
@@ -56,6 +58,7 @@ public sealed class DashboardService
         public string Name { get; set; } = "";
         public string? Description { get; set; }
         public string? Roles { get; set; }
+        public string? Module { get; set; }
         public string Definition { get; set; } = "{}";
         public int Sort { get; set; }
         public bool Active { get; set; }
@@ -68,14 +71,14 @@ public sealed class DashboardService
             var def = JsonDocument.Parse(Definition).RootElement.Clone();
             return new DashboardDto
             {
-                Id = Id, Code = Code, Name = Name, Description = Description, Roles = RoleList, Sort = Sort, Active = Active, UpdatedAt = UpdatedAt, UpdatedBy = UpdatedBy,
+                Id = Id, Code = Code, Name = Name, Description = Description, Roles = RoleList, Module = Module, Sort = Sort, Active = Active, UpdatedAt = UpdatedAt, UpdatedBy = UpdatedBy,
                 Definition = withDefinition ? def : null,
                 Tiles = def.TryGetProperty("tiles", out var t) && t.ValueKind == JsonValueKind.Array ? t.GetArrayLength() : 0
             };
         }
     }
 
-    private const string Sql = @"SELECT DashboardId AS Id, Code, Name, Description, Roles, Definition, SortOrder AS Sort, IsActive AS Active,
+    private const string Sql = @"SELECT DashboardId AS Id, Code, Name, Description, Roles, ModuleCode AS Module, Definition, SortOrder AS Sort, IsActive AS Active,
                ISNULL(UpdatedAt, CreatedAt) AS UpdatedAt, ISNULL(UpdatedBy, CreatedBy) AS UpdatedBy FROM fx.Dashboard";
 
     /// <summary>Who may open it: everyone when it has no roles; ADMIN and dashboard designers always.</summary>
@@ -127,18 +130,18 @@ public sealed class DashboardService
         {
             var last = await c.ExecuteScalarAsync<int?>("SELECT MAX(TRY_CAST(SUBSTRING(Code, 2, 10) AS int)) FROM fx.Dashboard WITH (UPDLOCK, HOLDLOCK) WHERE Code LIKE 'D%'", transaction: tx);
             code = "D" + ((last ?? 0) + 1).ToString("D4");
-            id = await c.ExecuteScalarAsync<int>(@"INSERT fx.Dashboard (Code, Name, Description, Roles, Definition, SortOrder, IsActive, CreatedBy)
-                OUTPUT INSERTED.DashboardId VALUES (@code, @name, @desc, @roles, @json, @sort, @active, @by)",
-                new { code, name, desc, roles = roles.Length == 0 ? null : roles, json, sort = b.Sort, active = b.Active, by }, tx);
+            id = await c.ExecuteScalarAsync<int>(@"INSERT fx.Dashboard (Code, Name, Description, Roles, ModuleCode, Definition, SortOrder, IsActive, CreatedBy)
+                OUTPUT INSERTED.DashboardId VALUES (@code, @name, @desc, @roles, @module, @json, @sort, @active, @by)",
+                new { code, name, desc, roles = roles.Length == 0 ? null : roles, module = ReportService.ModuleId(b.Module), json, sort = b.Sort, active = b.Active, by }, tx);
             await Audit(c, tx, code, "C", null, new { name, roles, b.Active }, by);
         }
         else
         {
             var old = await c.QuerySingleOrDefaultAsync<Row>(Sql + " WHERE DashboardId = @id", new { id }, tx) ?? throw new NotFound("Dashboard not found");
             code = old.Code;
-            await c.ExecuteAsync(@"UPDATE fx.Dashboard SET Name = @name, Description = @desc, Roles = @roles, Definition = @json, SortOrder = @sort, IsActive = @active,
+            await c.ExecuteAsync(@"UPDATE fx.Dashboard SET Name = @name, Description = @desc, Roles = @roles, ModuleCode = @module, Definition = @json, SortOrder = @sort, IsActive = @active,
                     UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @by WHERE DashboardId = @id",
-                new { id, name, desc, roles = roles.Length == 0 ? null : roles, json, sort = b.Sort, active = b.Active, by }, tx);
+                new { id, name, desc, roles = roles.Length == 0 ? null : roles, module = ReportService.ModuleId(b.Module), json, sort = b.Sort, active = b.Active, by }, tx);
             await Audit(c, tx, code, "U", new { old.Name, old.Roles, old.Active }, new { name, roles, b.Active }, by);
         }
         await tx.CommitAsync();

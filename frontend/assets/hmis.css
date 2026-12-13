@@ -1180,3 +1180,4 @@ html[data-theme="dark"] .brand-mark.brand-app { background: none; }
 }
 @media (max-width: 600px) { .form-foot { flex-wrap: wrap; row-gap: 6px; } .tbl, .pane { max-width: 100%; overflow-x: auto; } .pane > header, .pane > .bar { flex-wrap: wrap; } }
 @media (max-width: 600px) { [role="tablist"] { max-width: 100%; overflow-x: auto; scrollbar-width: none; } [role="tablist"] > * { flex: none; } .pane-tools { flex-wrap: wrap; row-gap: 6px; } }
+.acc-no-create #btn-new, .acc-no-create [data-acc="create"], .acc-no-modify [data-acc="modify"], .acc-view-only [data-acc="save"] { display: none !important; }

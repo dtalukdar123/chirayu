@@ -68,7 +68,7 @@ public static class AdmissionEndpoints
             Run(http, async (fac, _) => Results.Ok(await svc.OccupancyAsync(fac)))).RequireAuthorization(Read);
 
         g.MapGet("/advice", (string? status, int? days, long? visitId, IpdService svc, HttpContext http) =>
-            Run(http, async (fac, _) => Results.Ok(await svc.AdvicesAsync(fac, status, days, visitId)))).RequireAuthorization(Advise);
+            Run(http, async (fac, _) => Results.Ok(await svc.AdvicesAsync(fac, status, days, visitId)))).RequireAuthorization(Permissions.AdviceRead);
         g.MapPost("/advice", (AdviceCreate body, IpdService svc, HttpContext http) =>
             Run(http, async (fac, by) => Results.Ok(await svc.AdviseAsync(body, fac, by)))).RequireAuthorization(Permissions.EmrWrite);
         g.MapPost("/advice/cancel", (long id, CancelRequest body, IpdService svc, HttpContext http) =>
