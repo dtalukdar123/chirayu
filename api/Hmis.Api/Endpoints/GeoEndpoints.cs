@@ -49,7 +49,7 @@ public static class GeoEndpoints
         g.MapPut("/cities", (int id, CitySave body, GeoService s, HttpContext h) => Run(h, async by => Results.Ok(await s.SaveCityAsync(id, body, by)))).RequireAuthorization(Edit);
         g.MapPost("/cities/merge", (int id, int into, GeoService s, HttpContext h) => Run(h, async by => Results.Ok(await s.MergeCityAsync(id, into, by)))).RequireAuthorization(Edit);
         g.MapPut("/districts", (int id, DistrictSave body, GeoService s, HttpContext h) => Run(h, async by => Results.Ok(await s.SaveDistrictAsync(id, body, by)))).RequireAuthorization(Edit);
-        g.MapGet("/unlinked", (GeoService s, HttpContext h) => Run(h, async _ => Results.Ok(await s.UnlinkedAsync()))).RequireAuthorization(Edit);
+        g.MapGet("/unlinked", (GeoService s, HttpContext h) => Run(h, async _ => Results.Ok(await s.UnlinkedAsync()))).RequireAuthorization(Permissions.MastersRead);
         g.MapPost("/link", (LinkInput body, GeoService s, HttpContext h) =>
             Run(h, async by => Results.Ok(new { linked = await s.LinkAsync(body.City, body.District, body.State, body.DistrictId, body.CityName, by) }))).RequireAuthorization(Edit);
     }

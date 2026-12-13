@@ -50,9 +50,9 @@ public static class AssetEndpoints
         a.MapPut("/verticals", (string code, VerticalDto body, AssetService svc, HttpContext http) => Run(http, async me => Results.Ok(await svc.SaveVerticalAsync(code, body, me.Username)))).RequireAuthorization(Permissions.AssetsManage);
         a.MapPost("/categories", (AssetCategoryDto body, AssetService svc, HttpContext http) => Run(http, async me => Results.Ok(await svc.SaveCategoryAsync(null, body, me.Username)))).RequireAuthorization(Permissions.AssetsManage);
         a.MapPut("/categories", (int id, AssetCategoryDto body, AssetService svc, HttpContext http) => Run(http, async me => Results.Ok(await svc.SaveCategoryAsync(id, body, me.Username)))).RequireAuthorization(Permissions.AssetsManage);
-        a.MapGet("/items", (string? q, AssetService svc, HttpContext http) => Run(http, async _ => Results.Ok(await svc.AssetItemsAsync(q)))).RequireAuthorization(Permissions.AssetsManage);
+        a.MapGet("/items", (string? q, AssetService svc, HttpContext http) => Run(http, async _ => Results.Ok(await svc.AssetItemsAsync(q)))).RequireAuthorization(Permissions.AssetsRead);
         a.MapPost("/items", (AssetItemEdit body, AssetService svc, HttpContext http) => Run(http, async me => Results.Ok(await svc.SetAssetItemAsync(body, me.Username)))).RequireAuthorization(Permissions.AssetsManage);
-        a.MapGet("/intake", (AssetService svc, HttpContext http) => Run(http, async me => Results.Ok(await svc.IntakeAsync(me.FacilityId)))).RequireAuthorization(Permissions.AssetsManage);
+        a.MapGet("/intake", (AssetService svc, HttpContext http) => Run(http, async me => Results.Ok(await svc.IntakeAsync(me.FacilityId)))).RequireAuthorization(Permissions.AssetsRead);
         a.MapGet("/vendors", (string? q, MaintService svc, HttpContext http) => Run(http, async _ => Results.Ok(await svc.VendorsAsync(q)))).RequireAuthorization(Permissions.AssetsManage);
 
         var m = app.MapGroup("/api/mnt").RequireAuthorization();
@@ -66,7 +66,7 @@ public static class AssetEndpoints
         m.MapGet("/people", (string vertical, MaintService svc, HttpContext http) => Run(http, async me => Results.Ok(await svc.PeopleAsync(vertical, me.FacilityId)))).RequireAuthorization(Permissions.AssetsRead);
         m.MapGet("/stores", (MaintService svc, HttpContext http) => Run(http, async me => Results.Ok(await svc.StoresAsync(me)))).RequireAuthorization(Permissions.MntWork);
         m.MapGet("/stock", (int storeId, string? q, MaintService svc, HttpContext http) => Run(http, async me => Results.Ok(await svc.StockAsync(storeId, q, me)))).RequireAuthorization(Permissions.MntWork);
-        m.MapGet("/teams", (MaintService svc, HttpContext http) => Run(http, async me => Results.Ok(await svc.TeamsAsync(me.FacilityId)))).RequireAuthorization(Permissions.MntManage);
+        m.MapGet("/teams", (MaintService svc, HttpContext http) => Run(http, async me => Results.Ok(await svc.TeamsAsync(me.FacilityId)))).RequireAuthorization(Permissions.AssetsRead);
         m.MapPut("/teams", (TeamEdit body, MaintService svc, HttpContext http) => Run(http, async me => Results.Ok(await svc.SaveTeamAsync(body, me.Username)))).RequireAuthorization(Permissions.MntManage);
         m.MapPut("/sla", (List<SlaRow> body, MaintService svc, HttpContext http) => Run(http, async me => Results.Ok(await svc.SaveSlaAsync(body, me.Username)))).RequireAuthorization(Permissions.MntManage);
         m.MapPost("/ppm/generate", (int? days, MaintService svc, HttpContext http) =>

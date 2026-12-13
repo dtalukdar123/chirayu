@@ -124,6 +124,12 @@ public static class Permissions
     /// <summary>Policy: sees an in-patient's account and discharges after the final bill (IP billing, or the admission desk).</summary>
     public const string IpAccountAny = "ipaccount.any";
 
+    /// <summary>Policy: reads masters (organisation, units, lists and codes): any masters permission, masters.view or admin.users.</summary>
+    public const string MastersRead = "masters.read";
+
+    /// <summary>Policy: reads admission advice (admission desk, a doctor, or ipd.view).</summary>
+    public const string AdviceRead = "admission.advice.read";
+
     /// <summary>Policy: lab work (any lab permission except the look-only lab.view).</summary>
     public const string LabWork = "lab.work";
 

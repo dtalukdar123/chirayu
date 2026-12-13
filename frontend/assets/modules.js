@@ -325,7 +325,7 @@
   const access = {
     'front-office/patient-registration.html': a(['patient.view'], ['patient.register'], ['patient.edit']),
     'front-office/patient-search.html': a(['patient.view'], null, ['patient.edit']),
-    'front-office/abha-queue.html': a(['patient.view'], ['patient.register'], ['patient.edit']),
+    'front-office/abha-queue.html': a(null, ['patient.register'], ['patient.edit']),
     'front-office/appointments.html': a(['opd.view'], ['opd.book'], ['opd.queue']),
     'front-office/appointment-list.html': a(['opd.view'], ['opd.book'], ['opd.queue']),
     'front-office/opd-queue.html': a(['opd.view'], null, ['opd.queue']),

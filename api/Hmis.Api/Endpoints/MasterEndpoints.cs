@@ -30,7 +30,8 @@ public static partial class MasterEndpoints
             return Results.Ok(result);
         });
 
-        var admin = app.MapGroup("/api/lookups").RequireAuthorization(Permissions.MastersLookups);
+        // Reading a list: anyone who may see masters; changing it: masters.lookups (on each change below).
+        var admin = app.MapGroup("/api/lookups").RequireAuthorization(Permissions.MastersRead);
 
         // One list including inactive choices, for the "Lists and codes" screen.
         admin.MapGet("/{type}", async (string type, Db db) =>
@@ -78,7 +79,7 @@ public static partial class MasterEndpoints
                 new { type, code, name, sort = body.Sort ?? 0, active = body.Active ?? true, by, key = type + "/" + code,
                       json = JsonSerializer.Serialize(new { code, name, sort = body.Sort ?? 0, active = body.Active ?? true }) });
             return Results.Created($"/api/lookups/{type}/{code}", new LookupRow(code, name, body.Sort ?? 0, body.Active ?? true));
-        });
+        }).RequireAuthorization(Permissions.MastersLookups);
 
         admin.MapPut("/{type}/{code}", async (string type, string code, LookupEdit body, Db db, HttpContext http) =>
         {
@@ -97,7 +98,7 @@ public static partial class MasterEndpoints
                 new { updated.Name, updated.Sort, updated.Active, updated.Code, type, by, key = type + "/" + code,
                       oldJson = JsonSerializer.Serialize(old), newJson = JsonSerializer.Serialize(updated) });
             return Results.Ok(updated);
-        });
+        }).RequireAuthorization(Permissions.MastersLookups);
 
         api.MapGet("/facilities", async (Db db) =>
         {

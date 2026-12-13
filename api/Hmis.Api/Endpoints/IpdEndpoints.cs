@@ -73,8 +73,8 @@ public static class IpdEndpoints
             Run(http, async (fac, _) => Results.Ok(await svc.UserStationsAsync(userId, fac)))).RequireAuthorization(Permissions.AdminUsers);
         g.MapPut("/user-stations", (int userId, UserStationsEdit body, IpdService svc, HttpContext http) =>
             Run(http, async (fac, by) => Results.Ok(await svc.SaveUserStationsAsync(userId, body, fac, by)))).RequireAuthorization(Permissions.AdminUsers);
-        g.MapGet("/users", (IpdService svc, HttpContext http) => Run(http, async (fac, _) => Results.Ok(await svc.UsersAsync(fac)))).RequireAuthorization(Write);
-        g.MapGet("/stores", (IpdService svc, HttpContext http) => Run(http, async (fac, _) => Results.Ok(await svc.StoresAsync(fac)))).RequireAuthorization(Write);
+        g.MapGet("/users", (IpdService svc, HttpContext http) => Run(http, async (fac, _) => Results.Ok(await svc.UsersAsync(fac)))).RequireAuthorization(Permissions.IpdAny);
+        g.MapGet("/stores", (IpdService svc, HttpContext http) => Run(http, async (fac, _) => Results.Ok(await svc.StoresAsync(fac)))).RequireAuthorization(Permissions.IpdAny);
 
         // ---------------- bed types
         g.MapGet("/bed-types", (string? all, int? tariffId, IpdService svc, HttpContext http) =>

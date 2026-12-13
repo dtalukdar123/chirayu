@@ -164,6 +164,11 @@ builder.Services.AddAuthorization(o =>
             || cl.Value.StartsWith("emr.", StringComparison.Ordinal) || cl.Value == Permissions.ErClinical))));
     o.AddPolicy(Permissions.IpAccountAny, policy => policy.RequireAssertion(ctx =>
         ctx.User.HasClaim("role", "ADMIN") || ctx.User.HasClaim("perm", Permissions.IpBill) || ctx.User.HasClaim("perm", Permissions.IpdAdmit)));
+    o.AddPolicy(Permissions.MastersRead, policy => policy.RequireAssertion(ctx =>
+        ctx.User.HasClaim("role", "ADMIN") || ctx.User.HasClaim("perm", Permissions.AdminUsers) ||
+        ctx.User.HasClaim(cl => cl.Type == "perm" && cl.Value.StartsWith("masters.", StringComparison.Ordinal))));
+    o.AddPolicy(Permissions.AdviceRead, policy => policy.RequireAssertion(ctx =>
+        ctx.User.HasClaim("role", "ADMIN") || ctx.User.HasClaim("perm", Permissions.IpdAdmit) || ctx.User.HasClaim("perm", Permissions.EmrWrite) || ctx.User.HasClaim("perm", Permissions.IpdView)));
     o.AddPolicy(Permissions.LabWork, policy => policy.RequireAssertion(ctx =>
         ctx.User.HasClaim("role", "ADMIN") || ctx.User.HasClaim(cl => cl.Type == "perm" && cl.Value.StartsWith("lab.", StringComparison.Ordinal) && cl.Value != Permissions.LabView)));
     o.AddPolicy(Permissions.ErWork, policy => policy.RequireAssertion(ctx =>
