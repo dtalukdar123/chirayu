@@ -198,6 +198,8 @@
           : `<select id="b-date" ${dateCols.length ? '' : 'disabled'}>${colOpts(dateCols, d.dateKey, 'No date range')}</select>`}</div>
         <div class="field w6"><label for="b-range">Dates it opens with</label><select id="b-range">${opt(RANGES, d.defaultRange || 'today')}</select></div>
         <div class="field w6" style="align-self:end"><div class="checks"><label class="check"><input type="checkbox" id="b-totals" ${d.totals !== false ? 'checked' : ''}> Total row</label><label class="check"><input type="checkbox" id="b-active" ${rep.active ? 'checked' : ''}> Active</label></div></div>
+        <div class="field w6"><label for="b-module">Module</label><select id="b-module"><option value="">Report library only</option>${(window.HMIS_MENU ? HMIS_MENU.modules.filter((m) => m.groups.some((g) => g.screens.some((x) => x.href))) : []).map((m) => `<option value="${esc(m.id)}" ${m.id === (rep.module || '') ? 'selected' : ''}>${esc(m.name)}</option>`).join('')}</select>
+          <span class="help">The module whose menu lists it under Reports, and where Roles and permissions shows it.</span></div>
         <div class="field w12"><span class="label">Who can run it</span><div class="roles-box" id="b-roles">${roles.map((r) => `<label class="check"><input type="checkbox" value="${esc(r.code)}" ${rep.roles.includes(r.code) ? 'checked' : ''}> ${esc(r.name)}</label>`).join('')}</div>
           <span class="help">Tick none for everyone who may see this data. Each person also needs permission for the data itself.</span></div></div>
         ${s.isQuery && s.queryParams ? '' : ''}</section>
@@ -297,6 +299,7 @@
     $('#b-range').addEventListener('change', (e) => { d.defaultRange = e.target.value; });
     $('#b-totals').addEventListener('change', (e) => { d.totals = e.target.checked; });
     $('#b-active').addEventListener('change', (e) => { rep.active = e.target.checked; });
+    $('#b-module').addEventListener('change', (e) => { rep.module = e.target.value || null; });
     $('#b-roles').addEventListener('change', () => { rep.roles = $$('#b-roles input:checked').map((x) => x.value); });
     $('#b-drill').addEventListener('change', (e) => { d.drill = e.target.value ? { report: e.target.value } : null; });
     $('#a-what').addEventListener('input', (e) => { d.about.what = e.target.value; });
@@ -421,7 +424,7 @@
   }
   async function save() {
     if (!rep || !canDesign) return;
-    const payload = { name: rep.name.trim(), description: (rep.description || '').trim(), roles: rep.roles, active: rep.active, definition: rep.definition };
+    const payload = { name: rep.name.trim(), description: (rep.description || '').trim(), roles: rep.roles, active: rep.active, definition: rep.definition, module: rep.module || null };
     try {
       const r = rep.id ? await api.put('/api/fx/reports?id=' + rep.id, payload) : await api.post('/api/fx/reports', payload);
       const isNew = !rep.id;

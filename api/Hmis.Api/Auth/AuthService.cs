@@ -9,7 +9,7 @@ public sealed record ChangePasswordRequest(string? CurrentPassword, string? NewP
 /// <summary>Screens: menu screens ticked on the user's roles ("module/screen name"). MenuByPermissions: one of their roles has not had
 /// its screens saved yet, so for that role a screen still shows when they have a permission it needs.</summary>
 public sealed record SessionUser(string Username, string DisplayName, string[] Roles, string[] Permissions, int FacilityId, bool MustChangePassword,
-    string[]? Screens = null, bool MenuByPermissions = true);
+    string[]? Screens = null, bool MenuByPermissions = true, Dictionary<string, string>? Levels = null);
 public sealed record LoginResponse(string Token, SessionUser User);
 
 public sealed class AuthService
@@ -110,17 +110,23 @@ public sealed class AuthService
         // Menu screens (change 053). Before that change is run every role keeps the permission-based menu.
         string[] screens = Array.Empty<string>();
         var byPerms = true;
+        var levels = new Dictionary<string, string>(StringComparer.Ordinal);
         if (await Staff.StaffService.HasRoleScreens(c))
         {
-            screens = (await c.QueryAsync<string>(@"SELECT DISTINCT rs.ScreenKey FROM sec.UserRole ur
+            // What the user may do on each screen: every level any of their roles gives (a screen saved before change 057 gives all three).
+            var hasLevels = await Staff.StaffService.HasLevels(c, null);
+            var rows = await c.QueryAsync<(string Key, string? Levels)>(@"SELECT rs.ScreenKey, " + (hasLevels ? "rs.Levels" : "CAST(NULL AS varchar(3))") + @" FROM sec.UserRole ur
                     JOIN sec.Role r ON r.RoleId = ur.RoleId AND r.IsActive = 1 AND r.ScreensSet = 1
-                    JOIN sec.RoleScreen rs ON rs.RoleId = r.RoleId WHERE ur.UserId = @userId", new { userId })).ToArray();
+                    JOIN sec.RoleScreen rs ON rs.RoleId = r.RoleId WHERE ur.UserId = @userId", new { userId });
+            foreach (var (key, lv) in rows)
+                levels[key] = Staff.StaffService.NormLevels((levels.TryGetValue(key, out var had) ? had : "") + (lv ?? "VCM"))!;
+            screens = levels.Keys.ToArray();
             byPerms = await c.ExecuteScalarAsync<int>(@"SELECT COUNT(*) FROM sec.UserRole ur JOIN sec.Role r ON r.RoleId = ur.RoleId AND r.IsActive = 1
                     WHERE ur.UserId = @userId AND r.ScreensSet = 0", new { userId }) > 0;
         }
         var token = _tokens.Issue(u.Username, u.DisplayName, facility, roles, perms, u.MustChangePassword);
         return new LoginResponse(token, new SessionUser(u.Username, u.DisplayName, roles, u.MustChangePassword ? Array.Empty<string>() : perms, facility, u.MustChangePassword,
-            screens, byPerms));
+            screens, byPerms, levels));
     }
 
     /// <summary>Re-issues the token for another unit the user is given; it also becomes the unit they land in next time.</summary>

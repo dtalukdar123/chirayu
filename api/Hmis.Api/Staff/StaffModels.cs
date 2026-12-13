@@ -103,6 +103,8 @@ public sealed class RoleDto
     public string[] Screens { get; set; } = Array.Empty<string>();
     /// <summary>False until the role's screens are saved once; until then the menu follows its permissions.</summary>
     public bool ScreensSet { get; set; }
+    /// <summary>What the role may do on each ticked screen: "V", "C", "M" letters (change 057); null = saved before that change.</summary>
+    public Dictionary<string, string?> Access { get; set; } = new();
     /// <summary>Only on a single role: the logins that hold it.</summary>
     public RoleUserDto[]? Users { get; set; }
 }
@@ -131,7 +133,10 @@ public sealed class PermissionDto
 
 /// <summary>Role save. The code is made from the name when the role is created and never changes.</summary>
 /// <summary>Screens: the menu screens ticked; null leaves them as they are.</summary>
-public sealed record RoleEdit(string? Name, string? Description, bool? Active, decimal? DiscountLimit, string[]? Permissions, string[]? Screens = null);
+/// <summary>Access: the screens ticked with what the role may do on each (V view, C create, M modify). When given it replaces Screens.</summary>
+public sealed record RoleEdit(string? Name, string? Description, bool? Active, decimal? DiscountLimit, string[]? Permissions, string[]? Screens = null,
+    RoleScreenAccess[]? Access = null);
+public sealed record RoleScreenAccess(string? Key, string? Levels);
 
 internal sealed class RolePermRow
 {

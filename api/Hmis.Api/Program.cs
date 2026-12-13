@@ -123,7 +123,7 @@ builder.Services.AddAuthorization(o =>
         ctx.User.HasClaim(cl => cl.Type == "perm" && cl.Value.StartsWith("opd.", StringComparison.Ordinal))));
     o.AddPolicy(Permissions.EmployeesRead, policy => policy.RequireAssertion(ctx =>
         ctx.User.HasClaim("role", "ADMIN") || ctx.User.HasClaim("perm", Permissions.MastersEmployees) ||
-        ctx.User.HasClaim("perm", Permissions.AdminUsers) || ctx.User.HasClaim("perm", Permissions.OpdMasters)));
+        ctx.User.HasClaim("perm", Permissions.AdminUsers) || ctx.User.HasClaim("perm", Permissions.OpdMasters) || ctx.User.HasClaim("perm", Permissions.MastersView)));
     o.AddPolicy(Permissions.BillingAny, policy => policy.RequireAssertion(ctx =>
         ctx.User.HasClaim("role", "ADMIN") || ctx.User.HasClaim("perm", Permissions.MastersBilling) ||
         ctx.User.HasClaim(cl => cl.Type == "perm" && cl.Value.StartsWith("bill.", StringComparison.Ordinal))));
@@ -164,6 +164,13 @@ builder.Services.AddAuthorization(o =>
             || cl.Value.StartsWith("emr.", StringComparison.Ordinal) || cl.Value == Permissions.ErClinical))));
     o.AddPolicy(Permissions.IpAccountAny, policy => policy.RequireAssertion(ctx =>
         ctx.User.HasClaim("role", "ADMIN") || ctx.User.HasClaim("perm", Permissions.IpBill) || ctx.User.HasClaim("perm", Permissions.IpdAdmit)));
+    o.AddPolicy(Permissions.LabWork, policy => policy.RequireAssertion(ctx =>
+        ctx.User.HasClaim("role", "ADMIN") || ctx.User.HasClaim(cl => cl.Type == "perm" && cl.Value.StartsWith("lab.", StringComparison.Ordinal) && cl.Value != Permissions.LabView)));
+    o.AddPolicy(Permissions.ErWork, policy => policy.RequireAssertion(ctx =>
+        ctx.User.HasClaim("role", "ADMIN") || ctx.User.HasClaim(cl => cl.Type == "perm" && cl.Value.StartsWith("er.", StringComparison.Ordinal) && cl.Value != Permissions.ErView)));
+    o.AddPolicy(Permissions.IpAccountRead, policy => policy.RequireAssertion(ctx =>
+        ctx.User.HasClaim("role", "ADMIN") || ctx.User.HasClaim("perm", Permissions.IpBill) || ctx.User.HasClaim("perm", Permissions.IpdAdmit)
+        || ctx.User.HasClaim("perm", Permissions.IpBillView)));
     o.AddPolicy(Permissions.AssetsRead, policy => policy.RequireAssertion(ctx =>
         ctx.User.HasClaim("role", "ADMIN") ||
         ctx.User.HasClaim(cl => cl.Type == "perm" && (cl.Value.StartsWith("assets.", StringComparison.Ordinal) || cl.Value.StartsWith("mnt.", StringComparison.Ordinal)))));

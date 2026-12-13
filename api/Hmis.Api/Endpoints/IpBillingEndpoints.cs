@@ -40,7 +40,7 @@ public static class IpBillingEndpoints
     public static void MapIpBillingEndpoints(this IEndpointRouteBuilder app)
     {
         var g = app.MapGroup("/api/ipbill");
-        const string Write = Permissions.IpBill, Read = Permissions.IpAccountAny;
+        const string Write = Permissions.IpBill, Read = Permissions.IpAccountRead;
 
         g.MapGet("/accounts", (string? status, DateOnly? from, DateOnly? to, string? q, IpBillingService svc, HttpContext http) =>
             Run(http, async (fac, _) => Results.Ok(await svc.AccountsAsync(fac, status, from, to, q)))).RequireAuthorization(Read);
@@ -67,7 +67,7 @@ public static class IpBillingEndpoints
         g.MapPost("/bills/cancel", (long id, IpReason body, IpBillingService svc, HttpContext http) =>
             Run(http, async (fac, by) => Results.Ok(await svc.CancelBillAsync(id, body.Reason, fac, by)))).RequireAuthorization(Write);
         g.MapPost("/discharge", (long admissionId, IpBillingService svc, HttpContext http) =>
-            Run(http, async (fac, by) => Results.Ok(await svc.DischargeAsync(admissionId, fac, by)))).RequireAuthorization(Read);
+            Run(http, async (fac, by) => Results.Ok(await svc.DischargeAsync(admissionId, fac, by)))).RequireAuthorization(Permissions.IpAccountAny);
 
         g.MapGet("/package-master", (bool? all, IpBillingService svc, HttpContext http) =>
             Run(http, async (fac, _) => Results.Ok(await svc.PackageListAsync(fac, all == true)))).RequireAuthorization(Permissions.BillingAny);

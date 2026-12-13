@@ -525,7 +525,22 @@
     },
     hasRole(r) { const s = auth.session(); return !!(s && s.user.roles && (s.user.roles.includes(r) || s.user.roles.includes('ADMIN'))); },
     /** True when the signed-in user's role has this permission code (ADMIN has all). */
-    can(perm) { const s = auth.session(); return !!(s && ((s.user.roles || []).includes('ADMIN') || (s.user.permissions || []).includes(perm))); }
+    can(perm) { const s = auth.session(); return !!(s && ((s.user.roles || []).includes('ADMIN') || (s.user.permissions || []).includes(perm))); },
+    /** What the user may do on this page, from Roles and permissions (change 057): a Set of 'V', 'C', 'M', or null when not set
+     *  (Administrator, a role saved on the older screen, or a page that is not in the menu). The server still checks every request. */
+    pageLevels() {
+      const s = auth.session(), u = (s && s.user) || {};
+      if ((u.roles || []).includes('ADMIN') || u.menuByPermissions !== false || !u.levels || !window.HMIS_MENU) return null;
+      const rootPath = new URL(root(), location.href).pathname, here = location.pathname.startsWith(rootPath) ? location.pathname.slice(rootPath.length) : '';
+      const out = new Set(); let found = false;
+      window.HMIS_MENU.modules.forEach((m) => m.groups.forEach((g) => g.screens.forEach((sc) => {
+        if (!sc.href || sc.href.split(/[?#]/)[0] !== here) return;
+        found = true;
+        const lv = u.levels[window.HMIS_MENU.screenKey(m, sc)];
+        if (lv) [...lv].forEach((l) => out.add(l));
+      })));
+      return found ? out : null;
+    }
   };
   /* ------------------------------------------------------------------ the application: Chirayu */
   // The application's own name and logo (the top bar, sign-in page, browser tab). The hospital's names and logos stay on
@@ -930,6 +945,9 @@
         if (crumbs) crumbs.innerHTML = `<a href="${root()}index.html">Home</a><span aria-hidden="true">/</span><a class="zone-name" href="${root()}index.html?module=${mod.id}">${esc(mod.name)}</a>`;
       }
       if (body.dataset.title) document.title = body.dataset.title + ' · ' + APP.name;
+      // Look-only or no-create access on this screen: the "New" button goes (the server refuses the save anyway).
+      const lv = auth.pageLevels();
+      if (lv) { body.classList.toggle('acc-no-create', !lv.has('C')); body.classList.toggle('acc-no-modify', !lv.has('M')); body.classList.toggle('acc-view-only', !lv.has('C') && !lv.has('M')); }
       shell.addNav($('.page-head', page), mod);
       shell.renderNav($('.sidenav', app), modId);
       shell.wireTopbar(app);

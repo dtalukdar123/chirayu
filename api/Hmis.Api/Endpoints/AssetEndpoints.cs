@@ -62,8 +62,8 @@ public static class AssetEndpoints
         m.MapGet("/tickets/one", (long id, MaintService svc, HttpContext http) => Run(http, async me => Results.Ok(await svc.OneAsync(id, me))));
         m.MapPost("/tickets/act", (long id, TicketAction body, MaintService svc, HttpContext http) => Run(http, async me => Results.Ok(await svc.ActAsync(id, body, me))));
         m.MapPost("/tickets/parts", (long id, PartIssue body, MaintService svc, HttpContext http) => Run(http, async me => Results.Ok(await svc.IssuePartAsync(id, body, me)))).RequireAuthorization(Permissions.MntWork);
-        m.MapGet("/summary", (MaintService svc, HttpContext http) => Run(http, async me => Results.Ok(await svc.SummaryAsync(me)))).RequireAuthorization(Permissions.MntWork);
-        m.MapGet("/people", (string vertical, MaintService svc, HttpContext http) => Run(http, async me => Results.Ok(await svc.PeopleAsync(vertical, me.FacilityId)))).RequireAuthorization(Permissions.MntWork);
+        m.MapGet("/summary", (MaintService svc, HttpContext http) => Run(http, async me => Results.Ok(await svc.SummaryAsync(me)))).RequireAuthorization(Permissions.AssetsRead);
+        m.MapGet("/people", (string vertical, MaintService svc, HttpContext http) => Run(http, async me => Results.Ok(await svc.PeopleAsync(vertical, me.FacilityId)))).RequireAuthorization(Permissions.AssetsRead);
         m.MapGet("/stores", (MaintService svc, HttpContext http) => Run(http, async me => Results.Ok(await svc.StoresAsync(me)))).RequireAuthorization(Permissions.MntWork);
         m.MapGet("/stock", (int storeId, string? q, MaintService svc, HttpContext http) => Run(http, async me => Results.Ok(await svc.StockAsync(storeId, q, me)))).RequireAuthorization(Permissions.MntWork);
         m.MapGet("/teams", (MaintService svc, HttpContext http) => Run(http, async me => Results.Ok(await svc.TeamsAsync(me.FacilityId)))).RequireAuthorization(Permissions.MntManage);

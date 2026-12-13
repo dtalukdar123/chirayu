@@ -50,7 +50,7 @@ public static class LabEndpoints
         g.MapPost("/samples/receive", (string? no, LabService svc, HttpContext http) =>
             Run(http, async (fac, by) => Results.Ok(await svc.ReceiveAsync(no, fac, by)))).RequireAuthorization(Permissions.LabResult);
         g.MapPut("/samples/reject", (long id, SampleReasonRequest body, LabService svc, HttpContext http) =>
-            Run(http, async (fac, by) => Results.Ok(await svc.RejectAsync(id, body.Reason, fac, by)))).RequireAuthorization(Permissions.LabAny);
+            Run(http, async (fac, by) => Results.Ok(await svc.RejectAsync(id, body.Reason, fac, by)))).RequireAuthorization(Permissions.LabWork);
         g.MapGet("/samples/one", (long? id, string? no, LabService svc, HttpContext http) =>
             Run(http, async (fac, _) => Results.Ok(await svc.SampleAsync(id, no, fac)))).RequireAuthorization(Permissions.LabAny);
 

@@ -315,74 +315,87 @@
     }
   ];
 
-  // Which permission opens each built screen (any one of them is enough; the Administrator role opens all).
-  // The menu and home tiles hide a screen the signed-in user cannot use. The server still checks every request.
-  // Ticking a screen on Roles and permissions also gives the role the first permission listed for it.
-  // A built screen not listed here needs no permission (raise a complaint, report library): its tick alone decides.
-  const screenPerms = {
-    'queue/display.html': ['opd.queue', 'opd.book'],
-    'scm/ip-issue.html': ['phm.ipissue'],
-    'front-office/patient-registration.html': ['patient.register', 'patient.edit'],
-    'front-office/patient-search.html': ['patient.view'],
-    'front-office/abha-queue.html': ['patient.register', 'patient.edit'],
-    'admin/abdm.html': ['abdm.manage'],
-    'front-office/appointments.html': ['opd.book'],
-    'front-office/appointment-list.html': ['opd.book', 'opd.queue'],
-    'front-office/opd-queue.html': ['opd.queue', 'opd.book'],
-    'front-office/op-bill.html': ['bill.create'],
-    'front-office/orders-to-bill.html': ['bill.create'],
-    'admin/stores.html': ['scm.masters'],
-    'ipd/admit.html': ['ipd.admit'],
-    'ipd/bed-board.html': ['ipd.masters', 'ipd.admit'],
-    'billing/ip-bill.html': ['ipbill.manage', 'ipd.admit'],
-    'billing/packages.html': ['masters.billing'],
-    'admin/wards.html': ['ipd.masters'],
-    'admin/ipd-setup.html': ['ipd.masters'],
-    'admin/items.html': ['scm.masters', 'scm.stock.view'],
-    'admin/vendors.html': ['scm.masters'],
-    'admin/scm-setup.html': ['scm.masters'],
-    'scm/stock.html': ['scm.stock.view'],
-    'scm/opening.html': ['scm.opening'],
-    'front-office/bills.html': ['bill.create', 'bill.cancel', 'bill.discount.approve'],
-    'front-office/discount-approvals.html': ['bill.discount.approve', 'bill.create'],
-    'framework/form-designer.html': ['fx.forms.design'],
-    'framework/data-lists.html': ['fx.datalists.design'],
-    'framework/report-designer.html': ['fx.reports.design'],
-    'framework/print-designer.html': ['fx.prints.design'],
-    'framework/dashboard-designer.html': ['fx.dashboards.design'],
-    'framework/messages.html': ['fx.messages.manage'],
-    'framework/sql-queries.html': ['fx.reports.sql'],
-    'framework/menu-builder.html': ['fx.menu.design'],
-    'admin/departments.html': ['opd.masters', 'masters.facilities'],
-    'admin/organisation.html': ['masters.facilities'],
-    'admin/doctors.html': ['opd.masters', 'opd.book'],
-    'admin/employees.html': ['masters.employees'],
-    'admin/users.html': ['admin.users'],
-    'admin/roles.html': ['admin.users'],
-    'admin/lookups.html': ['masters.lookups'],
-    'admin/locations.html': ['masters.lookups'],
-    'admin/services.html': ['masters.billing'],
-    'admin/tariffs.html': ['masters.billing'],
-    'admin/payers.html': ['masters.billing'],
-    'admin/payer-types.html': ['masters.billing'],
-    'admin/service-groups.html': ['masters.billing'],
-    'admin/drugs.html': ['emr.masters'],
-    'doctor/worklist.html': ['emr.view', 'emr.write'],
-    'lab/collection.html': ['lab.collect'],
-    'lab/worklist.html': ['lab.result', 'lab.verify'],
-    'lab/tests.html': ['lab.masters', 'lab.result', 'lab.verify'],
-    'asset/register.html': ['assets.view', 'assets.manage', 'mnt.work', 'mnt.manage'],
-    'asset/intake.html': ['assets.manage'],
-    'asset/setup.html': ['assets.manage'],
-    'maint/queue.html': ['mnt.work', 'mnt.manage'],
-    'maint/ppm.html': ['mnt.work', 'mnt.manage'],
-    'maint/setup.html': ['mnt.manage'],
-    'er/board.html': ['er.desk', 'er.clinical', 'er.manage'],
-    'er/register.html': ['er.desk', 'er.clinical', 'er.manage'],
-    'er/setup.html': ['er.manage'],
-    'nursing/forms-setup.html': ['nur.manage', 'nur.chart', 'nur.view'],
-    'nursing/station.html': ['nur.chart', 'nur.view', 'emr.view', 'emr.write', 'er.clinical']
+  /* ---- what each built screen lets a role do (Roles and permissions shows one row per screen: View, Create, Modify) ----
+   * a(view, create, modify, special): the permissions each tick gives. null = that tick does not apply to the screen (shown as –);
+   * [] = the tick applies and needs no permission (open screens). special: extra rights shown on the same row (cancel, approve, verify).
+   * also: other permissions that open the screen too (a doctor's in-patients on the nursing board), given by no tick here.
+   * A role's permissions are worked out from its ticks when it is saved; the server checks them on every request.
+   * Where two screens share a permission (Items and Vendors both use scm.masters), a tick on one also allows the other on the server. */
+  const a = (v, c, m, x, also) => ({ v, c, m, x: x || [], also: also || [] });
+  const access = {
+    'front-office/patient-registration.html': a(['patient.view'], ['patient.register'], ['patient.edit']),
+    'front-office/patient-search.html': a(['patient.view'], null, ['patient.edit']),
+    'front-office/abha-queue.html': a(['patient.view'], ['patient.register'], ['patient.edit']),
+    'front-office/appointments.html': a(['opd.view'], ['opd.book'], ['opd.queue']),
+    'front-office/appointment-list.html': a(['opd.view'], ['opd.book'], ['opd.queue']),
+    'front-office/opd-queue.html': a(['opd.view'], null, ['opd.queue']),
+    'queue/display.html': a(['opd.view'], null, null),
+    'admin/doctors.html': a(['opd.view'], ['opd.masters'], ['opd.masters']),
+    'front-office/op-bill.html': a(['bill.view'], ['bill.create'], ['bill.create'], ['bill.cancel']),
+    'front-office/orders-to-bill.html': a(['bill.view'], ['bill.create'], null),
+    'front-office/bills.html': a(['bill.view'], ['bill.create'], ['bill.create'], ['bill.cancel']),
+    'front-office/discount-approvals.html': a(['bill.view'], null, ['bill.discount.approve']),
+    'doctor/worklist.html': a(['emr.view'], ['emr.write'], ['emr.write']),
+    'nursing/station.html': a(['nur.view'], ['nur.chart'], ['nur.chart'], null, ['emr.view', 'emr.write', 'er.clinical']),
+    'nursing/forms-setup.html': a(['nur.view'], ['nur.manage'], ['nur.manage']),
+    'er/board.html': a(['er.view'], ['er.desk'], ['er.clinical']),
+    'er/register.html': a(['er.view'], ['er.desk'], ['er.clinical']),
+    'er/setup.html': a(['er.view'], ['er.manage'], ['er.manage']),
+    'ipd/admit.html': a(['ipd.view'], ['ipd.admit'], ['ipd.admit']),
+    'ipd/bed-board.html': a(['ipd.view'], null, ['ipd.admit']),
+    'billing/ip-bill.html': a(['ipbill.view'], ['ipbill.manage'], ['ipbill.manage'], null, ['ipd.admit']),
+    'admin/wards.html': a(['ipd.view'], ['ipd.masters'], ['ipd.masters']),
+    'admin/ipd-setup.html': a(['ipd.view'], ['ipd.masters'], ['ipd.masters']),
+    'lab/collection.html': a(['lab.view'], ['lab.collect'], ['lab.collect']),
+    'lab/worklist.html': a(['lab.view'], ['lab.result'], ['lab.result'], ['lab.verify']),
+    'lab/tests.html': a(['lab.view'], ['lab.masters'], ['lab.masters']),
+    'billing/packages.html': a(['bill.view'], ['masters.billing'], ['masters.billing']),
+    'admin/services.html': a(['bill.view'], ['masters.billing'], ['masters.billing']),
+    'admin/tariffs.html': a(['bill.view'], ['masters.billing'], ['masters.billing']),
+    'admin/payers.html': a(['bill.view'], ['masters.billing'], ['masters.billing']),
+    'admin/payer-types.html': a(['bill.view'], ['masters.billing'], ['masters.billing']),
+    'admin/service-groups.html': a(['bill.view'], ['masters.billing'], ['masters.billing']),
+    'scm/ip-issue.html': a(null, ['phm.ipissue'], ['phm.ipissue']),
+    'scm/stock.html': a(['scm.stock.view'], null, null),
+    'scm/opening.html': a(['scm.stock.view'], ['scm.opening'], ['scm.opening']),
+    'admin/stores.html': a(['scm.stock.view'], ['scm.masters'], ['scm.masters']),
+    'admin/items.html': a(['scm.stock.view'], ['scm.masters'], ['scm.masters']),
+    'admin/vendors.html': a(['scm.stock.view'], ['scm.masters'], ['scm.masters']),
+    'admin/scm-setup.html': a(['scm.stock.view'], ['scm.masters'], ['scm.masters']),
+    'asset/register.html': a(['assets.view'], ['assets.manage'], ['assets.manage'], null, ['mnt.view', 'mnt.work', 'mnt.manage']),
+    'asset/intake.html': a(['assets.view'], ['assets.manage'], null),
+    'asset/setup.html': a(['assets.view'], ['assets.manage'], ['assets.manage']),
+    'maint/complaints.html': a([], [], null),
+    'maint/queue.html': a(['mnt.view'], ['mnt.work'], ['mnt.work'], ['mnt.manage']),
+    'maint/ppm.html': a(['mnt.view'], ['mnt.manage'], ['mnt.work']),
+    'maint/setup.html': a(['mnt.view'], ['mnt.manage'], ['mnt.manage']),
+    'framework/report.html': a([], null, null),
+    'framework/dashboard.html': a([], null, null),
+    'framework/form-designer.html': a(null, ['fx.forms.design'], ['fx.forms.design']),
+    'framework/data-lists.html': a(null, ['fx.datalists.design'], ['fx.datalists.design']),
+    'framework/report-designer.html': a(null, ['fx.reports.design'], ['fx.reports.design']),
+    'framework/sql-queries.html': a(null, ['fx.reports.sql'], ['fx.reports.sql']),
+    'framework/print-designer.html': a(null, ['fx.prints.design'], ['fx.prints.design']),
+    'framework/dashboard-designer.html': a(null, ['fx.dashboards.design'], ['fx.dashboards.design']),
+    'framework/messages.html': a(null, ['fx.messages.manage'], ['fx.messages.manage']),
+    'framework/menu-builder.html': a(null, ['fx.menu.design'], ['fx.menu.design']),
+    'admin/organisation.html': a(['masters.view'], ['masters.facilities'], ['masters.facilities']),
+    'admin/departments.html': a(['masters.view'], ['masters.facilities'], ['masters.facilities'], null, ['opd.masters']),
+    'admin/employees.html': a(['masters.view'], ['masters.employees'], ['masters.employees']),
+    'admin/users.html': a(null, ['admin.users'], ['admin.users']),
+    'admin/roles.html': a(null, ['admin.users'], ['admin.users']),
+    'admin/abdm.html': a(null, null, ['abdm.manage']),
+    'admin/lookups.html': a(['masters.view'], ['masters.lookups'], ['masters.lookups']),
+    'admin/locations.html': a(['masters.view'], ['masters.lookups'], ['masters.lookups']),
+    'admin/drugs.html': a(['masters.view'], ['emr.masters'], ['emr.masters'])
   };
+  const accessOf = (href) => (href ? access[href.split(/[?#]/)[0]] || null : null);
+  // Which permission opens each built screen (any one of them is enough; the Administrator role opens all): every permission any of
+  // its ticks gives. The menu and home tiles hide a screen the signed-in user cannot use. A built screen with no permissions
+  // (raise a complaint, report library) needs none: its tick alone decides.
+  const screenPerms = {};
+  Object.entries(access).forEach(([href, x]) => { screenPerms[href] = [...new Set([...(x.v || []), ...(x.c || []), ...(x.m || []), ...x.also])]; });
+
 
   /* ---- who sees which screen (used by the menu in hmis.js and by Roles and permissions) ----
    * Each role ticks menu screens on Roles and permissions (key "module/screen name", stored in sec.RoleScreen).
@@ -404,5 +417,5 @@
     return out;
   }
 
-  window.HMIS_MENU = { domains, modules, screenPerms, screenKey, needOf, byPermissions };
+  window.HMIS_MENU = { domains, modules, screenPerms, access, accessOf, screenKey, needOf, byPermissions };
 })();

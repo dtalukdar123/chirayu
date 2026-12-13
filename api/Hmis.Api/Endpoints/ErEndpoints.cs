@@ -36,7 +36,7 @@ public static class ErEndpoints
             Run(h, async (f, _) => Results.Ok(await s.RegisterAsync(f, from, to, q, mlc is "1" or "true", disposition))));
         g.MapGet("/one", (long id, ErService s, HttpContext h) => Run(h, async (f, _) => Results.Ok(await s.OneAsync(id, f))));
         g.MapPost("/visits", (ErRegister body, ErService s, HttpContext h) => Run(h, async (f, by) => Results.Ok(await s.RegisterPatientAsync(body, f, by)))).RequireAuthorization(Permissions.ErDesk);
-        g.MapPost("/note", (long id, ErTextRequest body, ErService s, HttpContext h) => Run(h, async (f, by) => Results.Ok(await s.NoteAsync(id, body.Text, f, by))));
+        g.MapPost("/note", (long id, ErTextRequest body, ErService s, HttpContext h) => Run(h, async (f, by) => Results.Ok(await s.NoteAsync(id, body.Text, f, by)))).RequireAuthorization(Permissions.ErWork);
         g.MapPost("/cancel", (long id, ErTextRequest body, ErService s, HttpContext h) => Run(h, async (f, by) => Results.Ok(await s.CancelAsync(id, body.Text, f, by)))).RequireAuthorization(Permissions.ErDesk);
         g.MapPost("/triage", (long id, ErTriage body, ErService s, HttpContext h) => Run(h, async (f, by) => Results.Ok(await s.TriageAsync(id, body, f, by)))).RequireAuthorization(Permissions.ErClinical);
         g.MapPost("/bay", (long id, ErIdRequest body, ErService s, HttpContext h) => Run(h, async (f, by) => Results.Ok(await s.BayAsync(id, body.Id, f, by)))).RequireAuthorization(Permissions.ErClinical);

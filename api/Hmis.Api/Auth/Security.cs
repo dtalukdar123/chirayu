@@ -56,12 +56,22 @@ public static class Permissions
     public const string AbdmManage = "abdm.manage";
     public const string IpBill = "ipbill.manage";
     public const string PhmIpIssue = "phm.ipissue";
+    // Look-only permissions (change 057): reading lists and records of an area, no saving.
+    public const string OpdView = "opd.view";
+    public const string BillView = "bill.view";
+    public const string IpBillView = "ipbill.view";
+    public const string IpdView = "ipd.view";
+    public const string LabView = "lab.view";
+    public const string ErView = "er.view";
+    public const string MntView = "mnt.view";
+    public const string MastersView = "masters.view";
 
     public static readonly string[] All =
         { PatientView, PatientRegister, PatientEdit, MastersLookups, MastersFacilities, AdminUsers, OpdBook, OpdQueue, OpdMasters, MastersEmployees,
           BillCreate, BillCancel, BillDiscountApprove, MastersBilling, FxFormsDesign, FxMenuDesign, FxReportsDesign, FxReportsSql, FxDataListsDesign, FxPrintsDesign, FxDashboardsDesign, FxMessagesManage,
           EmrView, EmrWrite, EmrMasters, LabCollect, LabResult, LabVerify, LabMasters, ScmMasters, ScmStockView, ScmOpening, IpdMasters, IpdAdmit,
-          AssetsView, AssetsManage, MntWork, MntManage, ErDesk, ErClinical, ErManage, NurChart, NurView, NurManage, AbdmManage, IpBill, PhmIpIssue };
+          AssetsView, AssetsManage, MntWork, MntManage, ErDesk, ErClinical, ErManage, NurChart, NurView, NurManage, AbdmManage, IpBill, PhmIpIssue,
+          OpdView, BillView, IpBillView, IpdView, LabView, ErView, MntView, MastersView };
 
     /// <summary>Policy (not a stored permission): any of the OPD permissions. Used for OPD screens that only read.</summary>
     public const string OpdAny = "opd.any";
@@ -113,6 +123,15 @@ public static class Permissions
 
     /// <summary>Policy: sees an in-patient's account and discharges after the final bill (IP billing, or the admission desk).</summary>
     public const string IpAccountAny = "ipaccount.any";
+
+    /// <summary>Policy: lab work (any lab permission except the look-only lab.view).</summary>
+    public const string LabWork = "lab.work";
+
+    /// <summary>Policy: emergency work (any emergency permission except the look-only er.view).</summary>
+    public const string ErWork = "er.work";
+
+    /// <summary>Policy: reads in-patient accounts and bills (IP account permissions, or ipbill.view).</summary>
+    public const string IpAccountRead = "ipaccount.read";
 }
 
 /// <summary>PBKDF2-SHA256 password hashing with a per-user salt.</summary>
