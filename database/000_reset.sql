@@ -201,6 +201,7 @@ DROP TABLE IF EXISTS pat.UhidCounter;
 DROP TABLE IF EXISTS sec.LoginAudit;
 DROP TABLE IF EXISTS sec.UserFacility;
 DROP TABLE IF EXISTS sec.UserRole;
+DROP TABLE IF EXISTS sec.RolePayerType;
 DROP TABLE IF EXISTS sec.RoleScreen;
 DROP TABLE IF EXISTS sec.RolePermission;
 DROP TABLE IF EXISTS sec.Permission;

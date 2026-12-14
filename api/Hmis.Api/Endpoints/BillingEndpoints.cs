@@ -57,8 +57,9 @@ public static class BillingEndpoints
             .RequireAuthorization(Permissions.MastersBilling);
 
         // ---------------- payer types ("Who pays" buttons at registration, change 034)
-        g.MapGet("/payer-types", (string? all, BillingService svc, HttpContext http) =>
-            Run(http, async (_, _) => Results.Ok(await svc.PayerTypesAsync(all is "1" or "true"))))
+        // ?mine=1: only the types the signed-in login may choose at registration.
+        g.MapGet("/payer-types", (string? all, string? mine, BillingService svc, HttpContext http) =>
+            Run(http, async (_, by) => Results.Ok(await svc.PayerTypesAsync(all is "1" or "true", mine is "1" or "true" ? by : null))))
             .RequireAuthorization(Permissions.PatientView);
         g.MapPost("/payer-types", (PayerTypeDto body, BillingService svc, HttpContext http) =>
             Run(http, async (_, by) => Results.Ok(await svc.SavePayerTypeAsync(null, body, by))))
