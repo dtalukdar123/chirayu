@@ -61,8 +61,10 @@
   const art = (m, cls = 'mt-art') => { const s = window.HMIS_ICON3D ? HMIS_ICON3D(m.id, m.icon) : ''; return s ? `<span class="${cls}">${s}</span>` : `<span class="mt-ico">${icon(m.icon)}</span>`; };
   const screenIcon = (name, m) => { const hit = SCREEN_ICONS.find(([re]) => re.test(name)); return hit ? hit[1] : m.icon; };
 
-  /** Columns and row height so that n tiles fill the box. Rows never get lower than minH (the box then scrolls). */
-  function fit(grid, n, ideal, minH) {
+  /** Columns and row height so that n tiles fill the box. Rows never get lower than minH (the box then scrolls).
+   *  maxW: tiles never get wider than this (nor taller than maxW / ideal), so two or three tiles stay tile-sized
+   *  instead of filling the screen; they then sit at the top left. */
+  function fit(grid, n, ideal, minH, maxW = 340) {
     const gap = 10, w = grid.clientWidth - 4, h = grid.clientHeight - 4;
     if (!n || w <= 0) return;
     if (window.matchMedia('(max-width: 900px)').matches) { grid.style.gridTemplateColumns = 'repeat(auto-fill, minmax(150px, 1fr))'; grid.style.gridAutoRows = ''; return; }
@@ -71,11 +73,17 @@
       const r = Math.ceil(n / c), tw = (w - (c - 1) * gap) / c, th = (h - (r - 1) * gap) / r;
       if (tw < 120) break;
       const fits = th >= minH;
-      const score = (fits ? 1e6 : 0) + Math.min(tw, (fits ? th : minH) * ideal) - (c * r - n) * 2;
+      // Bigger tiles score higher, up to the largest size; then a fuller grid, then more columns (a row reads better than a stack).
+      const score = (fits ? 1e6 : 0) + Math.min(tw, (fits ? th : minH) * ideal, maxW) - (c * r - n) * 2 + c * 0.5;
       if (!best || score > best.score) best = { c, th: fits ? th : minH, tw, score };
     }
     if (!best) best = { c: 1, th: minH, tw: w };
-    grid.style.gridTemplateColumns = `repeat(${best.c}, minmax(0, 1fr))`;
+    const maxH = Math.max(minH, Math.round(maxW / ideal));
+    const capped = best.tw > maxW || best.th > maxH;
+    if (best.tw > maxW) best.tw = maxW;
+    if (best.th > maxH) best.th = maxH;
+    best.capped = capped;
+    grid.style.gridTemplateColumns = capped ? `repeat(${best.c}, ${Math.floor(best.tw)}px)` : `repeat(${best.c}, minmax(0, 1fr))`;
     grid.style.gridAutoRows = Math.floor(best.th) + 'px';
     grid.classList.toggle('fit', best.th * Math.ceil(n / best.c) + (Math.ceil(n / best.c) - 1) * gap <= h + 1);
     return best;
@@ -92,6 +100,9 @@
   const pending = (m) => allTasks(m).filter((t) => t.kind !== 'info' && counts[t.key] > 0);
 
   if (ctx.module) return moduleBoard(ctx.module, ctx.domain);
+  // A login that can use only one module goes straight to it (index.html?all=1 still shows Home).
+  const usable = M.modules.filter((m) => liveScreens(m).length);
+  if (usable.length === 1 && !params.has('all')) { location.replace('index.html?module=' + encodeURIComponent(usable[0].id)); return; }
   return homeBoard();
 
   /* ================================================================ Home */
@@ -122,7 +133,7 @@
     const grid = $('#mods');
     const layout = () => {
       const shown = $$('.mt', grid).filter((x) => !x.hidden);
-      const b = fit(grid, shown.length, 1.55, 104);
+      const b = fit(grid, shown.length, 1.55, 104, 330);
       if (b) $$('.mt', grid).forEach((x) => { x.classList.toggle('small', b.th < 128 || b.tw < 170); x.classList.toggle('wide', b.th < 150 && b.tw >= 170); });
     };
     let dom = null;
@@ -195,9 +206,16 @@
         // Tasks take about half the height, less when there are few screens' worth of room needed.
         const body = $('.bp-body', page).clientHeight;
         band.style.height = band.hidden ? '' : Math.round(body * (st.length > 12 ? 0.42 : 0.5)) + 'px';
-        if (!band.hidden) { const tb = fit(tg, tv.length, 2.1, 96); if (tb) tv.forEach((x) => x.classList.toggle('short', tb.th < 150 || tb.tw < 240)); }
+        if (!band.hidden) {
+          const tb = fit(tg, tv.length, 2.1, 96, 400);
+          if (tb) {
+            tv.forEach((x) => x.classList.toggle('short', tb.th < 150 || tb.tw < 240));
+            // Few tasks: the band is only as tall as its tiles, so the screens sit right under them.
+            if (tb.capped) band.style.height = (Math.ceil(tv.length / tb.c) * (Math.floor(tb.th) + 10) + 40) + 'px';
+          }
+        }
       }
-      const b = fit(sg, st.length, 3.2, 52);
+      const b = fit(sg, st.length, 3.2, 52, 360);
       if (b) $$('.st', sg).forEach((x) => x.classList.toggle('tall', b.th >= 110 && b.tw < 330));
     };
     new ResizeObserver(layout).observe($('.bp-body', page));
