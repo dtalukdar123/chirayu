@@ -1033,7 +1033,7 @@
         </div>
         <button class="screen-btn" type="button" title="Go to any screen (Ctrl+K)" aria-label="Go to any screen">${icon('menu')}<span>Screens</span><kbd>Ctrl K</kbd></button>
         <div class="topbar-right">
-          ${shell.canOpen('framework/dashboard.html') || auth.can('fx.dashboards.design') ? `<a class="screen-btn analytics-btn" href="${root()}analytics.html" title="All dashboards">${icon('chart')}<span>Analytics</span></a>` : ''}
+          ${shell.canOpen('analytics.html') || shell.canOpen('framework/dashboard.html') || auth.can('fx.dashboards.design') ? `<a class="screen-btn analytics-btn" href="${root()}analytics.html" title="All dashboards">${icon('chart')}<span>Analytics</span></a>` : ''}
           ${shell.canOpen('maint/complaints.html') ? `<button class="screen-btn raise-btn" type="button" title="Report something not working or ask for a service: equipment, IT, electrical, plumbing, furniture, vehicles">${icon('wrench')}<span>Raise complaint</span></button>` : ''}
           ${config.offline ? '<span class="mode-badge" title="No server is configured. Data stays in this browser only.">Offline test mode</span>' : ''}
           <label class="unit-chip" title="Location you are working in">${icon('mapPin')}<span class="unit-one"></span><select class="facility-select" aria-label="Location you are working in" hidden></select></label>

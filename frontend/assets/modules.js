@@ -286,7 +286,7 @@
     {
       id: 'reports', name: 'Reports', domain: 'governance', icon: 'chart', phase: 6,
       summary: 'Report library and dashboards',
-      groups: [{ name: 'Reports', screens: [s('Report library', 'framework/report.html', null, { open: true }), s('Census', null, 2), s('Revenue dashboards', null, 'F3')] }]
+      groups: [{ name: 'Reports', screens: [s('Analytics (all dashboards)', 'analytics.html'), s('Report library', 'framework/report.html', null, { open: true }), s('Census', null, 2), s('Revenue dashboards', null, 'F3')] }]
     },
     {
       id: 'studio', name: 'Studio', domain: 'governance', icon: 'studio', phase: 'F',
@@ -371,6 +371,7 @@
     'maint/setup.html': a(['mnt.view'], ['mnt.manage'], ['mnt.manage']),
     'framework/report.html': a([], null, null),
     'framework/dashboard.html': a([], null, null),
+    'analytics.html': a([], null, null),
     'framework/form-designer.html': a(null, ['fx.forms.design'], ['fx.forms.design']),
     'framework/data-lists.html': a(null, ['fx.datalists.design'], ['fx.datalists.design']),
     'framework/report-designer.html': a(null, ['fx.reports.design'], ['fx.reports.design']),
