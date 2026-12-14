@@ -1033,8 +1033,8 @@
         </div>
         <button class="screen-btn" type="button" title="Go to any screen (Ctrl+K)" aria-label="Go to any screen">${icon('menu')}<span>Screens</span><kbd>Ctrl K</kbd></button>
         <div class="topbar-right">
-          <a class="screen-btn analytics-btn" href="${root()}analytics.html" title="All dashboards">${icon('chart')}<span>Analytics</span></a>
-          <button class="screen-btn raise-btn" type="button" title="Report something not working or ask for a service: equipment, IT, electrical, plumbing, furniture, vehicles">${icon('wrench')}<span>Raise complaint</span></button>
+          ${shell.canOpen('framework/dashboard.html') || auth.can('fx.dashboards.design') ? `<a class="screen-btn analytics-btn" href="${root()}analytics.html" title="All dashboards">${icon('chart')}<span>Analytics</span></a>` : ''}
+          ${shell.canOpen('maint/complaints.html') ? `<button class="screen-btn raise-btn" type="button" title="Report something not working or ask for a service: equipment, IT, electrical, plumbing, furniture, vehicles">${icon('wrench')}<span>Raise complaint</span></button>` : ''}
           ${config.offline ? '<span class="mode-badge" title="No server is configured. Data stays in this browser only.">Offline test mode</span>' : ''}
           <label class="unit-chip" title="Location you are working in">${icon('mapPin')}<span class="unit-one"></span><select class="facility-select" aria-label="Location you are working in" hidden></select></label>
           <button class="theme-btn" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="Colour theme" title="Colour theme">${icon('palette')}</button>
@@ -1047,6 +1047,11 @@
           </div>
         </div>
       </header>`;
+    },
+
+    /** True when the signed-in user's menu has this screen (page path from the app root, without ?query), in any module. */
+    canOpen(path) {
+      return menu().modules.some((m) => m.groups.some((g) => g.screens.some((x) => x.href && x.href.split(/[?#]/)[0] === path)));
     },
 
     wireTopbar(app) {
@@ -1075,7 +1080,8 @@
         try { await brand.switchTo(id); } catch (e) { ui.toast(e.message, 'error'); back(); }
       });
       $('.screen-btn:not(.raise-btn):not(.analytics-btn)', app).addEventListener('click', () => shell.screenFinder());
-      $('.raise-btn', app).addEventListener('click', () => shell.raiseComplaint());
+      const raise = $('.raise-btn', app);
+      if (raise) raise.addEventListener('click', () => shell.raiseComplaint());
       document.addEventListener('keydown', (e) => {
         if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); shell.screenFinder(); }
         const tag = (e.target.tagName || '').toLowerCase();
