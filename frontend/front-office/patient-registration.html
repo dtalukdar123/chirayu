@@ -790,7 +790,27 @@
     abhaBadge('✓ Verified with ABDM');
   });
   /** Fills the form from an ABHA profile (verified ABHA, or a Scan and Share). ask: confirm before replacing details already typed. */
+  /** ABHA names often start with a title ("Dr Shri Kant Swami", "Mrs. Asha Devi"): when the first word(s) are a title from the
+   *  Titles list, they go to Title and the rest is split again into first, middle and last name. */
+  function takeTitle(p) {
+    const words = [p.firstName, p.middleName, p.lastName].join(' ').trim().split(/\s+/).filter(Boolean);
+    const norm = (s) => String(s || '').toLowerCase().replace(/[.\s]+/g, ' ').trim();
+    const titles = (lookups.TITLE || []).map((t) => ({ code: t.code, keys: [norm(t.name), norm(t.code)] }))
+      .sort((a, b) => b.keys[0].split(' ').length - a.keys[0].split(' ').length);
+    for (const t of titles) {
+      const n = t.keys[0].split(' ').length;
+      if (words.length <= n) continue;                       // a title alone is not a name
+      const head = norm(words.slice(0, n).join(' '));
+      if (!t.keys.includes(head)) continue;
+      const rest = words.slice(n);
+      return Object.assign({}, p, { title: t.code, firstName: rest[0], lastName: rest.length > 1 ? rest[rest.length - 1] : '',
+        middleName: rest.length > 2 ? rest.slice(1, -1).join(' ') : '' });
+    }
+    return p;
+  }
+
   async function fillFromAbha(p, ask) {
+    p = takeTitle(p);
     const typed = ['firstName', 'lastName', 'dob'].some((k) => $('#' + k).value.trim());
     const same = $('#firstName').value.trim().toLowerCase() === String(p.firstName || '').toLowerCase();
     let replace = true;
@@ -802,6 +822,7 @@
     if (replace) {
       const set = (id, v, onlyEmpty) => { const el = $('#' + id); if (v && (!onlyEmpty || !el.value.trim())) el.value = String(v).slice(0, el.maxLength > 0 ? el.maxLength : 200); };
       set('firstName', p.firstName); $('#middleName').value = p.middleName || ''; set('lastName', p.lastName || '');
+      if (p.title && $(`#title-sel option[value="${p.title}"]`)) { $('#title-sel').value = p.title; $('#title-sel').dispatchEvent(new Event('change', { bubbles: true })); }
       const g = $(`#gender-seg input[value="${p.gender}"]`); if (g) g.checked = true;
       if (p.dob) { $('#dob').value = p.dob; delete $('#dob').dataset.estimated; }
       else if (p.yearOfBirth) { $('#dob').value = `${p.yearOfBirth}-01-01`; $('#dob').dataset.estimated = '1'; }
