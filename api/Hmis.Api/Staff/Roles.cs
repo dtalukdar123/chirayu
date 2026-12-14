@@ -55,6 +55,11 @@ public sealed partial class StaffService
                 r.Screens = mine.Select(s => s.ScreenKey).ToArray();
                 r.Access = mine.ToDictionary(s => s.ScreenKey, s => s.Levels);
             }
+            if (await HasRolePayerTypes(c, null))
+            {
+                var pts = (await c.QueryAsync<(int RoleId, string Code)>("SELECT RoleId, PayerTypeCode FROM sec.RolePayerType")).ToLookup(x => x.RoleId, x => x.Code);
+                foreach (var r in list) r.PayerTypes = pts[r.Id].OrderBy(x => x).ToArray();
+            }
         }
         catch (SqlException) { /* change 053 not run yet: every role keeps the permission-based menu */ }
         return list;
@@ -79,8 +84,29 @@ public sealed partial class StaffService
                 " FROM sec.RoleScreen WHERE RoleId = @id ORDER BY ScreenKey", new { id }, tx)).ToList();
             r.Screens = rows.Select(s => s.ScreenKey).ToArray();
             r.Access = rows.ToDictionary(s => s.ScreenKey, s => s.Levels);
+            if (await HasRolePayerTypes(c, tx))
+                r.PayerTypes = (await c.QueryAsync<string>("SELECT PayerTypeCode FROM sec.RolePayerType WHERE RoleId = @id ORDER BY PayerTypeCode", new { id }, tx)).ToArray();
         }
         return r;
+    }
+
+    /// <summary>True once change 058 (sec.RolePayerType) has been run.</summary>
+    internal static async Task<bool> HasRolePayerTypes(IDbConnection c, IDbTransaction? tx) =>
+        await c.ExecuteScalarAsync<int>("SELECT CASE WHEN OBJECT_ID('sec.RolePayerType') IS NOT NULL THEN 1 ELSE 0 END", transaction: tx) == 1;
+
+    /// <summary>
+    /// The payer types this login may choose at registration, or null for every type: the Administrator role,
+    /// or any active role with no payer types set, allows all; otherwise the types any of its active roles allows.
+    /// </summary>
+    public static async Task<HashSet<string>?> AllowedPayerTypesAsync(IDbConnection c, string username)
+    {
+        if (!await HasRolePayerTypes(c, null)) return null;
+        var rows = (await c.QueryAsync<(string Code, string? Pt)>(@"SELECT r.Code, rp.PayerTypeCode FROM sec.AppUser u
+                JOIN sec.UserRole ur ON ur.UserId = u.UserId JOIN sec.Role r ON r.RoleId = ur.RoleId AND r.IsActive = 1
+                LEFT JOIN sec.RolePayerType rp ON rp.RoleId = r.RoleId WHERE u.Username = @username", new { username })).ToList();
+        if (rows.Count == 0) return new HashSet<string>();
+        if (rows.Any(x => x.Code == "ADMIN" || x.Pt is null)) return null;
+        return rows.Select(x => x.Pt!).ToHashSet(StringComparer.OrdinalIgnoreCase);
     }
 
     /// <summary>True once change 057 (sec.RoleScreen.Levels) has been run.</summary>
@@ -100,6 +126,7 @@ public sealed partial class StaffService
         await c.ExecuteScalarAsync<int>("SELECT CASE WHEN OBJECT_ID('sec.RoleScreen') IS NOT NULL AND COL_LENGTH('sec.Role','ScreensSet') IS NOT NULL THEN 1 ELSE 0 END", transaction: tx) == 1;
 
     private static object RoleSnapshot(RoleDto r) => new { r.Name, r.Description, r.Active, r.DiscountLimit, Permissions = string.Join(", ", r.Permissions),
+        PayerTypes = r.PayerTypes.Length == 0 ? "all" : string.Join(", ", r.PayerTypes),
         Screens = r.ScreensSet ? string.Join(", ", r.Screens.Select(k => r.Access.TryGetValue(k, out var l) && l is not null ? k + " [" + l + "]" : k)) : null };
 
     public async Task<RoleDto> SaveRoleAsync(int? id, RoleEdit b, string by)
@@ -153,6 +180,18 @@ public sealed partial class StaffService
             await c.ExecuteAsync(@"IF NOT EXISTS (SELECT 1 FROM sec.RolePermission WHERE RoleId = @id AND PermissionCode = @p)
                 INSERT sec.RolePermission (RoleId, PermissionCode) VALUES (@id, @p)", new { id, p }, tx);
 
+        if (b.PayerTypes is not null)
+        {
+            if (!await HasRolePayerTypes(c, tx))
+                throw new OpdConflict("The database is missing change 058. Restart the API so it applies database\\058_role_payer_types.sql, then save again.");
+            var want = b.PayerTypes.Select(x => (x ?? "").Trim().ToUpperInvariant()).Where(x => x.Length is > 0 and <= 10).Distinct().ToArray();
+            var types = (await c.QueryAsync<string>("SELECT Code FROM core.PayerType", transaction: tx)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var bad = want.Where(x => !types.Contains(x)).ToArray();
+            if (bad.Length > 0) throw Invalid("payerTypes", "This payer type is not in the list any more: " + string.Join(", ", bad) + ". Reload the screen.");
+            await c.ExecuteAsync("DELETE sec.RolePayerType WHERE RoleId = @id", new { id }, tx);
+            foreach (var code in want)
+                await c.ExecuteAsync("INSERT sec.RolePayerType (RoleId, PayerTypeCode) VALUES (@id, @code)", new { id, code }, tx);
+        }
         if (b.Access is not null || b.Screens is not null)
         {
             if (!await HasRoleScreens(c, tx))

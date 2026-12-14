@@ -59,10 +59,14 @@ public sealed partial class BillingService
           FROM core.PayerType t";
 
     /// <summary>Registration gets the active, set-up types; the master screen gets all of them.</summary>
-    public async Task<IEnumerable<PayerTypeDto>> PayerTypesAsync(bool all)
+    /// <param name="mineFor">Only the types this login's roles may choose at registration (change 058).</param>
+    public async Task<IEnumerable<PayerTypeDto>> PayerTypesAsync(bool all, string? mineFor = null)
     {
         await using var c = await _db.OpenAsync();
-        return await c.QueryAsync<PayerTypeDto>(PayerTypeSql + (all ? "" : " WHERE t.IsActive = 1 AND t.Kind IS NOT NULL") + " ORDER BY t.SortOrder, t.Name");
+        var list = await c.QueryAsync<PayerTypeDto>(PayerTypeSql + (all ? "" : " WHERE t.IsActive = 1 AND t.Kind IS NOT NULL") + " ORDER BY t.SortOrder, t.Name");
+        if (mineFor is null) return list;
+        var allowed = await Hmis.Api.Staff.StaffService.AllowedPayerTypesAsync(c, mineFor);
+        return allowed is null ? list : list.Where(t => allowed.Contains(t.Code)).ToList();
     }
 
     public async Task<PayerTypeDto> SavePayerTypeAsync(string? code, PayerTypeDto b, string by)

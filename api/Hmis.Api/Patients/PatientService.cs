@@ -38,7 +38,7 @@ public sealed partial class PatientService
         Normalise(p);
         var errors = Validate(p, isUpdate: false);
         await using var c = await _db.OpenAsync();
-        await ValidateCodesAsync(c, p, errors, null);
+        await ValidateCodesAsync(c, p, errors, null, by);
         if (errors.Count > 0) throw new ValidationFailed(errors);
 
         await using var tx = (SqlTransaction)await c.BeginTransactionAsync();
@@ -74,7 +74,7 @@ public sealed partial class PatientService
         Normalise(p);
         var errors = Validate(p, isUpdate: true);
         await using var c = await _db.OpenAsync();
-        await ValidateCodesAsync(c, p, errors, uhid);
+        await ValidateCodesAsync(c, p, errors, uhid, by);
         if (errors.Count > 0) throw new ValidationFailed(errors);
 
         var before = await GetAsync(uhid, c) ?? throw new NotFound($"No patient with UHID {uhid}");
@@ -616,9 +616,9 @@ public sealed partial class PatientService
     }
 
     /// <summary>Checks that every code refers to an active entry in Lists and codes, and that payers exist.</summary>
-    private static async Task ValidateCodesAsync(SqlConnection c, PatientDto p, Dictionary<string, string[]> e, string? uhid)
+    private static async Task ValidateCodesAsync(SqlConnection c, PatientDto p, Dictionary<string, string[]> e, string? uhid, string by)
     {
-        await ValidatePayerAsync(c, p, e, uhid);
+        await ValidatePayerAsync(c, p, e, uhid, by);
         var pairs = new List<(string Field, string Type, string? Code)>
         {
             ("title", "TITLE", p.Title), ("gender", "GENDER", p.Gender), ("maritalStatus", "MARITAL", p.MaritalStatus),
@@ -656,7 +656,7 @@ public sealed partial class PatientService
     /// Who pays, checked against the payer type master (change 034). Sets Payer.Settle (CASH, CORP, INS, GOV or FREE)
     /// and clears the boxes the type does not use. A type switched off later stays valid for patients who already have it.
     /// </summary>
-    private static async Task ValidatePayerAsync(SqlConnection c, PatientDto p, Dictionary<string, string[]> e, string? uhid)
+    private static async Task ValidatePayerAsync(SqlConnection c, PatientDto p, Dictionary<string, string[]> e, string? uhid, string by)
     {
         var py = p.Payer ??= new PayerDto { Type = "CASH" };
         py.Type ??= "CASH";
@@ -673,6 +673,18 @@ public sealed partial class PatientService
             e.TryAdd("payer.type", new[] { "Choose who pays" });
             py.Settle = "CASH";
             return;
+        }
+        // Payer types the login's roles may choose (Roles and permissions, change 058). A patient keeps the type they already have.
+        var allowed = await Hmis.Api.Staff.StaffService.AllowedPayerTypesAsync(c, by);
+        if (allowed is not null && !allowed.Contains(t.Code))
+        {
+            var had = uhid is not null && await c.ExecuteScalarAsync<int>(@"SELECT COUNT(*) FROM pat.PatientPayer pp JOIN pat.Patient x ON x.PatientId = pp.PatientId
+                WHERE x.Uhid = @uhid AND pp.IsDefault = 1 AND pp.IsActive = 1 AND ISNULL(pp.PayerTypeCode, pp.PayerType) = @code", new { uhid, code = t.Code }) > 0;
+            if (!had)
+            {
+                e.TryAdd("payer.type", new[] { $"Your role cannot register patients as '{t.Name}'. Ask the administrator to allow it in Roles and permissions." });
+                return;
+            }
         }
         if (t.Kind != "ORG") { py.PayerId = null; py.PolicyNumber = null; py.ValidTill = null; py.EmployeeCode = null; }
         else

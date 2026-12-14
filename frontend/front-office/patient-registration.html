@@ -921,23 +921,24 @@
     { code: 'GOV', name: 'Government scheme', buttonLabel: 'Govt scheme', kind: 'SCHEME', askMemberId: true }];
   const payerType = (code) => payerTypes.find((t) => t.code === code) || null;
 
+  // Only the types this login's roles may choose (Roles and permissions); an older API ignores ?mine=1 and sends all.
   async function loadPayerTypes() {
-    try { payerTypes = await api.get('/api/billing/payer-types'); }
+    try { payerTypes = await api.get('/api/billing/payer-types?mine=1'); }
     catch (e) { payerTypes = BUILT_IN.slice(); showLoadError('Could not load the payer types: ' + e.message); }
-    if (!payerTypes.some((t) => t.code === 'CASH')) payerTypes.unshift(BUILT_IN[0]);
+    if (!payerTypes.length) showLoadError('Your role may not choose any payer type, so you cannot register patients. Ask the administrator to allow one in Roles and permissions.');
     drawPayerSeg();
   }
   function drawPayerSeg() {
     $('#payer-seg').innerHTML = payerTypes.map((p, i) =>
       `<label><input type="radio" name="payer.type" value="${esc(p.code)}" ${i === 0 ? 'checked' : ''}><span title="${esc(p.name)}">${esc(p.buttonLabel || p.name)}</span></label>`).join('');
   }
-  // A patient registered under a type that has since been switched off keeps it until changed.
+  // A patient keeps the type they have: one since switched off ("old"), or one this login may not choose for a new patient.
   async function ensurePayerType(code) {
     if (payerType(code)) return;
     try {
       const all = await api.get('/api/billing/payer-types?all=1');
       const t = all.find((x) => x.code === code);
-      if (t && t.kind) { payerTypes.push(Object.assign({}, t, { buttonLabel: (t.buttonLabel || t.name) + ' (old)' })); drawPayerSeg(); }
+      if (t && t.kind) { payerTypes.push(Object.assign({}, t, { buttonLabel: (t.buttonLabel || t.name) + (t.active ? '' : ' (old)') })); drawPayerSeg(); }
     } catch (e) { /* the save will say if it is not allowed */ }
   }
 

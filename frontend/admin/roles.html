@@ -49,6 +49,12 @@
   table.ag [hidden] { display: none; }
   .other-rights { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 4px 16px; padding: 0 var(--pad-x) var(--pad-y); font-size: var(--fs-sm); }
   .other-rights label { display: flex; gap: 8px; align-items: center; cursor: pointer; }
+  .pt-mode { display: flex; gap: 18px; margin-bottom: 6px; }
+  .pt-list { display: flex; flex-wrap: wrap; gap: 6px 18px; padding: 6px 10px; border: 1px solid var(--line); border-radius: var(--r-md); }
+  .pt-list label { display: flex; align-items: center; gap: 6px; cursor: pointer; font-size: var(--fs-sm); }
+  .pt-list.off { opacity: .5; }
+  .pt-list small { color: var(--ink-3); }
+  #pt-err { color: var(--danger); font-size: var(--fs-xs); }
   .holders { display: flex; flex-wrap: wrap; gap: 4px; padding: 0 var(--pad-x) var(--pad-y); }
   .holders a.chip { text-decoration: none; }
   .holders .chip.off { opacity: .6; text-decoration: line-through; }
@@ -92,6 +98,18 @@
               <div class="field w2"><label for="r-discountLimit">Discount limit %</label><input id="r-discountLimit" type="number" min="0" max="100" step="0.5" inputmode="decimal" placeholder="None"><span class="help">Largest bill discount without approval</span><span class="err" role="alert"></span></div>
               <div class="field w2"><span class="label">Status</span><label class="check"><input type="checkbox" id="r-active" checked> Active</label></div>
               <div class="field w12"><label for="r-description">What this role is for</label><input id="r-description" type="text" maxlength="300" placeholder="For example: Lab reception staff, register samples and collect payment"><span class="err" role="alert"></span></div>
+            </div>
+          </section>
+
+          <section class="form-section" id="pt-wrap">
+            <header><h2>Who pays: payer types at registration</h2><p>The “Who pays” choices people with this role see when they register or edit a patient. A patient keeps the type they already have. Someone with several roles gets the types of all of them.</p></header>
+            <div class="fields">
+              <div class="field w12">
+                <div class="pt-mode"><label class="check"><input type="radio" name="pt-mode" value="all" checked> All payer types</label>
+                  <label class="check"><input type="radio" name="pt-mode" value="some"> Only these</label></div>
+                <div class="pt-list" id="pt-list"></div>
+                <span class="err" role="alert" id="pt-err"></span>
+              </div>
             </div>
           </section>
 
@@ -146,6 +164,7 @@
   const LV = ['V', 'C', 'M'];
   const LVKEY = { V: 'v', C: 'c', M: 'm' };
   let perms = [], roles = [], current = null, dirty = false;
+  let payerTypes = [], ptOn = new Set(), ptAll = true;   // payer types at registration; ptAll = no limit
   H.shell.isDirty = () => dirty;
   const status = (t) => { $('#status').textContent = t; };
   const touch = () => { dirty = true; status('Unsaved changes'); };
@@ -410,6 +429,25 @@
     ui.toast(`Copied from ${r.name}. Save to keep it.`);
   });
 
+  /* ---------------- payer types at registration */
+  function drawPayer() {
+    const lock = locked();
+    $$('input[name="pt-mode"]').forEach((r) => { r.checked = (r.value === 'all') === ptAll; r.disabled = lock; });
+    const known = new Set(payerTypes.map((t) => t.code));
+    const extra = [...ptOn].filter((c) => !known.has(c)).map((c) => ({ code: c, name: c + ' (switched off)' }));
+    $('#pt-list').classList.toggle('off', ptAll);
+    $('#pt-list').innerHTML = payerTypes.concat(extra).map((t) => `<label><input type="checkbox" data-pt="${esc(t.code)}" ${ptAll || ptOn.has(t.code) ? 'checked' : ''} ${ptAll || lock ? 'disabled' : ''}>
+      ${esc(t.buttonLabel || t.name)} <small>${esc(t.code)}</small></label>`).join('') || '<small>No payer types set up. Add them in Masters › Billing › Payer types.</small>';
+    $('#pt-err').textContent = '';
+  }
+  $('#pt-wrap').addEventListener('change', (e) => {
+    if (locked()) return;
+    if (e.target.name === 'pt-mode') { ptAll = e.target.value === 'all'; if (!ptAll && !ptOn.size) payerTypes.forEach((t) => ptOn.add(t.code)); }
+    else if (e.target.dataset.pt) { if (e.target.checked) ptOn.add(e.target.dataset.pt); else ptOn.delete(e.target.dataset.pt); }
+    else return;
+    drawPayer(); touch();
+  });
+
   /* ---------------- list of roles */
   function drawList() {
     const term = $('#l-q').value.trim().toLowerCase(), all = $('#l-inactive').checked;
@@ -463,6 +501,9 @@
     ['#r-name', '#r-description', '#r-discountLimit'].forEach((s) => { $(s).readOnly = lock; });
     $('#r-active').disabled = lock; $('#g-copy').disabled = lock;
     initState(r);
+    ptAll = !r || r.code === 'ADMIN' || !(r.payerTypes || []).length;
+    ptOn = new Set(r && r.code !== 'ADMIN' ? r.payerTypes || [] : []);
+    drawPayer();
     const legacy = r && r.code !== 'ADMIN' && (!r.screensSet || Object.values(r.access || {}).some((v) => v === null || v === undefined));
     $('#legacy-note').hidden = !legacy;
     $('#legacy-note').textContent = 'This role was set up on the older screen. The ticks below are worked out from what it can do today; check them and save to keep them in this grid.';
@@ -492,6 +533,7 @@
 
   function fieldError(key, msg) {
     if (key === 'permissions') { $('#perm-err').textContent = msg; return true; }
+    if (key === 'payerTypes') { $('#pt-err').textContent = msg; return true; }
     const el = $('#r-' + key); const f = el && el.closest('.field');
     if (!f) return false;
     f.classList.add('invalid'); const er = $('.err', f); if (er) er.textContent = msg;
@@ -516,10 +558,11 @@
     const lim = $('#r-discountLimit').value.trim();
     const access = rows.filter((r) => r.type === 'screen' && lvOf(r.id).size).map((r) => ({ key: r.key, levels: LV.filter((l) => lvOf(r.id).has(l)).join('') }));
     const body = { name: $('#r-name').value.trim(), description: $('#r-description').value.trim() || null, active: $('#r-active').checked,
-      discountLimit: lim === '' ? null : Number(lim), permissions: derivedPerms(), access };
+      discountLimit: lim === '' ? null : Number(lim), permissions: derivedPerms(), access, payerTypes: ptAll ? [] : [...ptOn] };
     let bad = false;
     if (!body.name) bad = fieldError('name', 'Enter the role name') || bad;
     if (body.discountLimit != null && !(body.discountLimit >= 0 && body.discountLimit <= 100)) bad = fieldError('discountLimit', 'Enter a % from 0 to 100') || bad;
+    if (!ptAll && !ptOn.size) { $('#pt-err').textContent = 'Tick at least one payer type, or choose All payer types'; bad = true; }
     if (bad) return;
     if (!access.some((x) => !rows.find((r) => r.key === x.key).planned) && !(await ui.confirm('Nothing ticked', 'People with only this role will see an empty menu. Save anyway?', 'Save anyway'))) return;
     if (current) {
@@ -572,6 +615,7 @@
     });
     const html = `<p class="help" style="margin:0 0 6px">V view · C create · M modify</p><div class="mx-wrap"><table class="mx"><thead><tr><th>Screen</th>${rs.map((r) => `<th>${esc(r.name)}${r.active ? '' : '<br><small>inactive</small>'}</th>`).join('')}</tr></thead>
       <tbody>${body}<tr class="mod"><th>Discount limit %</th>${rs.map((r) => `<td>${r.code === 'ADMIN' ? '100' : r.discountLimit != null ? esc(String(r.discountLimit)) : '–'}</td>`).join('')}</tr>
+      <tr><th>Payer types at registration</th>${rs.map((r) => `<td>${r.code === 'ADMIN' || !(r.payerTypes || []).length ? 'all' : esc(r.payerTypes.join(', '))}</td>`).join('')}</tr>
       <tr><th>Active logins</th>${rs.map((r) => `<td>${r.userCount}</td>`).join('')}</tr></tbody></table></div>`;
     ui.dialog({ title: 'Compare roles', body: html, wide: true });
   });
@@ -579,6 +623,7 @@
   (async () => {
     if (!H.auth.can('admin.users')) { ui.toast('Your role cannot manage roles', 'error'); return; }
     try { perms = await api.get('/api/permissions'); } catch (e) { loadFailed('the permissions', e); return; }
+    try { payerTypes = await api.get('/api/billing/payer-types'); } catch (e) { payerTypes = []; }
     await fetchItems();
     await fetchRoles();
     if (failed) return;

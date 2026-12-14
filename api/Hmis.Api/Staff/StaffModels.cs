@@ -93,6 +93,8 @@ public sealed class RoleDto
     public bool Active { get; set; }
     /// <summary>Largest discount % this role may give without approval (bill.DiscountLimit); null = none set.</summary>
     public decimal? DiscountLimit { get; set; }
+    /// <summary>Payer types the role may choose at registration (change 058); empty = all of them.</summary>
+    public string[] PayerTypes { get; set; } = Array.Empty<string>();
     public int UserCount { get; set; }
     public DateTime CreatedAt { get; set; }
     public string CreatedBy { get; set; } = "";
@@ -133,9 +135,10 @@ public sealed class PermissionDto
 
 /// <summary>Role save. The code is made from the name when the role is created and never changes.</summary>
 /// <summary>Screens: the menu screens ticked; null leaves them as they are.</summary>
+/// <summary>PayerTypes: payer types it may choose at registration; empty = all; null = unchanged.</summary>
 /// <summary>Access: the screens ticked with what the role may do on each (V view, C create, M modify). When given it replaces Screens.</summary>
 public sealed record RoleEdit(string? Name, string? Description, bool? Active, decimal? DiscountLimit, string[]? Permissions, string[]? Screens = null,
-    RoleScreenAccess[]? Access = null);
+    RoleScreenAccess[]? Access = null, string[]? PayerTypes = null);
 public sealed record RoleScreenAccess(string? Key, string? Levels);
 
 internal sealed class RolePermRow
