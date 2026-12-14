@@ -200,15 +200,15 @@
   };
   wire('#tx', () => tx, drawTx); wire('#ord', () => orders, drawOrders); wire('#dx', () => dx, drawDx); wire('#rx', () => rx, drawRx);
   const nowHm = () => new Date().toTimeString().slice(0, 5);
-  M.typeahead($('#tx-q'), { fetch: (q) => api.get('/api/emr/drugs?q=' + encodeURIComponent(q)), render: (d) => `<span class="ta-row"><strong>${esc(d.name)}</strong><span class="pp-meta">${esc(d.generic || '')}</span></span>`,
+  M.typeahead($('#tx-q'), { fetch: M.findDrugs, render: (d) => `<span class="ta-row"><strong>${esc(d.name)}</strong><span class="pp-meta">${esc(M.drugMeta(d))}</span></span>`,
     onPick: (d) => { tx.push({ time: nowHm(), drug: d.name, dose: d.defaultDose || '', route: 'IV', by: (H.auth.session().user.displayName || '') }); drawTx(); touch(); },
     onEnterText: (t) => { tx.push({ time: nowHm(), drug: t, dose: '', route: 'IV', by: (H.auth.session().user.displayName || '') }); drawTx(); touch(); } });
   M.typeahead($('#ord-q'), { fetch: (q) => api.get('/api/emr/orderables?q=' + encodeURIComponent(q)), render: (s) => `<span class="ta-row"><strong>${esc(s.name)}</strong><span class="pp-meta">${esc(s.code)} · ${esc(s.groupName || s.groupCode)}</span></span>`,
     onPick: (s) => { if (orders.some((o) => o.serviceId === s.id && o.status !== 'BILLED')) { ui.toast(s.name + ' is already ordered'); return; } orders.push({ orderId: null, serviceId: s.id, serviceName: s.name, qty: 1, priority: 'URGENT', remarks: '' }); drawOrders(); touch(); } });
   M.typeahead($('#dx-q'), { fetch: (q) => api.get('/api/emr/icd?q=' + encodeURIComponent(q)), render: (x) => `<span class="ta-row"><strong>${esc(x.code)}</strong> ${esc(x.description)}</span>`,
     onPick: (x) => { dx.push({ icdCode: x.code, description: x.description, kind: 'PROVISIONAL' }); drawDx(); touch(); }, onEnterText: (t) => { dx.push({ icdCode: null, description: t, kind: 'PROVISIONAL' }); drawDx(); touch(); } });
-  M.typeahead($('#rx-q'), { fetch: (q) => api.get('/api/emr/drugs?q=' + encodeURIComponent(q)), render: (d) => `<span class="ta-row"><strong>${esc(d.name)}</strong><span class="pp-meta">${esc(d.generic || '')}</span></span>`,
-    onPick: (d) => { rx.push({ drugId: d.id, drugName: d.name, generic: d.generic || null, dose: d.defaultDose || '', frequency: d.defaultFrequency || '', days: d.defaultDays || 3 }); drawRx(); touch(); },
+  M.typeahead($('#rx-q'), { fetch: M.findDrugs, render: (d) => `<span class="ta-row"><strong>${esc(d.name)}</strong><span class="pp-meta">${esc(M.drugMeta(d))}</span></span>`,
+    onPick: async (d) => { d = await M.resolveDrug(d); if (!d) return; rx.push({ drugId: d.id, drugName: d.name, generic: d.generic || null, dose: d.defaultDose || '', frequency: d.defaultFrequency || '', days: d.defaultDays || 3 }); drawRx(); touch(); },
     onEnterText: (t) => { rx.push({ drugId: null, drugName: t, dose: '', frequency: '', days: 3 }); drawRx(); touch(); } });
   ['#f-complaint', '#f-hpi', '#f-past', '#f-allergies', '#f-secondary', '#f-procnote', '#f-plan', '#f-advice'].forEach((s) => $(s).addEventListener('input', touch));
 

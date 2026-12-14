@@ -88,9 +88,14 @@ public static class EmrEndpoints
         g.MapGet("/substitutes", (EmrService svc, HttpContext http) =>
             Run(http, async (_, _) => Results.Ok(await svc.SubstitutesAsync())))
             .RequireAuthorization();
-        g.MapGet("/drugs", (string? q, string? all, int? limit, EmrService svc, HttpContext http) =>
-            Run(http, async (_, _) => Results.Ok(await svc.DrugsAsync(q, all is "1" or "true", limit ?? 30))))
+        // ?items=1: also medicines from the item master (prescribing).
+        g.MapGet("/drugs", (string? q, string? all, int? limit, string? items, EmrService svc, HttpContext http) =>
+            Run(http, async (_, _) => Results.Ok(await svc.DrugsAsync(q, all is "1" or "true", limit ?? 30, items is "1" or "true"))))
             .RequireAuthorization();
+        // A medicine from the item master picked while prescribing: added to the drug list and the item linked to it.
+        g.MapPost("/drugs/from-item", (int itemId, EmrService svc, HttpContext http) =>
+            Run(http, async (_, by) => Results.Ok(await svc.DrugFromItemAsync(itemId, by))))
+            .RequireAuthorization(Permissions.EmrWrite);
         g.MapPost("/drugs", (DrugEdit body, EmrService svc, HttpContext http) =>
             Run(http, async (_, by) => Results.Ok(await svc.SaveDrugAsync(null, body, by))))
             .RequireAuthorization(Permissions.EmrMasters);

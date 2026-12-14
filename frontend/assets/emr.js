@@ -298,5 +298,16 @@
     }
   };
 
-  H.emr = { typeahead, qty, bmi, vitalsText, vitalsReadout, allergy, CERT_KINDS, printPrescription, printCertificate };
+  /** Medicine search for prescribing: the drug list, then medicines from the item master. */
+  const findDrugs = (q) => H.api.get('/api/emr/drugs?items=1&q=' + encodeURIComponent(q));
+  /** A picked medicine as a drug-list entry: an item-master medicine not yet in the drug list is added to it (and linked) first.
+   *  Returns null (after saying why) when that fails. */
+  async function resolveDrug(d) {
+    if (d.id || !d.itemId) return d;
+    try { return await H.api.post('/api/emr/drugs/from-item?itemId=' + d.itemId, {}); }
+    catch (e) { H.ui.toast('Could not add ' + d.name + ' to the drug list: ' + e.message, 'error'); return null; }
+  }
+  const drugMeta = (d) => [d.generic, d.strength && !(d.generic || '').includes(d.strength) ? d.strength : '', d.manufacturer].filter(Boolean).join(' · ');
+
+  H.emr = { typeahead, findDrugs, resolveDrug, drugMeta, qty, bmi, vitalsText, vitalsReadout, allergy, CERT_KINDS, printPrescription, printCertificate };
 })();

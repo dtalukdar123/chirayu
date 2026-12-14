@@ -421,6 +421,11 @@ public sealed class DrugDto
     public int? DefaultDays { get; set; }
     public string? DefaultInstruction { get; set; }
     public bool Active { get; set; }
+    /// <summary>Set on a pharmacy item (item master) not yet in the drug list: Id is 0 until it is picked
+    /// (POST /api/emr/drugs/from-item adds it to the drug list and links the item).</summary>
+    public int? ItemId { get; set; }
+    public string? ItemCode { get; set; }
+    public string? Manufacturer { get; set; }
 }
 
 public sealed record DrugEdit(string? Name, string? Generic, string? Form, string? Strength, string? DefaultDose, string? DefaultFrequency,

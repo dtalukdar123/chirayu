@@ -518,11 +518,13 @@
     if (al) allergyStop(m, al, i);
   });
   E.typeahead($('#rx-q'), {
-    fetch: (q) => api.get('/api/emr/drugs?q=' + encodeURIComponent(q)),
-    render: (d) => `<span class="ta-row"><strong>${esc(d.name)}</strong><span class="pp-meta">${esc([d.generic, d.form ? H.lookupName('MED_FORM', d.form) : '', d.defaultDose, d.defaultFrequency, d.defaultDays ? d.defaultDays + ' days' : ''].filter(Boolean).join(' · '))}</span></span>`,
-    onPick: addDrug,
+    // The drug list first, then medicines from the item master (pharmacy).
+    fetch: E.findDrugs,
+    render: (d) => `<span class="ta-row"><strong>${esc(d.name)}</strong><span class="pp-meta">${esc([d.generic, d.strength && !(d.generic || '').includes(d.strength) ? d.strength : '', d.form ? H.lookupName('MED_FORM', d.form) : '', d.defaultDose, d.defaultFrequency, d.defaultDays ? d.defaultDays + ' days' : '', d.manufacturer].filter(Boolean).join(' · '))}</span></span>`,
+    // A pharmacy item not yet in the drug list is added to it first (with the item linked), so the pharmacy can dispense it.
+    onPick: async (d) => { d = await E.resolveDrug(d); if (d) addDrug(d); },
     onEnterText: (t) => addDrug({ name: t }),
-    emptyText: 'No medicine in the drug list matches.', width: 460
+    emptyText: 'No medicine in the drug list or the item master matches.', width: 460
   });
   bindGrid('#rx-rows', () => rx, drawRx, (m, k) => { if (['dose', 'frequency', 'days'].includes(k)) { autoQty(m); return true; } return false; });
   $('#rx-repeat').addEventListener('click', () => {

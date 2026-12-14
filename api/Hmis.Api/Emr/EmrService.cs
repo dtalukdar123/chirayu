@@ -563,14 +563,75 @@ public sealed class EmrService
     private const string DrugSql = @"SELECT DrugId AS Id, Code, Name, Generic, FormCode AS Form, Strength, DefaultDose, DefaultFrequency, DefaultRoute,
         CAST(DefaultDays AS int) AS DefaultDays, DefaultInstruction, IsActive AS Active FROM emr.Drug";
 
-    public async Task<IEnumerable<DrugDto>> DrugsAsync(string? q, bool includeInactive, int limit)
+    /// <param name="items">Also pharmacy items from the item master (medicines) that match: the drug list first, then items.
+    /// An item linked to a drug shows as that drug; an item not yet linked comes with ItemId and Id 0.</param>
+    public async Task<IEnumerable<DrugDto>> DrugsAsync(string? q, bool includeInactive, int limit, bool items = false)
     {
         var t = (q ?? "").Trim();
+        limit = Math.Clamp(limit, 1, 2000);
         await using var c = await _db.OpenAsync();
-        return await c.QueryAsync<DrugDto>(DrugSql.Replace("SELECT ", "SELECT TOP (@limit) ") + @"
+        var list = (await c.QueryAsync<DrugDto>(DrugSql.Replace("SELECT ", "SELECT TOP (@limit) ") + @"
              WHERE (@all = 1 OR IsActive = 1) AND (@t = '' OR Name LIKE @any OR Generic LIKE @any OR Code LIKE @start)
              ORDER BY CASE WHEN Name LIKE @start THEN 0 WHEN Generic LIKE @start THEN 1 ELSE 2 END, Name",
-            new { t, start = t + "%", any = "%" + t + "%", all = includeInactive, limit = Math.Clamp(limit, 1, 2000) });
+            new { t, start = t + "%", any = "%" + t + "%", all = includeInactive, limit })).ToList();
+        if (!items || t.Length < 2 || list.Count >= limit) return list;
+
+        var ids = await Hmis.Api.Scm.ItemFinder.FindAsync(c, t, limit - list.Count + 10,
+            "i.IsActive = 1 AND i.ItemStatus IN ('ACTIVE', 'NO_PURCHASE') AND i.CategoryId IN (SELECT CategoryId FROM scm.ItemCategory WHERE ItemType = 'DRUG')");
+        if (ids.Count == 0) return list;
+        var rows = (await c.QueryAsync<DrugDto>(@"SELECT ISNULL(i.DrugId, 0) AS Id, ISNULL(d.Code, '') AS Code, ISNULL(d.Name, i.Name) AS Name,
+                ISNULL(d.Generic, i.GenericName) AS Generic, ISNULL(d.FormCode, i.FormCode) AS Form, ISNULL(d.Strength, i.Strength) AS Strength,
+                d.DefaultDose, d.DefaultFrequency, ISNULL(d.DefaultRoute, i.RouteCode) AS DefaultRoute, CAST(d.DefaultDays AS int) AS DefaultDays,
+                d.DefaultInstruction, CAST(1 AS bit) AS Active, CASE WHEN i.DrugId IS NULL THEN i.ItemId END AS ItemId,
+                CASE WHEN i.DrugId IS NULL THEN i.Code END AS ItemCode, m.Name AS Manufacturer
+              FROM OPENJSON(@ids) j JOIN scm.Item i ON i.ItemId = CAST(j.[value] AS int)
+              LEFT JOIN emr.Drug d ON d.DrugId = i.DrugId AND d.IsActive = 1
+              LEFT JOIN scm.Manufacturer m ON m.ManufacturerId = i.ManufacturerId
+             WHERE i.DrugId IS NULL OR d.DrugId IS NOT NULL
+             ORDER BY CAST(j.[key] AS int)", new { ids = System.Text.Json.JsonSerializer.Serialize(ids) })).ToList();
+        foreach (var r in rows)
+        {
+            if (list.Count >= limit) break;
+            if (r.Id != 0 ? list.Any(x => x.Id == r.Id) : list.Any(x => string.Equals(x.Name, r.Name, StringComparison.OrdinalIgnoreCase))) continue;
+            list.Add(r);
+        }
+        return list;
+    }
+
+    /// <summary>
+    /// A pharmacy item picked while prescribing: its drug-list entry, made from the item when it has none
+    /// (name, generic, form, strength and route), and the item linked to it so the pharmacy dispenses it.
+    /// </summary>
+    public async Task<DrugDto> DrugFromItemAsync(int itemId, string by)
+    {
+        await using var c = await _db.OpenAsync();
+        await using var tx = (SqlTransaction)await c.BeginTransactionAsync();
+        var it = await c.QuerySingleOrDefaultAsync<(int ItemId, string Name, string? Generic, string? Form, string? Strength, string? Route, int? DrugId, bool Active)>(
+            "SELECT ItemId, Name, GenericName, FormCode, Strength, RouteCode, DrugId, IsActive FROM scm.Item WITH (UPDLOCK) WHERE ItemId = @itemId", new { itemId }, tx);
+        if (it.ItemId == 0 || !it.Active) throw new NotFound("This item is not in the item master any more");
+        int drugId;
+        if (it.DrugId is { } had) drugId = had;
+        else
+        {
+            var name = it.Name.Length > 150 ? it.Name[..150] : it.Name;
+            drugId = await c.ExecuteScalarAsync<int?>("SELECT DrugId FROM emr.Drug WHERE Name = @name", new { name }, tx) ?? 0;
+            if (drugId == 0)
+            {
+                async Task<string?> Known(string type, string? code) => code is not null && await c.ExecuteScalarAsync<int>(
+                    "SELECT COUNT(*) FROM core.LookupValue WHERE TypeCode = @type AND Code = @code AND IsActive = 1", new { type, code }, tx) > 0 ? code : null;
+                var form = await Known("MED_FORM", it.Form);
+                var route = await Known("MED_ROUTE", it.Route);
+                var next = await c.ExecuteScalarAsync<int>(
+                    "SELECT ISNULL(MAX(TRY_CAST(SUBSTRING(Code, 4, 20) AS int)), 0) + 1 FROM emr.Drug WITH (UPDLOCK, HOLDLOCK) WHERE Code LIKE 'DRG%'", transaction: tx);
+                drugId = await c.ExecuteScalarAsync<int>(@"INSERT emr.Drug (Code, Name, Generic, FormCode, Strength, DefaultRoute, CreatedBy)
+                    OUTPUT INSERTED.DrugId VALUES (@code, @name, @generic, @form, @strength, @route, @by)",
+                    new { code = "DRG" + next.ToString("00000"), name, generic = it.Generic is { Length: > 250 } g ? g[..250] : it.Generic, form,
+                          strength = it.Strength is { Length: > 60 } s ? s[..60] : it.Strength, route, by }, tx);
+            }
+            await c.ExecuteAsync("UPDATE scm.Item SET DrugId = @drugId, UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @by WHERE ItemId = @itemId", new { drugId, itemId, by }, tx);
+        }
+        await tx.CommitAsync();
+        return await c.QuerySingleAsync<DrugDto>(DrugSql + " WHERE DrugId = @drugId", new { drugId });
     }
 
     public async Task<List<AllergenDto>> AllergensAsync()
