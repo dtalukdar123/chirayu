@@ -454,9 +454,9 @@
     $('#f-allergyOverride', body).closest('.field').hidden = true;
     $('#f-frequencyCode', body).addEventListener('change', () => { const f = $('#f-frequencyCode', body).value; $('#f-times', body).value = ((setup.defaultTimes || DEFAULT_TIMES)[f] || []).join(', '); sync(); });
     sync();
-    if (H.emr && H.emr.typeahead) H.emr.typeahead($('#f-drugName', body), { fetch: (t) => api.get('/api/emr/drugs?q=' + encodeURIComponent(t)),
-      render: (x) => `<span class="ta-row"><strong>${esc(x.name)}</strong><span class="pp-meta">${esc(x.generic || '')}</span></span>`,
-      onPick: (x) => { drug = x; $('#f-drugName', body).value = x.name; $('#m-gen', body).textContent = x.generic || '';
+    if (H.emr && H.emr.typeahead) H.emr.typeahead($('#f-drugName', body), { fetch: H.emr.findDrugs,
+      render: (x) => `<span class="ta-row"><strong>${esc(x.name)}</strong><span class="pp-meta">${esc(H.emr.drugMeta(x))}</span></span>`,
+      onPick: async (x) => { x = await H.emr.resolveDrug(x); if (!x) return; drug = x; $('#f-drugName', body).value = x.name; $('#m-gen', body).textContent = x.generic || '';
         if (x.defaultDose) $('#f-dose', body).value = x.defaultDose; if (x.defaultRoute) $('#f-routeCode', body).value = x.defaultRoute;
         if (x.defaultFrequency) { $('#f-frequencyCode', body).value = x.defaultFrequency; $('#f-frequencyCode', body).dispatchEvent(new Event('change')); } },
       onEnterText: (t) => { drug = null; $('#f-drugName', body).value = t; $('#m-gen', body).textContent = 'Not in the drug list: typed as written'; } });
