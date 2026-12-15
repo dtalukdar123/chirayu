@@ -280,6 +280,11 @@
   $('#i-isDpco').addEventListener('change', dpco);
 
   /* ---------------- item group: four linked drop-downs */
+  /** Reload the item groups (and categories), e.g. after an import made new ones. */
+  async function loadGroups() {
+    try { [cats, groups] = await Promise.all([api.get('/api/scm/categories?all=1'), api.get('/api/scm/item-groups?all=1')]); }
+    catch (e) { ui.toast('Could not reload the item groups: ' + e.message, 'error'); }
+  }
   const kids = (pid) => groups.filter((g) => g.active && (g.parentId || null) === (pid || null)).sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name));
   function drawGroups(fromLevel) {
     for (let lv = fromLevel; lv <= 4; lv++) {
@@ -305,6 +310,10 @@
   const chainOf = (id) => { const out = []; let g = groups.find((x) => x.id === id), n = 0; while (g && n++ < 6) { out.unshift(g); g = groups.find((x) => x.id === g.parentId); } return out; };
   function drawPath() {
     const chain = chainOf(groupSel);
+    // A group the page's list does not have yet (made since the page opened): show its saved path until the list is reloaded.
+    if (!chain.length && groupSel && current && current.itemGroupId === groupSel && current.itemGroupPath) {
+      $('#grp-path').innerHTML = `<span class="lv last">${esc(current.itemGroupPath)}</span>`; return;
+    }
     $('#grp-path').innerHTML = chain.length ? chain.map((g, i) => `<span class="lv ${i === chain.length - 1 ? 'last' : ''}" title="Level ${g.level}">${esc(g.name)}</span>`).join('<span class="sep">›</span>')
       + (chain[chain.length - 1].childCount ? ` <span class="sub">(has groups under it: you can pick a deeper one)</span>` : '')
       : '<span class="none">No group chosen</span>';
@@ -364,7 +373,9 @@
     if (it && it.genericId) { try { const g = (await api.get('/api/scm/generics?all=1&limit=5&q=' + encodeURIComponent(it.genericName))).find((x) => x.id === it.genericId); if (g) generic = g; } catch { /* ignore */ } }
     showGeneric();
     drug = it && it.drugId ? { id: it.drugId, name: it.drugName } : null; showDrug();
-    groupSel = it ? it.itemGroupId : null; setGroup(groupSel); drawPath(); $('#i-grp-q').value = ''; $('#i-itemGroupId').hidden = true;
+    groupSel = it ? it.itemGroupId : null;
+    if (groupSel && !groups.some((g) => g.id === groupSel)) await loadGroups();   // made since the page opened (an import)
+    setGroup(groupSel); drawPath(); $('#i-grp-q').value = ''; $('#i-itemGroupId').hidden = true;
     if (it) levels = (it.storeLevels || []).map((l) => Object.assign({}, l));
     else { try { levels = (await api.get('/api/scm/stores')).map((s) => ({ storeId: s.id, storeName: s.name, stockQty: 0 })); } catch { levels = []; } }
     drawLevels();
@@ -488,7 +499,8 @@
   document.addEventListener('keydown', (e) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); if (canEdit) $('#form').requestSubmit(); } });
 
   (async () => {
-    try { [cats, groups] = await Promise.all([api.get('/api/scm/categories?all=1'), api.get('/api/scm/item-groups?all=1')]); } catch (e) { ui.toast(e.message, 'error'); }
+    try { [cats, groups] = await Promise.all([api.get('/api/scm/categories?all=1'), api.get('/api/scm/item-groups?all=1')]); }
+    catch (e) { ui.toast('Could not load the categories and item groups: ' + e.message, 'error'); }
     $('#i-categoryId').innerHTML = '<option value="">—</option>' + cats.map((c) => `<option value="${c.id}" ${c.active ? '' : 'disabled'}>${esc(c.name)}</option>`).join('');
     ui.fillSelect($('#i-purchaseUom'), lk('ITEM_UOM'), { placeholder: '—' });
     ui.fillSelect($('#i-issueUom'), lk('ITEM_UOM'), { placeholder: '—' });
@@ -536,7 +548,8 @@
       },
       chunk: 2000, maxMb: 80,
       run: (rows, dryRun, firstRow) => api.post('/api/scm/items/import', { dryRun, firstRow, rows }),
-      done: () => {}
+      // The import may have made new groups and categories: reload them, and the open item.
+      done: async () => { await loadGroups(); if (current) { try { await fill(await api.get('/api/scm/items/one?id=' + current.id)); } catch { /* keep the form as it is */ } } }
     } : null
   });
 })();
