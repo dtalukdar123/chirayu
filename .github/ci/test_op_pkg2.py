@@ -73,12 +73,17 @@ check("bill: package + 3 items", len(L) == 4 and b["netAmount"] == 900, [(x["ser
 cons = [x for x in L if x.get("visitId")]
 check("token issued for the consultation, at 0", len(cons) == 1 and cons[0]["netAmount"] == 0 and cons[0].get("doctorId") == doc, cons)
 shares = sql(f"SELECT CAST(SUM(PackageShare) AS int), COUNT(PackageLineNo) FROM bill.BillLine WHERE BillId = {b['id']}")
-check("shares add up to what was charged (after discount)", shares[0] == "900" and shares[1] == "3", shares)
+check("shares add up to what was charged (after discount)", shares[0].split() == ["900", "3"], shares)
 s3 = sql(f"SELECT CAST(PackageShare AS int) FROM bill.BillLine WHERE BillId = {b['id']} AND PackageLineNo IS NOT NULL ORDER BY [LineNo]")
 check("shared by item price: 270 / 270 / 360", s3 == ["270", "270", "360"], s3)
 vs = sql(f"SELECT BillStatus FROM opd.Visit WHERE VisitId = {cons[0]['visitId']}")[0]
 check("visit marked billed", vs == "BILLED", vs)
-rep = call("POST", "/api/reports/run", {"source": "op_bill_lines", "from": "2000-01-01", "to": "2100-01-01", "columns": ["billNo", "serviceName", "department", "package", "revenue", "net"]}, tok, expect=None)
-print("report:", str(rep)[:400])
+import datetime
+t0 = datetime.date.today().isoformat()
+rep = call("POST", "/api/reports/preview", {"definition": {"source": "op_bill_lines", "columns": [{"key": k} for k in ["billNo", "serviceName", "department", "package", "revenue", "net"]]},
+           "from": t0, "to": t0}, tok)
+rows = [r for r in (rep.get("rows") or []) if r.get("billNo") == b["billNo"]]
+print("report:", rows)
+check("report: revenue shared out, totals the bill", round(sum(float(r.get("revenue") or 0) for r in rows)) == 900 and any(r.get("package") for r in rows), rows)
 print("FAILS" if FAILS else "ALL PASS", FAILS if FAILS else "")
 sys.exit(1 if FAILS else 0)
