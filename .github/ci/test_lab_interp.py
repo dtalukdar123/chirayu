@@ -60,12 +60,12 @@ hb = [p for p in call("GET", "/api/lab/parameters?q=HB", token=tok) if p["code"]
 check("HB has notes", hb.get("noteLow") and hb.get("noteCritLow"), hb)
 
 aid = admit(uhid, beds[0], 2000)
-def order_collect():
+def order_collect(aid):
     call("POST", "/api/nursing/service-grid", {"admissionId": aid, "lines": [{"serviceId": cbc, "qty": 1}]}, tok)
     lo = [o for o in call("GET", f"/api/lab/collection?date={today}", token=tok) if o["status"] == "ORDERED" and o.get("admissionId") == aid][0]
     s = call("POST", "/api/lab/collect", {"labOrderIds": [lo["id"]]}, tok)[0]
     return lo["id"], s["id"]
-lo1, s1 = order_collect()
+lo1, s1 = order_collect(aid)
 sh = call("GET", f"/api/lab/sheet?sampleId={s1}", token=tok)
 t = sh["tests"][0]
 check("sheet has the CBC rules", any(r["name"] == "Microcytic hypochromic anaemia" for r in t.get("rules", [])), [r["name"] for r in t.get("rules", [])])
@@ -103,11 +103,13 @@ p2 = call("PUT", f"/api/lab/parameters?id={hb['id']}", {"name": hb["name"], "sho
           "method": hb.get("method"), "active": True, "ranges": hb["ranges"], "noteLow": "Anaemia", "noteHigh": hb.get("noteHigh"), "noteCritLow": hb.get("noteCritLow"), "noteCritHigh": hb.get("noteCritHigh")}, tok)
 check("parameter note edited", p2.get("noteLow") == "Anaemia", p2)
 
-lo2, s2 = order_collect()
+aid2 = admit(uhid2, beds[1], 1000)
+lo2, s2 = order_collect(aid2)
 r = call("PUT", f"/api/lab/results?labOrderId={lo2}", {"values": [{"parameterId": pid["PLT"], "value": "450000"}, {"parameterId": pid["TLC"], "value": "8000"}], "verify": False}, tok)
 check("number rule fires", "Reactive thrombocytosis" in (r["tests"][0]["order"].get("interpretation") or ""), r["tests"][0]["order"])
 call("PUT", f"/api/lab/results?labOrderId={lo2}", {"values": [{"parameterId": pid["PLT"], "value": None}, {"parameterId": pid["TLC"], "value": None}], "verify": False, "interpretation": ""}, tok)
-lo3, s3 = order_collect()
+aid3 = admit(sql("SELECT TOP 1 Uhid FROM pat.Patient WHERE PatientId NOT IN (SELECT PatientId FROM ipd.Admission) ORDER BY PatientId")[0], beds[2], 500)
+lo3, s3 = order_collect(aid3)
 json.dump({"s1": s1, "lo1": lo1, "s3": s3}, open("/tmp/ci-ids.json", "w"))
 print("FAILS" if FAILS else "ALL PASS", FAILS if FAILS else "")
 sys.exit(1 if FAILS else 0)
