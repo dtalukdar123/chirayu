@@ -23,6 +23,7 @@
     <div class="am-tabs" role="tablist">
       <button type="button" data-tab="teams" aria-selected="true">Teams</button>
       <button type="button" data-tab="cats" aria-selected="false">Categories</button>
+      <button type="button" data-tab="names" aria-selected="false">Asset names</button>
       <button type="button" data-tab="items" aria-selected="false">Stores items that are assets</button>
     </div>
     <section id="tab-teams">
@@ -37,6 +38,14 @@
         the expected life and how critical it is (critical assets get P2 maintenance jobs).</p>
       <div class="am-bar"><select id="cat-team" aria-label="Team"><option value="">Every team</option></select><span class="spacer"></span><button class="btn btn-primary btn-sm" type="button" id="add-cat">Add category</button></div>
       <div class="table-wrap"><table class="data"><thead><tr><th>Category</th><th>Team</th><th class="num" style="width:150px">Maintenance every</th><th class="num" style="width:100px">Life</th><th style="width:100px">Criticality</th><th class="num" style="width:80px">Assets</th><th style="width:100px">Status</th><th style="width:70px"></th></tr></thead><tbody id="cats"></tbody></table></div>
+    </section>
+    <section id="tab-names" hidden>
+      <p class="help" style="margin:0 0 10px;max-width:85ch">The names offered in the Asset name list when an asset of a category is added, so the same equipment is always called the same.
+        A name typed while adding an asset is added here on its own. Renaming a name renames the assets that carry it; a switched-off name is no longer offered.</p>
+      <div class="am-bar"><select id="name-cat" aria-label="Category"><option value="">Every category</option></select><input type="search" id="name-q" placeholder="Find a name" style="max-width:260px">
+        <span class="spacer"></span><button class="btn btn-primary btn-sm" type="button" id="add-name">Add asset name</button></div>
+      <div class="table-wrap"><table class="data"><thead><tr><th>Asset name</th><th style="width:280px">Category</th><th class="num" style="width:90px">Assets</th><th style="width:110px">Status</th><th style="width:70px"></th></tr></thead><tbody id="names"></tbody></table>
+        <div class="empty" id="names-empty" hidden><strong>No asset names</strong>Add one, or pick another category.</div></div>
     </section>
     <section id="tab-items" hidden>
       <p class="help" style="margin:0 0 10px;max-width:85ch">Mark the Stores items that are equipment (a monitor, a printer, an AC unit). Every unit received into Stores
@@ -56,7 +65,7 @@
   const A = H.assets;
   let S = { verticals: [], categories: [] };
   const tabs = $$('.am-tabs button');
-  const show = (t) => { tabs.forEach((x) => x.setAttribute('aria-selected', String(x.dataset.tab === t))); ['teams', 'cats', 'items'].forEach((k) => { $('#tab-' + k).hidden = k !== t; }); if (t === 'items') loadItems(); };
+  const show = (t) => { tabs.forEach((x) => x.setAttribute('aria-selected', String(x.dataset.tab === t))); ['teams', 'cats', 'names', 'items'].forEach((k) => { $('#tab-' + k).hidden = k !== t; }); if (t === 'items') loadItems(); };
   tabs.forEach((b) => b.addEventListener('click', () => show(b.dataset.tab)));
 
   async function load() {
@@ -68,7 +77,40 @@
     const sel = $('#cat-team'), keep = sel.value;
     sel.innerHTML = '<option value="">Every team</option>' + S.verticals.map((v) => `<option value="${esc(v.code)}">${esc(v.name)}</option>`).join(''); sel.value = keep;
     drawCats();
+    const ns = $('#name-cat'), nk = ns.value;
+    ns.innerHTML = '<option value="">Every category</option>' + S.verticals.map((v) => `<optgroup label="${esc(v.name)}">${S.categories.filter((k) => k.verticalCode === v.code).map((k) => `<option value="${k.id}">${esc(k.name)}</option>`).join('')}</optgroup>`).join('');
+    ns.value = nk;
+    drawNames();
   }
+  /* ---------------- asset names (change 062) */
+  function drawNames() {
+    const cat = Number($('#name-cat').value), q = $('#name-q').value.trim().toLowerCase();
+    const kName = (id) => (S.categories.find((k) => k.id === id) || {}).name || '';
+    const list = (S.names || []).filter((n) => (!cat || n.categoryId === cat) && (!q || n.name.toLowerCase().includes(q)))
+      .sort((x, y) => kName(x.categoryId).localeCompare(kName(y.categoryId)) || x.name.localeCompare(y.name));
+    $('#names').innerHTML = list.map((n) => `<tr><td>${esc(n.name)}</td><td>${esc(kName(n.categoryId))}</td>
+      <td class="num">${n.assets ? `<a href="register.html?q=${encodeURIComponent(n.name)}">${n.assets}</a>` : '0'}</td>
+      <td>${n.active ? '<span class="tag ok">Offered</span>' : '<span class="tag">Switched off</span>'}</td>
+      <td><button class="btn btn-ghost btn-sm" type="button" data-name="${n.id}">Edit</button></td></tr>`).join('');
+    $('#names-empty').hidden = list.length > 0;
+  }
+  $('#name-cat').addEventListener('change', drawNames);
+  $('#name-q').addEventListener('input', drawNames);
+  function nameForm(n) {
+    const body = form(`<div class="field w12"><label for="e-categoryId">Category<span class="req">*</span></label><select id="e-categoryId" ${n ? 'disabled' : ''}></select><span class="err">Choose the category</span></div>
+      <div class="field w12"><label for="e-name">Asset name<span class="req">*</span></label><input id="e-name" type="text" maxlength="150" placeholder="e.g. Multipara patient monitor"><span class="err">Enter the name</span>
+        ${n && n.assets ? `<span class="help">Renaming also renames the ${n.assets} asset${n.assets === 1 ? '' : 's'} with this name.</span>` : ''}</div>
+      <div class="field w12"><span class="label">Status</span><div class="checks"><label class="check"><input type="checkbox" id="e-active"> Offered when adding an asset</label></div></div>`,
+    n ? 'Edit ' + n.name : 'Add asset name', (b) => {
+      const p = { categoryId: Number($('#e-categoryId', b).value) || null, name: $('#e-name', b).value.trim(), active: $('#e-active', b).checked };
+      return (n ? api.put('/api/assets/names?id=' + n.id, p) : api.post('/api/assets/names', p)).then(() => ui.toast('Saved ' + p.name));
+    });
+    $('#e-categoryId', body).innerHTML = '<option value="">Choose</option>' + S.verticals.map((v) => `<optgroup label="${esc(v.name)}">${S.categories.filter((k) => k.verticalCode === v.code && (k.active || (n && k.id === n.categoryId))).map((k) => `<option value="${k.id}">${esc(k.name)}</option>`).join('')}</optgroup>`).join('');
+    $('#e-categoryId', body).value = n ? n.categoryId : $('#name-cat').value;
+    $('#e-name', body).value = n ? n.name : ''; $('#e-active', body).checked = n ? n.active : true;
+  }
+  $('#names').addEventListener('click', (e) => { const b = e.target.closest('[data-name]'); if (b) nameForm(S.names.find((n) => n.id === Number(b.dataset.name))); });
+  $('#add-name').addEventListener('click', () => nameForm(null));
   function drawCats() {
     const t = $('#cat-team').value;
     $('#cats').innerHTML = S.categories.filter((k) => !t || k.verticalCode === t).map((k) => `<tr><td>${esc(k.name)}</td><td>${esc(k.verticalName)}</td>

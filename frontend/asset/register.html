@@ -231,8 +231,10 @@
     const num = (id, attrs) => `<input id="e-${id}" type="number" ${attrs || ''}>`;
     body.innerHTML = `<div class="fields" style="display:grid;grid-template-columns:repeat(12,1fr);gap:12px 14px">
       ${intake ? `<p class="help" style="grid-column:span 12;margin:0">From Stores: ${esc(intake.itemName)}, ${esc(intake.refNo)} at ${esc(intake.storeName)} (${intake.registered + 1} of ${intake.received}).</p>` : ''}
-      ${F(6, 'name', 'What it is<span class="req">*</span>', txt('name', 150, 'e.g. Multipara patient monitor'), '<span class="err">Enter what the asset is</span>')}
       ${F(6, 'categoryId', 'Category<span class="req">*</span>', '<select id="e-categoryId"></select>', '<span class="err">Choose what kind of asset it is</span>')}
+      <div class="field w6" id="name-f"><label for="e-nameSel">Asset name<span class="req">*</span></label>
+        <select id="e-nameSel"></select>${txt('name', 150, 'Type the new name, e.g. Multipara patient monitor')}
+        <span class="help" id="name-help"></span><span class="err">Choose the asset name</span></div>
       ${F(3, 'make', 'Make', txt('make', 100))}${F(3, 'model', 'Model', txt('model', 100))}${F(3, 'serialNo', 'Serial no.', txt('serialNo', 80), '<span class="err">Already in the register</span>')}${F(3, 'tagNo', 'Old tag no.', txt('tagNo', 40), '<span class="help">A number already painted or stuck on it</span>')}
       ${F(4, 'departmentId', 'Department', '<select id="e-departmentId"></select>')}${F(5, 'location', 'Place', txt('location', 150, 'Floor, room, bed'))}${F(3, 'custodian', 'Custodian', txt('custodian', 100, 'Who looks after it'))}
       ${F(3, 'status', 'Status', `<select id="e-status">${Object.entries(A.STATUS).map(([k, v]) => `<option value="${k}">${esc(v[0])}</option>`).join('')}</select>`)}
@@ -253,7 +255,7 @@
       ${F(12, 'remarks', 'Remarks', '<textarea id="e-remarks" rows="2" maxlength="500"></textarea>')}
       <div class="field w12 parts-f" ${a && a.parentAssetId ? 'hidden' : ''}><span class="label">Parts and accessories</span>
         <p class="help" style="margin:0 0 6px">Things that come with it and go with it, each with its own number and QR tag: a desktop's monitor, keyboard and mouse; a monitor's probes. Leave empty if none.</p>
-        <table class="data parts-t"><thead><tr><th>What it is<span class="req">*</span></th><th>Make</th><th>Model</th><th>Serial no.</th><th style="width:70px">Qty</th><th style="width:36px"></th></tr></thead><tbody id="e-parts"></tbody></table>
+        <table class="data parts-t"><thead><tr><th>Part<span class="req">*</span></th><th>Make</th><th>Model</th><th>Serial no.</th><th style="width:70px">Qty</th><th style="width:36px"></th></tr></thead><tbody id="e-parts"></tbody></table>
         <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;align-items:center"><button class="btn btn-sm" type="button" id="e-part-add">Add a part</button>
           <span class="help">Quick add:</span>${['Monitor', 'Keyboard', 'Mouse', 'UPS', 'Printer', 'Webcam', 'Speakers', 'Charger / adapter', 'Probe', 'Cable']
             .map((n) => `<button class="chip" type="button" data-quick="${esc(n)}">${esc(n)}</button>`).join('')}</div>
@@ -292,7 +294,31 @@
     vendorPicker($('#e-supplier', body), $('#e-supplierId', body)); vendorPicker($('#e-cvendor', body), $('#e-contractVendorId', body));
     const onCon = () => { const on = $('#e-contractType', body).value !== 'NONE'; $$('.k-con', body).forEach((f) => { f.hidden = !on; }); };
     $('#e-contractType', body).addEventListener('change', onCon); onCon();
+    // Asset name: chosen from the category's list; "Add a new name" lets you type one, which joins the list on save (change 062).
+    const isPart = !!(a && a.parentAssetId);
+    const nameSel = $('#e-nameSel', body), nameIn = $('#e-name', body);
+    const typing = (on) => {
+      nameSel.hidden = on; nameIn.hidden = !on;
+      $('#name-help', body).innerHTML = on ? (isPart ? '' : 'It is added to this category\'s list. <a href="#" id="name-back">Pick from the list</a>') : '';
+      const bk = $('#name-back', body); if (bk) bk.addEventListener('click', (ev) => { ev.preventDefault(); nameIn.value = nameSel.value === '__new' ? '' : nameSel.value; fillNames(); });
+    };
+    function fillNames() {
+      const cat = Number($('#e-categoryId', body).value), cur = nameIn.value.trim();
+      if (isPart) { typing(true); return; }
+      if (!cat) { nameSel.innerHTML = '<option value="">Choose the category first</option>'; nameSel.disabled = true; typing(false); return; }
+      const list = (S.names || []).filter((n) => n.categoryId === cat && (n.active || n.name === cur)).map((n) => n.name);
+      if (cur && !list.includes(cur)) list.unshift(cur);
+      nameSel.disabled = false;
+      nameSel.innerHTML = `<option value="">Choose</option>${list.map((n) => `<option ${n === cur ? 'selected' : ''}>${esc(n)}</option>`).join('')}<option value="__new">＋ Add a new name…</option>`;
+      if (!list.includes(cur)) nameIn.value = '';
+      typing(false);
+    }
+    nameSel.addEventListener('change', () => {
+      if (nameSel.value === '__new') { nameIn.value = ''; typing(true); nameIn.focus(); return; }
+      nameIn.value = nameSel.value;
+    });
     const onCat = () => {
+      fillNames();
       const k = S.categories.find((c) => c.id === Number($('#e-categoryId', body).value));
       $('#ppm-help', body).textContent = k ? (k.ppmMonths ? `Category: every ${k.ppmMonths} months${isNew ? ' (used when empty)' : ''}` : 'Category: none') : 'Empty: none';
       if (k && isNew && !intake) $('#e-criticality', body).value = k.criticality;
@@ -327,6 +353,7 @@
       if (!ok) return false;
       return goneOk.then((go2) => !go2 ? false : (isNew ? api.post('/api/assets', p) : api.put('/api/assets?id=' + a.id, p)).then((r) => {
         saved = r; ui.toast(isNew ? `Added ${r.assetNo}` : `Saved ${r.assetNo}`);
+        if (!r.parentAssetId && S.names && !S.names.some((n) => n.categoryId === r.categoryId && n.name === r.name)) S.names.push({ id: 0, categoryId: r.categoryId, name: r.name, active: true, assets: 1 });
         if (btn === 'next') { intake.registered += 1; setTimeout(() => editor(null, intake), 50); saved = null; }
         return true;
       }).catch((e) => {
@@ -472,6 +499,7 @@
     S.verticals.forEach((v) => $('#f-vertical').insertAdjacentHTML('beforeend', `<option value="${esc(v.code)}">${esc(v.name)}</option>`));
     S.departments.forEach((d) => $('#f-dep').insertAdjacentHTML('beforeend', `<option value="${d.id}">${esc(d.name)}</option>`));
     if (P.get('vertical')) $('#f-vertical').value = P.get('vertical');
+    if (P.get('q')) $('#f-q').value = P.get('q');
     fillCats();
     if (due) $$('#f-due .chip').forEach((x) => x.setAttribute('aria-pressed', String(x.dataset.due === due)));
     const intakeId = Number(P.get('intake'));

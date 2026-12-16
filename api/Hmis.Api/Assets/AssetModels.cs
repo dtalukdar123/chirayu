@@ -26,6 +26,18 @@ public sealed class AssetCategoryDto
     public int Assets { get; set; }
 }
 
+/// <summary>A name an asset of a category can have (change 062), e.g. Patient monitor → Multipara patient monitor.</summary>
+public sealed class AssetNameDto
+{
+    public int Id { get; set; }
+    public int CategoryId { get; set; }
+    public string Name { get; set; } = "";
+    public bool Active { get; set; } = true;
+    public int Assets { get; set; }
+}
+
+public sealed record AssetNameEdit(int? CategoryId, string? Name, bool? Active);
+
 public sealed class AssetDto
 {
     public long Id { get; set; }

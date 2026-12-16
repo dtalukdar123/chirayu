@@ -53,7 +53,46 @@ public sealed class AssetService
             FROM ast.Category k JOIN ast.Vertical v ON v.Code = k.VerticalCode ORDER BY v.SortOrder, k.Name", new { facilityId });
         var departments = await c.QueryAsync("SELECT DepartmentId AS id, Name AS name FROM core.Department WHERE FacilityId = @facilityId AND IsActive = 1 ORDER BY Name", new { facilityId });
         var stores = await c.QueryAsync("SELECT StoreId AS id, Name AS name FROM scm.Store WHERE FacilityId = @facilityId AND IsActive = 1 ORDER BY Name", new { facilityId });
-        return new { verticals, categories, departments, stores };
+        var names = await NamesQuery(c, facilityId, null);
+        return new { verticals, categories, departments, stores, names };
+    }
+
+    // ================================================================ asset names (change 062)
+
+    private static Task<IEnumerable<AssetNameDto>> NamesQuery(SqlConnection c, int facilityId, int? id, IDbTransaction? tx = null) =>
+        c.QueryAsync<AssetNameDto>(@"SELECT n.AssetNameId AS Id, n.CategoryId, n.Name, n.IsActive AS Active,
+                (SELECT COUNT(*) FROM ast.Asset a WHERE a.CategoryId = n.CategoryId AND a.Name = n.Name AND a.FacilityId = @facilityId AND a.ParentAssetId IS NULL) AS Assets
+            FROM ast.AssetName n WHERE (@id IS NULL OR n.AssetNameId = @id) ORDER BY n.CategoryId, n.Name", new { facilityId, id }, tx);
+
+    /// <summary>Adds or changes a name. Renaming also renames the assets that carry the old name in that category.</summary>
+    public async Task<AssetNameDto> SaveNameAsync(int? id, AssetNameEdit b, int facilityId, string by)
+    {
+        var name = Clean(b.Name, 150);
+        if (name is null || name.Length < 2) throw Invalid("name", "Enter the asset name");
+        await using var c = await _db.OpenAsync();
+        await using var tx = await c.BeginTransactionAsync();
+        (int CategoryId, string? Name) old = default;
+        if (id is not null) old = await c.QuerySingleOrDefaultAsync<(int CategoryId, string? Name)>("SELECT CategoryId, Name FROM ast.AssetName WITH (UPDLOCK) WHERE AssetNameId = @id", new { id }, tx);
+        if (id is not null && old.Name is null) throw new NotFound("Asset name not found");
+        var cat = id is null ? b.CategoryId ?? 0 : old.CategoryId;
+        if (await c.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM ast.Category WHERE CategoryId = @cat", new { cat }, tx) == 0) throw Invalid("categoryId", "Choose the category");
+        if (await c.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM ast.AssetName WHERE CategoryId = @cat AND Name = @name AND (@id IS NULL OR AssetNameId <> @id)", new { cat, name, id }, tx) > 0)
+            throw Invalid("name", $"'{name}' is already in this category");
+        var renamed = 0;
+        if (id is null)
+            id = await c.ExecuteScalarAsync<int>("INSERT ast.AssetName (CategoryId, Name, IsActive, CreatedBy) OUTPUT INSERTED.AssetNameId VALUES (@cat, @name, @active, @by)",
+                new { cat, name, active = b.Active ?? true, by }, tx);
+        else
+        {
+            await c.ExecuteAsync("UPDATE ast.AssetName SET Name = @name, IsActive = @active, UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @by WHERE AssetNameId = @id",
+                new { id, name, active = b.Active ?? true, by }, tx);
+            if (!string.Equals(old.Name, name, StringComparison.Ordinal))
+                renamed = await c.ExecuteAsync("UPDATE ast.Asset SET Name = @name, UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @by WHERE CategoryId = @cat AND Name = @oldName AND ParentAssetId IS NULL",
+                    new { name, by, cat, oldName = old.Name }, tx);
+        }
+        await Audit(c, tx, "AssetName", id.Value.ToString(), old.Name is null ? "C" : "U", old.Name is null ? null : new { name = old.Name }, new { name, b.Active, renamedAssets = renamed }, by);
+        await tx.CommitAsync();
+        return (await NamesQuery(c, facilityId, id)).Single();
     }
 
     public async Task<VerticalDto> SaveVerticalAsync(string? code, VerticalDto b, string by)
@@ -195,7 +234,7 @@ public sealed class AssetService
             var dupe = parts.Where(x => x.SerialNo is not null).GroupBy(x => x.SerialNo).FirstOrDefault(g => g.Count() > 1);
             if (dupe is not null) Bad("parts", $"Serial no. {dupe.Key} is entered twice");
         }
-        if (a.Name.Length is < 2 or > 150) Bad("name", "Enter what the asset is");
+        if (a.Name.Length is < 2 or > 150) Bad("name", "Choose the asset name");
         if (!Statuses.Contains(a.Status)) Bad("status", "Choose the status");
         if (!Crit.Contains(a.Criticality)) Bad("criticality", "Choose high, medium or low");
         if (a.ContractType is not ("NONE" or "AMC" or "CMC")) Bad("contractType", "Choose none, AMC or CMC");
@@ -224,6 +263,10 @@ public sealed class AssetService
         if (a.SerialNo is not null && await c.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM ast.Asset WHERE SerialNo = @SerialNo AND ISNULL(ItemId, -1) = ISNULL(@ItemId, -1) AND ISNULL(Make, '') = ISNULL(@Make, '') AND (@id IS NULL OR AssetId <> @id)",
                 new { a.SerialNo, a.ItemId, a.Make, id }, tx) > 0)
             throw Invalid("serialNo", $"Serial number {a.SerialNo} is already in the register");
+        // A main asset's name joins its category's list of names (change 062); parts keep their own free names.
+        if (id is null || await c.ExecuteScalarAsync<long?>("SELECT ParentAssetId FROM ast.Asset WHERE AssetId = @id", new { id }, tx) is null)
+            await c.ExecuteAsync(@"IF NOT EXISTS (SELECT 1 FROM ast.AssetName WHERE CategoryId = @CategoryId AND Name = @Name)
+                INSERT ast.AssetName (CategoryId, Name, CreatedBy) VALUES (@CategoryId, @Name, @by)", new { a.CategoryId, a.Name, by }, tx);
         // Without a date of its own, maintenance falls due a full interval after the last one, the installation or today.
         a.PpmMonths ??= id is null ? cat.Ppm : null;
         if (a.PpmMonths is { } pm && a.NextPpmDue is null) a.NextPpmDue = (a.LastPpmDate ?? a.InstallDate ?? Today).AddMonths(pm);
