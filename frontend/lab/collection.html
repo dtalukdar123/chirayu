@@ -118,7 +118,7 @@
         ${pending.length ? `<div class="tubes">${Object.entries(groups).map(([k, list]) => {
           const [st, ct] = k.split('|');
           return `<div class="tubebox"><header><span class="dot" style="background:${DOT[ct] || '#fff'}"></span>${esc(L.tube(st, ct))}</header>
-            ${list.map((o) => `<label><input type="checkbox" data-id="${o.id}" checked> <span>${esc(o.serviceName)}${o.priority === 'URGENT' ? ' <span class="tag danger">urgent</span>' : ''}</span><span class="s">${esc(o.doctorName ? 'Dr ' + o.doctorName : '')}</span></label>`).join('')}</div>`;
+            ${list.map((o) => `<label><input type="checkbox" data-id="${o.id}" checked> <span>${esc(o.serviceName)}${o.profileName ? ` <small class="muted">(${esc(o.profileName)})</small>` : ''}${o.priority === 'URGENT' ? ' <span class="tag danger">urgent</span>' : ''}</span><span class="s">${esc(o.doctorName ? 'Dr ' + o.doctorName : '')}</span></label>`).join('')}</div>`;
         }).join('')}</div>` : '<div class="empty" style="padding:16px"><strong>All samples collected</strong></div>'}
         ${Object.keys(samples).length ? `<div class="done"><h3 style="margin:8px 0 4px;font-size:var(--fs-sm)">Samples</h3><table class="data"><thead><tr><th>Sample no.</th><th>Tube</th><th>Tests</th><th>Collected</th><th>Status</th><th></th></tr></thead><tbody>
           ${Object.values(samples).map((s) => `<tr data-sample="${s.id}"><td><strong>${esc(s.no)}</strong></td><td>${esc(L.tube(s.st, s.ct))}</td><td>${esc(s.tests.map((t) => t.serviceName).join(', '))}</td>

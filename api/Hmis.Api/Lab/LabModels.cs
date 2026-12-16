@@ -67,6 +67,21 @@ public sealed class LabTestDto
     public bool Active { get; set; }
     public int ParameterCount { get; set; }
     public List<TestParameterDto>? Parameters { get; set; }
+    /// <summary>A profile (change 064) is made of other lab tests; it has no parameters of its own.</summary>
+    public int MemberCount { get; set; }
+    public decimal? Price { get; set; }
+    public List<ProfileMemberDto>? Members { get; set; }
+    /// <summary>Profiles this test is part of.</summary>
+    public List<string>? InProfiles { get; set; }
+}
+
+public sealed class ProfileMemberDto
+{
+    public int ServiceId { get; set; }
+    public string Code { get; set; } = "";
+    public string Name { get; set; } = "";
+    public int ParameterCount { get; set; }
+    public decimal? Price { get; set; }
 }
 
 public sealed class TestParameterDto
@@ -83,7 +98,8 @@ public sealed class TestParameterDto
 
 public sealed record TestParameterInput(int ParameterId, string? Heading, bool? IsMandatory);
 
-public sealed record TestSetupEdit(string? SampleTypeCode, string? ContainerCode, List<TestParameterInput>? Parameters);
+/// <summary>Members: the tests of a profile, in order (change 064); a profile has no parameters of its own.</summary>
+public sealed record TestSetupEdit(string? SampleTypeCode, string? ContainerCode, List<TestParameterInput>? Parameters, List<int>? Members = null);
 
 public sealed class PanelDto
 {
@@ -148,6 +164,8 @@ public sealed class LabOrderDto
     public string? VerifiedBy { get; set; }
     public string? Comment { get; set; }
     public string? Interpretation { get; set; }
+    public int? ProfileServiceId { get; set; }
+    public string? ProfileName { get; set; }
     public int? TatReportMin { get; set; }
     public int AbnormalCount { get; set; }
     public int CriticalCount { get; set; }

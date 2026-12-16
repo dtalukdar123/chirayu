@@ -1,4 +1,5 @@
 using Hmis.Api.Auth;
+using ServiceImport = Hmis.Api.Billing.ServiceImport;
 using Hmis.Api.Lab;
 using Hmis.Api.Opd;
 using Hmis.Api.Patients;
@@ -83,6 +84,17 @@ public static class LabEndpoints
             Run(http, async (fac, _) => Results.Ok(await svc.TestAsync(serviceId, fac)))).RequireAuthorization(Permissions.LabAny);
         g.MapPut("/tests", (int serviceId, TestSetupEdit body, LabService svc, HttpContext http) =>
             Run(http, async (fac, by) => Results.Ok(await svc.SaveTestAsync(serviceId, body, fac, by)))).RequireAuthorization(Permissions.LabMasters);
+        // Excel (CSV) imports of the lab set-up (change 064); dryRun checks the sheet without saving.
+        g.MapPost("/parameters/import", (ServiceImport body, LabService svc, HttpContext http) =>
+            Run(http, async (_, by) => Results.Ok(await svc.ImportParametersAsync(body, by)))).RequireAuthorization(Permissions.LabMasters);
+        g.MapGet("/mapping", (LabService svc, HttpContext http) =>
+            Run(http, async (fac, _) => Results.Ok(await svc.MappingRowsAsync(fac)))).RequireAuthorization(Permissions.LabAny);
+        g.MapPost("/mapping/import", (ServiceImport body, LabService svc, HttpContext http) =>
+            Run(http, async (fac, by) => Results.Ok(await svc.ImportMappingAsync(body, fac, by)))).RequireAuthorization(Permissions.LabMasters);
+        g.MapGet("/profile-tests", (LabService svc, HttpContext http) =>
+            Run(http, async (fac, _) => Results.Ok(await svc.ProfileRowsAsync(fac)))).RequireAuthorization(Permissions.LabAny);
+        g.MapPost("/profile-tests/import", (ServiceImport body, LabService svc, HttpContext http) =>
+            Run(http, async (fac, by) => Results.Ok(await svc.ImportProfilesAsync(body, fac, by)))).RequireAuthorization(Permissions.LabMasters);
         g.MapGet("/rules", (LabService svc, HttpContext http) =>
             Run(http, async (_, _) => Results.Ok(await svc.RulesAsync()))).RequireAuthorization(Permissions.LabAny);
         g.MapPost("/rules", (InterpRuleEdit body, LabService svc, HttpContext http) =>

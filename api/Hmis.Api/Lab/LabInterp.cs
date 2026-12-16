@@ -47,6 +47,7 @@ public static partial class LabInterp
     private static bool Holds(Clause c, ResultLine l)
     {
         if (string.IsNullOrWhiteSpace(l.Value)) return false;
+        if (l.ResultType == "NUMERIC" && !LabService.TryNumber(l.Value, out _)) return false;   // e.g. "Haemolysed": neither normal nor abnormal
         if (c.Flag is { } f) return f switch
         {
             "L" => l.Flag is "L" or "LL",
@@ -55,7 +56,7 @@ public static partial class LabInterp
             "A" => l.Flag is not null,
             _ => l.Flag == f
         };
-        if (!decimal.TryParse(l.Value.Trim(), NumberStyles.Number, CultureInfo.InvariantCulture, out var v)) return false;
+        if (!LabService.TryNumber(l.Value, out var v)) return false;
         return c.Op switch { ">=" => v >= c.Number, "<=" => v <= c.Number, ">" => v > c.Number, "<" => v < c.Number, _ => v == c.Number };
     }
 

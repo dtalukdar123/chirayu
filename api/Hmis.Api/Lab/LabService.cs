@@ -16,7 +16,7 @@ namespace Hmis.Api.Lab;
 /// verification, the lab report and results for the doctor.
 /// Status of a test: ORDERED (billed) → COLLECTED → RECEIVED → RESULTED → VERIFIED, or CANCELLED.
 /// </summary>
-public sealed class LabService
+public sealed partial class LabService
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     private static readonly string[] ResultTypes = { "NUMERIC", "OPTION", "TEXT", "MEMO" };
@@ -55,6 +55,12 @@ public sealed class LabService
             (await c.QueryAsync<(long OrderId, string Priority, int DoctorId)>(@"SELECT o.OrderId, o.Priority, e.DoctorId
                   FROM emr.EncounterOrder o JOIN emr.Encounter e ON e.EncounterId = o.EncounterId WHERE o.OrderId IN @encOrders", new { encOrders }, tx))
             .ToDictionary(x => x.OrderId, x => (x.Priority, x.DoctorId));
+        // A profile gives one lab request per test in it (change 064).
+        var labIds = lines.Where(l => l.GroupCode == "LAB").Select(l => l.ServiceId).Distinct().ToArray();
+        var members = labIds.Length == 0 ? new Dictionary<int, List<(int Id, string Name)>>() :
+            (await c.QueryAsync<(int ProfileId, int Id, string Name)>(@"SELECT pt.ProfileServiceId, s.ServiceId, s.Name FROM lab.ProfileTest pt JOIN bill.Service s ON s.ServiceId = pt.TestServiceId
+                  WHERE pt.ProfileServiceId IN @labIds ORDER BY pt.ProfileServiceId, pt.SortOrder", new { labIds }, tx))
+            .GroupBy(x => x.ProfileId).ToDictionary(g => g.Key, g => g.Select(x => (x.Id, x.Name)).ToList());
         for (var i = 0; i < lines.Count; i++)
         {
             var l = lines[i];
@@ -62,9 +68,13 @@ public sealed class LabService
             var pr = "ROUTINE"; int? doctor = l.DoctorId;
             if (l.OrderId is { } oid && fromDoctor.TryGetValue(oid, out var f)) { pr = f.Priority; doctor ??= f.DoctorId; }
             doctor ??= referringDoctorId;
-            await c.ExecuteAsync(@"INSERT lab.LabOrder (FacilityId, PatientId, BillId, BillLineNo, ServiceId, ServiceName, EncounterOrderId, DoctorId, Priority)
-                VALUES (@facilityId, @patientId, @billId, @lineNo, @sid, @name, @oid, @doctor, @pr)",
-                new { facilityId, patientId, billId, lineNo = (short)(i + 1), sid = l.ServiceId, name = l.ServiceName, oid = l.OrderId, doctor, pr }, tx);
+            var tests = members.TryGetValue(l.ServiceId, out var m) ? m : new() { (l.ServiceId, l.ServiceName) };
+            var isProfile = members.ContainsKey(l.ServiceId);
+            foreach (var t in tests)
+                await c.ExecuteAsync(@"INSERT lab.LabOrder (FacilityId, PatientId, BillId, BillLineNo, ServiceId, ServiceName, EncounterOrderId, DoctorId, Priority, ProfileServiceId, ProfileName)
+                    VALUES (@facilityId, @patientId, @billId, @lineNo, @sid, @name, @oid, @doctor, @pr, @profileId, @profileName)",
+                    new { facilityId, patientId, billId, lineNo = (short)(i + 1), sid = t.Id, name = t.Name, oid = l.OrderId, doctor, pr,
+                          profileId = isProfile ? l.ServiceId : (int?)null, profileName = isProfile ? l.ServiceName : null }, tx);
         }
     }
 
@@ -73,10 +83,15 @@ public sealed class LabService
     /// lab gets a request for each unit ordered. STAT and urgent orders are urgent in the lab.
     /// </summary>
     internal static Task CreateOrdersForWard(SqlConnection c, IDbTransaction tx, long nurOrderId) =>
-        c.ExecuteAsync(@"INSERT lab.LabOrder (FacilityId, PatientId, AdmissionId, NurOrderId, ServiceId, ServiceName, DoctorId, Priority, OrderedAt)
-            SELECT o.FacilityId, o.PatientId, o.AdmissionId, o.OrderId, o.ServiceId, o.ServiceName, o.DoctorId,
-                   CASE WHEN o.Priority = 'ROUTINE' THEN 'ROUTINE' ELSE 'URGENT' END, o.OrderedAt
+        c.ExecuteAsync(@"INSERT lab.LabOrder (FacilityId, PatientId, AdmissionId, NurOrderId, ServiceId, ServiceName, DoctorId, Priority, OrderedAt, ProfileServiceId, ProfileName)
+            SELECT o.FacilityId, o.PatientId, o.AdmissionId, o.OrderId, t.ServiceId, t.Name, o.DoctorId,
+                   CASE WHEN o.Priority = 'ROUTINE' THEN 'ROUTINE' ELSE 'URGENT' END, o.OrderedAt, t.ProfileId, t.ProfileName
               FROM nur.[Order] o CROSS APPLY (SELECT TOP (o.Qty) 1 AS n FROM sys.all_objects) x
+              CROSS APPLY (   -- a profile gives one request per test in it (change 064)
+                    SELECT s.ServiceId, s.Name, o.ServiceId AS ProfileId, o.ServiceName AS ProfileName, pt.SortOrder
+                      FROM lab.ProfileTest pt JOIN bill.Service s ON s.ServiceId = pt.TestServiceId WHERE pt.ProfileServiceId = o.ServiceId
+                    UNION ALL
+                    SELECT o.ServiceId, o.ServiceName, NULL, NULL, 0 WHERE NOT EXISTS (SELECT 1 FROM lab.ProfileTest pt WHERE pt.ProfileServiceId = o.ServiceId)) t
              WHERE o.OrderId = @nurOrderId AND o.GroupCode = 'LAB'", new { nurOrderId }, tx);
 
     /// <summary>A ward order being cancelled: its lab requests are cancelled too, unless the lab already has the sample.</summary>
@@ -101,7 +116,7 @@ public sealed class LabService
                p.GenderCode AS Gender, p.DateOfBirth AS Dob, p.Mobile, p.IsVip,
                lo.ServiceId, s.Code AS ServiceCode, lo.ServiceName, s.ServiceTypeId AS SectionId, st.Name AS SectionName, s.SampleTypeCode, s.ContainerCode,
                d.FullName AS DoctorName, lo.EncounterOrderId, lo.Priority, lo.Status, lo.SampleId, sm.SampleNo, sm.Status AS SampleStatus,
-               lo.OrderedAt, sm.CollectedAt, sm.CollectedBy, sm.ReceivedAt, lo.ResultedAt, lo.ResultedBy, lo.VerifiedAt, lo.VerifiedBy, lo.Comment, lo.Interpretation, s.TatReportMin,
+               lo.OrderedAt, sm.CollectedAt, sm.CollectedBy, sm.ReceivedAt, lo.ResultedAt, lo.ResultedBy, lo.VerifiedAt, lo.VerifiedBy, lo.Comment, lo.Interpretation, lo.ProfileServiceId, lo.ProfileName, s.TatReportMin,
                (SELECT COUNT(*) FROM lab.Result r WHERE r.LabOrderId = lo.LabOrderId AND r.Flag IS NOT NULL) AS AbnormalCount,
                (SELECT COUNT(*) FROM lab.Result r WHERE r.LabOrderId = lo.LabOrderId AND r.Flag IN ('LL', 'HH')) AS CriticalCount
           FROM lab.LabOrder lo
@@ -161,7 +176,7 @@ public sealed class LabService
     private static async Task<SampleDto> LoadSample(SqlConnection c, IDbTransaction? tx, long id)
     {
         var s = await c.QuerySingleOrDefaultAsync<SampleDto>(SampleSql + " WHERE sm.SampleId = @id", new { id }, tx) ?? throw new NotFound("Sample not found");
-        s.Tests = (await c.QueryAsync<string>("SELECT ServiceName FROM lab.LabOrder WHERE SampleId = @id AND Status <> 'CANCELLED' ORDER BY BillLineNo", new { id }, tx)).ToList();
+        s.Tests = (await c.QueryAsync<string>("SELECT ServiceName FROM lab.LabOrder WHERE SampleId = @id AND Status <> 'CANCELLED' ORDER BY BillLineNo, LabOrderId", new { id }, tx)).ToList();
         return s;
     }
 
@@ -271,10 +286,17 @@ public sealed class LabService
     }
 
     /// <summary>Reads a numeric result; "&lt;5" and "&gt;1000" are allowed (the number is used for the flag).</summary>
-    private static bool TryNumber(string v, out decimal n)
+    /// <summary>
+    /// The number in a result as written: a leading &lt; &gt; ≤ ≥ = ~ ≈ is a qualifier ("&lt;0.5", "≥ 1000"), commas and spaces
+    /// group digits (1,50,000), and a Unicode minus (−) counts as minus. Anything else (e.g. "Haemolysed", "1:80") is not a number.
+    /// </summary>
+    internal static bool TryNumber(string? v, out decimal n)
     {
-        var s = v.Trim().TrimStart('<', '>', '=', ' ').Replace(",", "");
-        return decimal.TryParse(s, NumberStyles.Number, CultureInfo.InvariantCulture, out n);
+        n = 0;
+        if (string.IsNullOrWhiteSpace(v)) return false;
+        var s = v.Trim().TrimStart('<', '>', '=', '≤', '≥', '~', '≈', '±', ' ', '\u00A0')
+            .Replace("\u2212", "-").Replace("\u2013", "-").Replace(",", "").Replace(" ", "").Replace("\u00A0", "").Replace("\u2009", "");
+        return decimal.TryParse(s, NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out n);
     }
 
     private static string? Flag(string type, string value, RangeRow? r, string? normalText)
@@ -296,7 +318,7 @@ public sealed class LabService
     private async Task<ResultSheet> LoadSheet(SqlConnection c, IDbTransaction? tx, long sampleId, long? onlyOrderId = null)
     {
         var sheet = new ResultSheet { Sample = await LoadSample(c, tx, sampleId) };
-        var orders = (await c.QueryAsync<LabOrderDto>(OrderSql + " WHERE lo.SampleId = @sampleId AND lo.Status <> 'CANCELLED' AND (@onlyOrderId IS NULL OR lo.LabOrderId = @onlyOrderId) ORDER BY lo.BillLineNo",
+        var orders = (await c.QueryAsync<LabOrderDto>(OrderSql + " WHERE lo.SampleId = @sampleId AND lo.Status <> 'CANCELLED' AND (@onlyOrderId IS NULL OR lo.LabOrderId = @onlyOrderId) ORDER BY lo.BillLineNo, lo.LabOrderId",
             new { sampleId, onlyOrderId }, tx)).ToList();
         if (orders.Count == 0) return sheet;
         sheet.DoctorName = orders.Select(o => o.DoctorName).FirstOrDefault(n => n is not null);
@@ -394,11 +416,9 @@ public sealed class LabService
                 continue;
             }
             decimal? num = null;
-            if (line.ResultType == "NUMERIC")
-            {
-                if (!TryNumber(value, out var n)) { errors["p" + v.ParameterId] = new[] { $"{line.Name}: enter a number" }; continue; }
-                num = n;
-            }
+            // A number result may carry a qualifier or a remark ("<0.5", "≥ 1000", "Haemolysed"): kept as written;
+            // the number in it (when there is one) is used for the flag and for trends.
+            if (line.ResultType == "NUMERIC" && TryNumber(value, out var n) && Math.Abs(n) < 10_000_000_000m) num = n;
             if (line.ResultType == "OPTION" && line.Options is { } opts && !opts.Split('|').Any(x => string.Equals(x.Trim(), value, StringComparison.OrdinalIgnoreCase)))
             { errors["p" + v.ParameterId] = new[] { $"{line.Name}: choose from the list" }; continue; }
             var range = line.Low is null && line.High is null && line.CriticalLow is null && line.CriticalHigh is null ? null
@@ -521,6 +541,16 @@ public sealed class LabService
 
     public async Task<ParameterDto> SaveParameterAsync(int? id, ParameterEdit b, string by)
     {
+        await using var c = await _db.OpenAsync();
+        await using var tx = (SqlTransaction)await c.BeginTransactionAsync();
+        var (pid, code) = await SaveParameterCore(c, tx, id, b, by, null);
+        await tx.CommitAsync();
+        return (await ParametersAsync(code, true)).First(p => p.Id == pid);
+    }
+
+    /// <summary>Checks and saves one parameter in the caller's transaction (also used by the Excel import). newCode: the code for a new parameter, else PRM0001 …</summary>
+    private static async Task<(int Id, string Code)> SaveParameterCore(SqlConnection c, SqlTransaction tx, int? id, ParameterEdit b, string by, string? newCode)
+    {
         var name = Clean(b.Name, 120);
         var type = (b.ResultType ?? "NUMERIC").Trim().ToUpperInvariant();
         var err = new Dictionary<string, string[]>();
@@ -539,11 +569,10 @@ public sealed class LabService
             if (r.Low is { } lo && r.High is { } hi && hi < lo) err["ranges"] = new[] { $"Range {i + 1}: high is below low" };
             if (r.Low is null && r.High is null && Clean(r.RangeText, 120) is null) err["ranges"] = new[] { $"Range {i + 1}: give low, high or a text" };
         }
+        if ((b.Unit ?? "").Trim().Length > 30) err["unit"] = new[] { "Unit: up to 30 characters" };
         if (err.Count > 0) throw new ValidationFailed(err);
-        await using var c = await _db.OpenAsync();
-        if (await c.ExecuteScalarAsync<bool>("SELECT CAST(COUNT(*) AS bit) FROM lab.Parameter WHERE Name = @name AND (@id IS NULL OR ParameterId <> @id)", new { name, id }))
+        if (await c.ExecuteScalarAsync<bool>("SELECT CAST(COUNT(*) AS bit) FROM lab.Parameter WHERE Name = @name AND (@id IS NULL OR ParameterId <> @id)", new { name, id }, tx))
             throw Invalid("name", $"There is already a parameter called '{name}'");
-        await using var tx = await c.BeginTransactionAsync();
         var v = new { name, shortName = Clean(b.ShortName, 30), unit = Clean(b.Unit, 30), type, dec = (byte)(b.Decimals ?? 0), options = type == "OPTION" ? options : null,
                       normal = Clean(b.NormalText, 100), method = Clean(b.Method, 100), active = b.Active ?? true, by, id,
                       nl = Clean(b.NoteLow, 300), nh = Clean(b.NoteHigh, 300), nll = Clean(b.NoteCritLow, 300), nhh = Clean(b.NoteCritHigh, 300), na = Clean(b.NoteAbnormal, 300) };
@@ -551,8 +580,16 @@ public sealed class LabService
         var isNew = id is null;
         if (id is null)
         {
-            var n = await c.ExecuteScalarAsync<int>("SELECT ISNULL(MAX(CAST(SUBSTRING(Code, 4, 10) AS int)), 0) FROM lab.Parameter WITH (UPDLOCK, HOLDLOCK) WHERE Code LIKE 'PRM[0-9]%'", transaction: tx);
-            code = $"PRM{n + 1:D4}";
+            if (newCode is not null)
+            {
+                if (await c.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM lab.Parameter WHERE Code = @newCode", new { newCode }, tx) > 0) throw Invalid("code", $"Code {newCode} is already used");
+                code = newCode;
+            }
+            else
+            {
+                var n = await c.ExecuteScalarAsync<int>("SELECT ISNULL(MAX(CAST(SUBSTRING(Code, 4, 10) AS int)), 0) FROM lab.Parameter WITH (UPDLOCK, HOLDLOCK) WHERE Code LIKE 'PRM[0-9]%' AND ISNUMERIC(SUBSTRING(Code, 4, 10)) = 1", transaction: tx);
+                code = $"PRM{n + 1:D4}";
+            }
             id = await c.ExecuteScalarAsync<int>(@"INSERT lab.Parameter (Code, Name, ShortName, Unit, ResultType, Decimals, Options, NormalText, Method, IsActive, CreatedBy)
                 OUTPUT INSERTED.ParameterId VALUES (@code, @name, @shortName, @unit, @type, @dec, @options, @normal, @method, @active, @by)",
                 new { code, v.name, v.shortName, v.unit, v.type, v.dec, v.options, v.normal, v.method, v.active, by }, tx);
@@ -571,14 +608,14 @@ public sealed class LabService
                 VALUES (@id, @Sex, @AgeFromDays, @AgeToDays, @Low, @High, @CriticalLow, @CriticalHigh, @text)",
                 new { id, r.Sex, r.AgeFromDays, r.AgeToDays, r.Low, r.High, r.CriticalLow, r.CriticalHigh, text = Clean(r.RangeText, 120) }, tx);
         await Audit(c, tx, "LabParameter", code, isNew ? "C" : "U", null, new { v.name, v.unit, v.type, ranges = ranges.Count }, by);
-        await tx.CommitAsync();
-        return (await ParametersAsync(code, true)).First(p => p.Id == id);
+        return (id.Value, code);
     }
 
     // ================================================================== masters: tests
 
     private const string TestSql = @"SELECT s.ServiceId, s.Code, s.Name, s.ServiceTypeId AS SectionId, st.Name AS SectionName, s.SampleTypeCode, s.ContainerCode, s.IsActive AS Active,
-        (SELECT COUNT(*) FROM lab.TestParameter tp WHERE tp.ServiceId = s.ServiceId) AS ParameterCount
+        (SELECT COUNT(*) FROM lab.TestParameter tp WHERE tp.ServiceId = s.ServiceId) AS ParameterCount,
+        (SELECT COUNT(*) FROM lab.ProfileTest pt WHERE pt.ProfileServiceId = s.ServiceId) AS MemberCount, s.Price
         FROM bill.Service s LEFT JOIN bill.ServiceType st ON st.ServiceTypeId = s.ServiceTypeId";
 
     public async Task<IEnumerable<LabTestDto>> TestsAsync(int facilityId, string? q)
@@ -596,13 +633,22 @@ public sealed class LabService
                 ?? throw new NotFound("Lab test not found");
         t.Parameters = (await c.QueryAsync<TestParameterDto>(@"SELECT p.ParameterId, p.Code, p.Name, p.Unit, p.ResultType, tp.SortOrder, tp.Heading, tp.IsMandatory
               FROM lab.TestParameter tp JOIN lab.Parameter p ON p.ParameterId = tp.ParameterId WHERE tp.ServiceId = @serviceId ORDER BY tp.SortOrder", new { serviceId })).ToList();
+        t.Members = (await c.QueryAsync<ProfileMemberDto>(@"SELECT s.ServiceId, s.Code, s.Name, s.Price, (SELECT COUNT(*) FROM lab.TestParameter tp WHERE tp.ServiceId = s.ServiceId) AS ParameterCount
+              FROM lab.ProfileTest pt JOIN bill.Service s ON s.ServiceId = pt.TestServiceId WHERE pt.ProfileServiceId = @serviceId ORDER BY pt.SortOrder", new { serviceId })).ToList();
+        t.InProfiles = (await c.QueryAsync<string>(@"SELECT s.Name FROM lab.ProfileTest pt JOIN bill.Service s ON s.ServiceId = pt.ProfileServiceId
+              WHERE pt.TestServiceId = @serviceId ORDER BY s.Name", new { serviceId })).ToList();
         return t;
     }
 
     public async Task<LabTestDto> SaveTestAsync(int serviceId, TestSetupEdit b, int facilityId, string by)
     {
         var ps = b.Parameters ?? new();
+        var members = (b.Members ?? new()).ToList();
         if (ps.Count > 80) throw Invalid("parameters", "Up to 80 parameters on one test");
+        if (members.Count > 0 && ps.Count > 0) throw Invalid("members", "A profile is made of tests and has no parameters of its own. Remove the parameters, or the tests.");
+        if (members.Count > 60) throw Invalid("members", "Up to 60 tests in a profile");
+        if (members.Distinct().Count() != members.Count) throw Invalid("members", "A test is listed twice");
+        if (members.Contains(serviceId)) throw Invalid("members", "A profile cannot contain itself");
         if (ps.Select(p => p.ParameterId).Distinct().Count() != ps.Count) throw Invalid("parameters", "A parameter is listed twice");
         await using var c = await _db.OpenAsync();
         var old = await TestAsync(serviceId, facilityId);
@@ -613,16 +659,30 @@ public sealed class LabService
         var pids = ps.Select(p => p.ParameterId).ToArray();
         if (pids.Length > 0 && await c.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM lab.Parameter WHERE ParameterId IN @pids AND IsActive = 1", new { pids }) != pids.Length)
             throw Invalid("parameters", "One of the parameters is not in the list or is inactive");
+        if (members.Count > 0)
+        {
+            var mids = members.ToArray();
+            var ok = await c.ExecuteScalarAsync<int>(@"SELECT COUNT(*) FROM bill.Service s WHERE s.ServiceId IN @mids AND s.FacilityId = @facilityId AND s.GroupCode = 'LAB'
+                  AND NOT EXISTS (SELECT 1 FROM lab.ProfileTest pt WHERE pt.ProfileServiceId = s.ServiceId)", new { mids, facilityId });
+            if (ok != mids.Length) throw Invalid("members", "Choose lab tests that are not profiles themselves");
+        }
+        if (members.Count > 0 && await c.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM lab.ProfileTest WHERE TestServiceId = @serviceId", new { serviceId }) > 0)
+            throw Invalid("members", "This test is part of a profile, so it cannot be a profile itself");
         await using var tx = await c.BeginTransactionAsync();
         await c.ExecuteAsync("UPDATE bill.Service SET SampleTypeCode = @st, ContainerCode = @ct, UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @by WHERE ServiceId = @serviceId",
             new { st, ct, by, serviceId }, tx);
+        var oldMembers = old.Members!.Select(x => x.Code).ToArray();
+        await c.ExecuteAsync("DELETE lab.ProfileTest WHERE ProfileServiceId = @serviceId", new { serviceId }, tx);
+        var msort = 0;
+        foreach (var m in members)
+            await c.ExecuteAsync("INSERT lab.ProfileTest (ProfileServiceId, TestServiceId, SortOrder) VALUES (@serviceId, @m, @sort)", new { serviceId, m, sort = msort += 10 }, tx);
         await c.ExecuteAsync("DELETE lab.TestParameter WHERE ServiceId = @serviceId", new { serviceId }, tx);
         var sort = 0;
         foreach (var p in ps)
             await c.ExecuteAsync("INSERT lab.TestParameter (ServiceId, ParameterId, SortOrder, Heading, IsMandatory) VALUES (@serviceId, @pid, @sort, @heading, @mand)",
                 new { serviceId, pid = p.ParameterId, sort = sort += 10, heading = Clean(p.Heading, 80), mand = p.IsMandatory ?? true }, tx);
         await Audit(c, tx, "LabTest", old.Code, "U", new { parameters = old.Parameters!.Select(x => x.Code).ToArray(), old.SampleTypeCode, old.ContainerCode },
-            new { parameters = pids, sampleType = st, container = ct }, by);
+            new { parameters = pids, sampleType = st, container = ct, members = members.Count > 0 || oldMembers.Length > 0 ? members : null }, by);
         await tx.CommitAsync();
         return await TestAsync(serviceId, facilityId);
     }

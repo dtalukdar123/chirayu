@@ -146,6 +146,7 @@
     if (l.resultType === 'MEMO') return `<textarea data-p="${l.parameterId}" ${locked ? 'readonly' : ''}>${esc(v)}</textarea>`;
     return `<input data-p="${l.parameterId}" value="${esc(v)}" ${l.resultType === 'NUMERIC' ? 'inputmode="decimal"' : ''} ${locked ? 'readonly' : ''} autocomplete="off">`;
   }
+  const NOTNUM = '<span class="tag muted" title="Not a number: kept as written and not flagged">?</span>';
   /* Interpretation under the test: what the rules suggest, which the lab may change (change 061). */
   function interpBox(t, locked) {
     const o = t.order, sug = t.suggestedInterpretation || '';
@@ -160,7 +161,7 @@
   }
   function liveValues(sec, t) {
     const vals = {};
-    t.lines.forEach((l) => { const el = $(`[data-p="${l.parameterId}"]`, sec); const v = el ? el.value : l.value; vals[String(l.code).toUpperCase()] = { value: v, flag: L.flagFor(l, v) ?? (el ? null : l.flag) }; });
+    t.lines.forEach((l) => { const el = $(`[data-p="${l.parameterId}"]`, sec); const v = el ? el.value : l.value; vals[String(l.code).toUpperCase()] = { value: v, flag: L.flagFor(l, v) ?? (el ? null : l.flag), nn: L.notNumber(l, v) }; });
     return vals;
   }
   function refreshInterp(sec, t, force) {
@@ -174,7 +175,7 @@
       <div class="sheet-head"><div><div class="nm">${esc(s.patientName)}</div>
         <div class="meta">${esc(s.uhid)} · ${esc(O.ageSex(s))} · Sample <b>${esc(s.sampleNo)}</b> · ${esc(L.tube(s.sampleTypeCode, s.containerCode))}${s.priority === 'URGENT' ? ' · <b style="color:var(--danger)">URGENT</b>' : ''}</div>
         <div class="meta">Collected ${esc(H.fmtDateTime(s.collectedAt))} by ${esc(s.collectedBy)}${s.receivedAt ? ' · received ' + esc(H.fmtDateTime(s.receivedAt)) : ' · <b>not received yet</b>'}${sheet.doctorName ? ' · Dr ' + esc(sheet.doctorName) : ''}</div></div>
-        <div class="acts">${s.status === 'COLLECTED' && canResult ? '<button type="button" class="btn" id="receive">Receive in lab</button>' : ''}
+        <div class="acts">${canResult ? '<button type="button" class="btn btn-ghost" id="sym" title="Type µ, ≤, ≥, ³ and other symbols into the box you are in">Ω Symbols</button>' : ''}${s.status === 'COLLECTED' && canResult ? '<button type="button" class="btn" id="receive">Receive in lab</button>' : ''}
           ${anyReport ? '<button type="button" class="btn" id="print">Print report</button>' : ''}
           ${s.status !== 'REJECTED' && sheet.tests.every((t) => ['COLLECTED', 'RECEIVED'].includes(t.order.status)) ? '<button type="button" class="btn btn-ghost" id="reject">Reject sample</button>' : ''}</div></div>
       ${s.status === 'REJECTED' ? `<div class="alert alert-danger" style="margin:8px 12px">Rejected: ${esc(s.rejectReason || '')}</div>` : ''}
@@ -182,7 +183,7 @@
         const o = t.order, locked = !canResult || o.status === 'VERIFIED' || s.status === 'REJECTED';
         let head = null;
         return `<section class="test ${locked ? 'locked' : ''}" data-t="${ti}">
-          <header><h3>${esc(o.serviceName)}</h3>${L.statusTag(o.status)}${o.priority === 'URGENT' ? '<span class="tag danger">urgent</span>' : ''}<span class="sp"></span>
+          <header><h3>${esc(o.serviceName)}</h3>${o.profileName ? `<span class="tag">${esc(o.profileName)}</span>` : ''}${L.statusTag(o.status)}${o.priority === 'URGENT' ? '<span class="tag danger">urgent</span>' : ''}<span class="sp"></span>
             <small>${o.verifiedAt ? 'Verified by ' + esc(o.verifiedBy) + ', ' + esc(H.fmtDateTime(o.verifiedAt)) : o.resultedAt ? 'Entered by ' + esc(o.resultedBy) + ', ' + esc(H.fmtDateTime(o.resultedAt)) : esc(o.sectionName || '')}</small></header>
           ${t.lines.length ? `<table class="rt"><thead><tr><th style="width:21%">Parameter</th><th style="width:12%">Result</th><th style="width:44px">Flag</th><th style="width:11%">Unit</th><th style="width:12%">Normal range</th><th>Interpretation</th><th style="width:10%">Last time</th></tr></thead><tbody>
             ${t.lines.map((l) => {
@@ -192,7 +193,7 @@
               const note = l.value != null && l.note != null ? l.note : auto;
               const man = l.value != null && l.note != null && l.note !== auto;
               return `${h}<tr class="${l.flag ? 'f-' + l.flag : ''}" data-row="${l.parameterId}"><td>${esc(l.name)}${l.isMandatory ? '' : ' <span class="prev">(optional)</span>'}</td>
-                <td>${inputFor(l, locked)}</td><td class="fl">${L.flagTag(l.flag)}</td><td>${esc(l.unit || '')}</td><td>${esc(l.refText || '')}</td>
+                <td>${inputFor(l, locked)}</td><td class="fl">${L.notNumber(l, l.value) ? NOTNUM : L.flagTag(l.flag)}</td><td>${esc(l.unit || '')}</td><td>${esc(l.refText || '')}</td>
                 ${locked ? `<td class="ntx">${esc(l.note || '')}</td>` : `<td><input class="nt" data-note="${l.parameterId}" ${man ? 'data-man="1"' : ''} value="${esc(note)}" maxlength="300" autocomplete="off" title="Printed under the value. Change it if needed."></td>`}
                 <td class="prev">${l.previousValue != null ? esc(l.previousValue) + (l.previousAt ? ' · ' + esc(H.fmtDate(l.previousAt)) : '') : ''}</td></tr>`;
             }).join('')}</tbody></table>` : `<div class="empty" style="padding:10px"><strong>No parameters set up for this test</strong>Add them in <a href="tests.html?serviceId=${o.serviceId}">Lab tests and parameters</a>, or write the result as a comment below.</div>`}
@@ -202,6 +203,7 @@
               : `<button type="button" class="btn btn-sm" data-save>Save</button>${canVerify ? '<button type="button" class="btn btn-sm btn-primary" data-verify>Save and verify</button>' : ''}`}</div></section>`;
       }).join('')}`;
     const r = $('#receive'); if (r) r.addEventListener('click', () => receive(s.sampleNo));
+    const sy = $('#sym'); if (sy) L.symbols(sy, $('#sheet'));
     const pr = $('#print'); if (pr) pr.addEventListener('click', () => L.printReport(sheet));
     const rj = $('#reject'); if (rj) rj.addEventListener('click', rejectSample);
     const first = $('#sheet .test:not(.locked) [data-p]'); if (first) first.focus();
@@ -217,7 +219,7 @@
     if (el) {
       const l = t.lines.find((x) => x.parameterId === Number(el.dataset.p));
       const f = L.flagFor(l, el.value);
-      const tr = el.closest('tr'); tr.className = f ? 'f-' + f : ''; $('.fl', tr).innerHTML = L.flagTag(f);
+      const tr = el.closest('tr'); tr.className = f ? 'f-' + f : ''; $('.fl', tr).innerHTML = L.notNumber(l, el.value) ? NOTNUM : L.flagTag(f);
       const nt = $('[data-note]', tr); if (nt && !nt.dataset.man) nt.value = el.value.trim() ? (L.noteFor(l, f) || '') : '';
       refreshInterp(sec, t);
     }
@@ -246,6 +248,9 @@
       return { parameterId: Number(el.dataset.p), value: el.value.trim() || null, note: nt ? nt.value.trim() : null };
     });
     const ta = $('[data-interp]', sec);
+    const odd = values.filter((x) => x.value && L.notNumber(t.lines.find((l) => l.parameterId === x.parameterId) || {}, x.value))
+      .map((x) => `${t.lines.find((l) => l.parameterId === x.parameterId).name}: “${x.value}”`);
+    if (odd.length && !(await ui.confirm('Not numbers', `These are kept as written and are not flagged: ${odd.join('; ')}. Save them?`, 'Save as written'))) return;
     const crit = $$('tr.f-HH, tr.f-LL', sec).map((tr) => t.lines.find((l) => l.parameterId === Number(tr.dataset.row)).name);
     if (verify && crit.length && !(await ui.confirm('Critical values', `Critical: ${crit.join(', ')}. Inform the doctor now. Verify the report?`, 'Verify'))) return;
     const btns = $$('button', sec); btns.forEach((b) => { b.disabled = true; });
