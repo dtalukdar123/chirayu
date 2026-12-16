@@ -186,8 +186,16 @@
     },
     {
       id: 'radiology', name: 'Radiology and Imaging', domain: 'diagnostics', icon: 'scan', phase: 3,
-      summary: 'Worklists, reporting, PACS link',
-      groups: [{ name: 'Imaging', screens: [s('Imaging worklist', null, 3), s('Report entry', null, 3), s('Report templates', null, 3)] }]
+      summary: 'Imaging worklist, scheduling, reporting with templates, verification',
+      tasks: [
+        t('rad.critical', 'Critical findings (48 h)', 'radiology/worklist.html?status=CRIT', 'alert', 'Tell the doctor at once'),
+        t('rad.todo', 'Patients to see', 'radiology/worklist.html?status=ORDERED', 'todo'),
+        t('rad.report', 'Studies to report', 'radiology/worklist.html?status=DONE', 'todo'),
+        t('rad.verify', 'Reports to verify', 'radiology/worklist.html?status=REPORTED', 'todo'),
+        t('rad.verified', 'Reports released today', 'radiology/worklist.html?status=VERIFIED', 'info')],
+      groups: [
+        { name: 'Imaging', screens: [s('Imaging worklist', 'radiology/worklist.html'), s('PACS / DICOM link', null, 'F')] },
+        { name: 'Masters', screens: [s('Radiology tests and report templates', 'radiology/setup.html')] }]
     },
     {
       id: 'bloodbank', name: 'Blood Bank', domain: 'diagnostics', icon: 'blood', phase: 3,
@@ -349,6 +357,8 @@
     'lab/collection.html': a(['lab.view'], ['lab.collect'], ['lab.collect']),
     'lab/worklist.html': a(['lab.view'], ['lab.result'], ['lab.result'], ['lab.verify']),
     'lab/tests.html': a(['lab.view'], ['lab.masters'], ['lab.masters']),
+    'radiology/worklist.html': a(['rad.view'], ['rad.work'], ['rad.work'], ['rad.report']),
+    'radiology/setup.html': a(['rad.view'], ['rad.masters'], ['rad.masters']),
     'billing/packages.html': a(['bill.view'], ['masters.billing'], ['masters.billing']),
     'admin/services.html': a(['bill.view'], ['masters.billing'], ['masters.billing']),
     'admin/tariffs.html': a(['bill.view'], ['masters.billing'], ['masters.billing']),

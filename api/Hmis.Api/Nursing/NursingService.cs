@@ -608,6 +608,7 @@ public sealed class NursingService
                 new { f = me.FacilityId, aid = a.Id, pid = a.PatientId, sid = l.ServiceId, name = svc.Name, grp = svc.Generic, qty, pri, rem = Clean(l.Remarks, 200), doc = doc?.Id, by = me.Username, pct }, tx);
             await Audit(c, tx, "NurOrder", id.ToString(), "C", new { a.Id, svc.Name, qty, pri, discountPercent = pct }, me.Username);
             await Hmis.Api.Lab.LabService.CreateOrdersForWard(c, tx, id);   // lab tests reach Sample collection
+            await Hmis.Api.Radiology.RadService.CreateForWard(c, tx, id);   // imaging reaches the radiology worklist
             ids.Add(id);
         }
         await tx.CommitAsync();
@@ -703,6 +704,7 @@ public sealed class NursingService
             new { f = me.FacilityId, aid = a.Id, pid = a.PatientId, sid = r.ServiceId, name = svc.Name, grp = svc.Generic, qty, pri, rem = Clean(r.Remarks, 200), doc = doc?.Id, by = me.Username }, tx);
         await Audit(c, tx, "NurOrder", id.ToString(), "C", new { a.Id, svc.Name, qty, pri }, me.Username);
         await Hmis.Api.Lab.LabService.CreateOrdersForWard(c, tx, id);   // lab tests reach Sample collection
+        await Hmis.Api.Radiology.RadService.CreateForWard(c, tx, id);
         await tx.CommitAsync();
         return await c.QuerySingleAsync<NurOrderDto>(OrderSql + " WHERE o.OrderId = @id", new { id });
     }
@@ -729,6 +731,7 @@ public sealed class NursingService
             new { id, by = me.Username, why }, tx);
         if (n == 0) throw new OpdConflict("This order is already done or cancelled.");
         await Hmis.Api.Lab.LabService.CancelOrdersForWard(c, tx, id, me.Username, why);
+        await Hmis.Api.Radiology.RadService.CancelForWard(c, tx, id, me.Username, why);
         await Audit(c, tx, "NurOrder", id.ToString(), "U", new { status = "CANCELLED" }, me.Username, why);
         await tx.CommitAsync();
         return new { ok = true };

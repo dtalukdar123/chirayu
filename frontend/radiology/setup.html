@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Radiology tests and report templates · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/tools.js"></script>
+<script src="../assets/lab.js"></script>
+<style>
+  .rs-cols { grid-template-columns: 360px minmax(0, 1fr); }
+  .rs-tpl textarea { width: 100%; font: inherit; line-height: 1.5; padding: 8px 10px; resize: vertical; }
+  .rs-tpl #t-find { min-height: 260px; } .rs-tpl #t-tech, .rs-tpl #t-imp { min-height: 60px; }
+  .rs-grid { display: grid; grid-template-columns: 1fr 220px; gap: 8px; }
+  table.grid td input, table.grid td select { width: 100%; }
+  table.grid td.chk { text-align: center; }
+  @media (max-width: 1100px) { .rs-cols { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body data-root="../" data-module="radiology" data-title="Radiology tests and report templates" class="fill-page">
+<main id="page">
+  <div class="page-head">
+    <div><div class="crumbs"></div><h1 class="page-title">Radiology tests and report templates</h1></div>
+    <div class="page-actions"><a class="btn" href="worklist.html">Imaging worklist</a></div>
+  </div>
+  <div class="page-body">
+    <div class="tabs" role="tablist"><button type="button" id="tab-tests" aria-selected="true">Tests</button><button type="button" id="tab-tpl" aria-selected="false">Report templates</button></div>
+    <section class="card grow" id="p-tests" style="display:flex;flex-direction:column;min-height:0">
+      <p class="help" style="margin:0 0 8px">Radiology tests are the services of the <b>Radiology</b> group (Billing masters › Services); their service type is the modality. Here you set the preparation told to the patient, whether contrast is used, and the template the report starts from.</p>
+      <div style="display:flex;gap:8px;margin-bottom:8px"><input id="ts-q" type="search" placeholder="Find a test" style="max-width:320px"><select id="ts-mod" style="max-width:220px"><option value="">All modalities</option></select></div>
+      <div class="col-scroll" style="flex:1"><table class="grid"><thead><tr><th>Code</th><th>Test</th><th>Modality</th><th style="width:260px">Report template</th><th>Preparation</th><th>Contrast</th><th></th></tr></thead><tbody id="ts-body"></tbody></table></div>
+    </section>
+    <section class="cols rs-cols grow" id="p-tpl" hidden>
+      <div class="card" style="display:flex;flex-direction:column;min-height:0">
+        <div style="display:flex;gap:6px;margin-bottom:6px"><input id="tp-q" type="search" placeholder="Find a template" style="flex:1"><button type="button" class="btn btn-primary" id="tp-new">New</button></div>
+        <label class="check" style="margin-bottom:6px"><input type="checkbox" id="tp-all"> <span>Show inactive</span></label>
+        <div class="doc-list-items col-scroll" id="tp-list"></div>
+      </div>
+      <div class="card rs-tpl col-scroll" id="tp-form"><div class="empty" style="margin:40px auto"><strong>Choose a template</strong>Or make a new one. A template fills the report; the radiologist changes what differs.</div></div>
+    </section>
+  </div>
+</main>
+<script>
+(function () {
+  const H = HMIS;
+  const { $, esc, api, ui } = H;
+  if (!H.shell.render()) return;
+  const canEdit = H.auth.can('rad.masters');
+  let tests = [], templates = [], mods = [], cur = null;
+
+  function tab(which) {
+    $('#tab-tests').setAttribute('aria-selected', which === 'tests'); $('#tab-tpl').setAttribute('aria-selected', which === 'tpl');
+    $('#p-tests').hidden = which !== 'tests'; $('#p-tpl').hidden = which !== 'tpl';
+  }
+  $('#tab-tests').addEventListener('click', () => tab('tests'));
+  $('#tab-tpl').addEventListener('click', () => tab('tpl'));
+
+  async function loadAll() {
+    [tests, templates] = await Promise.all([api.get('/api/rad/tests'), api.get('/api/rad/templates?all=true')]);
+    try { mods = (await api.get('/api/billing/service-types?group=RAD')).map((t) => ({ code: t.code, name: t.name })); } catch { mods = []; }
+    if (!mods.length) { const m = {}; tests.concat(templates).forEach((t) => { if (t.modalityCode) m[t.modalityCode] = t.modalityName; }); mods = Object.entries(m).map(([code, name]) => ({ code, name })); }
+    $('#ts-mod').innerHTML = '<option value="">All modalities</option>' + mods.map((m) => `<option value="${esc(m.code)}">${esc(m.name)}</option>`).join('');
+    drawTests(); drawTemplates();
+  }
+
+  /* ---------------- tests */
+  function drawTests() {
+    const q = $('#ts-q').value.trim().toLowerCase(), mod = $('#ts-mod').value;
+    const list = tests.filter((t) => (!mod || t.modalityCode === mod) && (!q || (t.name + ' ' + t.code).toLowerCase().includes(q)));
+    $('#ts-body').innerHTML = list.length ? list.map((t) => {
+      const fit = templates.filter((x) => x.active && (!x.modalityCode || x.modalityCode === t.modalityCode) || x.id === t.templateId);
+      return `<tr data-id="${t.serviceId}"><td>${esc(t.code)}</td><td>${esc(t.name)}${t.active ? '' : ' <span class="tag muted">Inactive</span>'}</td><td>${esc(t.modalityName || '—')}</td>
+        <td><select data-k="templateId" ${canEdit ? '' : 'disabled'}><option value="">— none —</option>${fit.map((x) => `<option value="${x.id}" ${x.id === t.templateId ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></td>
+        <td><input data-k="preparation" maxlength="500" value="${esc(t.preparation || '')}" placeholder="e.g. Fasting 6 hours; full bladder" ${canEdit ? '' : 'disabled'}></td>
+        <td class="chk"><input type="checkbox" data-k="needsContrast" ${t.needsContrast ? 'checked' : ''} ${canEdit ? '' : 'disabled'} aria-label="Uses contrast"></td>
+        <td>${canEdit ? '<button type="button" class="btn btn-sm" data-save hidden>Save</button>' : ''}</td></tr>`;
+    }).join('') : '<tr><td colspan="7"><div class="empty" style="padding:16px"><strong>No radiology tests</strong>Add services under the Radiology group in Billing masters › Services, or import them.</div></td></tr>';
+  }
+  $('#ts-q').addEventListener('input', drawTests);
+  $('#ts-mod').addEventListener('change', drawTests);
+  $('#ts-body').addEventListener('input', (e) => { const tr = e.target.closest('tr'); const b = tr && tr.querySelector('[data-save]'); if (b) b.hidden = false; });
+  $('#ts-body').addEventListener('change', (e) => { const tr = e.target.closest('tr'); const b = tr && tr.querySelector('[data-save]'); if (b) b.hidden = false; });
+  $('#ts-body').addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-save]'); if (!b) return;
+    const tr = b.closest('tr'), id = Number(tr.dataset.id), v = (k) => tr.querySelector(`[data-k="${k}"]`);
+    try {
+      const saved = await api.put('/api/rad/tests?serviceId=' + id, { templateId: v('templateId').value ? Number(v('templateId').value) : null, preparation: v('preparation').value.trim() || null, needsContrast: v('needsContrast').checked });
+      tests[tests.findIndex((t) => t.serviceId === id)] = saved; b.hidden = true; ui.toast('Saved ' + saved.name);
+    } catch (err) { ui.toast(err.message, 'error'); }
+  });
+
+  /* ---------------- templates */
+  function drawTemplates() {
+    const q = $('#tp-q').value.trim().toLowerCase(), all = $('#tp-all').checked;
+    const list = templates.filter((t) => (all || t.active) && (!q || t.name.toLowerCase().includes(q)));
+    $('#tp-list').innerHTML = list.length ? list.map((t) => `<button type="button" class="doc-item ${cur && cur.id === t.id ? 'active' : ''}" data-id="${t.id}">
+        <span class="n"><b>${esc(t.name)}</b></span><span class="m">${esc(t.modalityName || 'Any modality')}${t.usedBy ? ` · default for ${t.usedBy} test${t.usedBy > 1 ? 's' : ''}` : ''}${t.active ? '' : ' · inactive'}</span></button>`).join('')
+      : '<div class="empty" style="padding:16px"><strong>No templates</strong></div>';
+  }
+  $('#tp-q').addEventListener('input', drawTemplates);
+  $('#tp-all').addEventListener('change', drawTemplates);
+  $('#tp-list').addEventListener('click', (e) => { const b = e.target.closest('[data-id]'); if (!b) return; cur = templates.find((t) => t.id === Number(b.dataset.id)); drawForm(); drawTemplates(); });
+  $('#tp-new').addEventListener('click', () => { cur = { id: 0, name: '', modalityCode: '', technique: '', findings: '', impression: '', active: true }; drawForm(); drawTemplates(); });
+  $('#tp-new').hidden = !canEdit;
+
+  function drawForm() {
+    const t = cur, dis = canEdit ? '' : 'disabled';
+    $('#tp-form').innerHTML = `<div class="rs-grid">
+        <div class="field"><label for="t-name">Template name <span class="req">*</span></label><input id="t-name" maxlength="150" value="${esc(t.name)}" ${dis}></div>
+        <div class="field"><label for="t-mod">Modality</label><select id="t-mod" ${dis}><option value="">Any</option>${mods.map((m) => `<option value="${esc(m.code)}" ${m.code === t.modalityCode ? 'selected' : ''}>${esc(m.name)}</option>`).join('')}</select></div></div>
+      <div style="display:flex;justify-content:flex-end;margin:-2px 0 4px"><button type="button" class="btn btn-ghost btn-sm" id="t-sym">Ω Symbols</button></div>
+      <div class="field"><label for="t-tech">Technique</label><textarea id="t-tech" ${dis}>${esc(t.technique || '')}</textarea></div>
+      <div class="field"><label for="t-find">Findings</label><textarea id="t-find" ${dis}>${esc(t.findings || '')}</textarea></div>
+      <div class="field"><label for="t-imp">Impression</label><textarea id="t-imp" ${dis}>${esc(t.impression || '')}</textarea></div>
+      <label class="check"><input type="checkbox" id="t-act" ${t.active ? 'checked' : ''} ${dis}> <span>Active</span></label>
+      ${canEdit ? `<div style="display:flex;justify-content:flex-end;gap:8px;margin-top:10px"><button type="button" class="btn btn-primary" id="t-save">${t.id ? 'Save' : 'Add template'}</button></div>` : ''}`;
+    H.lab.symbols($('#t-sym'), $('#tp-form'));
+    const s = $('#t-save');
+    if (s) s.addEventListener('click', async () => {
+      const body = { name: $('#t-name').value.trim(), modalityCode: $('#t-mod').value || null, technique: $('#t-tech').value, findings: $('#t-find').value, impression: $('#t-imp').value, active: $('#t-act').checked };
+      if (!body.name) { ui.toast('Give the template a name', 'error'); return; }
+      try {
+        const saved = cur.id ? await api.put('/api/rad/templates?id=' + cur.id, body) : await api.post('/api/rad/templates', body);
+        const i = templates.findIndex((x) => x.id === saved.id); if (i >= 0) templates[i] = saved; else templates.push(saved);
+        templates.sort((a, b) => a.name.localeCompare(b.name)); cur = saved; drawForm(); drawTemplates(); drawTests(); ui.toast('Template saved');
+      } catch (err) { ui.toast(err.message, 'error'); }
+    });
+  }
+
+  if (new URLSearchParams(location.search).get('tab') === 'templates') tab('tpl');
+  loadAll().catch((e) => ui.toast(e.message, 'error'));
+  H.tools.attach({
+    history: () => (cur && cur.id ? { entity: 'RadTemplate', key: String(cur.id), title: cur.name } : null),
+    info: { what: 'Set up radiology tests (preparation, contrast, default report template) and the normal-study report templates the radiologist starts from.', verify: 'Changes are kept in History.' }
+  });
+})();
+</script>
+</body>
+</html>

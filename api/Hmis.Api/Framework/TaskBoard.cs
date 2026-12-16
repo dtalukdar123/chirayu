@@ -75,6 +75,12 @@ public sealed class TaskBoardService
         ["lab.critical"] = new(new[] { "lab.result", "lab.verify" }, @"SELECT COUNT(DISTINCT o.LabOrderId) FROM lab.LabOrder o JOIN lab.Result r ON r.LabOrderId = o.LabOrderId
             WHERE o.FacilityId = @f AND o.Status <> 'CANCELLED' AND r.Flag IN ('LL', 'HH') AND o.OrderedAt > DATEADD(hour, -48, @now)"),
         ["lab.verified"] = new(new[] { "lab.result", "lab.verify" }, "SELECT COUNT(*) FROM lab.LabOrder WHERE FacilityId = @f AND Status = 'VERIFIED' AND VerifiedAt >= @dayStart"),
+        // Radiology (change 067)
+        ["rad.todo"] = new(new[] { "rad.work", "rad.report", "rad.view" }, "SELECT COUNT(*) FROM rad.Study WHERE FacilityId = @f AND Status IN ('ORDERED', 'SCHEDULED', 'ARRIVED') AND OrderedAt > DATEADD(day, -30, @now)"),
+        ["rad.report"] = new(new[] { "rad.report" }, "SELECT COUNT(*) FROM rad.Study WHERE FacilityId = @f AND Status = 'DONE'"),
+        ["rad.verify"] = new(new[] { "rad.report" }, "SELECT COUNT(*) FROM rad.Study WHERE FacilityId = @f AND Status = 'REPORTED'"),
+        ["rad.critical"] = new(new[] { "rad.report", "rad.work" }, "SELECT COUNT(*) FROM rad.Study WHERE FacilityId = @f AND IsCritical = 1 AND VerifiedAt > DATEADD(hour, -48, @now)"),
+        ["rad.verified"] = new(new[] { "rad.report", "rad.work", "rad.view" }, "SELECT COUNT(*) FROM rad.Study WHERE FacilityId = @f AND Status = 'VERIFIED' AND VerifiedAt >= @dayStart"),
         // Pharmacy and stores
         ["ph.low"] = new(Scm, BelowReorder("s.StoreType = 'PHARMACY'")),
         ["ph.expiring"] = new(Scm, Expiring("s.StoreType = 'PHARMACY'", false)),
