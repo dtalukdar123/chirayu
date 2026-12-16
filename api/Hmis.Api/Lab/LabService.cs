@@ -68,6 +68,26 @@ public sealed class LabService
         }
     }
 
+    /// <summary>
+    /// Called when a lab test is ordered on the ward for an in-patient (change 060): it is charged to the IP account, and the
+    /// lab gets a request for each unit ordered. STAT and urgent orders are urgent in the lab.
+    /// </summary>
+    internal static Task CreateOrdersForWard(SqlConnection c, IDbTransaction tx, long nurOrderId) =>
+        c.ExecuteAsync(@"INSERT lab.LabOrder (FacilityId, PatientId, AdmissionId, NurOrderId, ServiceId, ServiceName, DoctorId, Priority, OrderedAt)
+            SELECT o.FacilityId, o.PatientId, o.AdmissionId, o.OrderId, o.ServiceId, o.ServiceName, o.DoctorId,
+                   CASE WHEN o.Priority = 'ROUTINE' THEN 'ROUTINE' ELSE 'URGENT' END, o.OrderedAt
+              FROM nur.[Order] o CROSS APPLY (SELECT TOP (o.Qty) 1 AS n FROM sys.all_objects) x
+             WHERE o.OrderId = @nurOrderId AND o.GroupCode = 'LAB'", new { nurOrderId }, tx);
+
+    /// <summary>A ward order being cancelled: its lab requests are cancelled too, unless the lab already has the sample.</summary>
+    internal static async Task CancelOrdersForWard(SqlConnection c, IDbTransaction tx, long nurOrderId, string by, string? why)
+    {
+        if (await c.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM lab.LabOrder WHERE NurOrderId = @nurOrderId AND Status NOT IN ('ORDERED', 'CANCELLED')", new { nurOrderId }, tx) > 0)
+            throw new Hmis.Api.Opd.OpdConflict("The lab has already collected the sample for this test, so it cannot be cancelled here. Ask the lab.");
+        await c.ExecuteAsync(@"UPDATE lab.LabOrder SET Status = 'CANCELLED', CancelReason = @why, CancelledAt = SYSUTCDATETIME(), CancelledBy = @by
+             WHERE NurOrderId = @nurOrderId AND Status = 'ORDERED'", new { nurOrderId, by, why = why ?? "Cancelled on the ward" }, tx);
+    }
+
     /// <summary>Called when a bill is cancelled: its lab tests are cancelled unless already verified.</summary>
     internal static Task CancelOrdersForBill(SqlConnection c, IDbTransaction tx, long billId, string by) =>
         c.ExecuteAsync(@"UPDATE lab.LabOrder SET Status = 'CANCELLED', CancelReason = N'Bill cancelled', CancelledAt = SYSUTCDATETIME(), CancelledBy = @by
@@ -76,7 +96,8 @@ public sealed class LabService
     // ================================================================== lists
 
     private const string OrderSql = @"
-        SELECT lo.LabOrderId AS Id, lo.BillId, b.BillNo, p.Uhid, CONCAT_WS(' ', p.FirstName, p.MiddleName, p.LastName) AS PatientName,
+        SELECT lo.LabOrderId AS Id, lo.BillId, ISNULL(b.BillNo, ad.IpNo) AS BillNo, lo.AdmissionId, ad.IpNo,
+               wb.WardBed, p.Uhid, CONCAT_WS(' ', p.FirstName, p.MiddleName, p.LastName) AS PatientName,
                p.GenderCode AS Gender, p.DateOfBirth AS Dob, p.Mobile, p.IsVip,
                lo.ServiceId, s.Code AS ServiceCode, lo.ServiceName, s.ServiceTypeId AS SectionId, st.Name AS SectionName, s.SampleTypeCode, s.ContainerCode,
                d.FullName AS DoctorName, lo.EncounterOrderId, lo.Priority, lo.Status, lo.SampleId, sm.SampleNo, sm.Status AS SampleStatus,
@@ -85,7 +106,11 @@ public sealed class LabService
                (SELECT COUNT(*) FROM lab.Result r WHERE r.LabOrderId = lo.LabOrderId AND r.Flag IN ('LL', 'HH')) AS CriticalCount
           FROM lab.LabOrder lo
           JOIN pat.Patient p ON p.PatientId = lo.PatientId
-          JOIN bill.Bill b ON b.BillId = lo.BillId
+          LEFT JOIN bill.Bill b ON b.BillId = lo.BillId
+          LEFT JOIN ipd.Admission ad ON ad.AdmissionId = lo.AdmissionId
+          OUTER APPLY (SELECT TOP (1) CONCAT_WS(' · ', w.Name, bd.Code) AS WardBed FROM ipd.AdmissionBed ab JOIN ipd.Bed bd ON bd.BedId = ab.BedId
+                        JOIN ipd.Room rm ON rm.RoomId = bd.RoomId JOIN ipd.Ward w ON w.WardId = rm.WardId
+                       WHERE ab.AdmissionId = lo.AdmissionId ORDER BY CASE WHEN ab.ToAt IS NULL THEN 0 ELSE 1 END, ab.FromAt DESC) wb
           JOIN bill.Service s ON s.ServiceId = lo.ServiceId
           LEFT JOIN bill.ServiceType st ON st.ServiceTypeId = s.ServiceTypeId
           LEFT JOIN opd.Doctor d ON d.DoctorId = lo.DoctorId
@@ -100,7 +125,7 @@ public sealed class LabService
              WHERE lo.FacilityId = @facilityId AND lo.Status <> 'CANCELLED'
                AND ((lo.Status = 'ORDERED' AND lo.OrderedAt >= DATEADD(DAY, -7, SYSUTCDATETIME()))
                     OR CAST(DATEADD(MINUTE, @off, lo.OrderedAt) AS date) = @day)
-               AND (@t IS NULL OR p.Uhid = @t OR p.Mobile = @t OR b.BillNo = @t OR CONCAT_WS(' ', p.FirstName, p.MiddleName, p.LastName) LIKE '%' + @t + '%')
+               AND (@t IS NULL OR p.Uhid = @t OR p.Mobile = @t OR b.BillNo = @t OR ad.IpNo = @t OR CONCAT_WS(' ', p.FirstName, p.MiddleName, p.LastName) LIKE '%' + @t + '%')
              ORDER BY CASE lo.Status WHEN 'ORDERED' THEN 0 ELSE 1 END, CASE lo.Priority WHEN 'URGENT' THEN 0 ELSE 1 END, lo.OrderedAt",
             new { facilityId, day = date ?? Today, off = _utcOffsetMinutes, t });
     }
@@ -400,7 +425,12 @@ public sealed class LabService
              WHERE LabOrderId = @labOrderId;
             UPDATE lab.LabOrder SET Status = 'RECEIVED' WHERE LabOrderId = @labOrderId AND Status = 'COLLECTED';
             UPDATE lab.Sample SET Status = 'RECEIVED', ReceivedAt = COALESCE(ReceivedAt, SYSUTCDATETIME()), ReceivedBy = COALESCE(ReceivedBy, @by)
-             WHERE SampleId = @sid AND Status = 'COLLECTED';",
+             WHERE SampleId = @sid AND Status = 'COLLECTED';
+            -- a ward order is done once the lab has verified every test made from it (change 060)
+            UPDATE n SET Status = 'DONE', DoneAt = SYSUTCDATETIME(), DoneBy = @by, DoneNote = N'Lab report verified'
+              FROM nur.[Order] n JOIN lab.LabOrder lo ON lo.NurOrderId = n.OrderId
+             WHERE lo.LabOrderId = @labOrderId AND @verify = 1 AND n.Status = 'ORDERED'
+               AND NOT EXISTS (SELECT 1 FROM lab.LabOrder x WHERE x.NurOrderId = n.OrderId AND x.Status NOT IN ('VERIFIED', 'CANCELLED'));",
             new { comment, verify, anyValue, by, labOrderId, sid = o.SampleId }, tx);
         await Audit(c, tx, "LabOrder", $"{sheet.Sample!.SampleNo}/{labOrderId}", "U", null, new { test = o.ServiceName, changes, verified = verify }, by, verify ? "Verified" : null);
         await tx.CommitAsync();

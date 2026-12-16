@@ -92,8 +92,12 @@ internal sealed class PanelItemRow
 public sealed class LabOrderDto
 {
     public long Id { get; set; }
-    public long BillId { get; set; }
+    public long? BillId { get; set; }
+    /// <summary>The OP bill no., or the IP no. for a test ordered on the ward (change 060).</summary>
     public string BillNo { get; set; } = "";
+    public long? AdmissionId { get; set; }
+    public string? IpNo { get; set; }
+    public string? WardBed { get; set; }
     public string Uhid { get; set; } = "";
     public string PatientName { get; set; } = "";
     public string? Gender { get; set; }
