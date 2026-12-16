@@ -252,7 +252,7 @@
         t('ast.contract', 'Warranty or contract ending in 60 days', 'asset/register.html?due=contract', 'todo'),
         t('ast.total', 'Assets in the register', 'asset/register.html', 'info')],
       groups: [
-        { name: 'Assets', screens: [s('Asset register', 'asset/register.html'), s('Contracts and warranties ending', 'asset/register.html?due=contract'), s('Assets out of order', 'asset/register.html?due=down')] },
+        { name: 'Assets', screens: [s('Asset register', 'asset/register.html'), s('In store, to issue to departments', 'asset/register.html?due=store'), s('Contracts and warranties ending', 'asset/register.html?due=contract'), s('Assets out of order', 'asset/register.html?due=down')] },
         { name: 'From Stores', screens: [s('Register assets received', 'asset/intake.html'), s('Stores items that are assets', 'asset/setup.html?tab=items')] },
         { name: 'Set-up', screens: [s('Teams and categories', 'asset/setup.html')] }
       ]

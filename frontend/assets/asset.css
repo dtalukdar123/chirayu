@@ -73,3 +73,12 @@ tr.total td { font-weight: 600; }
 .sel-col { width: 28px; }
 .raise-form .seg { flex-wrap: wrap; }
 .raise-form .seg label { flex: 0 1 auto; }
+
+/* Parts and accessories, issue slips (change 059) */
+.parts-t td { padding: 3px 4px; }
+.parts-t input { width: 100%; min-width: 0; }
+.as-parts { grid-column: 1 / -1; margin-top: 12px; }
+.as-parts h3 { display: flex; align-items: center; gap: 10px; }
+.as-parts table.data { margin-top: 4px; }
+.slip-assets { margin: 0; padding-left: 18px; max-height: 160px; overflow: auto; font-size: var(--fs-sm); }
+.slip-assets small { color: var(--ink-3); }
