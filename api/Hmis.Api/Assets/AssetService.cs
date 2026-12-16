@@ -52,7 +52,8 @@ public sealed class AssetService
                 (SELECT COUNT(*) FROM ast.Asset a WHERE a.CategoryId = k.CategoryId AND a.FacilityId = @facilityId) AS Assets
             FROM ast.Category k JOIN ast.Vertical v ON v.Code = k.VerticalCode ORDER BY v.SortOrder, k.Name", new { facilityId });
         var departments = await c.QueryAsync("SELECT DepartmentId AS id, Name AS name FROM core.Department WHERE FacilityId = @facilityId AND IsActive = 1 ORDER BY Name", new { facilityId });
-        return new { verticals, categories, departments };
+        var stores = await c.QueryAsync("SELECT StoreId AS id, Name AS name FROM scm.Store WHERE FacilityId = @facilityId AND IsActive = 1 ORDER BY Name", new { facilityId });
+        return new { verticals, categories, departments, stores };
     }
 
     public async Task<VerticalDto> SaveVerticalAsync(string? code, VerticalDto b, string by)
@@ -112,8 +113,11 @@ public sealed class AssetService
                a.PurchaseDate, a.InstallDate, a.Cost, a.SupplierId, s.Name AS SupplierName, a.WarrantyTill, a.ContractType, a.ContractVendorId, cv.Name AS ContractVendorName,
                a.ContractNo, a.ContractFrom, a.ContractTill, a.ContractCost, a.PpmMonths, a.LastPpmDate, a.NextPpmDue, a.Remarks,
                (SELECT COUNT(*) FROM mnt.Ticket t WHERE t.AssetId = a.AssetId AND t.Status NOT IN ('RESOLVED', 'CLOSED', 'CANCELLED')) AS OpenTickets,
-               ISNULL(a.UpdatedAt, a.CreatedAt) AS UpdatedAt, ISNULL(a.UpdatedBy, a.CreatedBy) AS UpdatedBy
+               ISNULL(a.UpdatedAt, a.CreatedAt) AS UpdatedAt, ISNULL(a.UpdatedBy, a.CreatedBy) AS UpdatedBy,
+               a.ParentAssetId, pa.AssetNo AS ParentAssetNo, pa.Name AS ParentName, a.StoreId, st.Name AS StoreName,
+               (SELECT COUNT(*) FROM ast.Asset ch WHERE ch.ParentAssetId = a.AssetId) AS PartCount
           FROM ast.Asset a JOIN ast.Category k ON k.CategoryId = a.CategoryId JOIN ast.Vertical v ON v.Code = k.VerticalCode
+          LEFT JOIN ast.Asset pa ON pa.AssetId = a.ParentAssetId LEFT JOIN scm.Store st ON st.StoreId = a.StoreId
           LEFT JOIN core.Department d ON d.DepartmentId = a.DepartmentId LEFT JOIN scm.Item i ON i.ItemId = a.ItemId
           LEFT JOIN scm.StockTxn x ON x.TxnId = a.StockTxnId LEFT JOIN scm.Vendor s ON s.VendorId = a.SupplierId LEFT JOIN scm.Vendor cv ON cv.VendorId = a.ContractVendorId";
 
@@ -159,6 +163,7 @@ public sealed class AssetService
         a.Events = (await c.QueryAsync<AssetEventDto>("SELECT TOP (100) At, Kind, Text, TicketId, By_ AS [By] FROM ast.AssetEvent WHERE AssetId = @Id ORDER BY At DESC", new { a.Id })).ToList();
         a.Tickets = (await c.QueryAsync<TicketListRow>(MaintService.ListSql + " WHERE t.AssetId = @Id ORDER BY t.RaisedAt DESC", new { a.Id })).ToList();
         a.SparesValue = await c.ExecuteScalarAsync<decimal?>("SELECT SUM(p.Value) FROM mnt.TicketPart p JOIN mnt.Ticket t ON t.TicketId = p.TicketId WHERE t.AssetId = @Id", new { a.Id });
+        a.Parts = (await c.QueryAsync<AssetPart>("SELECT AssetId AS Id, AssetNo, Name, Make, Model, SerialNo, Status FROM ast.Asset WHERE ParentAssetId = @Id ORDER BY AssetId", new { a.Id })).ToList();
         return a;
     }
 
@@ -173,8 +178,23 @@ public sealed class AssetService
             Status = (b.Status ?? "IN_USE").ToUpperInvariant(), Criticality = (b.Criticality ?? "MEDIUM").ToUpperInvariant(), PurchaseDate = b.PurchaseDate, InstallDate = b.InstallDate,
             Cost = b.Cost, SupplierId = b.SupplierId, WarrantyTill = b.WarrantyTill, ContractType = (b.ContractType ?? "NONE").ToUpperInvariant(), ContractVendorId = b.ContractVendorId,
             ContractNo = Clean(b.ContractNo, 60), ContractFrom = b.ContractFrom, ContractTill = b.ContractTill, ContractCost = b.ContractCost, PpmMonths = b.PpmMonths,
-            LastPpmDate = b.LastPpmDate, NextPpmDue = b.NextPpmDue, Remarks = Clean(b.Remarks, 500)
+            LastPpmDate = b.LastPpmDate, NextPpmDue = b.NextPpmDue, Remarks = Clean(b.Remarks, 500), StoreId = b.StoreId
         };
+        if (a.Status != "IN_STORE") a.StoreId = null;
+        var parts = b.Parts;
+        if (parts is not null)
+        {
+            if (parts.Count > 50) Bad("parts", "At most 50 parts and accessories");
+            foreach (var (pt, i) in parts.Select((x, i) => (x, i)))
+            {
+                pt.Name = Clean(pt.Name, 150); pt.Make = Clean(pt.Make, 100); pt.Model = Clean(pt.Model, 100); pt.SerialNo = Clean(pt.SerialNo, 80)?.ToUpperInvariant();
+                if (pt.Name is null || pt.Name.Length < 2) Bad("parts", $"Part {i + 1}: enter what it is (e.g. Monitor)");
+                if (pt.Id is null && pt.Qty is not null and not (>= 1 and <= 20)) Bad("parts", $"Part {i + 1}: quantity 1 to 20");
+                if (pt.Id is null && pt.Qty > 1 && pt.SerialNo is not null) Bad("parts", $"Part {i + 1}: a serial no. is for one piece; enter the pieces one by one");
+            }
+            var dupe = parts.Where(x => x.SerialNo is not null).GroupBy(x => x.SerialNo).FirstOrDefault(g => g.Count() > 1);
+            if (dupe is not null) Bad("parts", $"Serial no. {dupe.Key} is entered twice");
+        }
         if (a.Name.Length is < 2 or > 150) Bad("name", "Enter what the asset is");
         if (!Statuses.Contains(a.Status)) Bad("status", "Choose the status");
         if (!Crit.Contains(a.Criticality)) Bad("criticality", "Choose high, medium or low");
@@ -197,6 +217,10 @@ public sealed class AssetService
         if (cat.Id == 0 || (!cat.Active && id is null)) throw Invalid("categoryId", "Choose what kind of asset it is");
         if (a.DepartmentId is { } dep && await c.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM core.Department WHERE DepartmentId = @dep AND FacilityId = @facilityId", new { dep, facilityId }, tx) == 0)
             throw Invalid("departmentId", "Choose a department of this unit");
+        if (a.StoreId is { } sid && await c.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM scm.Store WHERE StoreId = @sid AND FacilityId = @facilityId", new { sid, facilityId }, tx) == 0)
+            throw Invalid("storeId", "Choose a store of this unit");
+        if (id is not null && parts is { Count: > 0 } && await c.ExecuteScalarAsync<long?>("SELECT ParentAssetId FROM ast.Asset WHERE AssetId = @id", new { id }, tx) is not null)
+            throw Invalid("parts", "This is itself a part of another asset, so it cannot have parts of its own");
         if (a.SerialNo is not null && await c.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM ast.Asset WHERE SerialNo = @SerialNo AND ISNULL(ItemId, -1) = ISNULL(@ItemId, -1) AND ISNULL(Make, '') = ISNULL(@Make, '') AND (@id IS NULL OR AssetId <> @id)",
                 new { a.SerialNo, a.ItemId, a.Make, id }, tx) > 0)
             throw Invalid("serialNo", $"Serial number {a.SerialNo} is already in the register");
@@ -209,7 +233,7 @@ public sealed class AssetService
         var p = new DynamicParameters(new
         {
             facilityId, a.CategoryId, a.Name, a.Make, a.Model, a.SerialNo, a.TagNo, a.ItemId, a.DepartmentId, a.Location, a.Custodian, a.Status, a.Criticality, a.Cost,
-            a.SupplierId, a.ContractType, a.ContractVendorId, a.ContractNo, a.ContractCost, a.PpmMonths, a.Remarks, by,
+            a.SupplierId, a.ContractType, a.ContractVendorId, a.ContractNo, a.ContractCost, a.PpmMonths, a.Remarks, by, a.StoreId,
             purchaseDate = D(a.PurchaseDate), installDate = D(a.InstallDate), warrantyTill = D(a.WarrantyTill), contractFrom = D(a.ContractFrom), contractTill = D(a.ContractTill),
             lastPpm = D(a.LastPpmDate), nextPpm = D(a.NextPpmDue)
         });
@@ -218,23 +242,24 @@ public sealed class AssetService
             if (a.StockTxnId is { } txn)
             {
                 // From a stock receipt: the receipt must be of this item and still have units not registered.
-                var left = await c.QuerySingleOrDefaultAsync<(int ItemId, decimal QtyIn, int Done)>(@"SELECT x.ItemId, x.QtyIn,
-                        (SELECT COUNT(*) FROM ast.Asset WITH (UPDLOCK, HOLDLOCK) WHERE StockTxnId = x.TxnId) FROM scm.StockTxn x WHERE x.TxnId = @txn AND x.FacilityId = @facilityId",
+                var left = await c.QuerySingleOrDefaultAsync<(int ItemId, decimal QtyIn, int Done, int StoreId)>(@"SELECT x.ItemId, x.QtyIn,
+                        (SELECT COUNT(*) FROM ast.Asset WITH (UPDLOCK, HOLDLOCK) WHERE StockTxnId = x.TxnId), x.StoreId FROM scm.StockTxn x WHERE x.TxnId = @txn AND x.FacilityId = @facilityId",
                     new { txn, facilityId }, tx);
                 if (left.ItemId == 0) throw Invalid("stockTxnId", "That stock receipt was not found");
                 if (left.Done >= left.QtyIn) throw Invalid("stockTxnId", "Every unit of that receipt is already registered");
                 a.ItemId = left.ItemId; p.Add("txnItem", left.ItemId);
+                if (a.Status == "IN_STORE" && a.StoreId is null) { a.StoreId = left.StoreId; p.Add("StoreId", left.StoreId); }   // kept where it was received
             }
             if (a.StockTxnId is null) p.Add("txnItem", null, DbType.Int32);
             var no = $"AST/{FinancialYear}/{await NextNumber(c, tx, facilityId, "ASSET", FinancialYear):D6}";
             p.Add("no", no); p.Add("txn", a.StockTxnId);
             id = await c.ExecuteScalarAsync<long>(@"INSERT ast.Asset (AssetNo, FacilityId, CategoryId, Name, Make, Model, SerialNo, TagNo, ItemId, StockTxnId, DepartmentId, Location, Custodian,
                     Status, Criticality, PurchaseDate, InstallDate, Cost, SupplierId, WarrantyTill, ContractType, ContractVendorId, ContractNo, ContractFrom, ContractTill, ContractCost,
-                    PpmMonths, LastPpmDate, NextPpmDue, Remarks, CreatedBy)
+                    PpmMonths, LastPpmDate, NextPpmDue, Remarks, StoreId, CreatedBy)
                 OUTPUT INSERTED.AssetId
                 VALUES (@no, @facilityId, @CategoryId, @Name, @Make, @Model, @SerialNo, @TagNo, ISNULL(@txnItem, @ItemId), @txn, @DepartmentId, @Location, @Custodian,
                     @Status, @Criticality, @purchaseDate, @installDate, @Cost, @SupplierId, @warrantyTill, @ContractType, @ContractVendorId, @ContractNo, @contractFrom, @contractTill, @ContractCost,
-                    @PpmMonths, @lastPpm, @nextPpm, @Remarks, @by)", p, tx);
+                    @PpmMonths, @lastPpm, @nextPpm, @Remarks, @StoreId, @by)", p, tx);
             await Event(c, tx, id.Value, "CREATED", "Registered" + (a.StockTxnId is null ? "" : " from a Stores receipt"), null, by);
             await Audit(c, tx, "Asset", no, "C", null, new { a.Name, a.CategoryId, a.SerialNo, a.DepartmentId, a.Status }, by);
         }
@@ -246,8 +271,11 @@ public sealed class AssetService
                     DepartmentId = @DepartmentId, Location = @Location, Custodian = @Custodian, Status = @Status, Criticality = @Criticality, PurchaseDate = @purchaseDate,
                     InstallDate = @installDate, Cost = @Cost, SupplierId = @SupplierId, WarrantyTill = @warrantyTill, ContractType = @ContractType, ContractVendorId = @ContractVendorId,
                     ContractNo = @ContractNo, ContractFrom = @contractFrom, ContractTill = @contractTill, ContractCost = @ContractCost, PpmMonths = @PpmMonths, LastPpmDate = @lastPpm,
-                    NextPpmDue = @nextPpm, Remarks = @Remarks, UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @by
+                    NextPpmDue = @nextPpm, Remarks = @Remarks, StoreId = @StoreId, UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @by
                 WHERE AssetId = @rowId", p, tx);
+            // Its parts go where it goes.
+            if (old.DepartmentId != a.DepartmentId || old.Location != a.Location || old.Custodian != a.Custodian || old.Status != a.Status || old.StoreId != a.StoreId)
+                await FollowParent(c, tx, id.Value, $"With {old.AssetNo}: " + string.Join(", ", new[] { a.Location, a.Custodian }.Where(x => x is not null)) + (old.Status != a.Status ? $" ({a.Status})" : ""), by);
             var changes = new List<string>();
             if (old.DepartmentId != a.DepartmentId || old.Location != a.Location) changes.Add($"moved to {a.Location ?? "—"}");
             if (old.Status != a.Status) changes.Add($"status {old.Status} → {a.Status}");
@@ -256,10 +284,164 @@ public sealed class AssetService
             await Event(c, tx, id.Value, changes.Count > 0 && old.Status != a.Status ? "STATUS" : "EDITED", changes.Count > 0 ? string.Join("; ", changes) : "Details changed", null, by);
             await Audit(c, tx, "Asset", old.AssetNo, "U", new { old.Name, old.DepartmentId, old.Location, old.Status, old.ContractTill }, new { a.Name, a.DepartmentId, a.Location, a.Status, a.ContractTill }, by);
         }
+        if (parts is not null) await SyncParts(c, tx, id.Value, parts, by);
         await tx.CommitAsync();
         return await OneAsync(id, null, facilityId);
     }
     private static DateTime? D(DateOnly? d) => d?.ToDateTime(TimeOnly.MinValue);
+
+    // ================================================================ parts and accessories (change 059)
+
+    /// <summary>Parts not yet condemned get the main asset's department, place, custodian, status and store, with a note in their history.</summary>
+    private static async Task FollowParent(SqlConnection c, IDbTransaction tx, long parentId, string text, string by)
+    {
+        var kids = (await c.QueryAsync<long>("SELECT AssetId FROM ast.Asset WHERE ParentAssetId = @parentId AND Status <> 'CONDEMNED'", new { parentId }, tx)).ToList();
+        if (kids.Count == 0) return;
+        await c.ExecuteAsync(@"UPDATE ch SET DepartmentId = pa.DepartmentId, Location = pa.Location, Custodian = pa.Custodian, Status = pa.Status, StoreId = pa.StoreId,
+                UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @by
+              FROM ast.Asset ch JOIN ast.Asset pa ON pa.AssetId = ch.ParentAssetId WHERE ch.ParentAssetId = @parentId AND ch.Status <> 'CONDEMNED'", new { parentId, by }, tx);
+        foreach (var k in kids) await Event(c, tx, k, "MOVED", text.Length > 500 ? text[..500] : text, null, by);
+    }
+
+    /// <summary>
+    /// Makes the parts of an asset the list given: new ones are added (each its own asset, numbered after the main one, with its
+    /// place, status and purchase details), listed ones are updated, and ones left out come off it and go to the store.
+    /// </summary>
+    private async Task SyncParts(SqlConnection c, IDbTransaction tx, long parentId, List<AssetPart> parts, string by)
+    {
+        var pa = await c.QuerySingleAsync<(string AssetNo, int FacilityId, int CategoryId, string Criticality, string Status)>(
+            "SELECT AssetNo, FacilityId, CategoryId, Criticality, Status FROM ast.Asset WHERE AssetId = @parentId", new { parentId }, tx);
+        var have = (await c.QueryAsync<(long Id, string AssetNo)>("SELECT AssetId, AssetNo FROM ast.Asset WITH (UPDLOCK) WHERE ParentAssetId = @parentId", new { parentId }, tx)).ToList();
+        foreach (var pt in parts.Where(x => x.Id is not null))
+            if (!have.Any(h => h.Id == pt.Id)) throw Invalid("parts", "A part in the list is not a part of this asset any more. Reload and try again.");
+        async Task SerialFree(string? serial, long? self)
+        {
+            if (serial is not null && await c.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM ast.Asset WHERE SerialNo = @serial AND (@self IS NULL OR AssetId <> @self)", new { serial, self }, tx) > 0)
+                throw Invalid("parts", $"Serial no. {serial} is already in the register");
+        }
+        foreach (var h in have.Where(h => !parts.Any(x => x.Id == h.Id)))
+        {
+            await c.ExecuteAsync(@"UPDATE ast.Asset SET ParentAssetId = NULL, Status = CASE WHEN Status = 'CONDEMNED' THEN Status ELSE 'IN_STORE' END,
+                    DepartmentId = NULL, Location = NULL, Custodian = NULL, UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @by WHERE AssetId = @Id", new { h.Id, by }, tx);
+            await Event(c, tx, h.Id, "MOVED", $"Taken off {pa.AssetNo}; now in store on its own", null, by);
+            await Event(c, tx, parentId, "EDITED", $"Part {h.AssetNo} taken off", null, by);
+        }
+        foreach (var pt in parts.Where(x => x.Id is not null))
+        {
+            await SerialFree(pt.SerialNo, pt.Id);
+            await c.ExecuteAsync("UPDATE ast.Asset SET Name = @Name, Make = @Make, Model = @Model, SerialNo = @SerialNo, UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @by WHERE AssetId = @Id AND " +
+                "(Name <> @Name OR ISNULL(Make, '') <> ISNULL(@Make, '') OR ISNULL(Model, '') <> ISNULL(@Model, '') OR ISNULL(SerialNo, '') <> ISNULL(@SerialNo, ''))",
+                new { pt.Id, pt.Name, pt.Make, pt.Model, pt.SerialNo, by }, tx);
+        }
+        var next = await c.ExecuteScalarAsync<int>(@"SELECT ISNULL(MAX(TRY_CAST(SUBSTRING(AssetNo, LEN(@no) + 2, 10) AS int)), 0) FROM ast.Asset WHERE AssetNo LIKE @like",
+            new { no = pa.AssetNo, like = pa.AssetNo.Replace("[", "[[]").Replace("%", "[%]").Replace("_", "[_]") + "-%" }, tx);
+        foreach (var pt in parts.Where(x => x.Id is null))
+            for (var k = 0; k < (pt.Qty ?? 1); k++)
+            {
+                await SerialFree(pt.SerialNo, null);
+                var no = $"{pa.AssetNo}-{++next}";
+                var kid = await c.ExecuteScalarAsync<long>(@"INSERT ast.Asset (AssetNo, FacilityId, CategoryId, Name, Make, Model, SerialNo, DepartmentId, Location, Custodian, Status, Criticality,
+                        PurchaseDate, InstallDate, SupplierId, WarrantyTill, StoreId, ParentAssetId, CreatedBy)
+                    OUTPUT INSERTED.AssetId
+                    SELECT @no, FacilityId, CategoryId, @Name, @Make, @Model, @SerialNo, DepartmentId, Location, Custodian, Status, Criticality,
+                           PurchaseDate, InstallDate, SupplierId, WarrantyTill, StoreId, AssetId, @by FROM ast.Asset WHERE AssetId = @parentId",
+                    new { no, pt.Name, pt.Make, pt.Model, pt.SerialNo, parentId, by }, tx);
+                await Event(c, tx, kid, "CREATED", $"Registered as a part of {pa.AssetNo}", null, by);
+                await Event(c, tx, parentId, "EDITED", $"Part {no} added: {pt.Name}", null, by);
+            }
+    }
+
+    // ================================================================ issue from a store, return to a store (change 059)
+
+    private const string IssueSql = @"SELECT i.IssueId AS Id, i.IssueNo, i.Kind, i.StoreId, s.Name AS StoreName, i.DepartmentId, d.Name AS DepartmentName, i.Location, i.Custodian,
+               i.ReceivedBy, i.IssuedOn, i.Note, i.CreatedAt, i.CreatedBy, (SELECT COUNT(*) FROM ast.AssetIssueLine l WHERE l.IssueId = i.IssueId) AS Assets
+          FROM ast.AssetIssue i LEFT JOIN scm.Store s ON s.StoreId = i.StoreId LEFT JOIN core.Department d ON d.DepartmentId = i.DepartmentId";
+
+    /// <summary>
+    /// Issue (kind ISSUE): assets in a store go to a department and place, in use, with who received them.
+    /// Return (RETURN): assets come back into a store. Parts go with their main asset and are listed on the slip.
+    /// </summary>
+    public async Task<AssetIssueDto> IssueAsync(string kind, AssetIssueNew b, int facilityId, string by)
+    {
+        var ids = (b.AssetIds ?? Array.Empty<long>()).Distinct().ToArray();
+        if (ids.Length == 0) throw Invalid("assetIds", "Choose the assets");
+        if (ids.Length > 200) throw Invalid("assetIds", "At most 200 assets on one slip");
+        var issue = kind == "ISSUE";
+        var on = b.IssuedOn ?? Today;
+        if (on > Today) throw Invalid("issuedOn", "The date cannot be in the future");
+        var loc = Clean(b.Location, 150); var cus = Clean(b.Custodian, 100); var rec = Clean(b.ReceivedBy, 100); var note = Clean(b.Note, 300);
+        await using var c = await _db.OpenAsync();
+        await using var tx = await c.BeginTransactionAsync();
+        string? dname = null, sname = null;
+        if (issue)
+        {
+            if (b.DepartmentId is null) throw Invalid("departmentId", "Choose the department it goes to");
+            dname = await c.ExecuteScalarAsync<string?>("SELECT Name FROM core.Department WHERE DepartmentId = @d AND FacilityId = @facilityId", new { d = b.DepartmentId, facilityId }, tx)
+                ?? throw Invalid("departmentId", "Choose a department of this unit");
+            if (rec is null) throw Invalid("receivedBy", "Enter who received it");
+        }
+        else
+        {
+            if (b.StoreId is null) throw Invalid("storeId", "Choose the store it comes back to");
+            sname = await c.ExecuteScalarAsync<string?>("SELECT Name FROM scm.Store WHERE StoreId = @s AND FacilityId = @facilityId", new { s = b.StoreId, facilityId }, tx)
+                ?? throw Invalid("storeId", "Choose a store of this unit");
+        }
+        var rows = (await c.QueryAsync<(long Id, string AssetNo, string Status, long? Parent, int? StoreId)>(
+            "SELECT AssetId, AssetNo, Status, ParentAssetId, StoreId FROM ast.Asset WITH (UPDLOCK) WHERE FacilityId = @facilityId AND AssetId IN (SELECT value FROM OPENJSON(@ids))",
+            new { facilityId, ids = JsonSerializer.Serialize(ids) }, tx)).ToList();
+        if (rows.Count != ids.Length) throw new NotFound("An asset was not found in this unit");
+        foreach (var r in rows)
+        {
+            if (r.Parent is not null) throw Invalid("assetIds", $"{r.AssetNo} is a part of another asset: it goes with that one");
+            if (r.Status == "CONDEMNED") throw Invalid("assetIds", $"{r.AssetNo} is condemned");
+            if (issue && r.Status != "IN_STORE") throw Invalid("assetIds", $"{r.AssetNo} is not in a store. Only assets in a store are issued; use Move for one already in use.");
+            if (!issue && r.Status == "IN_STORE") throw Invalid("assetIds", $"{r.AssetNo} is already in a store");
+        }
+        var fromStore = issue ? rows.Select(r => r.StoreId).Distinct().ToList() : new List<int?>();
+        var prefix = issue ? "AIS" : "ART";
+        var no = $"{prefix}/{FinancialYear}/{await NextNumber(c, tx, facilityId, issue ? "ASSETISSUE" : "ASSETRETURN", FinancialYear):D6}";
+        var issueId = await c.ExecuteScalarAsync<long>(@"INSERT ast.AssetIssue (IssueNo, FacilityId, Kind, StoreId, DepartmentId, Location, Custodian, ReceivedBy, IssuedOn, Note, CreatedBy)
+            OUTPUT INSERTED.IssueId VALUES (@no, @facilityId, @kind, @store, @dep, @loc, @cus, @rec, @on, @note, @by)",
+            new { no, facilityId, kind, store = issue ? (fromStore.Count == 1 ? fromStore[0] : null) : b.StoreId, dep = issue ? b.DepartmentId : null, loc = issue ? loc : null,
+                  cus = issue ? cus : null, rec, on = on.ToDateTime(TimeOnly.MinValue), note, by }, tx);
+        foreach (var r in rows)
+        {
+            if (issue)
+                await c.ExecuteAsync(@"UPDATE ast.Asset SET Status = 'IN_USE', DepartmentId = @dep, Location = @loc, Custodian = @cus, StoreId = NULL,
+                        InstallDate = ISNULL(InstallDate, @on), UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @by WHERE AssetId = @Id",
+                    new { r.Id, dep = b.DepartmentId, loc, cus, on = on.ToDateTime(TimeOnly.MinValue), by }, tx);
+            else
+                await c.ExecuteAsync(@"UPDATE ast.Asset SET Status = 'IN_STORE', StoreId = @store, DepartmentId = NULL, Location = NULL, Custodian = NULL,
+                        UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @by WHERE AssetId = @Id", new { r.Id, store = b.StoreId, by }, tx);
+            var text = issue
+                ? $"Issued on {no} to {dname}{(loc is null ? "" : ", " + loc)}{(cus is null ? "" : $" (custodian {cus})")}; received by {rec}" + (note is null ? "" : ". " + note)
+                : $"Returned on {no} to {sname}" + (rec is null ? "" : $"; handed over by {rec}") + (note is null ? "" : ". " + note);
+            await Event(c, tx, r.Id, "MOVED", text.Length > 500 ? text[..500] : text, null, by);
+            await c.ExecuteAsync("INSERT ast.AssetIssueLine (IssueId, AssetId) VALUES (@issueId, @Id)", new { issueId, r.Id }, tx);
+            await FollowParent(c, tx, r.Id, $"With {r.AssetNo}: " + (issue ? $"issued on {no} to {dname}" : $"returned on {no} to {sname}"), by);
+            await c.ExecuteAsync("INSERT ast.AssetIssueLine (IssueId, AssetId) SELECT @issueId, AssetId FROM ast.Asset WHERE ParentAssetId = @Id AND Status <> 'CONDEMNED'", new { issueId, r.Id }, tx);
+        }
+        await Audit(c, tx, "AssetIssue", no, "C", null, new { kind, ids, b.DepartmentId, loc, cus, rec, b.StoreId }, by);
+        await tx.CommitAsync();
+        return await IssueOneAsync(issueId, facilityId);
+    }
+
+    public async Task<IEnumerable<AssetIssueDto>> IssuesAsync(int facilityId, int days)
+    {
+        await using var c = await _db.OpenAsync();
+        return await c.QueryAsync<AssetIssueDto>("SELECT TOP (500) * FROM (" + IssueSql + " WHERE i.FacilityId = @facilityId AND i.IssuedOn >= @from) z ORDER BY z.Id DESC",
+            new { facilityId, from = Today.AddDays(-Math.Clamp(days, 1, 3650)).ToDateTime(TimeOnly.MinValue) });
+    }
+
+    public async Task<AssetIssueDto> IssueOneAsync(long id, int facilityId)
+    {
+        await using var c = await _db.OpenAsync();
+        var i = await c.QuerySingleOrDefaultAsync<AssetIssueDto>(IssueSql + " WHERE i.IssueId = @id AND i.FacilityId = @facilityId", new { id, facilityId }) ?? throw new NotFound("Slip not found");
+        i.Lines = (await c.QueryAsync<AssetIssueLineDto>(@"SELECT a.AssetId, a.AssetNo, a.Name, a.Make, a.Model, a.SerialNo, pa.AssetNo AS ParentAssetNo, k.Name AS CategoryName
+              FROM ast.AssetIssueLine l JOIN ast.Asset a ON a.AssetId = l.AssetId JOIN ast.Category k ON k.CategoryId = a.CategoryId
+              LEFT JOIN ast.Asset pa ON pa.AssetId = a.ParentAssetId WHERE l.IssueId = @id ORDER BY a.AssetNo", new { id })).ToList();
+        return i;
+    }
 
     /// <summary>Moves an asset (department, place, custodian) or changes its status, with a note in its history.</summary>
     public async Task<AssetDto> MoveAsync(long id, AssetMove m, int facilityId, string by)
@@ -271,13 +453,17 @@ public sealed class AssetService
         var old = await c.QuerySingleOrDefaultAsync<AssetDto>(AssetSql + " WHERE a.AssetId = @id AND a.FacilityId = @facilityId", new { id, facilityId }, tx) ?? throw new NotFound("Asset not found");
         if (m.DepartmentId is { } dep && await c.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM core.Department WHERE DepartmentId = @dep AND FacilityId = @facilityId", new { dep, facilityId }, tx) == 0)
             throw Invalid("departmentId", "Choose a department of this unit");
+        if (m.StoreId is { } sid && await c.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM scm.Store WHERE StoreId = @sid AND FacilityId = @facilityId", new { sid, facilityId }, tx) == 0)
+            throw Invalid("storeId", "Choose a store of this unit");
         await c.ExecuteAsync(@"UPDATE ast.Asset SET DepartmentId = @dep, Location = @loc, Custodian = @cus, Status = ISNULL(@status, Status),
+                StoreId = CASE WHEN ISNULL(@status, Status) = 'IN_STORE' THEN ISNULL(@store, StoreId) ELSE NULL END,
                 NextPpmDue = CASE WHEN ISNULL(@status, Status) = 'CONDEMNED' THEN NULL ELSE NextPpmDue END, UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @by WHERE AssetId = @id",
-            new { id, dep = m.DepartmentId, loc = Clean(m.Location, 150), cus = Clean(m.Custodian, 100), status, by }, tx);
+            new { id, dep = m.DepartmentId, loc = Clean(m.Location, 150), cus = Clean(m.Custodian, 100), status, store = m.StoreId, by }, tx);
         var dname = m.DepartmentId is null ? null : await c.ExecuteScalarAsync<string>("SELECT Name FROM core.Department WHERE DepartmentId = @d", new { d = m.DepartmentId }, tx);
         var text = $"Moved to {string.Join(", ", new[] { dname, Clean(m.Location, 150) }.Where(x => x is not null))}" + (Clean(m.Custodian, 100) is { } cu ? $" (custodian {cu})" : "")
                    + (status is not null && status != old.Status ? $"; status {old.Status} → {status}" : "") + (Clean(m.Note, 200) is { } n ? ". " + n : "");
         await Event(c, tx, id, status is not null && status != old.Status ? "STATUS" : "MOVED", text, null, by);
+        await FollowParent(c, tx, id, $"With {old.AssetNo}: {text}", by);
         await Audit(c, tx, "Asset", old.AssetNo, "U", new { old.DepartmentId, old.Location, old.Custodian, old.Status }, new { m.DepartmentId, m.Location, m.Custodian, status }, by);
         await tx.CommitAsync();
         return await OneAsync(id, null, facilityId);

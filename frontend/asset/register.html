@@ -34,9 +34,12 @@
           <button type="button" class="chip" data-due="down" aria-pressed="false">Out of order or under repair</button>
           <button type="button" class="chip" data-due="ppm" aria-pressed="false">Maintenance due in 30 days</button>
           <button type="button" class="chip" data-due="contract" aria-pressed="false">Warranty or contract ending in 60 days</button>
+          <button type="button" class="chip" data-due="store" aria-pressed="false">In store, to issue</button>
         </div>
         <span class="spacer"></span>
         <span class="help" id="count"></span>
+        <button class="btn btn-sm" type="button" id="slips">Issue slips</button>
+        <button class="btn btn-sm can-manage" type="button" id="issue-sel" hidden disabled>Issue to department</button>
         <button class="btn btn-sm" type="button" id="print-tags" disabled>Print QR tags</button>
         <button class="btn btn-primary btn-sm can-manage" type="button" id="add" hidden>Add asset</button>
       </div>
@@ -74,15 +77,16 @@
 
   /* ---------------- list */
   async function loadList() {
-    const qs = new URLSearchParams({ q: $('#f-q').value.trim(), vertical: $('#f-vertical').value, categoryId: $('#f-cat').value, departmentId: $('#f-dep').value, status: $('#f-status').value, due });
+    const qs = new URLSearchParams({ q: $('#f-q').value.trim(), vertical: $('#f-vertical').value, categoryId: $('#f-cat').value, departmentId: $('#f-dep').value,
+      status: due === 'store' ? 'IN_STORE' : $('#f-status').value, due: due === 'store' ? '' : due });
     [...qs.keys()].forEach((k) => { if (!qs.get(k)) qs.delete(k); });
     try { rows = await api.get('/api/assets?' + qs); } catch (e) { ui.toast(e.message, 'error'); return; }
     $('#rows').innerHTML = rows.map((a) => `<tr class="clickable" data-id="${a.id}">
       <td class="sel-col"><input type="checkbox" data-sel="${a.id}" ${sel.has(a.id) ? 'checked' : ''} aria-label="Select ${esc(a.assetNo)}"></td>
       <td><strong>${esc(a.assetNo)}</strong>${a.tagNo ? `<span class="sub">Tag ${esc(a.tagNo)}</span>` : ''}</td>
-      <td>${esc(a.name)}<span class="sub">${esc([a.make, a.model].filter(Boolean).join(' '))}${a.serialNo ? ' · S/N ' + esc(a.serialNo) : ''}</span></td>
+      <td>${esc(a.name)}<span class="sub">${esc([a.make, a.model].filter(Boolean).join(' '))}${a.serialNo ? ' · S/N ' + esc(a.serialNo) : ''}${a.parentAssetNo ? ' · part of ' + esc(a.parentAssetNo) : ''}${a.partCount ? ` · ${a.partCount} part${a.partCount === 1 ? '' : 's'}` : ''}</span></td>
       <td>${esc(a.verticalName)}<span class="sub">${esc(a.categoryName)}</span></td>
-      <td>${esc(a.departmentName || '')}<span class="sub">${esc(a.location || '')}</span></td>
+      <td>${a.status === 'IN_STORE' ? esc(a.storeName || 'In store') : esc(a.departmentName || '')}<span class="sub">${esc(a.status === 'IN_STORE' ? '' : a.location || '')}</span></td>
       <td>${A.statusTag(a.status)}${a.openTickets ? `<span class="sub">${a.openTickets} open job${a.openTickets === 1 ? '' : 's'}</span>` : ''}</td>
       <td class="${a.nextPpmDue && a.nextPpmDue < today ? 'late' : ''}">${esc(H.fmtDate(a.nextPpmDue)) || '<span class="muted">—</span>'}</td>
       <td>${cover(a)}</td></tr>`).join('');
@@ -90,7 +94,13 @@
     $('#count').textContent = rows.length >= 500 ? 'First 500 assets: narrow the search' : `${rows.length} asset${rows.length === 1 ? '' : 's'}`;
     drawSel();
   }
-  function drawSel() { $('#print-tags').disabled = sel.size === 0; $('#print-tags').textContent = sel.size ? `Print ${sel.size} QR tag${sel.size === 1 ? '' : 's'}` : 'Print QR tags'; }
+  function drawSel() {
+    $('#print-tags').disabled = sel.size === 0; $('#print-tags').textContent = sel.size ? `Print ${sel.size} QR tag${sel.size === 1 ? '' : 's'}` : 'Print QR tags';
+    const picked = rows.filter((a) => sel.has(a.id)), ok = picked.length > 0 && picked.every((a) => a.status === 'IN_STORE' && !a.parentAssetId);
+    $('#issue-sel').disabled = !ok;
+    $('#issue-sel').title = ok ? '' : 'Select assets that are in a store (not parts: they go with their main asset)';
+    $('#issue-sel').textContent = ok ? `Issue ${picked.length} to department` : 'Issue to department';
+  }
   function fillCats() {
     const v = $('#f-vertical').value, keep = $('#f-cat').value;
     $('#f-cat').innerHTML = '<option value="">Every category</option>' + S.categories.filter((k) => !v || k.verticalCode === v).map((k) => `<option value="${k.id}">${esc(k.name)}</option>`).join('');
@@ -103,6 +113,8 @@
   });
   $('#sel-all').addEventListener('change', (e) => { rows.forEach((a) => { if (e.target.checked) sel.add(a.id); else sel.delete(a.id); }); loadList(); });
   $('#print-tags').addEventListener('click', () => A.printLabels(rows.filter((a) => sel.has(a.id))));
+  $('#issue-sel').addEventListener('click', () => issuer(rows.filter((a) => sel.has(a.id)), () => { sel.clear(); loadList(); }));
+  $('#slips').addEventListener('click', slipList);
   $('#f-due').addEventListener('click', (e) => {
     const b = e.target.closest('[data-due]'); if (!b) return; due = b.dataset.due;
     $$('#f-due .chip').forEach((x) => x.setAttribute('aria-pressed', String(x === b))); loadList();
@@ -132,12 +144,15 @@
     const contract = a.contractType !== 'NONE' ? `${esc(a.contractType)} with ${esc(a.contractVendorName || '')}${a.contractNo ? ' (' + esc(a.contractNo) + ')' : ''}` : 'None';
     $('#one-view').innerHTML = `<div class="as-head"><div><h2>${esc(a.name)}</h2><div class="job-tags" style="margin-top:6px">${A.statusTag(a.status)} <span class="tag">${esc(a.verticalName)}</span> <span class="tag">${esc(a.categoryName)}</span> <span class="tag">${esc(A.CRIT[a.criticality])} criticality</span></div></div>
         <div class="acts"><button class="btn btn-sm" type="button" data-a="back">Back to the register</button><button class="btn btn-sm" type="button" data-a="tag">Print QR tag</button>
+          ${manage && a.status === 'IN_STORE' && !a.parentAssetId ? '<button class="btn btn-sm btn-primary" type="button" data-a="issue">Issue to department</button>' : ''}
+          ${manage && !['IN_STORE', 'CONDEMNED'].includes(a.status) && !a.parentAssetId ? '<button class="btn btn-sm" type="button" data-a="return">Return to store</button>' : ''}
           ${manage ? '<button class="btn btn-sm" type="button" data-a="move">Move or change status</button><button class="btn btn-sm" type="button" data-a="edit">Edit</button>' : ''}
           ${a.status !== 'CONDEMNED' ? '<button class="btn btn-sm btn-primary" type="button" data-a="raise">Raise a complaint</button>' : ''}</div></div>
       <div class="as-cards">
         <div class="as-card"><h3>Asset</h3>${dl([['Asset no.', esc(a.assetNo)], ['Make', esc(a.make || '')], ['Model', esc(a.model || '')], ['Serial no.', esc(a.serialNo || '')], ['Tag no.', esc(a.tagNo || '')],
           ['Stores item', a.itemName ? esc(a.itemName) : ''], ['Received', a.stockRefNo ? 'Stores receipt ' + esc(a.stockRefNo) : '']])}</div>
-        <div class="as-card"><h3>Where</h3>${dl([['Department', esc(a.departmentName || '—')], ['Place', esc(a.location || '—')], ['Custodian', esc(a.custodian || '—')]])}
+        <div class="as-card"><h3>Where</h3>${dl([a.parentAssetNo ? ['Part of', `<a href="?id=${a.parentAssetId}">${esc(a.parentAssetNo)}</a> ${esc(a.parentName || '')}`] : ['', ''],
+          a.status === 'IN_STORE' ? ['Store', esc(a.storeName || '—')] : ['', ''], ['Department', esc(a.departmentName || '—')], ['Place', esc(a.location || '—')], ['Custodian', esc(a.custodian || '—')]])}
           <h3 style="margin-top:10px">Purchase</h3>${dl([['Purchased', esc(H.fmtDate(a.purchaseDate))], ['Installed', esc(H.fmtDate(a.installDate))], ['Cost', money(a.cost)], ['Supplier', esc(a.supplierName || '')]])}</div>
         <div class="as-card"><h3>Warranty and contract</h3>${dl([['Warranty till', a.warrantyTill ? esc(H.fmtDate(a.warrantyTill)) + (a.warrantyTill < today ? ' (ended)' : '') : '—'], ['Contract', contract],
           ['Contract period', a.contractType !== 'NONE' ? esc([H.fmtDate(a.contractFrom), H.fmtDate(a.contractTill)].filter(Boolean).join(' to ')) : ''], ['Contract cost', money(a.contractCost)]])}
@@ -145,6 +160,11 @@
           ['Next due', a.nextPpmDue ? `<span class="${a.nextPpmDue < today ? 'late' : ''}">${esc(H.fmtDate(a.nextPpmDue))}</span>` : ''], ['Spares used', money(a.sparesValue)]])}</div>
         <div class="as-card" style="display:flex;gap:12px;align-items:center"><div class="as-qr">${qr}</div><div class="help">Stick the printed tag on the asset. Anyone signed in can scan it to open this page and raise a complaint.${a.remarks ? `<p style="color:var(--ink)"><strong>Remarks:</strong> ${esc(a.remarks)}</p>` : ''}</div></div>
       </div>
+      ${!a.parentAssetId ? `<div class="as-card as-parts"><h3>Parts and accessories (${a.parts.length})${manage ? ' <button class="btn btn-sm" type="button" data-a="edit-parts">Add or change parts</button>' : ''}</h3>
+        ${a.parts.length ? `<table class="data"><thead><tr><th style="width:190px">Asset no.</th><th>What</th><th>Make · model</th><th>Serial no.</th><th style="width:110px">Status</th></tr></thead><tbody>
+          ${a.parts.map((p) => `<tr class="clickable" data-part="${p.id}"><td><strong>${esc(p.assetNo)}</strong></td><td>${esc(p.name)}</td><td>${esc([p.make, p.model].filter(Boolean).join(' '))}</td><td>${esc(p.serialNo || '')}</td><td>${A.statusTag(p.status)}</td></tr>`).join('')}</tbody></table>
+          ${manage && a.parts.length ? '<p class="help" style="margin:6px 0 0">Each part has its own number and QR tag and goes wherever the main asset goes. <button class="btn btn-ghost btn-sm" type="button" data-a="part-tags">Print the parts\' QR tags</button></p>' : ''}`
+          : '<p class="help" style="margin:0">None. A desktop\'s monitor, keyboard and mouse, or a monitor\'s probes and cables, can be added here with their serial numbers.</p>'}</div>` : ''}
       <div class="am-tabs" role="tablist"><button type="button" data-t="jobs" aria-selected="true">Complaints and jobs (${a.tickets.length})</button><button type="button" data-t="hist" aria-selected="false">History</button></div>
       <div id="one-jobs"><div class="table-wrap"><table class="data"><thead><tr><th style="width:150px">Job</th><th>What</th><th style="width:110px">Status</th><th>Done by</th><th style="width:150px">Raised</th><th style="width:150px">Fixed</th></tr></thead>
         <tbody>${a.tickets.map((t) => `<tr class="clickable" data-t="${t.id}"><td><strong>${esc(t.ticketNo)}</strong> ${A.priTag(t.priority)}<span class="sub">${esc(A.KIND[t.kind])}</span></td><td>${esc(t.title)}</td>
@@ -156,10 +176,15 @@
       const t = e.target.closest('[data-t]');
       if (t && t.tagName === 'BUTTON') { $$('.am-tabs button', v).forEach((x) => x.setAttribute('aria-selected', String(x === t))); $('#one-jobs', v).hidden = t.dataset.t !== 'jobs'; $('#one-hist', v).hidden = t.dataset.t !== 'hist'; return; }
       if (t) { A.openTicket(Number(t.dataset.t), () => showOne(a.id)); return; }
+      const pr = e.target.closest('[data-part]'); if (pr) { go(Number(pr.dataset.part)); return; }
       const b = e.target.closest('[data-a]'); if (!b) return;
       if (b.dataset.a === 'back') { history.pushState(null, '', location.pathname); backToList(); loadList(); }
       if (b.dataset.a === 'tag') A.printLabels([a]);
       if (b.dataset.a === 'edit') editor(a);
+      if (b.dataset.a === 'edit-parts') editor(a, null, true);
+      if (b.dataset.a === 'part-tags') A.printLabels(a.parts.map((p) => Object.assign({}, p, { categoryName: a.categoryName, departmentName: a.departmentName, location: a.location })));
+      if (b.dataset.a === 'issue') issuer([a], () => showOne(a.id));
+      if (b.dataset.a === 'return') returner([a], () => showOne(a.id));
       if (b.dataset.a === 'move') mover(a);
       if (b.dataset.a === 'raise') { const tk = await A.raise({ asset: { id: a.id, assetNo: a.assetNo, name: a.name, status: a.status, categoryName: a.categoryName, departmentName: a.departmentName, location: a.location, departmentId: a.departmentId } }); if (tk) showOne(a.id); }
     };
@@ -197,7 +222,7 @@
   }
 
   /* ---------------- add / edit */
-  function editor(a, intake) {
+  function editor(a, intake, toParts) {
     const isNew = !a;
     const body = document.createElement('div');
     const F = (w, id, label, input, extra) => `<div class="field w${w}"><label for="e-${id}">${label}</label>${input}${extra || ''}</div>`;
@@ -224,7 +249,15 @@
       <div class="field w3 k-con"><label for="e-contractCost">Contract cost (₹)</label>${num('contractCost', 'min="0" step="0.01"')}</div>
       ${F(3, 'ppmMonths', 'Maintenance every (months)', num('ppmMonths', 'min="1" max="60"'), '<span class="help" id="ppm-help">Empty: none</span><span class="err">1 to 60</span>')}
       ${F(3, 'lastPpmDate', 'Last maintenance', date('lastPpmDate'))}${F(3, 'nextPpmDue', 'Next due', date('nextPpmDue'), '<span class="help">Worked out when empty</span>')}
+      <div class="field w4" id="store-f" hidden><label for="e-storeId">Kept in store</label><select id="e-storeId"></select><span class="help">Where it waits until issued</span><span class="err">Choose a store</span></div>
       ${F(12, 'remarks', 'Remarks', '<textarea id="e-remarks" rows="2" maxlength="500"></textarea>')}
+      <div class="field w12 parts-f" ${a && a.parentAssetId ? 'hidden' : ''}><span class="label">Parts and accessories</span>
+        <p class="help" style="margin:0 0 6px">Things that come with it and go with it, each with its own number and QR tag: a desktop's monitor, keyboard and mouse; a monitor's probes. Leave empty if none.</p>
+        <table class="data parts-t"><thead><tr><th>What it is<span class="req">*</span></th><th>Make</th><th>Model</th><th>Serial no.</th><th style="width:70px">Qty</th><th style="width:36px"></th></tr></thead><tbody id="e-parts"></tbody></table>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;align-items:center"><button class="btn btn-sm" type="button" id="e-part-add">Add a part</button>
+          <span class="help">Quick add:</span>${['Monitor', 'Keyboard', 'Mouse', 'UPS', 'Printer', 'Webcam', 'Speakers', 'Charger / adapter', 'Probe', 'Cable']
+            .map((n) => `<button class="chip" type="button" data-quick="${esc(n)}">${esc(n)}</button>`).join('')}</div>
+        <span class="err" id="e-parts-err" style="display:block"></span></div>
     </div>`;
     ui.fillSelect($('#e-categoryId', body), [], {});
     $('#e-categoryId', body).innerHTML = '<option value="">Choose</option>' + S.verticals.map((v) => `<optgroup label="${esc(v.name)}">${S.categories.filter((k) => k.verticalCode === v.code && (k.active || (a && k.id === a.categoryId))).map((k) => `<option value="${k.id}">${esc(k.name)}</option>`).join('')}</optgroup>`).join('');
@@ -234,6 +267,26 @@
     ['name', 'make', 'model', 'serialNo', 'tagNo', 'location', 'custodian', 'status', 'criticality', 'purchaseDate', 'installDate', 'cost', 'warrantyTill', 'contractType', 'contractNo', 'contractFrom', 'contractTill', 'contractCost', 'ppmMonths', 'lastPpmDate', 'nextPpmDue', 'remarks']
       .forEach((k) => { $('#e-' + k, body).value = x[k] ?? ''; });
     $('#e-categoryId', body).value = x.categoryId || ''; $('#e-departmentId', body).value = x.departmentId || '';
+    // Store: shown while the status is "In store"
+    ui.fillSelect($('#e-storeId', body), S.stores || [], { placeholder: '—', valueKey: 'id' });
+    $('#e-storeId', body).value = x.storeId || '';
+    const onStatus = () => { $('#store-f', body).hidden = $('#e-status', body).value !== 'IN_STORE'; };
+    $('#e-status', body).addEventListener('change', onStatus); onStatus();
+    // Parts and accessories
+    const partRow = (p) => `<tr data-pid="${p.id || ''}"><td><input type="text" maxlength="150" data-k="name" value="${esc(p.name || '')}" placeholder="e.g. Monitor"></td>
+      <td><input type="text" maxlength="100" data-k="make" value="${esc(p.make || '')}"></td><td><input type="text" maxlength="100" data-k="model" value="${esc(p.model || '')}"></td>
+      <td><input type="text" maxlength="80" data-k="serialNo" value="${esc(p.serialNo || '')}"></td>
+      <td>${p.id ? `<small class="muted">${esc(p.assetNo)}</small>` : `<input type="number" min="1" max="20" data-k="qty" value="${p.qty || 1}">`}</td>
+      <td><button class="btn btn-ghost btn-sm" type="button" data-del title="${p.id ? 'Take it off this asset (it goes to the store on its own)' : 'Remove'}">✕</button></td></tr>`;
+    const partsBody = $('#e-parts', body);
+    partsBody.innerHTML = ((a && a.parts) || []).map(partRow).join('');
+    const addPart = (name) => { partsBody.insertAdjacentHTML('beforeend', partRow({ name })); const r = partsBody.lastElementChild; $(name ? '[data-k="make"]' : '[data-k="name"]', r).focus(); };
+    $('#e-part-add', body).addEventListener('click', () => addPart(''));
+    body.addEventListener('click', (ev) => {
+      const q = ev.target.closest('[data-quick]'); if (q) { addPart(q.dataset.quick); return; }
+      const d = ev.target.closest('[data-del]'); if (d) d.closest('tr').remove();
+    });
+    if (toParts) setTimeout(() => { $('.parts-f', body).scrollIntoView({ block: 'center' }); if (!partsBody.children.length) addPart(''); }, 80);
     $('#e-supplier', body).value = x.supplierName || ''; $('#e-supplierId', body).value = x.supplierId || '';
     $('#e-cvendor', body).value = x.contractVendorName || ''; $('#e-contractVendorId', body).value = x.contractVendorId || '';
     vendorPicker($('#e-supplier', body), $('#e-supplierId', body)); vendorPicker($('#e-cvendor', body), $('#e-contractVendorId', body));
@@ -256,20 +309,33 @@
         custodian: v('custodian'), status: v('status'), criticality: v('criticality'), purchaseDate: v('purchaseDate'), installDate: v('installDate'), cost: n('cost'), supplierId: n('supplierId'),
         warrantyTill: v('warrantyTill'), contractType: v('contractType'), contractVendorId: n('contractVendorId'), contractNo: v('contractNo'), contractFrom: v('contractFrom'), contractTill: v('contractTill'),
         contractCost: n('contractCost'), ppmMonths: n('ppmMonths'), lastPpmDate: v('lastPpmDate'), nextPpmDue: v('nextPpmDue'), remarks: v('remarks'),
-        itemId: a ? a.itemId : intake ? intake.itemId : null, stockTxnId: intake ? intake.txnId : null };
+        itemId: a ? a.itemId : intake ? intake.itemId : null, stockTxnId: intake ? intake.txnId : null,
+        storeId: n('storeId'),
+        parts: a && a.parentAssetId ? null : $$('#e-parts tr', body).map((tr) => {
+          const g = (k) => { const el = $(`[data-k="${k}"]`, tr); return el ? el.value.trim() || null : null; };
+          return { id: tr.dataset.pid ? Number(tr.dataset.pid) : null, name: g('name'), make: g('make'), model: g('model'), serialNo: g('serialNo'), qty: tr.dataset.pid ? null : Number(g('qty')) || 1 };
+        }).filter((p) => p.id || p.name || p.make || p.model || p.serialNo) };
+      $('#e-parts-err', body).textContent = '';
+      const badPart = (p.parts || []).findIndex((x) => !x.name || x.name.length < 2);
+      if (badPart >= 0) { $('#e-parts-err', body).textContent = `Part ${badPart + 1}: enter what it is (e.g. Monitor)`; return false; }
+      const gone = a && a.parts ? a.parts.filter((x) => !(p.parts || []).some((y) => y.id === x.id)) : [];
+      const goneOk = !gone.length ? Promise.resolve(true) : ui.confirm('Take parts off?', `${gone.map((x) => x.assetNo + ' ' + x.name).join(', ')} will come off ${a.assetNo} and go to the store on their own.`, 'Take off');
       $$('.field.invalid', body).forEach((f) => f.classList.remove('invalid'));
       const mark = (id, ok) => { if (!ok) $('#e-' + id, body).closest('.field').classList.add('invalid'); return ok; };
       const ok = [mark('name', p.name.length >= 2), mark('categoryId', !!p.categoryId),
         p.contractType === 'NONE' || mark('cvendor', !!p.contractVendorId), p.contractType === 'NONE' || mark('contractTill', !!p.contractTill)].every(Boolean);
       if (!ok) return false;
-      return (isNew ? api.post('/api/assets', p) : api.put('/api/assets?id=' + a.id, p)).then((r) => {
+      return goneOk.then((go2) => !go2 ? false : (isNew ? api.post('/api/assets', p) : api.put('/api/assets?id=' + a.id, p)).then((r) => {
         saved = r; ui.toast(isNew ? `Added ${r.assetNo}` : `Saved ${r.assetNo}`);
         if (btn === 'next') { intake.registered += 1; setTimeout(() => editor(null, intake), 50); saved = null; }
         return true;
       }).catch((e) => {
-        Object.keys(e.errors || {}).forEach((k) => { const el = $('#e-' + (k === 'contractVendorId' ? 'cvendor' : k), body); if (el) el.closest('.field').classList.add('invalid'); });
+        Object.keys(e.errors || {}).forEach((k) => {
+          if (k === 'parts') { $('#e-parts-err', body).textContent = e.errors[k][0]; return; }
+          const el = $('#e-' + (k === 'contractVendorId' ? 'cvendor' : k), body); if (el) el.closest('.field').classList.add('invalid');
+        });
         ui.toast(e.message, 'error'); return false;
-      });
+      }));
     };
     d.result.then(() => {
       if (!saved) return;
@@ -286,17 +352,111 @@
       <div class="field w6"><label for="m-cus">Custodian</label><input id="m-cus" type="text" maxlength="100"></div>
       <div class="field w6"><label for="m-status">Status</label><select id="m-status">${Object.entries(A.STATUS).map(([k, v]) => `<option value="${k}">${esc(v[0])}</option>`).join('')}</select>
         <span class="help">Condemned assets leave the register lists and get no more maintenance.</span></div>
+      <div class="field w6" id="m-store-f" hidden><label for="m-store">Store</label><select id="m-store"></select></div>
       <div class="field w12"><label for="m-note">Note</label><input id="m-note" type="text" maxlength="200" placeholder="e.g. Shifted for the new ICU; condemned by committee on …"></div></div>`;
     ui.fillSelect($('#m-dep', body), S.departments, { placeholder: '—', valueKey: 'id' });
     $('#m-dep', body).value = a.departmentId || ''; $('#m-loc', body).value = a.location || ''; $('#m-cus', body).value = a.custodian || ''; $('#m-status', body).value = a.status;
+    ui.fillSelect($('#m-store', body), S.stores || [], { placeholder: '—', valueKey: 'id' }); $('#m-store', body).value = a.storeId || '';
+    const onSt = () => { $('#m-store-f', body).hidden = $('#m-status', body).value !== 'IN_STORE'; }; $('#m-status', body).addEventListener('change', onSt); onSt();
     const d = ui.dialog({ title: 'Move or change status · ' + a.assetNo, body, buttons: [{ label: 'Cancel', value: 'cancel' }, { label: 'Save', value: 'save', primary: true }] });
     d.beforeClose = async (btn) => {
       if (btn !== 'save') return true;
       const st = $('#m-status', body).value;
       if (st === 'CONDEMNED' && a.status !== 'CONDEMNED' && !(await ui.confirm('Condemn this asset?', `${a.assetNo} will leave the register lists and get no more maintenance. Its history is kept.`, 'Condemn', true))) return false;
       return api.post('/api/assets/move?id=' + a.id, { departmentId: Number($('#m-dep', body).value) || null, location: $('#m-loc', body).value.trim() || null, custodian: $('#m-cus', body).value.trim() || null,
-        status: st, note: $('#m-note', body).value.trim() || null }).then(() => { ui.toast('Saved'); showOne(a.id); return true; }).catch((e) => { ui.toast(e.message, 'error'); return false; });
+        status: st, note: $('#m-note', body).value.trim() || null, storeId: Number($('#m-store', body).value) || null }).then(() => { ui.toast(a.partCount ? 'Saved, with its parts' : 'Saved'); showOne(a.id); return true; }).catch((e) => { ui.toast(e.message, 'error'); return false; });
     };
+  }
+
+  /* ---------------- issue from a store, return to a store, slips */
+  const assetList = (list) => `<ul class="slip-assets">${list.map((a) => `<li><strong>${esc(a.assetNo)}</strong> ${esc(a.name)}${a.serialNo ? ' · S/N ' + esc(a.serialNo) : ''}${a.partCount ? ` <small>with ${a.partCount} part${a.partCount === 1 ? '' : 's'}</small>` : ''}</li>`).join('')}</ul>`;
+  function issuer(list, after) {
+    const body = document.createElement('div');
+    body.innerHTML = `<p class="help" style="margin:0 0 8px">${list.length} asset${list.length === 1 ? '' : 's'} from ${esc([...new Set(list.map((a) => a.storeName || 'the store'))].join(', '))}. Their parts and accessories go with them.</p>${assetList(list)}
+      <div class="fields" style="display:grid;grid-template-columns:repeat(12,1fr);gap:12px 14px;margin-top:10px">
+      <div class="field w6"><label for="i-dep">To department<span class="req">*</span></label><select id="i-dep"></select><span class="err">Choose the department</span></div>
+      <div class="field w6"><label for="i-loc">Place</label><input id="i-loc" type="text" maxlength="150" placeholder="Block, floor, room, bed"></div>
+      <div class="field w6"><label for="i-cus">Custodian</label><input id="i-cus" type="text" maxlength="100" placeholder="Who will look after it"></div>
+      <div class="field w6"><label for="i-rec">Received by<span class="req">*</span></label><input id="i-rec" type="text" maxlength="100" placeholder="Name of the person taking it"><span class="err">Enter who received it</span></div>
+      <div class="field w4"><label for="i-on">Issued on</label><input id="i-on" type="date" value="${H.today()}" max="${H.today()}"></div>
+      <div class="field w8"><label for="i-note">Note</label><input id="i-note" type="text" maxlength="300" placeholder="e.g. Against indent no. …, for the new OPD block"></div></div>`;
+    ui.fillSelect($('#i-dep', body), S.departments, { placeholder: 'Choose', valueKey: 'id' });
+    $('#i-cus', body).addEventListener('focus', () => { if (!$('#i-cus', body).value) $('#i-cus', body).value = $('#i-rec', body).value; });
+    const d = ui.dialog({ title: 'Issue to department', body, wide: true, buttons: [{ label: 'Cancel', value: 'cancel' }, { label: 'Issue and print the slip', value: 'save', primary: true }] });
+    d.beforeClose = (btn) => {
+      if (btn !== 'save') return true;
+      $$('.field.invalid', body).forEach((f) => f.classList.remove('invalid'));
+      const dep = Number($('#i-dep', body).value) || null, rec = $('#i-rec', body).value.trim();
+      if (!dep) $('#i-dep', body).closest('.field').classList.add('invalid');
+      if (!rec) $('#i-rec', body).closest('.field').classList.add('invalid');
+      if (!dep || !rec) return false;
+      return api.post('/api/assets/issue', { assetIds: list.map((a) => a.id), departmentId: dep, location: $('#i-loc', body).value.trim() || null, custodian: $('#i-cus', body).value.trim() || null,
+        receivedBy: rec, issuedOn: $('#i-on', body).value || null, note: $('#i-note', body).value.trim() || null })
+        .then((s) => { ui.toast(`Issued on ${s.issueNo}`); printSlip(s); after(); return true; })
+        .catch((e) => { Object.keys(e.errors || {}).forEach((k) => { const el = { departmentId: '#i-dep', receivedBy: '#i-rec', issuedOn: '#i-on' }[k]; if (el) $(el, body).closest('.field').classList.add('invalid'); }); ui.toast(e.message, 'error'); return false; });
+    };
+  }
+  function returner(list, after) {
+    const body = document.createElement('div');
+    body.innerHTML = `<p class="help" style="margin:0 0 8px">Back into a store, with their parts and accessories. They leave the department.</p>${assetList(list)}
+      <div class="fields" style="display:grid;grid-template-columns:repeat(12,1fr);gap:12px 14px;margin-top:10px">
+      <div class="field w6"><label for="r-store">To store<span class="req">*</span></label><select id="r-store"></select><span class="err">Choose the store</span></div>
+      <div class="field w6"><label for="r-by">Handed over by</label><input id="r-by" type="text" maxlength="100"></div>
+      <div class="field w4"><label for="r-on">Returned on</label><input id="r-on" type="date" value="${H.today()}" max="${H.today()}"></div>
+      <div class="field w8"><label for="r-note">Reason</label><input id="r-note" type="text" maxlength="300" placeholder="e.g. Not needed after the ward closed; replaced"></div></div>`;
+    ui.fillSelect($('#r-store', body), S.stores || [], { placeholder: 'Choose', valueKey: 'id' });
+    const d = ui.dialog({ title: 'Return to store', body, wide: true, buttons: [{ label: 'Cancel', value: 'cancel' }, { label: 'Return and print the slip', value: 'save', primary: true }] });
+    d.beforeClose = (btn) => {
+      if (btn !== 'save') return true;
+      const store = Number($('#r-store', body).value) || null;
+      $('#r-store', body).closest('.field').classList.toggle('invalid', !store);
+      if (!store) return false;
+      return api.post('/api/assets/return', { assetIds: list.map((a) => a.id), storeId: store, receivedBy: $('#r-by', body).value.trim() || null, issuedOn: $('#r-on', body).value || null,
+        note: $('#r-note', body).value.trim() || null })
+        .then((s) => { ui.toast(`Returned on ${s.issueNo}`); printSlip(s); after(); return true; })
+        .catch((e) => { ui.toast(e.message, 'error'); return false; });
+    };
+  }
+  /** The handover slip: what went where, with the parts, and lines to sign. */
+  function printSlip(s) {
+    const u = H.brand && H.brand.unit && H.brand.unit();
+    const unit = (u && u.name) || H.config.hospitalName || '';
+    const issue = s.kind === 'ISSUE';
+    const w = window.open('', '_blank');
+    if (!w) { ui.toast('Allow pop-ups to print the slip; it is kept in Issue slips', 'error'); return; }
+    w.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>${esc(s.issueNo)}</title><style>
+      body{font:13px/1.45 Arial,sans-serif;margin:24px;color:#111} h1{font-size:18px;margin:0} .sub{color:#555;margin:2px 0 14px}
+      table{width:100%;border-collapse:collapse;margin-top:10px} th,td{border:1px solid #999;padding:5px 7px;text-align:left;vertical-align:top} th{background:#eee}
+      .meta{display:grid;grid-template-columns:1fr 1fr;gap:4px 24px} .meta b{display:inline-block;min-width:120px} td.part{padding-left:22px;color:#333}
+      .sign{display:grid;grid-template-columns:1fr 1fr 1fr;gap:30px;margin-top:60px} .sign div{border-top:1px solid #111;padding-top:4px;text-align:center}
+      @media print{button{display:none}}</style></head><body>
+      <h1>${issue ? 'Asset issue slip' : 'Asset return slip'} · ${esc(s.issueNo)}</h1><div class="sub">${esc(unit)}</div>
+      <div class="meta">
+        <div><b>Date</b> ${esc(H.fmtDate(s.issuedOn))}</div><div><b>${issue ? 'From store' : 'To store'}</b> ${esc(s.storeName || '—')}</div>
+        ${issue ? `<div><b>To department</b> ${esc(s.departmentName || '')}</div><div><b>Place</b> ${esc(s.location || '—')}</div>
+        <div><b>Custodian</b> ${esc(s.custodian || '—')}</div><div><b>Received by</b> ${esc(s.receivedBy || '')}</div>` : `<div><b>Handed over by</b> ${esc(s.receivedBy || '—')}</div><div></div>`}
+        ${s.note ? `<div style="grid-column:span 2"><b>Note</b> ${esc(s.note)}</div>` : ''}
+      </div>
+      <table><thead><tr><th style="width:36px">#</th><th style="width:190px">Asset no.</th><th>Asset</th><th>Make · model</th><th>Serial no.</th></tr></thead><tbody>
+      ${(() => { let n = 0; return s.lines.map((l) => `<tr><td>${l.parentAssetNo ? '' : ++n}</td><td${l.parentAssetNo ? ' class="part"' : ''}>${esc(l.assetNo)}</td><td${l.parentAssetNo ? ' class="part"' : ''}>${l.parentAssetNo ? '↳ ' : ''}${esc(l.name)}</td>
+        <td>${esc([l.make, l.model].filter(Boolean).join(' '))}</td><td>${esc(l.serialNo || '')}</td></tr>`).join(''); })()}
+      </tbody></table>
+      <p>${s.lines.length} item${s.lines.length === 1 ? '' : 's'} in all, parts and accessories included. Made by ${esc(s.createdBy)} on ${esc(H.fmtDateTime(s.createdAt))}.</p>
+      <div class="sign"><div>${issue ? 'Issued by (store)' : 'Handed over by'}</div><div>${issue ? 'Received by' : 'Received by (store)'}</div><div>Approved by</div></div>
+      <p><button onclick="print()">Print</button></p><script>setTimeout(function(){print()},300)<\/script></body></html>`);
+    w.document.close();
+  }
+  async function slipList() {
+    let list = [];
+    try { list = await api.get('/api/assets/issues?days=365'); } catch (e) { ui.toast(e.message, 'error'); return; }
+    const body = document.createElement('div');
+    body.innerHTML = list.length ? `<div class="table-wrap" style="max-height:60vh;overflow:auto"><table class="data"><thead><tr><th>Slip</th><th>Date</th><th>From / to</th><th>Received by</th><th style="width:70px">Items</th><th></th></tr></thead><tbody>
+      ${list.map((s) => `<tr><td><strong>${esc(s.issueNo)}</strong><span class="sub">${s.kind === 'ISSUE' ? 'Issue' : 'Return'}</span></td><td>${esc(H.fmtDate(s.issuedOn))}</td>
+        <td>${s.kind === 'ISSUE' ? `${esc(s.storeName || 'Store')} → ${esc(s.departmentName || '')}${s.location ? ', ' + esc(s.location) : ''}` : `→ ${esc(s.storeName || '')}`}</td>
+        <td>${esc(s.receivedBy || '')}</td><td>${s.assets}</td><td><button class="btn btn-sm" type="button" data-slip="${s.id}">Print</button></td></tr>`).join('')}</tbody></table></div>`
+      : '<div class="empty"><strong>No slips in the last year</strong>Issue assets that are in a store to make one.</div>';
+    body.addEventListener('click', async (ev) => { const b = ev.target.closest('[data-slip]'); if (!b) return; try { printSlip(await api.get('/api/assets/issues/one?id=' + b.dataset.slip)); } catch (e) { ui.toast(e.message, 'error'); } });
+    ui.dialog({ title: 'Issue and return slips', body, wide: true });
   }
 
   /* ---------------- start */

@@ -72,10 +72,56 @@ public sealed class AssetDto
     public List<AssetEventDto>? Events { get; set; }
     public List<TicketListRow>? Tickets { get; set; }
     public decimal? SparesValue { get; set; }
+    /// <summary>A part or accessory: the main asset it belongs to (change 059).</summary>
+    public long? ParentAssetId { get; set; }
+    public string? ParentAssetNo { get; set; }
+    public string? ParentName { get; set; }
+    /// <summary>The store it is kept in while "In store".</summary>
+    public int? StoreId { get; set; }
+    public string? StoreName { get; set; }
+    public int PartCount { get; set; }
+    /// <summary>On load: its parts and accessories. On save: the full list wanted (null = leave the parts as they are).</summary>
+    public List<AssetPart>? Parts { get; set; }
 }
 
 public sealed record AssetEventDto(DateTime At, string Kind, string Text, long? TicketId, string By);
-public sealed record AssetMove(int? DepartmentId, string? Location, string? Custodian, string? Status, string? Note);
+public sealed record AssetMove(int? DepartmentId, string? Location, string? Custodian, string? Status, string? Note, int? StoreId = null);
+
+/// <summary>A part or accessory of an asset. Id null = a new one; Qty makes that many (new ones only).</summary>
+public sealed class AssetPart
+{
+    public long? Id { get; set; }
+    public string? AssetNo { get; set; }
+    public string? Name { get; set; }
+    public string? Make { get; set; }
+    public string? Model { get; set; }
+    public string? SerialNo { get; set; }
+    public string? Status { get; set; }
+    public int? Qty { get; set; }
+}
+
+/// <summary>Issue assets from a store to a department (Kind ISSUE), or take them back into a store (RETURN).</summary>
+public sealed record AssetIssueNew(long[]? AssetIds, int? DepartmentId, string? Location, string? Custodian, string? ReceivedBy, DateOnly? IssuedOn, string? Note, int? StoreId);
+public sealed class AssetIssueDto
+{
+    public long Id { get; set; }
+    public string IssueNo { get; set; } = "";
+    public string Kind { get; set; } = "";
+    public int? StoreId { get; set; }
+    public string? StoreName { get; set; }
+    public int? DepartmentId { get; set; }
+    public string? DepartmentName { get; set; }
+    public string? Location { get; set; }
+    public string? Custodian { get; set; }
+    public string? ReceivedBy { get; set; }
+    public DateOnly IssuedOn { get; set; }
+    public string? Note { get; set; }
+    public DateTime CreatedAt { get; set; }
+    public string CreatedBy { get; set; } = "";
+    public int Assets { get; set; }
+    public List<AssetIssueLineDto>? Lines { get; set; }
+}
+public sealed record AssetIssueLineDto(long AssetId, string AssetNo, string Name, string? Make, string? Model, string? SerialNo, string? ParentAssetNo, string? CategoryName);
 public sealed record AssetLookupRow(long Id, string AssetNo, string Name, string? SerialNo, string? CategoryName, string VerticalCode, string? DepartmentName, string? Location, string Status, int? DepartmentId);
 
 /// <summary>A unit received into Stores of an item marked as an asset, still to be put in the register.</summary>
