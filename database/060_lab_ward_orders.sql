@@ -9,14 +9,14 @@
 IF EXISTS (SELECT 1 FROM sys.objects WHERE name = 'UQ_LabOrder_BillLine' AND type = 'UQ')
     ALTER TABLE lab.LabOrder DROP CONSTRAINT UQ_LabOrder_BillLine;
 GO
-IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'UX_LabOrder_BillLine')
-    CREATE UNIQUE INDEX UX_LabOrder_BillLine ON lab.LabOrder (BillId, BillLineNo) WHERE BillId IS NOT NULL;
-GO
 IF COLUMNPROPERTY(OBJECT_ID('lab.LabOrder'), 'BillId', 'AllowsNull') = 0
     ALTER TABLE lab.LabOrder ALTER COLUMN BillId bigint NULL;
 GO
 IF COLUMNPROPERTY(OBJECT_ID('lab.LabOrder'), 'BillLineNo', 'AllowsNull') = 0
     ALTER TABLE lab.LabOrder ALTER COLUMN BillLineNo smallint NULL;
+GO
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'UX_LabOrder_BillLine')
+    CREATE UNIQUE INDEX UX_LabOrder_BillLine ON lab.LabOrder (BillId, BillLineNo) WHERE BillId IS NOT NULL;
 GO
 IF COL_LENGTH('lab.LabOrder', 'AdmissionId') IS NULL
     ALTER TABLE lab.LabOrder ADD AdmissionId bigint NULL CONSTRAINT FK_LabOrder_Admission REFERENCES ipd.Admission (AdmissionId);
