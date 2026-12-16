@@ -34,6 +34,9 @@
   .adder { display: flex; gap: 8px; padding: 6px var(--pad-x); align-items: center; flex-wrap: wrap; }
   .adder input[type=search] { flex: 1; min-width: 240px; }
   .mv { white-space: nowrap; text-align: right; }
+  .rule-help { font-size: var(--fs-xs); color: var(--ink-2); line-height: 1.5; } .rule-help code { background: var(--surface-2); padding: 0 4px; border-radius: 4px; }
+  .rl { margin: 0; padding: 0 var(--pad-x) 8px; list-style: none; font-size: var(--fs-sm); } .rl li { padding: 4px 0; border-bottom: 1px solid var(--line); }
+  .rl code { font-size: var(--fs-xs); color: var(--ink-2); }
   @media (max-width: 1100px) { .lt-cols { grid-template-columns: 1fr; } }
 </style>
 </head>
@@ -44,7 +47,7 @@
     <div class="page-actions"><button class="btn btn-primary" type="button" id="btn-new" hidden>New parameter</button></div>
   </div>
   <div class="page-body">
-    <div class="tabs" role="tablist"><button type="button" id="t-tests" aria-selected="true">Tests</button><button type="button" id="t-params" aria-selected="false">Parameters and normal ranges</button></div>
+    <div class="tabs" role="tablist"><button type="button" id="t-tests" aria-selected="true">Tests</button><button type="button" id="t-params" aria-selected="false">Parameters and normal ranges</button><button type="button" id="t-rules" aria-selected="false">Interpretation rules</button></div>
     <div class="cols lt-cols grow">
       <section class="card" aria-label="List">
         <div class="field" style="margin-bottom:6px"><label for="l-q">Find</label><input id="l-q" type="search" autocomplete="off" placeholder="Name or code"></div>
@@ -60,7 +63,7 @@
   const { $, $$, esc, api, ui } = H;
   if (!H.shell.render()) return;
   const canEdit = H.auth.can('lab.masters');
-  let tab = 'tests', tests = [], params = [], panels = [], test = null, param = null, dirty = false;
+  let tab = 'tests', tests = [], params = [], panels = [], rules = [], test = null, param = null, rule = null, dirty = false;
   H.shell.isDirty = () => dirty;
   const lk = (t) => (window.HMIS_LOOKUPS.lookups[t] || []).filter((x) => x.active !== false);
   const opts = (list, val, ph) => `<option value="">${esc(ph || '—')}</option>` + list.map((x) => `<option value="${esc(x.code)}" ${x.code === val ? 'selected' : ''}>${esc(x.name)}</option>`).join('');
@@ -68,12 +71,20 @@
   const years = (d) => Math.round((d / 365.25) * 10) / 10;
 
   async function loadLists() {
-    [tests, params, panels] = await Promise.all([api.get('/api/lab/tests'), api.get('/api/lab/parameters?all=1'), api.get('/api/lab/panels').catch(() => [])]);
+    [tests, params, panels, rules] = await Promise.all([api.get('/api/lab/tests'), api.get('/api/lab/parameters?all=1'), api.get('/api/lab/panels').catch(() => []), api.get('/api/lab/rules').catch(() => [])]);
   }
   function drawList() {
     const t = $('#l-q').value.trim().toLowerCase();
-    $('#t-tests').setAttribute('aria-selected', tab === 'tests'); $('#t-params').setAttribute('aria-selected', tab === 'params');
-    $('#btn-new').hidden = !(tab === 'params' && canEdit);
+    $('#t-tests').setAttribute('aria-selected', tab === 'tests'); $('#t-params').setAttribute('aria-selected', tab === 'params'); $('#t-rules').setAttribute('aria-selected', tab === 'rules');
+    $('#btn-new').hidden = !(tab !== 'tests' && canEdit);
+    $('#btn-new').textContent = tab === 'rules' ? 'New rule' : 'New parameter';
+    if (tab === 'rules') {
+      const list = rules.filter((x) => !t || x.name.toLowerCase().includes(t) || x.condition.toLowerCase().includes(t) || x.text.toLowerCase().includes(t));
+      $('#list').innerHTML = list.length ? list.map((x) => `<button type="button" class="doc-item ${rule && rule.id === x.id ? 'active' : ''} ${x.active ? '' : 'inactive'}" data-id="${x.id}">
+        <span class="n">${esc(x.name)}</span><span class="m">${esc(x.condition)}</span></button>`).join('')
+        : '<div class="empty" style="padding:12px"><strong>No rule</strong>Add a rule to suggest an interpretation from several values.</div>';
+      return;
+    }
     if (tab === 'tests') {
       const list = tests.filter((x) => !t || x.name.toLowerCase().includes(t) || x.code.toLowerCase().includes(t));
       $('#list').innerHTML = list.length ? list.map((x) => `<button type="button" class="doc-item ${test && test.serviceId === x.serviceId ? 'active' : ''} ${x.active ? '' : 'inactive'}" data-id="${x.serviceId}">
@@ -90,12 +101,13 @@
   $('#list').addEventListener('click', async (e) => {
     const b = e.target.closest('[data-id]'); if (!b) return;
     if (dirty && !(await ui.confirm('Unsaved changes', 'Leave without saving?', 'Leave without saving'))) return;
-    if (tab === 'tests') openTest(Number(b.dataset.id)); else fillParam(params.find((x) => x.id === Number(b.dataset.id)));
+    if (tab === 'tests') openTest(Number(b.dataset.id)); else if (tab === 'rules') fillRule(rules.find((x) => x.id === Number(b.dataset.id))); else fillParam(params.find((x) => x.id === Number(b.dataset.id)));
   });
   $('#l-q').addEventListener('input', drawList);
-  const setTab = async (t) => { if (dirty && !(await ui.confirm('Unsaved changes', 'Leave without saving?', 'Leave without saving'))) return; tab = t; dirty = false; test = param = null; $('#form').innerHTML = '<div class="empty" style="margin:auto"><strong>Choose from the list</strong></div>'; drawList(); };
+  const setTab = async (t) => { if (dirty && !(await ui.confirm('Unsaved changes', 'Leave without saving?', 'Leave without saving'))) return; tab = t; dirty = false; test = param = rule = null; $('#form').innerHTML = '<div class="empty" style="margin:auto"><strong>Choose from the list</strong></div>'; drawList(); };
   $('#t-tests').addEventListener('click', () => setTab('tests'));
   $('#t-params').addEventListener('click', () => setTab('params'));
+  $('#t-rules').addEventListener('click', () => setTab('rules'));
 
   /* ================================================================ a test */
   let rows = [];
@@ -113,7 +125,9 @@
           <select id="x-panel"><option value="">Load a standard set…</option>${panels.map((p) => `<option value="${esc(p.code)}">${esc(p.name)} (${p.items.length})</option>`).join('')}</select></div>` : ''}
         <table class="grid"><thead><tr><th style="width:26px">#</th><th>Parameter</th><th style="width:28%">Heading above it</th><th style="width:80px">Required</th><th style="width:110px"></th></tr></thead><tbody id="x-rows"></tbody></table>
         <div class="empty" id="x-empty" style="padding:10px" ${rows.length ? 'hidden' : ''}><strong>No parameter yet</strong>Add parameters, or load a standard set.</div>
-      </section></div>
+      </section>
+      <section class="form-section"><header><h2>Interpretation rules for this test</h2><p>Rules whose parameters are all on this test. They suggest the interpretation printed under the test. Edit them in Interpretation rules.</p></header>
+        <div id="x-rules"></div></section></div>
       <div class="form-foot"><span class="status" id="status"></span>${canEdit ? '<button class="btn" type="button" id="x-discard">Discard changes</button><button class="btn btn-primary" type="button" id="x-save">Save test</button>' : '<span class="help">Read only</span>'}</div>`;
     drawRows();
     if (!canEdit) return;
@@ -152,6 +166,11 @@
       <td><input type="checkbox" data-k="isMandatory" ${r.isMandatory !== false ? 'checked' : ''} ${canEdit ? '' : 'disabled'} style="width:auto;height:auto"></td>
       <td class="mv">${canEdit ? `<button type="button" class="btn btn-ghost btn-sm" data-up title="Up">↑</button><button type="button" class="btn btn-ghost btn-sm" data-down title="Down">↓</button><button type="button" class="btn btn-ghost btn-sm" data-del title="Remove">${H.icon('trash')}</button>` : ''}</td></tr>`).join('');
     const em = $('#x-empty'); if (em) em.hidden = rows.length > 0;
+    const codes = new Set(rows.map((r) => String(r.code).toUpperCase()));
+    const mine = rules.filter((r) => r.active && (L.parseRule(r.condition) || []).length && L.parseRule(r.condition).every((c) => codes.has(c.code)));
+    const box = $('#x-rules');
+    if (box) box.innerHTML = mine.length ? `<ul class="rl">${mine.map((r) => `<li><b>${esc(r.name)}</b> <code>${esc(r.condition)}</code><div>${esc(r.text)}</div></li>`).join('')}</ul>`
+      : '<div class="empty" style="padding:10px"><strong>No rule applies</strong>Values are still flagged and get the note set on each parameter.</div>';
   }
   $('#form').addEventListener('input', (e) => {
     const tr = e.target.closest('#x-rows tr'); if (!tr) return;
@@ -190,9 +209,18 @@
         </div></section>
       <section class="form-section" id="w-ranges"><header><h2>Normal ranges</h2><p>The range that fits the patient's sex and age is used; a male or female range wins over "all". Critical values are flagged HH / LL.</p></header>
         <table class="grid"><thead><tr><th style="width:90px">Sex</th><th style="width:80px">Age from (yrs)</th><th style="width:80px">Age to (yrs)</th><th>Low</th><th>High</th><th>Critical low</th><th>Critical high</th><th style="width:24%">Print as (optional)</th><th style="width:30px"></th></tr></thead><tbody id="r-rows"></tbody></table>
-        ${canEdit ? '<div class="adder"><button type="button" class="btn btn-sm" id="r-add">Add a range</button></div>' : ''}</section></div>
+        ${canEdit ? '<div class="adder"><button type="button" class="btn btn-sm" id="r-add">Add a range</button></div>' : ''}</section>
+      <section class="form-section"><header><h2>Interpretation of the value</h2><p>Shown beside the value as it is entered and printed under it on the report. The lab can change it on the result sheet.</p></header>
+        <div class="fields">
+          <div class="field w6 num-note"><label for="n-l">When low (L)</label><input id="n-l" maxlength="300" value="${esc(p && p.noteLow || '')}" placeholder="e.g. Low haemoglobin (anaemia)" ${ro}></div>
+          <div class="field w6 num-note"><label for="n-h">When high (H)</label><input id="n-h" maxlength="300" value="${esc(p && p.noteHigh || '')}" placeholder="e.g. Raised haemoglobin" ${ro}></div>
+          <div class="field w6 num-note"><label for="n-ll">When critically low (LL)</label><input id="n-ll" maxlength="300" value="${esc(p && p.noteCritLow || '')}" placeholder="Empty: the low note is used" ${ro}></div>
+          <div class="field w6 num-note"><label for="n-hh">When critically high (HH)</label><input id="n-hh" maxlength="300" value="${esc(p && p.noteCritHigh || '')}" placeholder="Empty: the high note is used" ${ro}></div>
+          <div class="field w12" id="w-nabn"><label for="n-a">When the answer is not the normal one (*)</label><input id="n-a" maxlength="300" value="${esc(p && p.noteAbnormal || '')}" placeholder="e.g. Proteinuria" ${ro}></div>
+        </div></section></div>
       <div class="form-foot"><span class="status" id="status"></span>${canEdit ? `<button class="btn btn-primary" type="button" id="p-save">${p ? 'Save parameter' : 'Add parameter'}</button>` : '<span class="help">Read only</span>'}</div>`;
-    const sync = () => { const t = $('#p-type').value; $('#w-options').hidden = t !== 'OPTION'; $('#w-normal').hidden = !['OPTION', 'TEXT'].includes(t); $('#w-ranges').hidden = t !== 'NUMERIC'; };
+    const sync = () => { const t = $('#p-type').value; $('#w-options').hidden = t !== 'OPTION'; $('#w-normal').hidden = !['OPTION', 'TEXT'].includes(t); $('#w-ranges').hidden = t !== 'NUMERIC';
+      $$('.num-note').forEach((x) => { x.hidden = t !== 'NUMERIC'; }); $('#w-nabn').hidden = !['OPTION', 'TEXT'].includes(t); };
     $('#p-type').addEventListener('change', () => { sync(); touch(); }); sync();
     drawRanges();
     dirty = false; drawList();
@@ -229,7 +257,10 @@
       decimals: Number($('#p-dec').value) || 0, options: type === 'OPTION' ? $('#p-options').value.trim() || null : null,
       normalText: ['OPTION', 'TEXT'].includes(type) ? $('#p-normal').value.trim() || null : null, method: $('#p-method').value.trim() || null,
       active: $('#p-active').checked, ranges: type === 'NUMERIC' ? ranges.map((r) => ({ sex: r.sex, ageFromDays: r.ageFromDays || 0, ageToDays: r.ageToDays ?? 54750, low: r.low ?? null, high: r.high ?? null,
-        criticalLow: r.criticalLow ?? null, criticalHigh: r.criticalHigh ?? null, rangeText: (r.rangeText || '').trim() || null })) : [] };
+        criticalLow: r.criticalLow ?? null, criticalHigh: r.criticalHigh ?? null, rangeText: (r.rangeText || '').trim() || null })) : [],
+      noteLow: type === 'NUMERIC' ? $('#n-l').value.trim() || null : null, noteHigh: type === 'NUMERIC' ? $('#n-h').value.trim() || null : null,
+      noteCritLow: type === 'NUMERIC' ? $('#n-ll').value.trim() || null : null, noteCritHigh: type === 'NUMERIC' ? $('#n-hh').value.trim() || null : null,
+      noteAbnormal: ['OPTION', 'TEXT'].includes(type) ? $('#n-a').value.trim() || null : null };
     if (!body.name) { ui.toast('Enter the parameter name', 'error'); $('#p-name').focus(); return; }
     try {
       const saved = param ? await api.put('/api/lab/parameters?id=' + param.id, body) : await api.post('/api/lab/parameters', body);
@@ -238,7 +269,50 @@
       fillParam(params.find((x) => x.id === saved.id));
     } catch (ex) { ui.toast(ex.message, 'error'); }
   }
-  $('#btn-new').addEventListener('click', async () => { if (dirty && !(await ui.confirm('Unsaved changes', 'Start a new parameter without saving?', 'Discard'))) return; fillParam(null); $('#p-name').focus(); });
+  $('#btn-new').addEventListener('click', async () => {
+    if (dirty && !(await ui.confirm('Unsaved changes', 'Start a new one without saving?', 'Discard'))) return;
+    if (tab === 'rules') { fillRule(null); $('#u-name').focus(); } else { fillParam(null); $('#p-name').focus(); }
+  });
+
+  /* ================================================================ an interpretation rule (change 061) */
+  function fillRule(r) {
+    rule = r || null;
+    const ro = canEdit ? '' : 'disabled';
+    $('#form').innerHTML = `<div class="col-scroll" style="flex:1">
+      <section class="form-section"><header><h2>${r ? esc(r.name) : 'New interpretation rule'}</h2><p>When every part of the condition holds for a test's values, the text is suggested as the test's interpretation.</p></header>
+        <div class="fields">
+          <div class="field w8"><label for="u-name">Name <span class="req">*</span></label><input id="u-name" maxlength="100" value="${esc(r ? r.name : '')}" placeholder="e.g. Microcytic hypochromic anaemia" ${ro}></div>
+          <div class="field w2"><label for="u-sort">Order</label><input id="u-sort" type="number" min="0" max="9999" value="${r ? r.sortOrder : 100}" ${ro}></div>
+          <div class="field w2"><span class="label">Status</span><label class="check"><input type="checkbox" id="u-active" ${!r || r.active ? 'checked' : ''} ${ro}> Active</label></div>
+          <div class="field w12"><label for="u-cond">Condition <span class="req">*</span></label><input id="u-cond" maxlength="400" value="${esc(r ? r.condition : '')}" placeholder="HB:L & MCV:L & MCH:L" list="u-codes" ${ro}>
+            <datalist id="u-codes">${params.filter((p) => p.active).map((p) => `<option value="${esc(p.code)}:">${esc(p.name)}</option>`).join('')}</datalist>
+            <span class="help" id="u-check"></span></div>
+          <div class="field w12 rule-help">Parameter codes joined by <code>&amp;</code>. Each part is <code>CODE:L</code> low (or critically low), <code>CODE:H</code> high, <code>CODE:LL</code> / <code>CODE:HH</code> critical,
+            <code>CODE:N</code> within range, <code>CODE:A</code> any flag, or a number test such as <code>GLU_F&gt;=126</code> or <code>HBA1C&lt;6.5</code>. The rule applies to any test that has all the parameters named.</div>
+          <div class="field w12"><label for="u-text">Interpretation to print <span class="req">*</span></label><textarea id="u-text" maxlength="600" rows="3" style="width:100%" ${ro}>${esc(r ? r.text : '')}</textarea></div>
+        </div></section></div>
+      <div class="form-foot"><span class="status" id="status"></span>${canEdit ? `<button class="btn btn-primary" type="button" id="u-save">${r ? 'Save rule' : 'Add rule'}</button>` : '<span class="help">Read only</span>'}</div>`;
+    const check = () => {
+      const cs = L.parseRule($('#u-cond').value);
+      const known = new Set(params.map((p) => p.code.toUpperCase()));
+      const bad = cs ? cs.filter((c) => !known.has(c.code)).map((c) => c.code) : [];
+      $('#u-check').textContent = !$('#u-cond').value.trim() ? '' : !cs ? 'Cannot read the condition yet' : bad.length ? 'Unknown code: ' + bad.join(', ')
+        : 'Uses ' + cs.map((c) => (params.find((p) => p.code.toUpperCase() === c.code) || {}).name).join(', ');
+    };
+    $('#u-cond').addEventListener('input', check); check();
+    dirty = false; drawList();
+    if (!canEdit) return;
+    $('#form').oninput = () => touch();
+    $('#u-save').addEventListener('click', async () => {
+      const body = { name: $('#u-name').value.trim(), condition: $('#u-cond').value.trim(), text: $('#u-text').value.trim(), sortOrder: Number($('#u-sort').value) || 100, active: $('#u-active').checked };
+      try {
+        const saved = rule ? await api.put('/api/lab/rules?id=' + rule.id, body) : await api.post('/api/lab/rules', body);
+        ui.toast(rule ? 'Rule saved' : 'Rule added');
+        rules = await api.get('/api/lab/rules');
+        fillRule(rules.find((x) => x.id === saved.id));
+      } catch (ex) { ui.toast(ex.message, 'error'); }
+    });
+  }
 
   (async () => {
     try { await H.opd.loadLookups(); await loadLists(); } catch (ex) { ui.toast(ex.message, 'error'); }
@@ -248,7 +322,8 @@
   })();
   H.tools.attach({
     info: { what: 'What each lab test measures (its parameters, in print order) and, for each parameter, its unit and normal ranges by sex and age. Prices are set in Services and prices.', verify: 'Changes apply to results entered from now on; reports already verified keep the range printed on them.' },
-    history: () => (tab === 'tests' && test ? { entity: 'LabTest', key: test.code, title: test.name } : tab === 'params' && param ? { entity: 'LabParameter', key: param.code, title: param.name } : null)
+    history: () => (tab === 'tests' && test ? { entity: 'LabTest', key: test.code, title: test.name } : tab === 'params' && param ? { entity: 'LabParameter', key: param.code, title: param.name }
+      : tab === 'rules' && rule ? { entity: 'LabInterpRule', key: String(rule.id), title: rule.name } : null)
   });
 })();
 </script>

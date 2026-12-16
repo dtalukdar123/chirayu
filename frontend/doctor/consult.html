@@ -777,7 +777,8 @@
     return `<button type="button" class="lab-item ${viewing === r.labOrderId ? 'active' : ''}" data-lab="${r.labOrderId}" title="Open the report">
       <span><strong>${esc(r.serviceName)}</strong>${r.status === 'VERIFIED' ? '' : ' <span class="tag warn">not verified</span>'}${abn.length ? ` <span class="tag danger">${abn.length} abnormal</span>` : ''}</span>
       <span class="s">${esc(H.fmtDate(r.collectedAt))}${r.sampleNo ? ' · ' + esc(r.sampleNo) : ''}</span>
-      ${abn.length ? `<span class="ab">${abn.slice(0, 3).map((l) => `${esc(l.name)} ${esc(l.value)} ${esc(l.flag)}`).join(' · ')}${abn.length > 3 ? ' …' : ''}</span>` : ''}</button>`;
+      ${abn.length ? `<span class="ab">${abn.slice(0, 3).map((l) => `${esc(l.name)} ${esc(l.value)} ${esc(l.flag)}`).join(' · ')}${abn.length > 3 ? ' …' : ''}</span>` : ''}
+      ${r.interpretation ? `<span class="s" style="font-style:italic">${esc(String(r.interpretation).split('\n')[0].slice(0, 140))}</span>` : ''}</button>`;
   }
   // The report opens beside the note, in its print format.
   async function openReport(id) {

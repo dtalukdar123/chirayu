@@ -6,6 +6,8 @@
  *   HMIS.lab.printReport(sheet)       the lab report (A4)
  *   HMIS.lab.reportDocument(sheet)    the same report as an HTML page, to show on screen
  *   HMIS.lab.flagFor(line, value)     H / L / LL / HH / A for a value, as the server works it out
+ *   HMIS.lab.noteFor(line, flag)      the parameter's note for that flag (change 061)
+ *   HMIS.lab.suggest(rules, lines, values)  the interpretation the rules suggest, as the server works it out (LabInterp.cs)
  */
 (function () {
   'use strict';
@@ -31,6 +33,30 @@
     }
     if (l.resultType === 'OPTION' && l.normalText && String(v).trim().toLowerCase() !== l.normalText.trim().toLowerCase()) return 'A';
     return null;
+  }
+
+  /* ---------------- smart reporting (change 061): same rules as LabInterp.cs */
+  function noteFor(l, f) {
+    return ({ LL: l.noteCritLow || l.noteLow, HH: l.noteCritHigh || l.noteHigh, L: l.noteLow, H: l.noteHigh, A: l.noteAbnormal })[f] || null;
+  }
+  const CLAUSE = /^([A-Z0-9_]{1,20})\s*(?::\s*(LL|HH|L|H|N|A)|(>=|<=|>|<|=)\s*(-?\d+(?:\.\d+)?))$/;
+  function parseRule(cond) {
+    const parts = String(cond || '').toUpperCase().split('&').map((x) => x.trim()).filter(Boolean);
+    const out = [];
+    for (const p of parts) { const m = CLAUSE.exec(p); if (!m) return null; out.push({ code: m[1], flag: m[2] || null, op: m[3] || null, n: m[4] != null ? Number(m[4]) : null }); }
+    return out.length ? out : null;
+  }
+  function holds(c, x) {
+    if (!x || x.value == null || String(x.value).trim() === '') return false;
+    if (c.flag) return c.flag === 'L' ? ['L', 'LL'].includes(x.flag) : c.flag === 'H' ? ['H', 'HH'].includes(x.flag) : c.flag === 'N' ? !x.flag : c.flag === 'A' ? !!x.flag : x.flag === c.flag;
+    const v = Number(String(x.value).trim()); if (isNaN(v)) return false;
+    return { '>=': v >= c.n, '<=': v <= c.n, '>': v > c.n, '<': v < c.n, '=': v === c.n }[c.op];
+  }
+  /** values: { CODE: { value, flag } } */
+  function suggest(rules, values) {
+    const texts = [];
+    (rules || []).forEach((r) => { const cs = parseRule(r.condition); if (cs && cs.every((c) => holds(c, values[c.code])) && !texts.includes(r.text.trim())) texts.push(r.text.trim()); });
+    return texts.join('\n') || null;
   }
 
   /* ---------------- Code 128 (B, or C for an even number of digits) */
@@ -99,7 +125,7 @@
         const h = l.heading && l.heading !== head ? `<tr class="hd"><td colspan="4">${esc(l.heading)}</td></tr>` : '';
         head = l.heading || head;
         const fl = l.flag ? ` <b>${esc(l.flag === 'A' ? '*' : l.flag)}</b>` : '';
-        return `${h}<tr><td class="pn">${esc(l.name)}${l.method ? `<div class="m">${esc(l.method)}</div>` : ''}</td>
+        return `${h}<tr><td class="pn">${esc(l.name)}${l.method ? `<div class="m">${esc(l.method)}</div>` : ''}${l.note ? `<div class="nt">${esc(l.note)}</div>` : ''}</td>
           <td class="v ${l.flag ? 'ab' : ''}">${esc(l.value)}${fl}</td><td>${esc(l.unit || '')}</td><td>${esc(l.refText || '')}</td></tr>`;
       }).join('');
     };
@@ -113,7 +139,7 @@
         <tr><td>Bill no.</td><td>${esc((tests[0] && tests[0].order.billNo) || '')}</td><td>Reported</td><td>${esc(dt(tests.map((t) => t.order.verifiedAt || t.order.resultedAt).filter(Boolean).sort().pop()))}</td></tr></table>
       ${Object.keys(bySection).map((sec) => `<div class="sec">${esc(sec.toUpperCase())}</div>
         ${bySection[sec].map((t) => `<table class="rs"><thead><tr><th style="width:42%">${esc(t.order.serviceName)}</th><th style="width:18%">Result</th><th style="width:14%">Unit</th><th>Biological reference interval</th></tr></thead>
-          <tbody>${rows(t)}</tbody></table>${t.order.comment ? `<div class="cm"><b>Comment:</b> ${esc(t.order.comment)}</div>` : ''}
+          <tbody>${rows(t)}</tbody></table>${t.order.interpretation ? `<div class="ip"><b>Interpretation</b>${String(t.order.interpretation).split('\n').map((x) => `<div>${esc(x)}</div>`).join('')}</div>` : ''}${t.order.comment ? `<div class="cm"><b>Comment:</b> ${esc(t.order.comment)}</div>` : ''}
           <div class="by">${t.order.status === 'VERIFIED' ? `Verified by ${esc(t.order.verifiedBy)} on ${esc(dt(t.order.verifiedAt))}` : `Entered by ${esc(t.order.resultedBy || '')}, awaiting verification`}</div>`).join('')}`).join('')}
       <div class="end">— End of report —</div>
       <div class="sg"><span>Lab technician</span><span>Pathologist</span></div>
@@ -125,7 +151,8 @@
       .pt { border-bottom: 1px solid #000; margin-bottom: 2mm; }
       .sec { font-weight: 700; letter-spacing: .08em; margin: 4mm 0 1mm; text-align: center; border-bottom: 1px solid #999; }
       .rs { margin-top: 2mm; } .rs th { text-align: left; border-bottom: 1px solid #000; font-size: 9pt; padding: 1mm 1.5mm; } .rs td { padding: .8mm 1.5mm; font-size: 9.5pt; vertical-align: top; }
-      .rs tr.hd td { font-weight: 700; font-size: 9pt; padding-top: 2mm; text-decoration: underline; } .pn { padding-left: 3mm !important; } .m { font-size: 7.5pt; color: #444; }
+      .rs tr.hd td { font-weight: 700; font-size: 9pt; padding-top: 2mm; text-decoration: underline; } .pn { padding-left: 3mm !important; } .m { font-size: 7.5pt; color: #444; } .nt { font-size: 8pt; font-style: italic; }
+      .ip { font-size: 9pt; margin: 1.5mm 0 0 1.5mm; padding: 1mm 2mm; border-left: 2px solid #000; } .ip b { display: block; }
       .v { font-weight: 600; } .v.ab { font-weight: 800; } .cm { font-size: 9pt; margin: 1mm 0 0 1.5mm; } .by { font-size: 8pt; color: #333; text-align: right; margin-top: 1mm; }
       .end { text-align: center; margin-top: 5mm; font-size: 9pt; } .sg { display: flex; justify-content: space-between; margin-top: 14mm; font-size: 9pt; }
       .ft { margin-top: 4mm; border-top: 1px solid #000; padding-top: 1mm; font-size: 7.5pt; }`, body];
@@ -145,5 +172,5 @@
     return htmlDoc(t, css + ' @media screen { html { background: #f3f4f6; } body { background: #fff; max-width: 186mm; margin: 10px auto; padding: 8mm 10mm; box-shadow: 0 1px 4px rgba(0,0,0,.18); } }', body);
   }
 
-  H.lab = { STATUS, statusTag, flagTag, tube, barcode, printLabels, printReport, reportDocument, flagFor };
+  H.lab = { STATUS, statusTag, flagTag, tube, barcode, printLabels, printReport, reportDocument, flagFor, noteFor, suggest, parseRule };
 })();

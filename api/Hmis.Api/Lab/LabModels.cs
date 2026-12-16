@@ -30,10 +30,30 @@ public sealed class ParameterDto
     public bool Active { get; set; }
     public int TestCount { get; set; }
     public List<RangeDto> Ranges { get; set; } = new();
+    // change 061: notes printed beside a flagged value
+    public string? NoteLow { get; set; }
+    public string? NoteHigh { get; set; }
+    public string? NoteCritLow { get; set; }
+    public string? NoteCritHigh { get; set; }
+    public string? NoteAbnormal { get; set; }
 }
 
 public sealed record ParameterEdit(string? Name, string? ShortName, string? Unit, string? ResultType, int? Decimals, string? Options,
-    string? NormalText, string? Method, bool? Active, List<RangeDto>? Ranges);
+    string? NormalText, string? Method, bool? Active, List<RangeDto>? Ranges,
+    string? NoteLow = null, string? NoteHigh = null, string? NoteCritLow = null, string? NoteCritHigh = null, string? NoteAbnormal = null);
+
+/// <summary>A rule over several values of a test (change 061), e.g. HB:L &amp; MCV:L &amp; MCH:L → microcytic hypochromic anaemia.</summary>
+public sealed class InterpRuleDto
+{
+    public int Id { get; set; }
+    public string Name { get; set; } = "";
+    public string Condition { get; set; } = "";
+    public string Text { get; set; } = "";
+    public int SortOrder { get; set; }
+    public bool Active { get; set; } = true;
+}
+
+public sealed record InterpRuleEdit(string? Name, string? Condition, string? Text, int? SortOrder, bool? Active);
 
 public sealed class LabTestDto
 {
@@ -127,6 +147,7 @@ public sealed class LabOrderDto
     public DateTime? VerifiedAt { get; set; }
     public string? VerifiedBy { get; set; }
     public string? Comment { get; set; }
+    public string? Interpretation { get; set; }
     public int? TatReportMin { get; set; }
     public int AbnormalCount { get; set; }
     public int CriticalCount { get; set; }
@@ -178,12 +199,22 @@ public sealed class ResultLine
     public string? Flag { get; set; }
     public string? PreviousValue { get; set; }
     public DateTime? PreviousAt { get; set; }
+    /// <summary>The note printed with this value (change 061).</summary>
+    public string? Note { get; set; }
+    public string? NoteLow { get; set; }
+    public string? NoteHigh { get; set; }
+    public string? NoteCritLow { get; set; }
+    public string? NoteCritHigh { get; set; }
+    public string? NoteAbnormal { get; set; }
 }
 
 public sealed class ResultTest
 {
     public LabOrderDto Order { get; set; } = new();
     public List<ResultLine> Lines { get; set; } = new();
+    /// <summary>The interpretation rules that apply to this test, and what they suggest for the values now (change 061).</summary>
+    public List<InterpRuleDto> Rules { get; set; } = new();
+    public string? SuggestedInterpretation { get; set; }
 }
 
 public sealed class ResultSheet
@@ -193,8 +224,10 @@ public sealed class ResultSheet
     public List<ResultTest> Tests { get; set; } = new();
 }
 
-public sealed record ResultValue(int ParameterId, string? Value);
-public sealed record ResultsEdit(List<ResultValue>? Values, string? Comment, bool? Verify);
+/// <summary>Note: null keeps the automatic note for the flag; text (or "" for none) is what the lab wants printed.</summary>
+public sealed record ResultValue(int ParameterId, string? Value, string? Note = null);
+/// <summary>Interpretation: null uses the suggestion from the rules; text (or "" for none) is what the lab wants printed.</summary>
+public sealed record ResultsEdit(List<ResultValue>? Values, string? Comment, bool? Verify, string? Interpretation = null);
 
 /// <summary>A verified (or entered) lab test with its values, for the consultation's Reports tab and trends.</summary>
 public sealed class PatientLabResult
@@ -208,6 +241,7 @@ public sealed class PatientLabResult
     public DateTime? VerifiedAt { get; set; }
     public string? VerifiedBy { get; set; }
     public string? Comment { get; set; }
+    public string? Interpretation { get; set; }
     public List<ResultLine> Lines { get; set; } = new();
 }
 
@@ -242,6 +276,11 @@ internal sealed class SheetParamRow
     public string? Heading { get; set; }
     public bool IsMandatory { get; set; }
     public int SortOrder { get; set; }
+    public string? NoteLow { get; set; }
+    public string? NoteHigh { get; set; }
+    public string? NoteCritLow { get; set; }
+    public string? NoteCritHigh { get; set; }
+    public string? NoteAbnormal { get; set; }
 }
 
 internal sealed class StoredResultRow
@@ -257,6 +296,7 @@ internal sealed class StoredResultRow
     public string Name { get; set; } = "";
     public string Code { get; set; } = "";
     public string ResultType { get; set; } = "";
+    public string? Note { get; set; }
 }
 
 internal sealed class PrevRow

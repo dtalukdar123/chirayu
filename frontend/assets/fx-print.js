@@ -282,8 +282,9 @@
       ['verifiedBy', 'Verified by']],
     tables: {
       results: { label: 'Results', cols: [['section', 'Section'], ['test', 'Test'], ['heading', 'Sub-heading'], ['parameter', 'Parameter'], ['method', 'Method'],
-        ['result', 'Result'], ['flag', 'Flag'], ['resultFlag', 'Result with flag'], ['unit', 'Unit'], ['ref', 'Reference interval'], ['comment', 'Test comment'], ['signedBy', 'Verified / entered by']] },
-      tests: { label: 'Tests', cols: [['section', 'Section'], ['test', 'Test'], ['status', 'Status'], ['comment', 'Comment'], ['signedBy', 'Verified / entered by']] }
+        ['result', 'Result'], ['flag', 'Flag'], ['resultFlag', 'Result with flag'], ['unit', 'Unit'], ['ref', 'Reference interval'], ['note', 'Interpretation of the value'], ['comment', 'Test comment'],
+        ['interpretation', 'Test interpretation'], ['signedBy', 'Verified / entered by']] },
+      tests: { label: 'Tests', cols: [['section', 'Section'], ['test', 'Test'], ['status', 'Status'], ['interpretation', 'Interpretation'], ['comment', 'Comment'], ['signedBy', 'Verified / entered by']] }
     },
     view(sheet) {
       const s = sheet.Sample || sheet.sample || {};
@@ -294,7 +295,7 @@
       tests.forEach((t) => t.lines.filter((l) => l.value != null && l.value !== '').forEach((l) => results.push({
         section: t.order.sectionName || 'Laboratory', test: t.order.serviceName || '', heading: l.heading || '', parameter: l.name || '', method: l.method || '',
         result: String(l.value), flag: l.flag ? (l.flag === 'A' ? '*' : l.flag) : '', resultFlag: String(l.value) + (l.flag ? ' ' + (l.flag === 'A' ? '*' : l.flag) : ''),
-        unit: l.unit || '', ref: l.refText || '', comment: t.order.comment || '', signedBy: signed(t.order), _bold: !!l.flag })));
+        unit: l.unit || '', ref: l.refText || '', note: l.note || '', comment: t.order.comment || '', interpretation: t.order.interpretation || '', signedBy: signed(t.order), _bold: !!l.flag })));
       return {
         f: {
           patientName: s.patientName || '', uhid: s.uhid || '', ageSex: ageSex(s.dob, s.gender), sampleNo: s.sampleNo || '', sampleType: tube,
@@ -306,7 +307,7 @@
         t: {
           results,
           tests: tests.map((t) => ({ section: t.order.sectionName || 'Laboratory', test: t.order.serviceName || '', status: t.order.status === 'VERIFIED' ? 'Verified' : 'Awaiting verification',
-            comment: t.order.comment || '', signedBy: signed(t.order) }))
+            interpretation: t.order.interpretation || '', comment: t.order.comment || '', signedBy: signed(t.order) }))
         }
       };
     },

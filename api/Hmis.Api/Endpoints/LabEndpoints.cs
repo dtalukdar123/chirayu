@@ -18,7 +18,8 @@ namespace Hmis.Api.Endpoints;
 ///   POST /api/lab/results/unverify?labOrderId=     re-open a verified test (reason)
 ///   GET  /api/lab/patient-results?uhid=            results for the doctor
 ///   GET  /api/lab/report?labOrderId=               one test's report (the print format) for the doctor
-///   GET  /api/lab/sections, /parameters, /tests, /tests/one?serviceId=, /panels
+///   GET  /api/lab/sections, /parameters, /tests, /tests/one?serviceId=, /panels, /rules
+///   POST/PUT /api/lab/rules                        interpretation rules over several values (change 061)
 ///   POST/PUT /api/lab/parameters, PUT /api/lab/tests?serviceId=
 /// </summary>
 public static class LabEndpoints
@@ -82,6 +83,12 @@ public static class LabEndpoints
             Run(http, async (fac, _) => Results.Ok(await svc.TestAsync(serviceId, fac)))).RequireAuthorization(Permissions.LabAny);
         g.MapPut("/tests", (int serviceId, TestSetupEdit body, LabService svc, HttpContext http) =>
             Run(http, async (fac, by) => Results.Ok(await svc.SaveTestAsync(serviceId, body, fac, by)))).RequireAuthorization(Permissions.LabMasters);
+        g.MapGet("/rules", (LabService svc, HttpContext http) =>
+            Run(http, async (_, _) => Results.Ok(await svc.RulesAsync()))).RequireAuthorization(Permissions.LabAny);
+        g.MapPost("/rules", (InterpRuleEdit body, LabService svc, HttpContext http) =>
+            Run(http, async (_, by) => Results.Ok(await svc.SaveRuleAsync(null, body, by)))).RequireAuthorization(Permissions.LabMasters);
+        g.MapPut("/rules", (int id, InterpRuleEdit body, LabService svc, HttpContext http) =>
+            Run(http, async (_, by) => Results.Ok(await svc.SaveRuleAsync(id, body, by)))).RequireAuthorization(Permissions.LabMasters);
         g.MapGet("/panels", (LabService svc, HttpContext http) =>
             Run(http, async (_, _) => Results.Ok(await svc.PanelsAsync()))).RequireAuthorization(Permissions.LabAny);
     }

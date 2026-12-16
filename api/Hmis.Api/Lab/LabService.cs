@@ -101,7 +101,7 @@ public sealed class LabService
                p.GenderCode AS Gender, p.DateOfBirth AS Dob, p.Mobile, p.IsVip,
                lo.ServiceId, s.Code AS ServiceCode, lo.ServiceName, s.ServiceTypeId AS SectionId, st.Name AS SectionName, s.SampleTypeCode, s.ContainerCode,
                d.FullName AS DoctorName, lo.EncounterOrderId, lo.Priority, lo.Status, lo.SampleId, sm.SampleNo, sm.Status AS SampleStatus,
-               lo.OrderedAt, sm.CollectedAt, sm.CollectedBy, sm.ReceivedAt, lo.ResultedAt, lo.ResultedBy, lo.VerifiedAt, lo.VerifiedBy, lo.Comment, s.TatReportMin,
+               lo.OrderedAt, sm.CollectedAt, sm.CollectedBy, sm.ReceivedAt, lo.ResultedAt, lo.ResultedBy, lo.VerifiedAt, lo.VerifiedBy, lo.Comment, lo.Interpretation, s.TatReportMin,
                (SELECT COUNT(*) FROM lab.Result r WHERE r.LabOrderId = lo.LabOrderId AND r.Flag IS NOT NULL) AS AbnormalCount,
                (SELECT COUNT(*) FROM lab.Result r WHERE r.LabOrderId = lo.LabOrderId AND r.Flag IN ('LL', 'HH')) AS CriticalCount
           FROM lab.LabOrder lo
@@ -307,11 +307,12 @@ public sealed class LabService
         int? ageDays = pat.Dob is { } dob ? at.DayNumber - dob.DayNumber : null;
 
         var defs = (await c.QueryAsync<SheetParamRow>(@"SELECT lo.LabOrderId, p.ParameterId, p.Code, p.Name, p.Unit, p.ResultType, p.Decimals, p.Options, p.NormalText, p.Method,
-                   tp.Heading, tp.IsMandatory, tp.SortOrder
+                   tp.Heading, tp.IsMandatory, tp.SortOrder, p.NoteLow, p.NoteHigh, p.NoteCritLow, p.NoteCritHigh, p.NoteAbnormal
               FROM lab.LabOrder lo JOIN lab.TestParameter tp ON tp.ServiceId = lo.ServiceId JOIN lab.Parameter p ON p.ParameterId = tp.ParameterId
              WHERE lo.LabOrderId IN @ids ORDER BY tp.SortOrder", new { ids }, tx)).ToList();
-        var stored = (await c.QueryAsync<StoredResultRow>(@"SELECT r.LabOrderId, r.ParameterId, r.SortOrder, r.Heading, r.ValueText, r.Flag, r.Unit, r.RefText, p.Name, p.Code, p.ResultType
+        var stored = (await c.QueryAsync<StoredResultRow>(@"SELECT r.LabOrderId, r.ParameterId, r.SortOrder, r.Heading, r.ValueText, r.Flag, r.Unit, r.RefText, p.Name, p.Code, p.ResultType, r.Note
               FROM lab.Result r JOIN lab.Parameter p ON p.ParameterId = r.ParameterId WHERE r.LabOrderId IN @ids", new { ids }, tx)).ToList();
+        var rules = await ActiveRules(c, tx);
         var paramIds = defs.Select(d => d.ParameterId).Concat(stored.Select(s => s.ParameterId)).Distinct().ToArray();
         var ranges = (await c.QueryAsync<RangeRow>("SELECT ParameterId, RangeId, Sex, AgeFromDays, AgeToDays, Low, High, CriticalLow, CriticalHigh, RangeText FROM lab.ParameterRange WHERE ParameterId IN @paramIds",
             new { paramIds }, tx)).GroupBy(r => r.ParameterId).ToDictionary(g => g.Key, g => g.ToList());
@@ -339,14 +340,17 @@ public sealed class LabService
                     NormalText = d.NormalText, Method = d.Method, Heading = d.Heading, IsMandatory = d.IsMandatory, SortOrder = d.SortOrder,
                     Low = r?.Low, High = r?.High, CriticalLow = r?.CriticalLow, CriticalHigh = r?.CriticalHigh,
                     RefText = sv?.RefText ?? RefText(r, d.Decimals, d.NormalText, d.ResultType), Value = sv?.ValueText, Flag = sv?.Flag,
-                    PreviousValue = pv?.ValueText, PreviousAt = pv?.At
+                    PreviousValue = pv?.ValueText, PreviousAt = pv?.At, Note = sv?.Note,
+                    NoteLow = d.NoteLow, NoteHigh = d.NoteHigh, NoteCritLow = d.NoteCritLow, NoteCritHigh = d.NoteCritHigh, NoteAbnormal = d.NoteAbnormal
                 });
             }
             // Values kept for parameters taken off the test since.
             foreach (var sv in mineStored.Values.Where(s => mine.All(d => d.ParameterId != s.ParameterId)))
                 t.Lines.Add(new ResultLine { ParameterId = sv.ParameterId, Code = sv.Code, Name = sv.Name, Unit = sv.Unit, ResultType = sv.ResultType, Heading = sv.Heading,
-                    SortOrder = sv.SortOrder, RefText = sv.RefText, Value = sv.ValueText, Flag = sv.Flag });
+                    SortOrder = sv.SortOrder, RefText = sv.RefText, Value = sv.ValueText, Flag = sv.Flag, Note = sv.Note });
             t.Lines = t.Lines.OrderBy(l => l.SortOrder).ToList();
+            t.Rules = LabInterp.ForTest(rules, t.Lines);
+            t.SuggestedInterpretation = LabInterp.Suggest(t.Rules, t.Lines);
             sheet.Tests.Add(t);
         }
         return sheet;
@@ -381,12 +385,12 @@ public sealed class LabService
         {
             if (!byParam.TryGetValue(v.ParameterId, out var line)) throw Invalid("values", "One of the values is not a parameter of this test");
             var value = Clean(v.Value, 1000);
-            if (value == line.Value) continue;
             if (value is null)
             {
+                if (line.Value is null) continue;
                 await c.ExecuteAsync("DELETE lab.Result WHERE LabOrderId = @labOrderId AND ParameterId = @pid", new { labOrderId, pid = v.ParameterId }, tx);
                 changes.Add(new { line.Code, old = line.Value, value = (string?)null });
-                line.Value = null; line.Flag = null;
+                line.Value = null; line.Flag = null; line.Note = null;
                 continue;
             }
             decimal? num = null;
@@ -400,17 +404,21 @@ public sealed class LabService
             var range = line.Low is null && line.High is null && line.CriticalLow is null && line.CriticalHigh is null ? null
                 : new RangeRow { Low = line.Low, High = line.High, CriticalLow = line.CriticalLow, CriticalHigh = line.CriticalHigh };
             var flag = Flag(line.ResultType, value, range, line.NormalText);
-            await c.ExecuteAsync(@"UPDATE lab.Result SET ValueText = @value, ValueNum = @num, Flag = @flag, Unit = @unit, RefText = @ref, SortOrder = @sort, Heading = @heading
+            // the note: what the lab wrote, or the parameter's note for this flag (change 061)
+            var note = v.Note is null ? LabInterp.Note(line, flag) : Clean(v.Note, 300);
+            if (value == line.Value && note == line.Note) continue;
+            await c.ExecuteAsync(@"UPDATE lab.Result SET ValueText = @value, ValueNum = @num, Flag = @flag, Unit = @unit, RefText = @ref, SortOrder = @sort, Heading = @heading, Note = @note
                  WHERE LabOrderId = @labOrderId AND ParameterId = @pid;
-                IF @@ROWCOUNT = 0 INSERT lab.Result (LabOrderId, ParameterId, SortOrder, Heading, ValueText, ValueNum, Flag, Unit, RefText)
-                    VALUES (@labOrderId, @pid, @sort, @heading, @value, @num, @flag, @unit, @ref)",
-                new { value, num, flag, unit = line.Unit, @ref = line.RefText, sort = line.SortOrder, heading = line.Heading, labOrderId, pid = v.ParameterId }, tx);
-            changes.Add(new { line.Code, old = line.Value, value, flag });
-            line.Value = value; line.Flag = flag;
+                IF @@ROWCOUNT = 0 INSERT lab.Result (LabOrderId, ParameterId, SortOrder, Heading, ValueText, ValueNum, Flag, Unit, RefText, Note)
+                    VALUES (@labOrderId, @pid, @sort, @heading, @value, @num, @flag, @unit, @ref, @note)",
+                new { value, num, flag, unit = line.Unit, @ref = line.RefText, sort = line.SortOrder, heading = line.Heading, labOrderId, pid = v.ParameterId, note }, tx);
+            changes.Add(new { line.Code, old = line.Value, value, flag, note });
+            line.Value = value; line.Flag = flag; line.Note = note;
         }
         if (errors.Count > 0) throw new ValidationFailed(errors);
 
         var comment = Clean(b.Comment, 1000);
+        var interp = b.Interpretation is null ? LabInterp.Suggest(test.Rules, test.Lines) : Clean(b.Interpretation, 2000);
         var anyValue = test.Lines.Any(l => l.Value is not null) || comment is not null;
         if (verify)
         {
@@ -418,7 +426,7 @@ public sealed class LabService
             if (!test.Lines.Any(l => l.Value is not null) && comment is null) throw Invalid("values", "Enter the results before verifying");
             if (missing.Count > 0) throw Invalid("values", "Fill in before verifying: " + string.Join(", ", missing.Take(6)) + (missing.Count > 6 ? " …" : ""));
         }
-        await c.ExecuteAsync(@"UPDATE lab.LabOrder SET Comment = @comment,
+        await c.ExecuteAsync(@"UPDATE lab.LabOrder SET Comment = @comment, Interpretation = @interp,
                 Status = CASE WHEN @verify = 1 THEN 'VERIFIED' WHEN @anyValue = 1 THEN 'RESULTED' WHEN Status = 'RESULTED' THEN 'RECEIVED' ELSE Status END,
                 ResultedAt = CASE WHEN @anyValue = 1 THEN SYSUTCDATETIME() ELSE ResultedAt END, ResultedBy = CASE WHEN @anyValue = 1 THEN @by ELSE ResultedBy END,
                 VerifiedAt = CASE WHEN @verify = 1 THEN SYSUTCDATETIME() ELSE VerifiedAt END, VerifiedBy = CASE WHEN @verify = 1 THEN @by ELSE VerifiedBy END
@@ -431,7 +439,7 @@ public sealed class LabService
               FROM nur.[Order] n JOIN lab.LabOrder lo ON lo.NurOrderId = n.OrderId
              WHERE lo.LabOrderId = @labOrderId AND @verify = 1 AND n.Status = 'ORDERED'
                AND NOT EXISTS (SELECT 1 FROM lab.LabOrder x WHERE x.NurOrderId = n.OrderId AND x.Status NOT IN ('VERIFIED', 'CANCELLED'));",
-            new { comment, verify, anyValue, by, labOrderId, sid = o.SampleId }, tx);
+            new { comment, interp, verify, anyValue, by, labOrderId, sid = o.SampleId }, tx);
         await Audit(c, tx, "LabOrder", $"{sheet.Sample!.SampleNo}/{labOrderId}", "U", null, new { test = o.ServiceName, changes, verified = verify }, by, verify ? "Verified" : null);
         await tx.CommitAsync();
         return await LoadSheet(c, null, o.SampleId.Value);
@@ -468,20 +476,20 @@ public sealed class LabService
         var u = (uhid ?? "").Trim().ToUpperInvariant();
         if (u.Length == 0) throw Invalid("uhid", "Choose the patient");
         await using var c = await _db.OpenAsync();
-        var list = (await c.QueryAsync<PatientLabResult>(@"SELECT TOP (@limit) lo.LabOrderId, lo.EncounterOrderId, lo.ServiceName, lo.Status, sm.SampleNo, sm.CollectedAt, lo.VerifiedAt, lo.VerifiedBy, lo.Comment
+        var list = (await c.QueryAsync<PatientLabResult>(@"SELECT TOP (@limit) lo.LabOrderId, lo.EncounterOrderId, lo.ServiceName, lo.Status, sm.SampleNo, sm.CollectedAt, lo.VerifiedAt, lo.VerifiedBy, lo.Comment, lo.Interpretation
               FROM lab.LabOrder lo JOIN pat.Patient p ON p.PatientId = lo.PatientId LEFT JOIN lab.Sample sm ON sm.SampleId = lo.SampleId
              WHERE p.Uhid = @u AND lo.Status IN ('RESULTED', 'VERIFIED')
              ORDER BY COALESCE(sm.CollectedAt, lo.OrderedAt) DESC, lo.LabOrderId DESC", new { u, limit = Math.Clamp(limit, 1, 300) })).ToList();
         if (list.Count == 0) return list;
         var ids = list.Select(x => x.LabOrderId).ToArray();
-        var rows = (await c.QueryAsync<StoredResultRow>(@"SELECT r.LabOrderId, r.ParameterId, r.SortOrder, r.Heading, r.ValueText, r.Flag, r.Unit, r.RefText, p.Name, p.Code, p.ResultType
+        var rows = (await c.QueryAsync<StoredResultRow>(@"SELECT r.LabOrderId, r.ParameterId, r.SortOrder, r.Heading, r.ValueText, r.Flag, r.Unit, r.RefText, p.Name, p.Code, p.ResultType, r.Note
               FROM lab.Result r JOIN lab.Parameter p ON p.ParameterId = r.ParameterId WHERE r.LabOrderId IN @ids ORDER BY r.SortOrder", new { ids }))
             .GroupBy(r => r.LabOrderId).ToDictionary(g => g.Key, g => g.ToList());
         foreach (var x in list)
             x.Lines = (rows.GetValueOrDefault(x.LabOrderId) ?? new()).Select(r => new ResultLine
             {
                 ParameterId = r.ParameterId, Code = r.Code, Name = r.Name, ResultType = r.ResultType, Heading = r.Heading, SortOrder = r.SortOrder,
-                Value = r.ValueText, Flag = r.Flag, Unit = r.Unit, RefText = r.RefText
+                Value = r.ValueText, Flag = r.Flag, Unit = r.Unit, RefText = r.RefText, Note = r.Note
             }).ToList();
         return list;
     }
@@ -489,7 +497,8 @@ public sealed class LabService
     // ================================================================== masters: parameters
 
     private const string ParamSql = @"SELECT p.ParameterId AS Id, p.Code, p.Name, p.ShortName, p.Unit, p.ResultType, CAST(p.Decimals AS int) AS Decimals, p.Options, p.NormalText, p.Method,
-        p.IsActive AS Active, (SELECT COUNT(*) FROM lab.TestParameter tp WHERE tp.ParameterId = p.ParameterId) AS TestCount FROM lab.Parameter p";
+        p.IsActive AS Active, (SELECT COUNT(*) FROM lab.TestParameter tp WHERE tp.ParameterId = p.ParameterId) AS TestCount,
+        p.NoteLow, p.NoteHigh, p.NoteCritLow, p.NoteCritHigh, p.NoteAbnormal FROM lab.Parameter p";
 
     public async Task<List<ParameterDto>> ParametersAsync(string? q, bool includeInactive)
     {
@@ -536,7 +545,8 @@ public sealed class LabService
             throw Invalid("name", $"There is already a parameter called '{name}'");
         await using var tx = await c.BeginTransactionAsync();
         var v = new { name, shortName = Clean(b.ShortName, 30), unit = Clean(b.Unit, 30), type, dec = (byte)(b.Decimals ?? 0), options = type == "OPTION" ? options : null,
-                      normal = Clean(b.NormalText, 100), method = Clean(b.Method, 100), active = b.Active ?? true, by, id };
+                      normal = Clean(b.NormalText, 100), method = Clean(b.Method, 100), active = b.Active ?? true, by, id,
+                      nl = Clean(b.NoteLow, 300), nh = Clean(b.NoteHigh, 300), nll = Clean(b.NoteCritLow, 300), nhh = Clean(b.NoteCritHigh, 300), na = Clean(b.NoteAbnormal, 300) };
         string code;
         var isNew = id is null;
         if (id is null)
@@ -553,6 +563,8 @@ public sealed class LabService
             await c.ExecuteAsync(@"UPDATE lab.Parameter SET Name = @name, ShortName = @shortName, Unit = @unit, ResultType = @type, Decimals = @dec, Options = @options,
                 NormalText = @normal, Method = @method, IsActive = @active, UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @by WHERE ParameterId = @id", v, tx);
         }
+        await c.ExecuteAsync("UPDATE lab.Parameter SET NoteLow = @nl, NoteHigh = @nh, NoteCritLow = @nll, NoteCritHigh = @nhh, NoteAbnormal = @na WHERE ParameterId = @id",
+            new { id, v.nl, v.nh, v.nll, v.nhh, v.na }, tx);
         await c.ExecuteAsync("DELETE lab.ParameterRange WHERE ParameterId = @id", new { id }, tx);
         foreach (var r in ranges)
             await c.ExecuteAsync(@"INSERT lab.ParameterRange (ParameterId, Sex, AgeFromDays, AgeToDays, Low, High, CriticalLow, CriticalHigh, RangeText)
@@ -613,6 +625,49 @@ public sealed class LabService
             new { parameters = pids, sampleType = st, container = ct }, by);
         await tx.CommitAsync();
         return await TestAsync(serviceId, facilityId);
+    }
+
+    // ================================================================== masters: interpretation rules (change 061)
+
+    private const string RuleSql = "SELECT RuleId AS Id, Name, Condition, [Text], SortOrder, IsActive AS Active FROM lab.InterpRule";
+
+    private static async Task<List<InterpRuleDto>> ActiveRules(SqlConnection c, IDbTransaction? tx) =>
+        (await c.QueryAsync<InterpRuleDto>(RuleSql + " WHERE IsActive = 1 ORDER BY SortOrder, Name", transaction: tx)).ToList();
+
+    public async Task<IEnumerable<InterpRuleDto>> RulesAsync()
+    {
+        await using var c = await _db.OpenAsync();
+        return await c.QueryAsync<InterpRuleDto>(RuleSql + " ORDER BY SortOrder, Name");
+    }
+
+    public async Task<InterpRuleDto> SaveRuleAsync(int? id, InterpRuleEdit b, string by)
+    {
+        var name = Clean(b.Name, 100); var text = Clean(b.Text, 600);
+        var cond = string.Join(" & ", (b.Condition ?? "").ToUpperInvariant().Split('&', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries));
+        var err = new Dictionary<string, string[]>();
+        if (name is null) err["name"] = new[] { "Give the rule a name" };
+        if (text is null) err["text"] = new[] { "Write the interpretation to print" };
+        var clauses = LabInterp.Parse(cond, out var perr);
+        if (clauses is null) err["condition"] = new[] { perr! };
+        if (cond.Length > 400) err["condition"] = new[] { "The condition is too long" };
+        if (err.Count > 0) throw new ValidationFailed(err);
+        await using var c = await _db.OpenAsync();
+        var codes = clauses!.Select(x => x.Code).Distinct().ToArray();
+        var known = (await c.QueryAsync<string>("SELECT Code FROM lab.Parameter WHERE Code IN @codes", new { codes })).Select(x => x.ToUpperInvariant()).ToHashSet();
+        var unknown = codes.Where(x => !known.Contains(x)).ToList();
+        if (unknown.Count > 0) throw Invalid("condition", "No parameter with the code " + string.Join(", ", unknown));
+        if (await c.ExecuteScalarAsync<bool>("SELECT CAST(COUNT(*) AS bit) FROM lab.InterpRule WHERE Name = @name AND (@id IS NULL OR RuleId <> @id)", new { name, id }))
+            throw Invalid("name", $"There is already a rule called '{name}'");
+        await using var tx = await c.BeginTransactionAsync();
+        var p = new { id, name, cond, text, sort = b.SortOrder ?? 100, active = b.Active ?? true, by };
+        if (id is null)
+            id = await c.ExecuteScalarAsync<int>(@"INSERT lab.InterpRule (Name, Condition, [Text], SortOrder, IsActive, CreatedBy) OUTPUT INSERTED.RuleId
+                VALUES (@name, @cond, @text, @sort, @active, @by)", p, tx);
+        else if (await c.ExecuteAsync(@"UPDATE lab.InterpRule SET Name = @name, Condition = @cond, [Text] = @text, SortOrder = @sort, IsActive = @active,
+                UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @by WHERE RuleId = @id", p, tx) == 0) throw new NotFound("Rule not found");
+        await Audit(c, tx, "LabInterpRule", id.ToString()!, "U", null, new { name, cond, text, p.active }, by);
+        await tx.CommitAsync();
+        return await c.QuerySingleAsync<InterpRuleDto>(RuleSql + " WHERE RuleId = @id", new { id });
     }
 
     public async Task<List<PanelDto>> PanelsAsync()
