@@ -188,7 +188,7 @@
       id: 'radiology', name: 'Radiology and Imaging', domain: 'diagnostics', icon: 'scan', phase: 3,
       summary: 'Imaging worklist, scheduling, reporting with templates, verification',
       tasks: [
-        t('rad.critical', 'Critical findings (48 h)', 'radiology/worklist.html?status=VERIFIED', 'alert', 'Tell the doctor at once'),
+        t('rad.critical', 'Critical findings (48 h)', 'radiology/worklist.html?status=CRIT', 'alert', 'Tell the doctor at once'),
         t('rad.todo', 'Patients to see', 'radiology/worklist.html?status=ORDERED', 'todo'),
         t('rad.report', 'Studies to report', 'radiology/worklist.html?status=DONE', 'todo'),
         t('rad.verify', 'Reports to verify', 'radiology/worklist.html?status=REPORTED', 'todo'),

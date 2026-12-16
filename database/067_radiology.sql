@@ -40,7 +40,7 @@ IF OBJECT_ID('rad.Study') IS NULL
 BEGIN
     CREATE TABLE rad.Study (
         StudyId          bigint IDENTITY(1,1) NOT NULL CONSTRAINT PK_RadStudy PRIMARY KEY,
-        AccessionNo      varchar(20)    NULL CONSTRAINT UQ_RadStudy_Accession UNIQUE,   -- given when the patient arrives
+        AccessionNo      varchar(20)    NULL,   -- given when the patient arrives (unique, see UX_RadStudy_Accession)
         FacilityId       int            NOT NULL CONSTRAINT FK_RadStudy_Facility REFERENCES core.Facility (FacilityId),
         PatientId        bigint         NOT NULL CONSTRAINT FK_RadStudy_Patient REFERENCES pat.Patient (PatientId),
         BillId           bigint         NULL CONSTRAINT FK_RadStudy_Bill REFERENCES bill.Bill (BillId),
@@ -83,6 +83,7 @@ BEGIN
     CREATE INDEX IX_RadStudy_Work ON rad.Study (FacilityId, Status, OrderedAt) INCLUDE (PatientId, ModalityCode);
     CREATE INDEX IX_RadStudy_Patient ON rad.Study (PatientId, OrderedAt DESC);
     CREATE UNIQUE INDEX UX_RadStudy_BillLine ON rad.Study (BillId, BillLineNo) WHERE BillId IS NOT NULL;
+    CREATE UNIQUE INDEX UX_RadStudy_Accession ON rad.Study (AccessionNo) WHERE AccessionNo IS NOT NULL;
     CREATE INDEX IX_RadStudy_NurOrder ON rad.Study (NurOrderId) WHERE NurOrderId IS NOT NULL;
 END
 GO
