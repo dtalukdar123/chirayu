@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Component stock · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/tools.js"></script>
+<script src="../assets/lab.js"></script>
+<script src="../assets/bb.js"></script>
+<style>
+  .stk { border-collapse: separate; border-spacing: 4px; margin-bottom: 10px; }
+  .stk th { font-size: var(--fs-sm); font-weight: 600; padding: 2px 8px; text-align: center; }
+  .stk th.g { font-size: 16px; text-align: left; }
+  .stk td { min-width: 96px; text-align: center; border-radius: 8px; padding: 6px 8px; background: var(--surface-2, #f5f6f7); cursor: pointer; }
+  .stk td b { font-size: 20px; display: block; line-height: 1.1; }
+  .stk td.zero b { color: var(--danger); } .stk td.low b { color: var(--warn, #b7791f); }
+  .stk td small { font-size: 11px; color: var(--ink-3); display: block; }
+  .stk td:hover { outline: 2px solid var(--brand, #0f766e); }
+  .filters { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; } .filters select, .filters input { width: auto; }
+  table.grid td, table.grid th { font-size: var(--fs-sm); }
+  .out-f { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; } .out-f .field { margin: 0; } .out-f .wide { grid-column: 1 / -1; }
+</style>
+</head>
+<body data-root="../" data-module="bloodbank" data-title="Component stock" class="fill-page">
+<main id="page">
+  <div class="page-head">
+    <div><div class="crumbs"></div><h1 class="page-title">Component stock</h1></div>
+    <div class="page-actions"><a class="btn" href="requests.html">Cross-match and issue</a><button type="button" class="btn" id="outside">Unit from another blood centre…</button></div>
+  </div>
+  <div class="page-body">
+    <section class="card" style="overflow:auto"><div id="grid"></div>
+      <p class="help" style="margin:0">Units available to issue (not expired). Small print: reserved · in quarantine · expiring in 3 days. Click a cell to see its units.</p></section>
+    <section class="card grow" style="display:flex;flex-direction:column;min-height:0">
+      <div class="filters"><select id="f-st"><option value="STOCK">In stock</option><option value="AVAILABLE">Available</option><option value="RESERVED">Reserved</option><option value="QUARANTINE">Quarantine</option>
+          <option value="EXPIRING">Expiring in 3 days</option><option value="EXPIRED">Expired, still on the shelf</option><option value="ISSUED">Issued</option><option value="TRANSFUSED">Transfused</option><option value="DISCARDED">Discarded</option><option value="ALL">All</option></select>
+        <select id="f-g"><option value="">All groups</option></select><select id="f-c"><option value="">All components</option></select><input id="f-q" type="search" placeholder="Unit or bag no."></div>
+      <div class="col-scroll" style="flex:1"><table class="grid"><thead><tr><th>Unit no.</th><th>Component</th><th>Group</th><th>Volume</th><th>Collected</th><th>Expires</th><th>Status</th><th>For / note</th><th></th></tr></thead><tbody id="units"></tbody></table></div>
+    </section>
+  </div>
+</main>
+<script>
+(function () {
+  const H = HMIS, B = H.bb;
+  const { $, esc, api, ui } = H;
+  if (!H.shell.render()) return;
+  const canIssue = H.auth.can('bb.issue');
+  $('#outside').hidden = !canIssue;
+  let comps = [], units = [];
+  $('#f-g').innerHTML += B.GROUPS.map(([c, n]) => `<option value="${c}">${n}</option>`).join('');
+  const P = new URLSearchParams(location.search); if (P.get('status')) $('#f-st').value = P.get('status');
+
+  async function grid() {
+    const s = await api.get('/api/bb/stock');
+    const cell = (g, c) => s.find((x) => x.bloodGroup === g && x.componentCode === c) || { available: 0, reserved: 0, quarantine: 0, expiring: 0 };
+    const act = comps.filter((c) => c.active);
+    $('#grid').innerHTML = `<table class="stk"><thead><tr><th></th>${act.map((c) => `<th title="${esc(c.name)}">${esc(c.code)}</th>`).join('')}</tr></thead><tbody>
+      ${B.GROUPS.map(([g, n]) => `<tr><th class="g">${n}</th>${act.map((c) => { const x = cell(g, c.code); return `<td class="${x.available === 0 ? 'zero' : x.available < 3 ? 'low' : ''}" data-g="${g}" data-c="${c.code}" title="${esc(n + ' ' + c.name)}">
+          <b>${x.available}</b><small>${x.reserved} · ${x.quarantine} · ${x.expiring}</small></td>`; }).join('')}</tr>`).join('')}</tbody></table>`;
+  }
+  $('#grid').addEventListener('click', (e) => { const td = e.target.closest('td[data-g]'); if (!td) return; $('#f-g').value = td.dataset.g; $('#f-c').value = td.dataset.c; $('#f-st').value = 'STOCK'; list(); });
+
+  async function list() {
+    const q = new URLSearchParams({ status: $('#f-st').value }); if ($('#f-g').value) q.set('group', $('#f-g').value); if ($('#f-c').value) q.set('component', $('#f-c').value);
+    if ($('#f-q').value.trim()) q.set('q', $('#f-q').value.trim());
+    try { units = await api.get('/api/bb/units?' + q); } catch (e) { ui.toast(e.message, 'error'); return; }
+    $('#units').innerHTML = units.length ? units.map((u) => `<tr><td><b>${esc(u.unitNo)}</b>${u.source === 'OUTSIDE' ? ' <span class="tag muted" title="' + esc(u.sourceNote || '') + '">outside</span>' : ''}</td><td>${esc(u.componentName)}</td><td>${B.groupTag(u.bloodGroup)}</td>
+        <td>${u.volumeMl ? esc(u.volumeMl) + ' mL' : ''}</td><td>${esc(H.fmtDate(u.collectedAt))}</td><td>${u.expired ? '<b style="color:var(--danger)">expired ' : ''}${esc(H.fmtDateTime(u.expiresAt))}${u.expired ? '</b>' : ''}</td>
+        <td>${B.statusTag('unit', u.status)}</td><td>${u.requestNo ? esc(u.requestNo) + ' · ' + esc(u.patientName || '') : esc(u.discardReason || u.sourceNote || '')}</td>
+        <td style="white-space:nowrap"><button type="button" class="btn btn-sm btn-ghost" data-label="${u.id}">Label</button>${canIssue && ['AVAILABLE', 'QUARANTINE'].includes(u.status) ? ` <button type="button" class="btn btn-sm btn-ghost" data-discard="${u.id}">Discard…</button>` : ''}</td></tr>`).join('')
+      : '<tr><td colspan="9"><div class="empty" style="padding:16px"><strong>No unit</strong></div></td></tr>';
+  }
+  ['#f-st', '#f-g', '#f-c'].forEach((s) => $(s).addEventListener('change', list));
+  $('#f-q').addEventListener('input', H.debounce(list, 300));
+  $('#units').addEventListener('click', (e) => {
+    const l = e.target.closest('[data-label]'); if (l) { B.printUnitLabels(units.filter((u) => u.id === Number(l.dataset.label))); return; }
+    const d = e.target.closest('[data-discard]'); if (!d) return;
+    const u = units.find((x) => x.id === Number(d.dataset.discard));
+    const bd = document.createElement('div');
+    bd.innerHTML = `<div class="field"><label for="dr">Why is unit ${esc(u.unitNo)} discarded?</label><input id="dr" maxlength="200" list="drl" value="${u.expired ? 'Expired' : ''}"><datalist id="drl"><option>Expired</option><option>Leaking bag</option><option>Haemolysed</option><option>Clots seen</option><option>Lipaemic</option><option>Cold chain broken</option></datalist></div>`;
+    const dlg = ui.dialog({ title: 'Discard unit', body: bd, buttons: [{ label: 'Cancel', value: 'cancel' }, { label: 'Discard', value: 'ok', danger: true }] });
+    dlg.beforeClose = async (v) => { if (v !== 'ok') return true; try { await api.post('/api/bb/units/discard?id=' + u.id, { text: $('#dr', bd).value }); ui.toast('Unit discarded'); grid(); list(); return true; } catch (er) { ui.toast(er.message, 'error'); return false; } };
+  });
+  $('#outside').addEventListener('click', () => {
+    const bd = document.createElement('div');
+    bd.innerHTML = `<div class="out-f"><div class="field"><label for="o-no">Unit (bag) number</label><input id="o-no" maxlength="30"></div>
+      <div class="field"><label for="o-c">Component</label><select id="o-c">${comps.filter((c) => c.active).map((c) => `<option value="${c.code}">${esc(c.name)}</option>`).join('')}</select></div>
+      <div class="field"><label for="o-g">Group</label><select id="o-g"><option value="">—</option>${B.GROUPS.map(([c, n]) => `<option value="${c}">${n}</option>`).join('')}</select></div>
+      <div class="field"><label for="o-ml">Volume (mL)</label><input id="o-ml" type="number" min="5" max="600"></div>
+      <div class="field"><label for="o-col">Collected on</label><input id="o-col" type="date"></div><div class="field"><label for="o-exp">Expires on</label><input id="o-exp" type="date"></div>
+      <div class="field wide"><label for="o-src">From (blood centre, licence no.)</label><input id="o-src" maxlength="150"></div></div>
+      <p class="help">Only units already tested (TTI non-reactive) by a licensed blood centre. They go straight into stock.</p>`;
+    const dlg = ui.dialog({ title: 'Unit from another blood centre', body: bd, buttons: [{ label: 'Cancel', value: 'cancel' }, { label: 'Add to stock', value: 'ok', primary: true }] });
+    dlg.beforeClose = async (v) => {
+      if (v !== 'ok') return true;
+      const day = (id) => ($(id, bd).value ? $(id, bd).value + 'T00:00:00' : null);
+      try {
+        await api.post('/api/bb/units/outside', { unitNo: $('#o-no', bd).value, componentCode: $('#o-c', bd).value, bloodGroup: $('#o-g', bd).value || null, volumeMl: Number($('#o-ml', bd).value) || null,
+          collectedAt: day('#o-col'), expiresAt: $('#o-exp', bd).value ? $('#o-exp', bd).value + 'T18:29:00Z' : null, sourceNote: $('#o-src', bd).value });
+        ui.toast('Unit added to stock'); grid(); list(); return true;
+      } catch (e) { ui.toast(e.message, 'error'); return false; }
+    };
+  });
+
+  (async () => {
+    try { comps = await api.get('/api/bb/components'); } catch { comps = []; }
+    $('#f-c').innerHTML += comps.map((c) => `<option value="${c.code}">${esc(c.name)}</option>`).join('');
+    try { await grid(); } catch (e) { ui.toast(e.message, 'error'); }
+    list();
+  })();
+  H.tools.attach({ info: { what: 'Blood in stock by group and component. Units in quarantine are waiting for their bag to be tested. Expired units must be discarded. Units bought from another licensed blood centre can be added here.', verify: 'Discards and units added are kept in History.' } });
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Testing and components · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/tools.js"></script>
+<script src="../assets/lab.js"></script>
+<script src="../assets/bb.js"></script>
+<style>
+  .dn-cols { grid-template-columns: 380px minmax(0, 1fr); }
+  .dn-head { display: flex; justify-content: space-between; gap: 12px; align-items: flex-start; padding: 10px 14px; border-bottom: 1px solid var(--line); }
+  .dn-head .nm { font-size: 17px; font-weight: 700; } .dn-head .meta { color: var(--ink-2); font-size: var(--fs-sm); }
+  .dn-sec { margin: 12px 14px; } .dn-sec h3 { font-size: 14px; margin: 0 0 8px; }
+  .tti { display: grid; grid-template-columns: 160px auto; gap: 6px 14px; align-items: center; font-size: var(--fs-sm); max-width: 520px; }
+  .tti .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  .tti .seg label { padding: 4px 12px; cursor: pointer; } .tti .seg input { display: none; }
+  .tti .seg input:checked + span { font-weight: 700; } .tti .seg label:has(input:checked) { background: var(--brand-tint, #e7f3f1); }
+  .tti .seg label.r:has(input:checked) { background: var(--danger); color: #fff; }
+  .parts { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px; }
+  .parts .p { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; display: flex; gap: 8px; align-items: center; }
+  .parts .p input[type=number] { width: 80px; margin-left: auto; }
+  table.grid td, table.grid th { font-size: var(--fs-sm); }
+  @media (max-width: 1100px) { .dn-cols { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body data-root="../" data-module="bloodbank" data-title="Testing and components" class="fill-page">
+<main id="page">
+  <div class="page-head">
+    <div><div class="crumbs"></div><h1 class="page-title">Testing and components</h1></div>
+    <div class="page-actions"><a class="btn" href="donors.html">Donor registration</a><a class="btn" href="stock.html">Component stock</a></div>
+  </div>
+  <div class="page-body">
+    <div class="cols dn-cols grow">
+      <section class="card" style="display:flex;flex-direction:column;min-height:0">
+        <div style="display:flex;gap:6px;margin-bottom:6px"><select id="show" style="width:150px"><option value="OPEN">Bags to work on</option><option value="DAY">Screened on</option></select>
+          <input id="day" type="date" hidden><input id="q" type="search" placeholder="Bag no., donor" style="flex:1"></div>
+        <div class="doc-list-items col-scroll" id="list"></div>
+      </section>
+      <section class="card col-scroll" style="padding:0" id="detail"><div class="empty" style="margin:40px auto"><strong>Choose a bag</strong>Test it (TTI and grouping) and make its components. Units stay in quarantine until the bag tests non-reactive.</div></section>
+    </div>
+  </div>
+</main>
+<script>
+(function () {
+  const H = HMIS, B = H.bb;
+  const { $, $$, esc, api, ui } = H;
+  if (!H.shell.render()) return;
+  const canLab = H.auth.can('bb.lab');
+  let rows = [], cur = null, comps = [];
+  $('#day').value = H.today();
+  const TESTS = [['hiv', 'HIV 1 and 2'], ['hbsag', 'Hepatitis B (HBsAg)'], ['hcv', 'Hepatitis C (anti-HCV)'], ['syphilis', 'Syphilis'], ['malaria', 'Malaria']];
+  const PARTS = { SINGLE: ['WB'], DOUBLE: ['PRBC', 'FFP'], TRIPLE: ['PRBC', 'FFP', 'PC'], QUAD: ['PRBC', 'FFP', 'PC', 'CRYO'] };
+
+  async function load(quiet) {
+    const q = new URLSearchParams({ show: $('#show').value, date: $('#day').value || H.today() });
+    if ($('#q').value.trim()) q.set('q', $('#q').value.trim());
+    try { rows = (await api.get('/api/bb/donations?' + q)).filter((d) => d.accepted); draw(); } catch (e) { if (!quiet) ui.toast(e.message, 'error'); }
+  }
+  function draw() {
+    $('#list').innerHTML = rows.length ? rows.map((d) => `<button type="button" class="doc-item ${cur && cur.id === d.id ? 'active' : ''}" data-id="${d.id}">
+        <span class="n" style="display:flex;justify-content:space-between"><b>${esc(d.bagNo)}</b>${B.groupTag(d.bloodGroup || d.donorGroup)}</span>
+        <span class="m">${esc(d.donorName)} · ${esc(H.fmtDateTime(d.screenedAt))} · ${esc((d.bagType || '').toLowerCase())} ${esc(d.volumeMl)} mL</span>
+        <span class="tags" style="display:flex;gap:4px;flex-wrap:wrap;margin-top:3px">${B.statusTag('donation', d.status)}${d.testedAt ? '' : d.status !== 'DISCARDED' ? '<span class="tag warn">not tested</span>' : ''}${d.units.length ? `<span class="tag muted">${d.units.length} unit${d.units.length > 1 ? 's' : ''}</span>` : ''}</span></button>`).join('')
+      : '<div class="empty" style="padding:16px"><strong>Nothing here</strong>Bags collected at donor registration come here.</div>';
+  }
+  $('#show').addEventListener('change', () => { $('#day').hidden = $('#show').value !== 'DAY'; load(); });
+  $('#day').addEventListener('change', () => load());
+  $('#q').addEventListener('input', H.debounce(() => load(true), 300));
+  $('#list').addEventListener('click', (e) => { const b = e.target.closest('[data-id]'); if (b) open(Number(b.dataset.id)); });
+
+  async function open(id) { try { cur = await api.get('/api/bb/donation?id=' + id); drawDetail(); draw(); } catch (e) { ui.toast(e.message, 'error'); } }
+  const replace = (d) => { const i = rows.findIndex((x) => x.id === d.id); if (i >= 0) rows[i] = d; cur = d; drawDetail(); draw(); };
+
+  function drawDetail() {
+    const d = cur, tested = !!d.testedAt, open_ = !['DISCARDED', 'DEFERRED'].includes(d.status);
+    const res = (v) => (v === 'R' ? '<b style="color:var(--danger)">Reactive</b>' : v === 'NR' ? 'Non-reactive' : '—');
+    const testForm = !tested && open_ && canLab ? `<div class="dn-sec"><h3>TTI tests and grouping</h3><div class="tti">
+        <span>Blood group (bag)</span><select id="t-grp" style="max-width:160px"><option value="">—</option>${B.GROUPS.map(([c, n]) => `<option value="${c}" ${(d.donorGroup === c) ? 'selected' : ''}>${n}</option>`).join('')}</select>
+        ${TESTS.map(([k, n]) => `<span>${esc(n)}</span><span class="seg"><label><input type="radio" name="t-${k}" value="NR" checked><span>Non-reactive</span></label><label class="r"><input type="radio" name="t-${k}" value="R"><span>Reactive</span></label></span>`).join('')}
+        <span>Irregular antibodies</span><span class="seg"><label><input type="radio" name="t-ab" value="NEG" checked><span>Negative</span></label><label class="r"><input type="radio" name="t-ab" value="POS"><span>Positive</span></label></span>
+      </div><div style="margin-top:10px"><button type="button" class="btn btn-primary" id="t-save">Save results</button>
+        <span class="help" style="margin-left:8px">A reactive result discards the bag and its units and defers the donor permanently.</span></div></div>`
+      : tested ? `<div class="dn-sec"><h3>TTI tests and grouping</h3><table class="grid" style="max-width:560px"><tbody>
+          <tr><td>Blood group</td><td>${B.groupTag(d.bloodGroup)}</td></tr>${TESTS.map(([k, n]) => `<tr><td>${esc(n)}</td><td>${res(d[k])}</td></tr>`).join('')}
+          <tr><td>Irregular antibodies</td><td>${d.antibodyScreen === 'POS' ? '<b>Positive</b>' : 'Negative'}</td></tr></tbody></table>
+          <p class="help">Tested ${esc(H.fmtDateTime(d.testedAt))} by ${esc(d.testedBy || '')}</p></div>` : '';
+    const parts = PARTS[d.bagType] || ['PRBC'];
+    const sepForm = ['COLLECTED', 'TESTED'].includes(d.status) && canLab ? `<div class="dn-sec"><h3>Components from this ${esc((d.bagType || '').toLowerCase())} bag</h3>
+        <div class="parts">${comps.filter((c) => c.active).map((c) => `<label class="p"><input type="checkbox" class="sp" value="${c.code}" ${parts.includes(c.code) ? 'checked' : ''}> <span>${esc(c.name)}<br><span class="help">${esc(c.shelfLifeDays)} days · ${esc(c.storage || '')}</span></span>
+          <input type="number" class="sv" data-c="${c.code}" min="5" max="600" value="${c.defaultMl || ''}" aria-label="${esc(c.name)} volume (mL)"></label>`).join('')}</div>
+        <div style="margin-top:10px"><button type="button" class="btn btn-primary" id="s-save">Make components</button>
+          ${tested ? '' : '<span class="help" style="margin-left:8px">The units stay in quarantine until the bag is tested non-reactive.</span>'}</div></div>` : '';
+    const units = d.units.length ? `<div class="dn-sec"><h3>Units</h3><table class="grid"><thead><tr><th>Unit no.</th><th>Component</th><th>Group</th><th>Volume</th><th>Expires</th><th>Status</th></tr></thead><tbody>
+        ${d.units.map((u) => `<tr><td><b>${esc(u.unitNo)}</b></td><td>${esc(u.componentName)}</td><td>${B.groupTag(u.bloodGroup)}</td><td>${u.volumeMl ? esc(u.volumeMl) + ' mL' : ''}</td><td>${esc(H.fmtDate(u.expiresAt))}</td><td>${B.statusTag('unit', u.status)}${u.requestNo ? ' ' + esc(u.requestNo) : ''}</td></tr>`).join('')}</tbody></table>
+        <div style="margin-top:8px"><button type="button" class="btn" id="u-print">Print bag labels</button></div></div>` : '';
+    $('#detail').innerHTML = `<div class="dn-head"><div><div class="nm">Bag ${esc(d.bagNo)} ${B.groupTag(d.bloodGroup || d.donorGroup)} ${B.statusTag('donation', d.status)}</div>
+        <div class="meta">${esc(d.donorName)} (${esc(d.donorNo)}) · ${esc(B.ageSex(d))} · ${esc({ VOLUNTARY: 'voluntary', REPLACEMENT: 'replacement', CAMP: 'camp' }[d.donationType])}${d.forUhid ? ' for ' + esc(d.forPatientName) + ' (' + esc(d.forUhid) + ')' : ''}
+        · collected ${esc(H.fmtDateTime(d.screenedAt))} · ${esc((d.bagType || '').toLowerCase())} bag, ${esc(d.volumeMl)} mL</div>
+        ${d.discardReason ? `<div class="meta" style="color:var(--danger);font-weight:600">Discarded: ${esc(d.discardReason)}</div>` : ''}</div>
+        ${canLab && open_ ? '<button type="button" class="btn btn-ghost" id="discard">Discard bag…</button>' : ''}</div>
+      ${testForm}${sepForm}${units}`;
+    wire();
+  }
+
+  function wire() {
+    const d = cur, on = (s, f) => { const el = $(s); if (el) el.addEventListener('click', f); };
+    on('#t-save', async () => {
+      const v = (n) => (document.querySelector(`input[name="t-${n}"]:checked`) || {}).value;
+      const body = { bloodGroup: $('#t-grp').value || null, antibodyScreen: v('ab') }; TESTS.forEach(([k]) => { body[k] = v(k); });
+      if (!body.bloodGroup) { ui.toast('Choose the blood group found', 'error'); return; }
+      const reactive = TESTS.filter(([k]) => body[k] === 'R').map(([, n]) => n);
+      if (reactive.length && !(await ui.confirm('Reactive result', `${reactive.join(', ')} reactive: the bag and its units will be discarded and the donor deferred permanently. The medical officer should inform and refer the donor.`, 'Save and discard', true))) return;
+      try { replace(await api.post('/api/bb/donations/test?id=' + d.id, body)); ui.toast(reactive.length ? 'Bag discarded: reactive' : 'Results saved'); } catch (e) { ui.toast(e.message, 'error'); }
+    });
+    on('#s-save', async () => {
+      const parts = $$('.sp').filter((c) => c.checked).map((c) => ({ code: c.value, volumeMl: Number($(`.sv[data-c="${c.value}"]`).value) || null }));
+      try { const n = await api.post('/api/bb/donations/separate?id=' + d.id, { parts }); replace(n); ui.toast(n.units.length + ' unit(s) made'); if (await ui.confirm('Bag labels', 'Print the labels for the new units now?', 'Print labels')) B.printUnitLabels(n.units); }
+      catch (e) { ui.toast(e.message, 'error'); }
+    });
+    on('#u-print', () => B.printUnitLabels(d.units.filter((u) => u.status !== 'DISCARDED')));
+    on('#discard', () => {
+      const bd = document.createElement('div');
+      bd.innerHTML = '<div class="field"><label for="ds-r">Why is the bag discarded?</label><input id="ds-r" maxlength="200" placeholder="e.g. Under-collected (less than 300 mL), clotted, leaking"></div>';
+      const dlg = ui.dialog({ title: 'Discard bag ' + d.bagNo, body: bd, buttons: [{ label: 'Cancel', value: 'cancel' }, { label: 'Discard', value: 'ok', danger: true }] });
+      dlg.beforeClose = async (v) => { if (v !== 'ok') return true; try { replace(await api.post('/api/bb/donations/discard?id=' + d.id, { text: $('#ds-r', bd).value })); ui.toast('Bag discarded'); return true; } catch (e) { ui.toast(e.message, 'error'); return false; } };
+    });
+  }
+
+  (async () => {
+    try { comps = await api.get('/api/bb/components'); } catch { comps = []; }
+    await load();
+    const id = Number(new URLSearchParams(location.search).get('id')); if (id) open(id);
+  })();
+  H.tools.attach({
+    history: () => (cur ? { entity: 'BbDonation', key: String(cur.id), title: cur.bagNo } : null),
+    info: { what: 'Each collected bag is tested for HIV, hepatitis B and C, syphilis and malaria, and grouped; then its components are made (PRBC, FFP, platelets, cryo) according to the bag. Units made before the tests stay in quarantine; they go into stock when the bag tests non-reactive. A reactive bag is discarded with its units.', verify: 'Test results, components made and discards are kept in History.' }
+  });
+})();
+</script>
+</body>
+</html>

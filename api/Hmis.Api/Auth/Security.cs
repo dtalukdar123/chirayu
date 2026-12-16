@@ -70,16 +70,25 @@ public static class Permissions
     public const string RadWork = "rad.work";
     public const string RadReport = "rad.report";
     public const string RadMasters = "rad.masters";
+    // Blood centre (change 068)
+    public const string BbView = "bb.view";
+    public const string BbDonor = "bb.donor";
+    public const string BbLab = "bb.lab";
+    public const string BbIssue = "bb.issue";
+    public const string BbMasters = "bb.masters";
 
     public static readonly string[] All =
         { PatientView, PatientRegister, PatientEdit, MastersLookups, MastersFacilities, AdminUsers, OpdBook, OpdQueue, OpdMasters, MastersEmployees,
           BillCreate, BillCancel, BillDiscountApprove, MastersBilling, FxFormsDesign, FxMenuDesign, FxReportsDesign, FxReportsSql, FxDataListsDesign, FxPrintsDesign, FxDashboardsDesign, FxMessagesManage,
           EmrView, EmrWrite, EmrMasters, LabCollect, LabResult, LabVerify, LabMasters, ScmMasters, ScmStockView, ScmOpening, IpdMasters, IpdAdmit,
           AssetsView, AssetsManage, MntWork, MntManage, ErDesk, ErClinical, ErManage, NurChart, NurView, NurManage, AbdmManage, IpBill, PhmIpIssue,
-          OpdView, BillView, IpBillView, IpdView, LabView, ErView, MntView, MastersView, RadView, RadWork, RadReport, RadMasters };
+          OpdView, BillView, IpBillView, IpdView, LabView, ErView, MntView, MastersView, RadView, RadWork, RadReport, RadMasters, BbView, BbDonor, BbLab, BbIssue, BbMasters };
 
     /// <summary>Policy: any radiology permission.</summary>
     public const string RadAny = "rad.any";
+
+    /// <summary>Policy: any blood centre permission.</summary>
+    public const string BbAny = "bb.any";
 
     /// <summary>Policy (not a stored permission): any of the OPD permissions. Used for OPD screens that only read.</summary>
     public const string OpdAny = "opd.any";

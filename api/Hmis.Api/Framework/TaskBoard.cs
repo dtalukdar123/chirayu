@@ -80,6 +80,12 @@ public sealed class TaskBoardService
         ["rad.report"] = new(new[] { "rad.report" }, "SELECT COUNT(*) FROM rad.Study WHERE FacilityId = @f AND Status = 'DONE'"),
         ["rad.verify"] = new(new[] { "rad.report" }, "SELECT COUNT(*) FROM rad.Study WHERE FacilityId = @f AND Status = 'REPORTED'"),
         ["rad.critical"] = new(new[] { "rad.report", "rad.work" }, "SELECT COUNT(*) FROM rad.Study WHERE FacilityId = @f AND IsCritical = 1 AND VerifiedAt > DATEADD(hour, -48, @now)"),
+        ["bb.emergency"] = new(new[] { "bb.lab", "bb.issue" }, "SELECT COUNT(*) FROM bb.Request WHERE FacilityId = @f AND Status IN ('REQUESTED', 'SAMPLE') AND Priority = 'EMERGENCY'"),
+        ["bb.requests"] = new(new[] { "bb.lab", "bb.issue", "bb.view" }, "SELECT COUNT(*) FROM bb.Request WHERE FacilityId = @f AND Status IN ('REQUESTED', 'SAMPLE')"),
+        ["bb.totest"] = new(new[] { "bb.lab" }, "SELECT COUNT(*) FROM bb.Donation WHERE FacilityId = @f AND Status IN ('COLLECTED', 'SEPARATED') AND TestedAt IS NULL"),
+        ["bb.toseparate"] = new(new[] { "bb.lab" }, "SELECT COUNT(*) FROM bb.Donation WHERE FacilityId = @f AND Status IN ('COLLECTED', 'TESTED')"),
+        ["bb.expiring"] = new(new[] { "bb.lab", "bb.issue", "bb.view" }, "SELECT COUNT(*) FROM bb.Unit WHERE FacilityId = @f AND Status IN ('AVAILABLE', 'RESERVED', 'QUARANTINE') AND ExpiresAt < DATEADD(day, 3, @now)"),
+        ["bb.donors"] = new(new[] { "bb.donor", "bb.view" }, "SELECT COUNT(*) FROM bb.Donation WHERE FacilityId = @f AND Accepted = 1 AND ScreenedAt >= @dayStart"),
         ["rad.verified"] = new(new[] { "rad.report", "rad.work", "rad.view" }, "SELECT COUNT(*) FROM rad.Study WHERE FacilityId = @f AND Status = 'VERIFIED' AND VerifiedAt >= @dayStart"),
         // Pharmacy and stores
         ["ph.low"] = new(Scm, BelowReorder("s.StoreType = 'PHARMACY'")),
