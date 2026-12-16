@@ -21,19 +21,19 @@ s = call("POST", "/api/assets/issue", {"assetIds": [a["id"]], "departmentId": de
 print("slip", s["issueNo"], len(s["lines"]), [l["assetNo"] for l in s["lines"]])
 check("slip has asset and parts", len(s["lines"]) == 4 and s["storeName"] and s["departmentName"])
 a2 = call("GET", f"/api/assets/one?id={a['id']}", token=tok)
-check("in use at department", a2["status"] == "IN_USE" and a2["departmentId"] == dep and a2["location"] == "OPD block, room 12" and a2["storeId"] is None)
+check("in use at department", a2["status"] == "IN_USE" and a2["departmentId"] == dep and a2["location"] == "OPD block, room 12" and a2.get("storeId") is None)
 check("parts followed", all(p["status"] == "IN_USE" for p in a2["parts"]))
 m2 = call("GET", f"/api/assets/one?id={a['parts'][0]['id']}", token=tok)
 check("monitor at department", m2["departmentId"] == dep and m2["custodian"] == "Ravi", m2)
 call("POST", "/api/assets/issue", {"assetIds": [a["id"]], "departmentId": dep, "receivedBy": "Y"}, tok, expect=400)
 # replace the keyboard: take it off, add a new one
 keep = [{"id": p["id"], "name": p["name"], "make": p["make"], "model": p["model"], "serialNo": p["serialNo"]} for p in a2["parts"] if p["name"] != "Keyboard"]
-body = {k: a2[k] for k in ["name", "categoryId", "make", "model", "serialNo", "status", "criticality", "contractType", "departmentId", "location", "custodian", "purchaseDate", "warrantyTill"]}
+body = {k: a2.get(k) for k in ["name", "categoryId", "make", "model", "serialNo", "status", "criticality", "contractType", "departmentId", "location", "custodian", "purchaseDate", "warrantyTill"]}
 a3 = call("PUT", f"/api/assets?id={a['id']}", dict(body, parts=keep + [{"name": "Keyboard", "make": "Logitech", "model": "K120"}]), tok)
 print("after replace", [(p["assetNo"], p["name"], p["make"]) for p in a3["parts"]])
 check("new keyboard is -4", any(p["assetNo"] == a["assetNo"] + "-4" and p["make"] == "Logitech" for p in a3["parts"]) and len(a3["parts"]) == 3)
 old_kb = call("GET", f"/api/assets/one?id={a['parts'][1]['id']}", token=tok)
-check("old keyboard in store on its own", old_kb["parentAssetId"] is None and old_kb["status"] == "IN_STORE", old_kb)
+check("old keyboard in store on its own", old_kb.get("parentAssetId") is None and old_kb["status"] == "IN_STORE", old_kb)
 call("PUT", f"/api/assets?id={a['id']}", dict(body, parts=keep + [{"name": "Monitor 2", "serialNo": "MON001"}]), tok, expect=400)
 r = call("POST", "/api/assets/return", {"assetIds": [a["id"]], "storeId": store, "receivedBy": "Ravi Kumar", "note": "Ward closed"}, tok)
 check("return slip", r["issueNo"].startswith("ART/") and len(r["lines"]) == 4, r)
