@@ -1,5 +1,5 @@
 using Hmis.Api.Auth;
-using Hmis.Api.Billing;
+using ServiceImport = Hmis.Api.Billing.ServiceImport;
 using Hmis.Api.Lab;
 using Hmis.Api.Opd;
 using Hmis.Api.Patients;
