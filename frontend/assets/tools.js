@@ -9,10 +9,12 @@
  *     exportCsv: async () => ({ fileName: 'services.csv', columns: [{ key, label }], rows: [...] }),
  *     importCsv: { title, help: 'html', template: { fileName, columns, rows?: async (progress) => rows, what }, run: async (rows, dryRun, firstRow) => result,
  *                  done: () => reload(), chunk: rows per call, maxMb },   // with template.rows the user picks a blank template or one with the data
+ *                or an array of these, each with a label, for screens that take several sheets
  *     versions: { list: async () => [{ version, publishedAt, publishedBy }], get: async (v) => definition }
  *   });
  *
- *   HMIS.tools.csv.build(columns, rows) / .parse(text) / .download(fileName, columns, rows)
+ *   HMIS.tools.csv.build(columns, rows) / .parse(text) / .download(fileName, columns, rows) / .readFile(file)
+ *   A file is read as UTF-8 ("CSV UTF-8" from Excel) and, when it is not, as Windows-1252 (plain "CSV" from Excel), so µ ° ² ³ and the like survive.
  * Excel opens and saves the CSV files directly.
  */
 (function () {
@@ -64,6 +66,12 @@
           return o;
         })
       };
+    },
+    /** The text of a CSV file: UTF-8 when it is valid UTF-8, else Windows-1252 (what Excel's plain "CSV" save uses). */
+    async readFile(f) {
+      const buf = await f.arrayBuffer();
+      try { return new TextDecoder('utf-8', { fatal: true }).decode(buf); }
+      catch { return new TextDecoder('windows-1252').decode(buf); }
     },
     download(fileName, columns, rows) {
       const blob = new Blob([csv.build(columns, rows)], { type: 'text/csv;charset=utf-8' });
@@ -164,7 +172,7 @@
       if (!f) { checkBtn.disabled = true; return; }
       if (f.size > maxMb * 1024 * 1024) { ui.toast(`The file is larger than ${maxMb} MB`, 'error'); return; }
       prog('Reading the file…');
-      const p = csv.parse(await f.text());
+      const p = csv.parse(await csv.readFile(f));
       prog('');
       rows = p.rows;
       $('#imp-sum', body).hidden = false;
@@ -282,7 +290,7 @@
       o.history ? btn('history', 'clock', 'History', 'Who changed this record, when, and what changed') : '',
       o.versions ? btn('versions', 'layers', 'Versions', 'Compare published versions of this form') : '',
       o.exportCsv || o.importCsv ? `<span class="tools-excel">${btn('excel', 'sheet', 'Excel', 'Download to Excel or upload from Excel')}<span class="tools-menu" hidden>
-        ${o.exportCsv ? '<button type="button" data-tool="export">Download to Excel (CSV)</button>' : ''}${o.importCsv ? '<button type="button" data-tool="import">Upload from Excel (CSV)…</button>' : ''}</span></span>` : ''
+        ${o.exportCsv ? '<button type="button" data-tool="export">Download to Excel (CSV)</button>' : ''}${(Array.isArray(o.importCsv) ? o.importCsv.filter(Boolean) : o.importCsv ? [o.importCsv] : []).map((x, i) => `<button type="button" data-tool="import" data-i="${i}">${esc(x.label ? 'Upload ' + x.label + '…' : 'Upload from Excel (CSV)…')}</button>`).join('')}</span></span>` : ''
     ].join('');
     const close = $('.head-close', actions);
     actions.insertBefore(bar, close || null);
@@ -303,7 +311,7 @@
         try { const x = await o.exportCsv(); csv.download(x.fileName, x.columns, x.rows); ui.toast(`${x.rows.length} row(s) downloaded`); }
         catch (ex) { ui.toast(ex.message, 'error'); }
       }
-      if (t === 'import') importDialog(o.importCsv);
+      if (t === 'import') importDialog(Array.isArray(o.importCsv) ? o.importCsv.filter(Boolean)[Number(b.dataset.i) || 0] : o.importCsv);
     });
     document.addEventListener('click', (e) => { if (menu && !bar.contains(e.target)) menu.hidden = true; });
     api_.refresh();

@@ -20,7 +20,13 @@
   const flagTag = (f) => (f ? `<span class="tag ${FLAG[f][0]}" title="${esc(FLAG[f][1])}">${esc(f === 'A' ? '*' : f)}</span>` : '');
   const tube = (st, ct) => [ct ? H.lookupName('CONTAINER', ct) : '', st ? H.lookupName('SAMPLE_TYPE', st) : ''].filter(Boolean).join(' · ') || 'Sample';
 
-  function num(v) { const m = String(v ?? '').trim().replace(/^[<>=\s]+/, '').replace(/,/g, ''); return m !== '' && !isNaN(Number(m)) ? Number(m) : null; }
+  /** The number in a result as written (same rules as LabService.TryNumber): a leading < > ≤ ≥ = ~ ≈ is a qualifier, commas and spaces group digits, − is minus. */
+  function num(v) {
+    const m = String(v ?? '').trim().replace(/^[<>=≤≥~≈±\s\u00a0]+/, '').replace(/[\u2212\u2013]/g, '-').replace(/[,\s\u00a0\u2009]/g, '');
+    return /^[+-]?(\d+\.?\d*|\.\d+)$/.test(m) ? Number(m) : null;
+  }
+  /** A number result that holds no number (e.g. "Haemolysed"): kept as written, not flagged. */
+  const notNumber = (l, v) => l.resultType === 'NUMERIC' && String(v ?? '').trim() !== '' && num(v) == null;
   function flagFor(l, v) {
     if (v == null || String(v).trim() === '') return null;
     if (l.resultType === 'NUMERIC') {
@@ -49,7 +55,7 @@
   function holds(c, x) {
     if (!x || x.value == null || String(x.value).trim() === '') return false;
     if (c.flag) return c.flag === 'L' ? ['L', 'LL'].includes(x.flag) : c.flag === 'H' ? ['H', 'HH'].includes(x.flag) : c.flag === 'N' ? !x.flag : c.flag === 'A' ? !!x.flag : x.flag === c.flag;
-    const v = Number(String(x.value).trim()); if (isNaN(v)) return false;
+    const v = num(x.value); if (v == null) return false;
     return { '>=': v >= c.n, '<=': v <= c.n, '>': v > c.n, '<': v < c.n, '=': v === c.n }[c.op];
   }
   /** values: { CODE: { value, flag } } */
@@ -57,6 +63,45 @@
     const texts = [];
     (rules || []).forEach((r) => { const cs = parseRule(r.condition); if (cs && cs.every((c) => holds(c, values[c.code])) && !texts.includes(r.text.trim())) texts.push(r.text.trim()); });
     return texts.join('\n') || null;
+  }
+
+  /* ---------------- special characters: a small palette that types into the box last used */
+  const SYMBOLS = ['µ', '°', '±', '×', '÷', '≤', '≥', '<', '>', '≠', '≈', '²', '³', '⁶', '⁹', '⁻', '^', '%', '‰', '½', 'α', 'β', 'γ', 'δ', 'κ', 'λ', 'Ω', '↑', '↓', '→',
+    '10³/µL', '10⁶/µL', '×10⁹/L', '×10¹²/L', 'µIU/mL', 'µg/dL', 'ng/mL', 'pg/mL', 'mmol/L', 'mEq/L', 'g/dL', 'mg/dL', 'IU/L', 'U/L', '/hpf', '/µL', 'mm/1st hr', 'fL', 'pg'];
+  /** Makes button open a palette of symbols that are typed at the caret of the last text box used inside scope. */
+  function symbols(button, scope) {
+    let last = null, pop = null;
+    scope.addEventListener('focusin', (e) => { if (e.target.matches('input[type=text], input:not([type]), input[type=search], textarea')) last = e.target; });
+    const close = () => { if (pop) { pop.remove(); pop = null; } };
+    button.addEventListener('mousedown', (e) => e.preventDefault());   // keep the caret where it is
+    button.addEventListener('click', () => {
+      if (pop) { close(); return; }
+      pop = document.createElement('div');
+      pop.className = 'sym-pop';
+      pop.innerHTML = `<div class="sym-h">Click to type into ${last ? 'the box you were in' : 'a box: click into one first'}</div>` +
+        SYMBOLS.map((s) => `<button type="button" class="sym ${s.length > 2 ? 'w' : ''}" data-s="${esc(s)}">${esc(s)}</button>`).join('');
+      const r = button.getBoundingClientRect();
+      pop.style.cssText = `position:fixed;z-index:1000;top:${Math.min(r.bottom + 4, innerHeight - 260)}px;left:${Math.max(8, Math.min(r.left, innerWidth - 340))}px`;
+      document.body.appendChild(pop);
+      pop.addEventListener('mousedown', (e) => e.preventDefault());
+      pop.addEventListener('click', (e) => {
+        const b = e.target.closest('[data-s]'); if (!b || !last || last.readOnly || last.disabled) return;
+        const s = b.dataset.s, a = last.selectionStart ?? last.value.length, z = last.selectionEnd ?? a;
+        last.value = last.value.slice(0, a) + s + last.value.slice(z);
+        last.focus(); last.setSelectionRange(a + s.length, a + s.length);
+        last.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+    });
+    document.addEventListener('mousedown', (e) => { if (pop && !pop.contains(e.target) && e.target !== button) close(); });
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape') close(); });
+  }
+  if (!document.getElementById('sym-css')) {
+    const st = document.createElement('style'); st.id = 'sym-css';
+    st.textContent = `.sym-pop { background: var(--surface, #fff); border: 1px solid var(--line-strong, #bbb); border-radius: 8px; box-shadow: 0 6px 24px rgba(0,0,0,.18); padding: 8px; width: 330px; display: flex; flex-wrap: wrap; gap: 4px; }
+      .sym-pop .sym-h { width: 100%; font-size: 12px; color: var(--ink-2, #555); margin-bottom: 2px; }
+      .sym-pop .sym { min-width: 30px; height: 28px; border: 1px solid var(--line, #ddd); background: var(--surface-2, #f6f6f6); border-radius: 5px; cursor: pointer; font: inherit; font-size: 14px; padding: 0 6px; }
+      .sym-pop .sym.w { font-size: 12px; } .sym-pop .sym:hover { border-color: var(--primary, #0a6); }`;
+    document.head.appendChild(st);
   }
 
   /* ---------------- Code 128 (B, or C for an even number of digits) */
@@ -138,7 +183,7 @@
         <tr><td>Referred by</td><td>${sheet.doctorName ? 'Dr ' + esc(sheet.doctorName) : 'Self'}</td><td>Collected</td><td>${esc(dt(s.collectedAt))}</td></tr>
         <tr><td>Bill no.</td><td>${esc((tests[0] && tests[0].order.billNo) || '')}</td><td>Reported</td><td>${esc(dt(tests.map((t) => t.order.verifiedAt || t.order.resultedAt).filter(Boolean).sort().pop()))}</td></tr></table>
       ${Object.keys(bySection).map((sec) => `<div class="sec">${esc(sec.toUpperCase())}</div>
-        ${bySection[sec].map((t) => `<table class="rs"><thead><tr><th style="width:42%">${esc(t.order.serviceName)}</th><th style="width:18%">Result</th><th style="width:14%">Unit</th><th>Biological reference interval</th></tr></thead>
+        ${bySection[sec].map((t) => `<table class="rs"><thead><tr><th style="width:42%">${esc(t.order.serviceName)}${t.order.profileName ? `<div class="pf">${esc(t.order.profileName)}</div>` : ''}</th><th style="width:18%">Result</th><th style="width:14%">Unit</th><th>Biological reference interval</th></tr></thead>
           <tbody>${rows(t)}</tbody></table>${t.order.interpretation ? `<div class="ip"><b>Interpretation</b>${String(t.order.interpretation).split('\n').map((x) => `<div>${esc(x)}</div>`).join('')}</div>` : ''}${t.order.comment ? `<div class="cm"><b>Comment:</b> ${esc(t.order.comment)}</div>` : ''}
           <div class="by">${t.order.status === 'VERIFIED' ? `Verified by ${esc(t.order.verifiedBy)} on ${esc(dt(t.order.verifiedAt))}` : `Entered by ${esc(t.order.resultedBy || '')}, awaiting verification`}</div>`).join('')}`).join('')}
       <div class="end">— End of report —</div>
@@ -151,7 +196,7 @@
       .pt { border-bottom: 1px solid #000; margin-bottom: 2mm; }
       .sec { font-weight: 700; letter-spacing: .08em; margin: 4mm 0 1mm; text-align: center; border-bottom: 1px solid #999; }
       .rs { margin-top: 2mm; } .rs th { text-align: left; border-bottom: 1px solid #000; font-size: 9pt; padding: 1mm 1.5mm; } .rs td { padding: .8mm 1.5mm; font-size: 9.5pt; vertical-align: top; }
-      .rs tr.hd td { font-weight: 700; font-size: 9pt; padding-top: 2mm; text-decoration: underline; } .pn { padding-left: 3mm !important; } .m { font-size: 7.5pt; color: #444; } .nt { font-size: 8pt; font-style: italic; }
+      .rs tr.hd td { font-weight: 700; font-size: 9pt; padding-top: 2mm; text-decoration: underline; } .pn { padding-left: 3mm !important; } .m { font-size: 7.5pt; color: #444; } .pf { font-size: 7.5pt; font-weight: 400; color: #333; } .nt { font-size: 8pt; font-style: italic; }
       .ip { font-size: 9pt; margin: 1.5mm 0 0 1.5mm; padding: 1mm 2mm; border-left: 2px solid #000; } .ip b { display: block; }
       .v { font-weight: 600; } .v.ab { font-weight: 800; } .cm { font-size: 9pt; margin: 1mm 0 0 1.5mm; } .by { font-size: 8pt; color: #333; text-align: right; margin-top: 1mm; }
       .end { text-align: center; margin-top: 5mm; font-size: 9pt; } .sg { display: flex; justify-content: space-between; margin-top: 14mm; font-size: 9pt; }
@@ -172,5 +217,5 @@
     return htmlDoc(t, css + ' @media screen { html { background: #f3f4f6; } body { background: #fff; max-width: 186mm; margin: 10px auto; padding: 8mm 10mm; box-shadow: 0 1px 4px rgba(0,0,0,.18); } }', body);
   }
 
-  H.lab = { STATUS, statusTag, flagTag, tube, barcode, printLabels, printReport, reportDocument, flagFor, noteFor, suggest, parseRule };
+  H.lab = { STATUS, statusTag, flagTag, tube, barcode, printLabels, printReport, reportDocument, flagFor, noteFor, suggest, parseRule, num, notNumber, SYMBOLS, symbols };
 })();

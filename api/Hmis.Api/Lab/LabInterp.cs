@@ -55,7 +55,7 @@ public static partial class LabInterp
             "A" => l.Flag is not null,
             _ => l.Flag == f
         };
-        if (!decimal.TryParse(l.Value.Trim(), NumberStyles.Number, CultureInfo.InvariantCulture, out var v)) return false;
+        if (!LabService.TryNumber(l.Value, out var v)) return false;
         return c.Op switch { ">=" => v >= c.Number, "<=" => v <= c.Number, ">" => v > c.Number, "<" => v < c.Number, _ => v == c.Number };
     }
 
