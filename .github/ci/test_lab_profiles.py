@@ -92,9 +92,10 @@ check("lower-case code grouped", [x["code"] for x in sg["parameters"]] == ["SGPT
 # 4 profile tests
 d, r = imp("/api/lab/profile-tests/import", [
     {"profileCode": liver["code"], "testCode": bil["code"], "order": "1"},
-    {"profileCode": liver["code"], "testCode": sgpt["code"], "order": "2"},
-    {"profileCode": bil["code"], "testCode": sgpt["code"]}])
-check("profile import; a test with parameters cannot be a profile", r["added"] == 1 and r["failed"] == 1, r)
+    {"profileCode": liver["code"], "testCode": sgpt["code"], "order": "2"}])
+check("profile import", r["added"] == 1 and d["added"] == 1, r)
+bad = call("POST", "/api/lab/profile-tests/import", {"dryRun": True, "rows": [{"profileCode": bil["code"], "testCode": sgpt["code"]}]}, tok)
+check("a test with parameters cannot be a profile", bad["failed"] == 1 and "parameters of its own" in bad["rows"][0]["message"], bad)
 lv = call("GET", f"/api/lab/tests/one?serviceId={liver['id']}", token=tok)
 check("profile has 2 tests", [m["code"] for m in lv["members"]] == [bil["code"], sgpt["code"]], lv)
 check("template rows", len(call("GET", "/api/lab/mapping", token=tok)) >= 3 and len(call("GET", "/api/lab/profile-tests", token=tok)) == 2)
