@@ -198,7 +198,7 @@
       id: 'billing', name: 'IP Billing', domain: 'revenue', icon: 'bill', phase: 2,
       summary: 'Interim and final bills, clearances, discounts',
       groups: [{ name: 'Billing', screens: [s('IP bill', 'billing/ip-bill.html?m=billing'), s('Discharged patients', 'billing/ip-bill.html?m=billing#discharged'), s('Due settlement', 'front-office/bills.html?m=billing'), s('Discount approvals', 'front-office/discount-approvals.html?m=billing')] },
-        { name: 'Masters', screens: [s('Packages', 'billing/packages.html?m=billing'), s('Services and prices', 'admin/services.html?m=billing'), s('Tariffs', 'admin/tariffs.html?m=billing')] }]
+        { name: 'Masters', screens: [s('Packages', 'billing/packages.html?m=billing'), s('OP packages', 'billing/packages.html?type=OP&m=billing'), s('Services and prices', 'admin/services.html?m=billing'), s('Tariffs', 'admin/tariffs.html?m=billing')] }]
     },
     {
       id: 'claims', name: 'Insurance and Claims', domain: 'revenue', icon: 'claim', phase: 6,
@@ -310,7 +310,7 @@
         { name: 'Clinical', screens: [s('Drug list', 'admin/drugs.html'), s('Medicine forms, routes and instructions', 'admin/lookups.html?type=MED_INSTR')] },
         { name: 'Wards and beds', screens: [s('Wards, rooms and beds', 'admin/wards.html'), s('Bed types and charges', 'admin/ipd-setup.html'), s('Nursing stations', 'admin/ipd-setup.html#ns')] },
         { name: 'Stores and purchase', screens: [s('Stores', 'admin/stores.html'), s('Item master', 'admin/items.html'), s('Vendors', 'admin/vendors.html'), s('Item groups, categories and PO approval', 'admin/scm-setup.html')] },
-        { name: 'Billing', screens: [s('Services and prices', 'admin/services.html'), s('Tariffs', 'admin/tariffs.html'), s('In-patient packages', 'billing/packages.html'), s('Payer types', 'admin/payer-types.html'), s('Companies and insurers', 'admin/payers.html'), s('Service groups and types', 'admin/service-groups.html')] }
+        { name: 'Billing', screens: [s('Services and prices', 'admin/services.html'), s('Tariffs', 'admin/tariffs.html'), s('In-patient packages', 'billing/packages.html'), s('OP packages', 'billing/packages.html?type=OP'), s('Payer types', 'admin/payer-types.html'), s('Companies and insurers', 'admin/payers.html'), s('Service groups and types', 'admin/service-groups.html')] }
       ]
     }
   ];

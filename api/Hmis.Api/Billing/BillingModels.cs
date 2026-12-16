@@ -96,6 +96,19 @@ public sealed class QuoteLine
     public decimal TaxPercent { get; set; }
     public decimal TaxAmount { get; set; }
     public decimal NetAmount { get; set; }
+    /// <summary>An OP package (change 065): the services in it, billed with it at ₹0.</summary>
+    public List<PackageItem>? Included { get; set; }
+}
+
+public sealed class PackageItem
+{
+    public int ServiceId { get; set; }
+    public string ServiceCode { get; set; } = "";
+    public string ServiceName { get; set; } = "";
+    public string GroupCode { get; set; } = "";
+    public int Qty { get; set; }
+    /// <summary>The hospital price of the service, to show what the package is worth.</summary>
+    public decimal Price { get; set; }
 }
 
 public sealed class Quote

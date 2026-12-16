@@ -45,8 +45,8 @@ public sealed class IpOpBillDto
     public int LineCount { get; set; }
     public string? Services { get; set; }
 }
-public sealed record PackageRuleEdit(int? ServiceId, string? GroupCode);
-public sealed record PackageEdit(string? Name, decimal? Price, int? Days, string? Notes, bool? Active, List<PackageRuleEdit>? Rules);
+public sealed record PackageRuleEdit(int? ServiceId, string? GroupCode, int? Qty = null);
+public sealed record PackageEdit(string? Name, decimal? Price, int? Days, string? Notes, bool? Active, List<PackageRuleEdit>? Rules, string? Type = null);
 
 public sealed class IpChargeDto
 {
@@ -238,6 +238,8 @@ public sealed class PackageRuleDto
     public string? ServiceName { get; set; }
     public string? GroupCode { get; set; }
     public string? GroupName { get; set; }
+    public int Qty { get; set; } = 1;
+    public decimal? ServicePrice { get; set; }
 }
 
 public sealed class PackageDto
@@ -250,5 +252,7 @@ public sealed class PackageDto
     public int Days { get; set; }
     public string? Notes { get; set; }
     public bool Active { get; set; }
+    /// <summary>IP: in-patient package (covers services for some days); OP: services billed together on the OP bill (change 065).</summary>
+    public string Type { get; set; } = "IP";
     public List<PackageRuleDto> Rules { get; set; } = new();
 }

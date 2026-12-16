@@ -69,8 +69,8 @@ public static class IpBillingEndpoints
         g.MapPost("/discharge", (long admissionId, IpBillingService svc, HttpContext http) =>
             Run(http, async (fac, by) => Results.Ok(await svc.DischargeAsync(admissionId, fac, by)))).RequireAuthorization(Permissions.IpAccountAny);
 
-        g.MapGet("/package-master", (bool? all, IpBillingService svc, HttpContext http) =>
-            Run(http, async (fac, _) => Results.Ok(await svc.PackageListAsync(fac, all == true)))).RequireAuthorization(Permissions.BillingAny);
+        g.MapGet("/package-master", (bool? all, string? type, IpBillingService svc, HttpContext http) =>
+            Run(http, async (fac, _) => Results.Ok(await svc.PackageListAsync(fac, all == true, type)))).RequireAuthorization(Permissions.BillingAny);
         g.MapPost("/package-master", (int? id, PackageEdit body, IpBillingService svc, HttpContext http) =>
             Run(http, async (fac, by) => Results.Ok(await svc.SavePackageAsync(id, body, fac, by)))).RequireAuthorization(Permissions.MastersBilling);
     }

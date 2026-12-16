@@ -384,6 +384,20 @@ public sealed partial class BillingService
             line.GrossAmount = R2(line.UnitPrice * line.Qty);
             q.Lines.Add(line);
         }
+        // OP packages (change 065): what each holds, billed with it at ₹0 when the bill is saved.
+        var pkgIds = q.Lines.Where(x => x.GroupCode == "OPPKG").Select(x => x.ServiceId).Distinct().ToArray();
+        if (pkgIds.Length > 0)
+        {
+            var items = (await c.QueryAsync<(int PackageServiceId, int ServiceId, string Code, string Name, string GroupCode, short Qty, decimal Price)>(@"
+                SELECT p.ServiceId, s.ServiceId, s.Code, s.Name, s.GroupCode, r.Qty, s.Price
+                  FROM bill.Package p JOIN bill.PackageRule r ON r.PackageId = p.PackageId JOIN bill.Service s ON s.ServiceId = r.ServiceId
+                 WHERE p.ServiceId IN @pkgIds AND p.PackageType = 'OP' ORDER BY r.PackageRuleId", new { pkgIds }, tx)).ToLookup(x => x.PackageServiceId);
+            foreach (var ln in q.Lines.Where(x => x.GroupCode == "OPPKG"))
+            {
+                ln.Included = items[ln.ServiceId].Select(x => new PackageItem { ServiceId = x.ServiceId, ServiceCode = x.Code, ServiceName = x.Name, GroupCode = x.GroupCode, Qty = x.Qty * ln.Qty, Price = x.Price }).ToList();
+                if (ln.Included.Count == 0) throw Invalid("lines", $"{ln.ServiceName} has no services in it yet (Packages, OP packages)");
+            }
+        }
         q.TariffSaving = q.Lines.Sum(x => Math.Max(0, R2((x.BasePrice - x.UnitPrice) * x.Qty)));
 
         q.GrossAmount = q.Lines.Sum(x => x.GrossAmount);
@@ -706,8 +720,18 @@ public sealed partial class BillingService
             var (visitId, _) = await OpdService.CreateWalkIn(c, tx, p.PatientId, p.Uhid, doc, vt, facilityId, Today, by);
             ln.VisitId = visitId;
         }
-        var lineNo = 0;
+        // An OP package's services follow it on the bill at ₹0, so the lab (and the record) gets each of them (change 065).
+        var saved = new List<QuoteLine>();
         foreach (var ln in q.Lines)
+        {
+            saved.Add(ln);
+            foreach (var it in ln.Included ?? new())
+                saved.Add(new QuoteLine { ServiceId = it.ServiceId, ServiceCode = it.ServiceCode, ServiceName = it.ServiceName, GroupCode = it.GroupCode, Qty = it.Qty,
+                    BasePrice = it.Price, UnitPrice = 0, DoctorRequirement = "NONE", Remarks = $"In package {ln.ServiceName}" });
+        }
+        if (saved.Count > 400) throw Invalid("lines", "Too many lines on one bill once the packages are opened out");
+        var lineNo = 0;
+        foreach (var ln in saved)
             await c.ExecuteAsync(@"INSERT bill.BillLine (BillId, [LineNo], ServiceId, ServiceCode, ServiceName, DoctorId, VisitId, OrderId, Qty, UnitPrice, BasePrice,
                     GrossAmount, DiscountAmount, TaxPercent, TaxAmount, NetAmount, Remarks)
                 VALUES (@billId, @lineNo, @ServiceId, @ServiceCode, @ServiceName, @DoctorId, @VisitId, @OrderId, @Qty, @UnitPrice, @BasePrice,
@@ -739,7 +763,7 @@ public sealed partial class BillingService
             if (n != billedOrders.Length) throw new OpdConflict("A doctor's order on this bill was billed or withdrawn just now. Refresh and try again.");
         }
         // Each billed lab test becomes a lab request (sample collection, then results).
-        await Lab.LabService.CreateOrdersForBill(c, tx, billId, facilityId, p.PatientId, q.Lines, refDoctor);
+        await Lab.LabService.CreateOrdersForBill(c, tx, billId, facilityId, p.PatientId, saved, refDoctor);
         if (requestId is not null)
         {
             var used = await c.ExecuteAsync("UPDATE bill.DiscountRequest SET Status = 'USED', BillId = @billId WHERE RequestId = @requestId AND Status = 'APPROVED'",

@@ -81,6 +81,7 @@
   table.lines input.rmk { width: 100%; border-color: transparent; background: transparent; font-size: var(--fs-xs); color: var(--ink-2); height: 20px; padding: 0 2px; }
   table.lines input.rmk:focus, table.lines input.rmk:hover { border-color: var(--line-strong); background: var(--surface); }
   table.lines .svc { font-weight: 500; }
+  table.lines .pkg-inc { font-size: var(--fs-xs); color: var(--ink-2); margin-top: 2px; }
   table.lines .code { color: var(--ink-3); font-size: var(--fs-xs); }
   table.lines .was { color: var(--ink-3); font-size: var(--fs-xs); text-decoration: line-through; margin-right: 4px; }
   .grid-foot { display: flex; gap: 12px; align-items: center; padding: 6px 10px; border-top: 1px solid var(--line); background: var(--surface-2); font-size: var(--fs-sm); flex-wrap: wrap; }
@@ -465,7 +466,7 @@
         : needsDoc(svc) ? `<select data-k="doctorId" aria-label="Doctor for ${esc(name)}">${docOptions(l.doctorId, svc.doctorRequirement === 'REQUIRED' ? 'Choose doctor *' : 'No doctor')}</select>` : '<span class="code">—</span>';
       return `<tr data-i="${i}" class="${svc && svc.doctorRequirement === 'REQUIRED' && !l.doctorId ? 'err' : ''}">
         <td>${i + 1}</td>
-        <td><div class="svc">${esc(name)} <span class="code">${esc(code)}</span>${l.orderId ? ' <span class="tag info" title="Ordered by the doctor">order</span>' : ''}${l.consultDoctorId ? ' <span class="tag info" title="The token is issued when the bill is saved">new token</span>' : ''}</div><input class="rmk" data-k="remarks" maxlength="200" value="${esc(l.remarks || '')}" placeholder="Add a remark" aria-label="Remark for ${esc(name)}"></td>
+        <td><div class="svc">${esc(name)} <span class="code">${esc(code)}</span>${l.orderId ? ' <span class="tag info" title="Ordered by the doctor">order</span>' : ''}${l.consultDoctorId ? ' <span class="tag info" title="The token is issued when the bill is saved">new token</span>' : ''}</div>${q.included && q.included.length ? `<div class="pkg-inc">Includes: ${q.included.map((x) => esc(x.serviceName + (x.qty > 1 ? ' ×' + x.qty : ''))).join(', ')}</div>` : ''}<input class="rmk" data-k="remarks" maxlength="200" value="${esc(l.remarks || '')}" placeholder="Add a remark" aria-label="Remark for ${esc(name)}"></td>
         <td>${docCell}</td>
         <td class="n">${isVisit ? '1' : `<input class="qty" type="number" min="1" max="999" data-k="qty" value="${l.qty || 1}" aria-label="Quantity">`}</td>
         <td class="n">${svc && svc.allowPriceEdit ? `<input class="rate" type="number" min="0" step="0.01" data-k="rate" value="${l.rate ?? ''}" placeholder="Rate" aria-label="Rate">`
