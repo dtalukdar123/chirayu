@@ -82,6 +82,8 @@
   table.lines input.rmk:focus, table.lines input.rmk:hover { border-color: var(--line-strong); background: var(--surface); }
   table.lines .svc { font-weight: 500; }
   table.lines .pkg-inc { font-size: var(--fs-xs); color: var(--ink-2); margin-top: 2px; }
+  table.lines .pkg-con { margin-top: 3px; } table.lines .pkg-con select { height: 26px; font-size: var(--fs-xs); max-width: 220px; }
+  table.lines .pkg-con.need select { border-color: var(--danger); }
   table.lines .code { color: var(--ink-3); font-size: var(--fs-xs); }
   table.lines .was { color: var(--ink-3); font-size: var(--fs-xs); text-decoration: line-through; margin-right: 4px; }
   .grid-foot { display: flex; gap: 12px; align-items: center; padding: 6px 10px; border-top: 1px solid var(--line); background: var(--surface-2); font-size: var(--fs-sm); flex-wrap: wrap; }
@@ -449,6 +451,17 @@
   $('#add-qty').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); addPicked(); } });
   $('#add-btn').addEventListener('click', addPicked);
 
+  /* An OP package: what it holds; each consultation in it needs its doctor (the token is issued with the bill). */
+  function pkgIncludes(l, q) {
+    const svc = q.included.filter((x) => !x.isConsult), con = q.included.filter((x) => x.isConsult);
+    return `<div class="pkg-inc">${svc.length ? 'Includes: ' + svc.map((x) => esc(x.serviceName + (x.qty > 1 ? ' ×' + x.qty : ''))).join(', ') : ''}
+      ${con.map((x) => {
+        const docs = doctors.filter((d) => d.departmentId === x.departmentId);
+        const cur = (l.pkgDoctors || {})[x.departmentId] || '';
+        return `<div class="pkg-con ${cur ? '' : 'need'}">Consultation, ${esc(x.departmentName)}: <select data-pkgdept="${x.departmentId}" aria-label="Doctor for the ${esc(x.departmentName)} consultation">
+          <option value="">Choose doctor *</option>${docs.map((d) => `<option value="${d.id}" ${String(d.id) === String(cur) ? 'selected' : ''}>Dr ${esc(d.name)}</option>`).join('')}</select>${docs.length ? '' : ' <span class="tag danger">no doctor in this department</span>'}</div>`;
+      }).join('')}</div>`;
+  }
   /* ================================================================ grid */
   function drawLines() {
     const ql = quote && quote.lines && quote.lines.length === lines.length ? quote.lines : [];
@@ -466,7 +479,7 @@
         : needsDoc(svc) ? `<select data-k="doctorId" aria-label="Doctor for ${esc(name)}">${docOptions(l.doctorId, svc.doctorRequirement === 'REQUIRED' ? 'Choose doctor *' : 'No doctor')}</select>` : '<span class="code">—</span>';
       return `<tr data-i="${i}" class="${svc && svc.doctorRequirement === 'REQUIRED' && !l.doctorId ? 'err' : ''}">
         <td>${i + 1}</td>
-        <td><div class="svc">${esc(name)} <span class="code">${esc(code)}</span>${l.orderId ? ' <span class="tag info" title="Ordered by the doctor">order</span>' : ''}${l.consultDoctorId ? ' <span class="tag info" title="The token is issued when the bill is saved">new token</span>' : ''}</div>${q.included && q.included.length ? `<div class="pkg-inc">Includes: ${q.included.map((x) => esc(x.serviceName + (x.qty > 1 ? ' ×' + x.qty : ''))).join(', ')}</div>` : ''}<input class="rmk" data-k="remarks" maxlength="200" value="${esc(l.remarks || '')}" placeholder="Add a remark" aria-label="Remark for ${esc(name)}"></td>
+        <td><div class="svc">${esc(name)} <span class="code">${esc(code)}</span>${l.orderId ? ' <span class="tag info" title="Ordered by the doctor">order</span>' : ''}${l.consultDoctorId ? ' <span class="tag info" title="The token is issued when the bill is saved">new token</span>' : ''}</div>${q.included && q.included.length ? pkgIncludes(l, q) : ''}<input class="rmk" data-k="remarks" maxlength="200" value="${esc(l.remarks || '')}" placeholder="Add a remark" aria-label="Remark for ${esc(name)}"></td>
         <td>${docCell}</td>
         <td class="n">${isVisit ? '1' : `<input class="qty" type="number" min="1" max="999" data-k="qty" value="${l.qty || 1}" aria-label="Quantity">`}</td>
         <td class="n">${svc && svc.allowPriceEdit ? `<input class="rate" type="number" min="0" step="0.01" data-k="rate" value="${l.rate ?? ''}" placeholder="Rate" aria-label="Rate">`
@@ -484,6 +497,7 @@
   }
   $('#lines').addEventListener('change', (e) => {
     const tr = e.target.closest('tr[data-i]'); if (!tr) return;
+    if (e.target.dataset.pkgdept) { const pl = lines[Number(tr.dataset.i)]; pl.pkgDoctors = Object.assign({}, pl.pkgDoctors, { [e.target.dataset.pkgdept]: e.target.value || null }); requote(); return; }
     const l = lines[Number(tr.dataset.i)], k = e.target.dataset.k, val = e.target.value;
     if (k === 'qty') l.qty = Math.max(1, Math.min(999, Number(val) || 1));
     if (k === 'rate') l.rate = val === '' ? null : Number(val);
@@ -520,6 +534,7 @@
       if (l.orderId) base.orderId = l.orderId;
       if (anyDisc) base.discountAmount = Number(l.disc || 0);
       if (l.remarks) base.remarks = l.remarks;
+      if (l.pkgDoctors) base.packageDoctors = Object.entries(l.pkgDoctors).filter(([, v]) => v).map(([k, v]) => ({ departmentId: Number(k), doctorId: Number(v) }));
       return base;
     });
   };
@@ -703,7 +718,7 @@
         api.get('/api/billing/my-discount-limit').then((r) => r.maxPercent)
       ]);
     } catch (e) { ui.toast(e.message, 'error'); }
-    try { doctors = (await api.get('/api/opd/doctors')).filter((d) => d.active !== false).map((d) => ({ id: d.id, name: d.name, departmentName: d.departmentName, newVisitFee: d.newVisitFee })); } catch { doctors = []; }
+    try { doctors = (await api.get('/api/opd/doctors')).filter((d) => d.active !== false).map((d) => ({ id: d.id, name: d.name, departmentId: d.departmentId, departmentName: d.departmentName, newVisitFee: d.newVisitFee })); } catch { doctors = []; }
     fillConsDoctors();
     try { const lk = await api.get('/api/lookups'); if (lk.DISC_REASON) window.HMIS_LOOKUPS.lookups.DISC_REASON = lk.DISC_REASON; } catch { /* the built-in list is used */ }
     ui.fillSelect($('#d-code'), (window.HMIS_LOOKUPS.lookups.DISC_REASON || []), { placeholder: 'No discount' });

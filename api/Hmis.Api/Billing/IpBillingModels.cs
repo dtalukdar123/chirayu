@@ -45,7 +45,8 @@ public sealed class IpOpBillDto
     public int LineCount { get; set; }
     public string? Services { get; set; }
 }
-public sealed record PackageRuleEdit(int? ServiceId, string? GroupCode, int? Qty = null);
+/// <summary>Qty, Price (share of the package price) and DepartmentId (a consultation in that department) are for OP packages (changes 065, 066).</summary>
+public sealed record PackageRuleEdit(int? ServiceId, string? GroupCode, int? Qty = null, decimal? Price = null, int? DepartmentId = null);
 public sealed record PackageEdit(string? Name, decimal? Price, int? Days, string? Notes, bool? Active, List<PackageRuleEdit>? Rules, string? Type = null);
 
 public sealed class IpChargeDto
@@ -240,6 +241,13 @@ public sealed class PackageRuleDto
     public string? GroupName { get; set; }
     public int Qty { get; set; } = 1;
     public decimal? ServicePrice { get; set; }
+    /// <summary>Share of the package price (OP packages).</summary>
+    public decimal? Price { get; set; }
+    /// <summary>A consultation in this department (OP packages); the doctor is chosen on the bill.</summary>
+    public int? DepartmentId { get; set; }
+    public string? DepartmentName { get; set; }
+    /// <summary>The department of the service (for revenue by department).</summary>
+    public string? ServiceDepartment { get; set; }
 }
 
 public sealed class PackageDto
@@ -255,4 +263,19 @@ public sealed class PackageDto
     /// <summary>IP: in-patient package (covers services for some days); OP: services billed together on the OP bill (change 065).</summary>
     public string Type { get; set; } = "IP";
     public List<PackageRuleDto> Rules { get; set; } = new();
+}
+
+internal sealed class PackageRuleRow
+{
+    public int PackageId { get; set; }
+    public int? ServiceId { get; set; }
+    public string? ServiceName { get; set; }
+    public string? GroupCode { get; set; }
+    public string? GroupName { get; set; }
+    public short Qty { get; set; }
+    public decimal? ServicePrice { get; set; }
+    public decimal? Price { get; set; }
+    public int? DepartmentId { get; set; }
+    public string? DepartmentName { get; set; }
+    public string? ServiceDepartment { get; set; }
 }

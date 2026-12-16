@@ -139,23 +139,27 @@ public static class ReportSources
                     M("paid", "Paid"), M("credit", "Credit to payer"), M("free", "Free (hospital bears)"), M("due", "Due from patient"), T("discountReason", "Discount reason"),
                     T("status", "Status", null, "Final", "Cancelled"), T("billedBy", "Billed by") }),
 
-        new("op_bill_lines", "Billed services", "Each service on OP bills: group, doctor, quantity and amounts.",
+        new("op_bill_lines", "Billed services", "Each service on OP bills: group, doctor, department, quantity and amounts. Revenue shares an OP package out over its services by their price in the package.",
             new[] { Permissions.BillCreate, Permissions.BillCancel, Permissions.BillDiscountApprove, Permissions.MastersBilling }, "billDate", $@"
             SELECT b.FacilityId, b.BillNo AS billNo, CAST(DATEADD(minute, @off, b.BillDate) AS date) AS billDate,
                    p.Uhid AS uhid, CONCAT_WS(' ', p.FirstName, p.MiddleName, p.LastName) AS patientName,
                    l.ServiceCode AS serviceCode, l.ServiceName AS serviceName, {L("SERVICE_GROUP", "s.GroupCode")} AS serviceGroup, st.Name AS serviceType,
                    d.FullName AS doctor, dep.Name AS department, l.Qty AS qty, l.UnitPrice AS unitPrice, l.GrossAmount AS gross,
                    l.DiscountAmount AS discount, l.TaxAmount AS tax, l.NetAmount AS net,
+                   pl.ServiceName AS package,
+                   CASE WHEN l.PackageLineNo IS NOT NULL THEN l.PackageShare WHEN s.GroupCode = 'OPPKG' THEN 0 ELSE l.NetAmount END AS revenue,
                    COALESCE(py.Name, {L("GOV_SCHEME", "b.SchemeCode")}, 'Self-paying') AS payer,
                    CASE b.Status WHEN 'FINAL' THEN 'Final' ELSE 'Cancelled' END AS status, b.CreatedBy AS billedBy
               FROM bill.BillLine l JOIN bill.Bill b ON b.BillId = l.BillId JOIN pat.Patient p ON p.PatientId = b.PatientId
+              LEFT JOIN bill.BillLine pl ON pl.BillId = l.BillId AND pl.[LineNo] = l.PackageLineNo
               JOIN bill.Service s ON s.ServiceId = l.ServiceId LEFT JOIN bill.ServiceType st ON st.ServiceTypeId = s.ServiceTypeId
               LEFT JOIN opd.Doctor d ON d.DoctorId = l.DoctorId LEFT JOIN core.Department dep ON dep.DepartmentId = COALESCE(d.DepartmentId, s.DepartmentId)
               LEFT JOIN core.Payer py ON py.PayerId = b.PayerId",
             new[] { T("billNo", "Bill no."), D("billDate", "Bill date"), T("uhid", "UHID"), T("patientName", "Patient"), T("serviceCode", "Service code"),
                     T("serviceName", "Service"), T("serviceGroup", "Service group", "lookup:SERVICE_GROUP"), T("serviceType", "Service type"),
                     T("doctor", "Doctor", "doctor"), T("department", "Department", "department"), N("qty", "Qty"), M("unitPrice", "Rate"), M("gross", "Gross"),
-                    M("discount", "Discount"), M("tax", "GST"), M("net", "Net"), T("payer", "Payer", "payer"),
+                    M("discount", "Discount"), M("tax", "GST"), M("net", "Net"), T("package", "In OP package"),
+                    M("revenue", "Revenue (packages shared out)"), T("payer", "Payer", "payer"),
                     T("status", "Status", null, "Final", "Cancelled"), T("billedBy", "Billed by") }),
 
         new("receipts", "Receipts (collections)", "Money received against OP bills, by mode and collector.",

@@ -1063,13 +1063,18 @@ public sealed partial class IpBillingService
         var list = (await c.QueryAsync<PackageDto>(PackageSql + " WHERE p.FacilityId = @facilityId AND p.PackageType = @type AND (@all = 1 OR s.IsActive = 1) ORDER BY s.Name",
             new { facilityId, all = includeInactive, type })).ToList();
         if (list.Count == 0) return list;
-        var rules = (await c.QueryAsync<(int PackageId, int? ServiceId, string? ServiceName, string? GroupCode, string? GroupName, short Qty, decimal? Price)>(@"
-            SELECT r.PackageId, r.ServiceId, s.Name, r.GroupCode, g.Name, r.Qty, s.Price FROM bill.PackageRule r
+        var rules = (await c.QueryAsync<PackageRuleRow>(@"
+            SELECT r.PackageId, r.ServiceId, CASE WHEN r.DepartmentId IS NOT NULL THEN N'Consultation, ' + rd.Name ELSE s.Name END AS ServiceName, r.GroupCode, g.Name AS GroupName,
+                   r.Qty, CASE WHEN r.DepartmentId IS NULL THEN s.Price END AS ServicePrice, r.Price, r.DepartmentId, rd.Name AS DepartmentName, sd.Name AS ServiceDepartment
+              FROM bill.PackageRule r
+              LEFT JOIN core.Department rd ON rd.DepartmentId = r.DepartmentId
+              OUTER APPLY (SELECT d.Name FROM bill.Service s2 JOIN core.Department d ON d.DepartmentId = s2.DepartmentId WHERE s2.ServiceId = r.ServiceId) sd
               LEFT JOIN bill.Service s ON s.ServiceId = r.ServiceId
               LEFT JOIN core.LookupValue g ON g.TypeCode = 'SERVICE_GROUP' AND g.Code = r.GroupCode
              WHERE r.PackageId IN @ids ORDER BY r.PackageRuleId", new { ids = list.Select(x => x.Id).ToArray() })).ToLookup(r => r.PackageId);
         foreach (var p in list)
-            p.Rules = rules[p.Id].Select(r => new PackageRuleDto { ServiceId = r.ServiceId, ServiceName = r.ServiceName, GroupCode = r.GroupCode, GroupName = r.GroupName, Qty = r.Qty, ServicePrice = r.Price }).ToList();
+            p.Rules = rules[p.Id].Select(r => new PackageRuleDto { ServiceId = r.DepartmentId is null ? r.ServiceId : null, ServiceName = r.ServiceName, GroupCode = r.GroupCode, GroupName = r.GroupName,
+                Qty = r.Qty, ServicePrice = r.ServicePrice, Price = r.Price, DepartmentId = r.DepartmentId, DepartmentName = r.DepartmentName, ServiceDepartment = r.ServiceDepartment }).ToList();
         return list;
     }
 
@@ -1086,14 +1091,31 @@ public sealed partial class IpBillingService
         var op = type == "OP";
         var days = op ? 1 : b.Days ?? 0;
         if (!op && days is < 1 or > 90) throw Invalid("days", "Days covered: 1 to 90");
-        var rules = (b.Rules ?? new()).Select(r => (r.ServiceId, Group: Clean(r.GroupCode, 20)?.ToUpperInvariant(), Qty: op ? r.Qty ?? 1 : 1))
-            .GroupBy(r => (r.ServiceId, r.Group)).Select(g => g.First()).ToList();
+        // An OP package's consultation in a department is held as the OPD consultation service with that department (change 066).
+        var consultId = op ? await c.ExecuteScalarAsync<int?>("SELECT ServiceId FROM bill.Service WHERE FacilityId = @facilityId AND IsSystem = 1 AND Code = 'CONSULT'", new { facilityId }) : null;
+        var raw = b.Rules ?? new();
+        if (!op && raw.Any(r => r.DepartmentId is not null || r.Price is not null)) throw Invalid("rules", "Prices and consultations are for OP packages");
+        if (op && raw.Any(r => r.DepartmentId is not null) && consultId is null) throw new OpdConflict("The consultation service is missing. Run database change 007.");
+        var rules = raw.Select(r => (ServiceId: op && r.DepartmentId is not null ? consultId : r.ServiceId, Group: Clean(r.GroupCode, 20)?.ToUpperInvariant(),
+                                     Qty: op ? (r.DepartmentId is not null ? 1 : r.Qty ?? 1) : 1, Price: op ? r.Price : null, Dept: op ? r.DepartmentId : null))
+            .GroupBy(r => (r.ServiceId, r.Group, r.Dept)).Select(g => g.First()).ToList();
         if (rules.Count == 0) throw Invalid("rules", op ? "List the services in the package" : "List what the package covers (services or whole groups)");
         if (rules.Count > 200) throw Invalid("rules", "Up to 200 lines in what a package covers");
         if (rules.Any(r => (r.ServiceId is null) == (r.Group is null))) throw Invalid("rules", "Each line is a service or a group");
         if (op && rules.Any(r => r.Group is not null)) throw Invalid("rules", "An OP package lists single services, not whole groups");
         if (rules.Any(r => r.Qty is < 1 or > 99)) throw Invalid("rules", "Quantity: 1 to 99");
-        var svcIds = rules.Where(r => r.ServiceId is not null).Select(r => r.ServiceId!.Value).ToArray();
+        if (op)
+        {
+            // Every item has its share of the price, and the shares add up to the package price, so revenue can be counted by item.
+            if (rules.Any(r => r.Price is null)) throw Invalid("rules", "Give each item its price in the package (Spread the price fills them in)");
+            if (rules.Any(r => r.Price is < 0 || R2(r.Price!.Value) != r.Price)) throw Invalid("rules", "Check the item prices (rupees and paise, not negative)");
+            var sum = rules.Sum(r => r.Price!.Value * r.Qty);
+            if (sum != price) throw Invalid("rules", $"The item prices add up to ₹{sum:0.00}; they must add up to the package price ₹{price:0.00}");
+            var depts = rules.Where(r => r.Dept is not null).Select(r => r.Dept!.Value).Distinct().ToArray();
+            if (depts.Length > 0 && await c.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM core.Department WHERE FacilityId = @facilityId AND DepartmentId IN @depts AND IsActive = 1",
+                    new { facilityId, depts }) != depts.Length) throw Invalid("rules", "Choose the consultation's department from the list");
+        }
+        var svcIds = rules.Where(r => r.ServiceId is not null && r.Dept is null).Select(r => r.ServiceId!.Value).Distinct().ToArray();
         if (svcIds.Length > 0 && await c.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM bill.Service WHERE FacilityId = @facilityId AND ServiceId IN @svcIds AND GroupCode NOT IN ('IPPKG', 'OPPKG') AND IsSystem = 0",
                 new { facilityId, svcIds }) != svcIds.Length)
             throw Invalid("rules", op ? "A service in the list is not in the service master, or is a package or the OPD consultation" : "A service in the list is not in the service master (or is a package)");
@@ -1128,7 +1150,8 @@ public sealed partial class IpBillingService
                 await c.ExecuteAsync("DELETE bill.PackageRule WHERE PackageId = @pid", new { pid }, tx);
             }
             foreach (var r in rules)
-                await c.ExecuteAsync("INSERT bill.PackageRule (PackageId, ServiceId, GroupCode, Qty) VALUES (@pid, @ServiceId, @Group, @Qty)", new { pid, r.ServiceId, r.Group, r.Qty }, tx);
+                await c.ExecuteAsync("INSERT bill.PackageRule (PackageId, ServiceId, GroupCode, Qty, Price, DepartmentId) VALUES (@pid, @ServiceId, @Group, @Qty, @Price, @Dept)",
+                    new { pid, r.ServiceId, r.Group, r.Qty, r.Price, r.Dept }, tx);
             await Audit(c, tx, "bill.Package", pid.ToString(), id is null ? "C" : "U", null, new { type, name, price, days, rules = rules.Count }, by);
             await tx.CommitAsync();
             return (await PackageListAsync(facilityId, true, type)).First(x => x.Id == pid);
