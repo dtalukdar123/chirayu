@@ -118,12 +118,12 @@ sh = call("GET", f"/api/lab/sheet?sampleId={sid}", token=tok)
 T = {t["order"]["serviceName"]: t for t in sh["tests"]}
 bt = T[bil["name"]]; pid = {l["code"]: l["parameterId"] for l in bt["lines"]}
 r = call("PUT", f"/api/lab/results?labOrderId={bt['order']['id']}", {"values": [{"parameterId": pid["TBIL"], "value": "≥ 2.5"}, {"parameterId": pid["DBIL"], "value": "Haemolysed"}], "verify": False}, tok)
-L2 = {l["code"]: l for l in r["tests"][0]["lines"]}
+L2 = {l["code"]: l for l in [t for t in r["tests"] if t["order"]["id"] == bt["order"]["id"]][0]["lines"]}
 check("≥ 2.5 kept and flagged H", L2["TBIL"]["value"] == "≥ 2.5" and L2["TBIL"].get("flag") == "H", L2["TBIL"])
 check("text in a number result kept, no flag", L2["DBIL"]["value"] == "Haemolysed" and not L2["DBIL"].get("flag"), L2["DBIL"])
 st = T[sgpt["name"]]; pid2 = {l["code"]: l["parameterId"] for l in st["lines"]}
 r = call("PUT", f"/api/lab/results?labOrderId={st['order']['id']}", {"values": [{"parameterId": pid2["SGPT"], "value": "1,250"}, {"parameterId": pid2["CITSH"], "value": "<0.01"}], "verify": False}, tok)
-L3 = {l["code"]: l for l in r["tests"][0]["lines"]}
+L3 = {l["code"]: l for l in [t for t in r["tests"] if t["order"]["id"] == st["order"]["id"]][0]["lines"]}
 check("1,250 flagged H; <0.01 flagged L", L3["SGPT"].get("flag") == "H" and L3["CITSH"].get("flag") == "L" and L3["CITSH"]["unit"] == "µIU/mL", L3)
 json.dump({"sid": sid, "liver": liver["id"], "bil": bil["id"]}, open("/tmp/ci-ids.json", "w"))
 print("FAILS" if FAILS else "ALL PASS", FAILS if FAILS else "")
