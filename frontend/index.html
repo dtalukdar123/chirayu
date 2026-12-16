@@ -138,7 +138,7 @@
     const layout = () => {
       const shown = $$('.mt', grid).filter((x) => !x.hidden);
       if (window.matchMedia('(max-width: 900px)').matches) {
-        grid.classList.remove('fixed');
+        grid.classList.remove('fixed'); grid.style.alignContent = '';
         const b = fit(grid, shown.length, 1.55, 104, 330);
         if (b) $$('.mt', grid).forEach((x) => { x.classList.toggle('small', b.th < 128 || b.tw < 170); x.classList.toggle('wide', b.th < 150 && b.tw >= 170); });
         return;
@@ -152,9 +152,11 @@
         const most = Math.max(1, Math.floor((avail + GAP) / (tw + GAP)));
         const cols = Math.min(n, Math.ceil(n / Math.ceil(n / most)));   // balanced rows: 16 tiles with room for 7 → 6, 6, 4
         const rows = Math.ceil(n / cols);
-        pick = { tw, th, cls, cols, most };
-        if (rows * th + (rows - 1) * GAP <= high) break;
+        pick = { tw, th, cls, cols, most, fits: rows * th + (rows - 1) * GAP <= high };
+        if (pick.fits) break;
       }
+      // Centred up and down too when they all show; from the top when the list scrolls.
+      grid.style.alignContent = pick.fits ? 'center' : 'flex-start';
       grid.style.setProperty('--tw', pick.tw + 'px'); grid.style.setProperty('--th', pick.th + 'px');
       $$('.mt', grid).forEach((x) => { x.classList.toggle('small', pick.cls === 'small'); x.classList.toggle('wide', pick.cls === 'wide'); });
       const span = (k) => k * pick.tw + (k - 1) * GAP + 4;
