@@ -20,6 +20,9 @@ END
 PRINT 'Removing HMIS objects from database ' + DB_NAME() + ' ...';
 
 -- Ward pharmacy requests (change 054); refer to med orders, charges, bills and stock batches
+DROP TABLE IF EXISTS rad.Study;
+DROP TABLE IF EXISTS rad.TestSetup;
+DROP TABLE IF EXISTS rad.Template;
 DROP TABLE IF EXISTS ipd.PharmacyIssue;
 DROP TABLE IF EXISTS ipd.PharmacyIndentLine;
 DROP TABLE IF EXISTS ipd.PharmacyIndent;
@@ -226,6 +229,7 @@ DROP TABLE IF EXISTS core.Facility;
 DROP TABLE IF EXISTS core.Organisation;   -- change 022
 
 -- Schemas go last, and only if nothing else lives in them.
+IF SCHEMA_ID('rad')   IS NOT NULL AND NOT EXISTS (SELECT 1 FROM sys.objects WHERE schema_id = SCHEMA_ID('rad'))   EXEC('DROP SCHEMA rad');
 IF SCHEMA_ID('geo')   IS NOT NULL AND NOT EXISTS (SELECT 1 FROM sys.objects WHERE schema_id = SCHEMA_ID('geo'))   EXEC('DROP SCHEMA geo');
 IF SCHEMA_ID('rpt')   IS NOT NULL AND NOT EXISTS (SELECT 1 FROM sys.objects WHERE schema_id = SCHEMA_ID('rpt'))   EXEC('DROP SCHEMA rpt');
 IF SCHEMA_ID('ast')   IS NOT NULL AND NOT EXISTS (SELECT 1 FROM sys.objects WHERE schema_id = SCHEMA_ID('ast'))   EXEC('DROP SCHEMA ast');

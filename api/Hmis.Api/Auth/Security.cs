@@ -65,13 +65,21 @@ public static class Permissions
     public const string ErView = "er.view";
     public const string MntView = "mnt.view";
     public const string MastersView = "masters.view";
+    // Radiology (change 067)
+    public const string RadView = "rad.view";
+    public const string RadWork = "rad.work";
+    public const string RadReport = "rad.report";
+    public const string RadMasters = "rad.masters";
 
     public static readonly string[] All =
         { PatientView, PatientRegister, PatientEdit, MastersLookups, MastersFacilities, AdminUsers, OpdBook, OpdQueue, OpdMasters, MastersEmployees,
           BillCreate, BillCancel, BillDiscountApprove, MastersBilling, FxFormsDesign, FxMenuDesign, FxReportsDesign, FxReportsSql, FxDataListsDesign, FxPrintsDesign, FxDashboardsDesign, FxMessagesManage,
           EmrView, EmrWrite, EmrMasters, LabCollect, LabResult, LabVerify, LabMasters, ScmMasters, ScmStockView, ScmOpening, IpdMasters, IpdAdmit,
           AssetsView, AssetsManage, MntWork, MntManage, ErDesk, ErClinical, ErManage, NurChart, NurView, NurManage, AbdmManage, IpBill, PhmIpIssue,
-          OpdView, BillView, IpBillView, IpdView, LabView, ErView, MntView, MastersView };
+          OpdView, BillView, IpBillView, IpdView, LabView, ErView, MntView, MastersView, RadView, RadWork, RadReport, RadMasters };
+
+    /// <summary>Policy: any radiology permission.</summary>
+    public const string RadAny = "rad.any";
 
     /// <summary>Policy (not a stored permission): any of the OPD permissions. Used for OPD screens that only read.</summary>
     public const string OpdAny = "opd.any";

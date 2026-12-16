@@ -809,6 +809,7 @@ public sealed partial class BillingService
         }
         // Each billed lab test becomes a lab request (sample collection, then results).
         await Lab.LabService.CreateOrdersForBill(c, tx, billId, facilityId, p.PatientId, saved, refDoctor);
+        await Radiology.RadService.CreateForBill(c, tx, billId, facilityId, p.PatientId, saved, refDoctor);
         if (requestId is not null)
         {
             var used = await c.ExecuteAsync("UPDATE bill.DiscountRequest SET Status = 'USED', BillId = @billId WHERE RequestId = @requestId AND Status = 'APPROVED'",
@@ -862,6 +863,7 @@ public sealed partial class BillingService
             UPDATE emr.EncounterOrder SET Status = 'ORDERED', BillId = NULL WHERE BillId = @id AND Status = 'BILLED';",
             new { why, by, id }, tx);
         await Lab.LabService.CancelOrdersForBill(c, tx, id, by);
+        await Radiology.RadService.CancelForBill(c, tx, id, by);
         await Audit(c, tx, "Bill", bill.BillNo, "U", new { status = "FINAL" }, new { status = "CANCELLED", refund = bill.PaidAmount }, by, why);
         await tx.CommitAsync();
         return await LoadBill(c, null, id);

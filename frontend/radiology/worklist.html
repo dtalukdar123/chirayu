@@ -1,0 +1,265 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Imaging worklist · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/tools.js"></script>
+<script src="../assets/fx-print.js"></script>
+<script src="../assets/lab.js"></script>
+<script src="../assets/rad.js"></script>
+<style>
+  .rw-cols { grid-template-columns: 400px minmax(0, 1fr); }
+  .rw-tools { display: grid; grid-template-columns: 140px 1fr; gap: 6px; margin-bottom: 6px; }
+  .rw-tools .field { grid-column: auto; margin: 0; }
+  .rw-tools .wide { grid-column: 1 / -1; }
+  .st-item .n { display: flex; gap: 6px; align-items: baseline; justify-content: space-between; }
+  .st-item .tags { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 3px; } .st-item .tags .tag { font-size: 10px; }
+  .st-item.urgent { box-shadow: inset 3px 0 0 var(--danger); }
+  .rd-head { display: flex; justify-content: space-between; gap: 12px; padding: 10px 14px; border-bottom: 1px solid var(--line); align-items: flex-start; }
+  .rd-head .nm { font-size: 17px; font-weight: 700; } .rd-head .meta { color: var(--ink-2); font-size: var(--fs-sm); }
+  .rd-head .acts { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+  .rd-study { margin: 10px 14px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--surface); }
+  .rd-study h2 { margin: 0 0 4px; font-size: 16px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .rd-study .kv { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 4px 16px; font-size: var(--fs-sm); }
+  .rd-study .kv span { color: var(--ink-3); display: block; font-size: var(--fs-xs); }
+  .prep { margin-top: 8px; padding: 6px 10px; border-radius: 6px; background: var(--warn-tint); font-size: var(--fs-sm); }
+  .rep { margin: 0 14px 14px; } .rep .field { margin-bottom: 8px; }
+  .rep textarea { width: 100%; font: inherit; font-size: 14px; line-height: 1.5; padding: 8px 10px; resize: vertical; }
+  .rep #r-find { min-height: 240px; } .rep #r-tech { min-height: 52px; } .rep #r-imp { min-height: 70px; font-weight: 600; }
+  .rep .bar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 8px; }
+  .rep .foot { display: flex; gap: 8px; align-items: center; justify-content: flex-end; flex-wrap: wrap; position: sticky; bottom: 0; background: var(--surface); padding: 8px 0; border-top: 1px solid var(--line); }
+  .done-f { display: grid; grid-template-columns: 1fr 120px; gap: 8px; margin: 0 14px 14px; } .done-f .wide { grid-column: 1 / -1; }
+  .preview { width: 100%; height: 70vh; border: 1px solid var(--line); border-radius: 8px; background: #f3f4f6; }
+  .crit-on { color: var(--danger); font-weight: 700; }
+  @media (max-width: 1100px) { .rw-cols { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body data-root="../" data-module="radiology" data-title="Imaging worklist" class="fill-page">
+<main id="page">
+  <div class="page-head">
+    <div><div class="crumbs"></div><h1 class="page-title">Imaging worklist</h1></div>
+    <div class="page-actions"><a class="btn" href="setup.html">Tests and report templates</a></div>
+  </div>
+  <div class="page-body">
+    <div class="cols rw-cols grow">
+      <section class="card" aria-label="Studies">
+        <div class="rw-tools">
+          <div class="field"><label for="f-date">Verified on</label><input id="f-date" type="date"></div>
+          <div class="field"><label for="f-mod">Modality</label><select id="f-mod"><option value="">All</option></select></div>
+          <div class="field wide"><label for="f-q">Find</label><input id="f-q" type="search" autocomplete="off" placeholder="Accession no., UHID, bill / IP no., name"></div>
+        </div>
+        <div class="chips" id="chips" style="margin-bottom:6px"></div>
+        <div class="doc-list-items col-scroll" id="list" role="listbox" aria-label="Studies"></div>
+      </section>
+      <section class="card" style="padding:0;display:flex;flex-direction:column;min-height:0">
+        <div class="col-scroll" style="flex:1" id="detail"><div class="empty" style="margin:40px auto"><strong>Choose a study</strong>Studies come from OP bills and from ward orders for in-patients.</div></div>
+      </section>
+    </div>
+  </div>
+</main>
+<script>
+(function () {
+  const H = HMIS, R = H.rad;
+  const { $, $$, esc, api, ui, store } = H;
+  if (!H.shell.render()) return;
+  const canWork = H.auth.can('rad.work'), canReport = H.auth.can('rad.report');
+  let rows = [], cur = null, templates = [], tests = [], dirty = false;
+  H.shell.isDirty = () => dirty;
+  const P = new URLSearchParams(location.search);
+  let show = P.get('status') || store.get('hmis.rad.show', 'OPEN');
+  const FILTERS = [['OPEN', 'To do', (s) => !['VERIFIED', 'CANCELLED'].includes(s.status)],
+    ['ORDERED', 'To see', (s) => ['ORDERED', 'SCHEDULED'].includes(s.status)],
+    ['ARRIVED', 'In the room', (s) => s.status === 'ARRIVED'],
+    ['DONE', 'To report', (s) => s.status === 'DONE'],
+    ['REPORTED', 'To verify', (s) => s.status === 'REPORTED'],
+    ['VERIFIED', 'Verified', (s) => s.status === 'VERIFIED'],
+    ['CRIT', 'Critical', (s) => s.isCritical], ['ALL', 'All', () => true]];
+  const ageSex = R.ageSex;
+  const when = (iso) => (iso ? H.fmtDateTime(iso) : '');
+
+  async function load(quiet) {
+    const q = new URLSearchParams({ date: $('#f-date').value || H.today() });
+    if ($('#f-mod').value) q.set('modality', $('#f-mod').value);
+    const t = $('#f-q').value.trim(); if (t) q.set('q', t);
+    try { rows = await api.get('/api/rad/worklist?' + q.toString()); drawList(); } catch (e) { if (!quiet) ui.toast(e.message, 'error'); }
+  }
+  function drawList() {
+    $('#chips').innerHTML = FILTERS.map(([k, n, f]) => `<button type="button" class="chip" data-show="${k}" aria-pressed="${show === k}">${esc(n)}<b>${rows.filter(f).length}</b></button>`).join('');
+    const f = (FILTERS.find((x) => x[0] === show) || FILTERS[0])[2];
+    const list = rows.filter(f);
+    $('#list').innerHTML = list.length ? list.map((s) => `<button type="button" class="doc-item st-item ${s.priority === 'URGENT' ? 'urgent' : ''} ${cur && cur.id === s.id ? 'active' : ''}" data-id="${s.id}" role="option">
+        <span class="n"><b>${esc(s.patientName)}</b><small>${esc(s.accessionNo || when(s.scheduledFor || s.orderedAt))}</small></span>
+        <span class="m">${esc(s.uhid)} · ${esc(ageSex(s))}${s.ipNo ? ' · ' + esc(s.ipNo) + (s.wardBed ? ', ' + esc(s.wardBed) : '') : ''}</span>
+        <span class="tags"><span class="tag">${esc(s.serviceName)}</span>${s.modalityName ? `<span class="tag muted">${esc(s.modalityName)}</span>` : ''}${R.statusTag(s.status)}
+          ${s.priority === 'URGENT' ? '<span class="tag danger">Urgent</span>' : ''}${s.isCritical ? '<span class="tag danger">Critical</span>' : ''}</span></button>`).join('')
+      : '<div class="empty" style="padding:16px"><strong>Nothing here</strong>Try another filter or date.</div>';
+  }
+  $('#chips').addEventListener('click', (e) => { const b = e.target.closest('[data-show]'); if (!b) return; show = b.dataset.show; store.set('hmis.rad.show', show); drawList(); });
+  $('#list').addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-id]'); if (!b) return;
+    if (dirty && !(await ui.confirm('Unsaved report', 'Leave this report without saving?', 'Leave without saving'))) return;
+    open(Number(b.dataset.id));
+  });
+  $('#f-date').addEventListener('change', () => load());
+  $('#f-mod').addEventListener('change', () => load());
+  $('#f-q').addEventListener('input', H.debounce(() => load(true), 350));
+
+  async function open(id) {
+    try { cur = await api.get('/api/rad/one?id=' + id); dirty = false; drawDetail(); drawList(); } catch (e) { ui.toast(e.message, 'error'); }
+  }
+  const replace = (s) => { const i = rows.findIndex((x) => x.id === s.id); if (i >= 0) rows[i] = s; else rows.unshift(s); cur = s; dirty = false; drawDetail(); drawList(); };
+  async function act(path, body, msg) {
+    try { const s = await api.post(`/api/rad/${path}?id=${cur.id}`, body || {}); if (msg) ui.toast(msg); replace(s); return s; } catch (e) { ui.toast(e.message, 'error'); return null; }
+  }
+
+  function head(s) {
+    const acts = [];
+    if (canWork && ['ORDERED', 'SCHEDULED'].includes(s.status)) acts.push('<button type="button" class="btn" id="a-sched">Schedule…</button>', '<button type="button" class="btn btn-primary" id="a-arrive">Patient arrived</button>');
+    if (['REPORTED', 'VERIFIED'].includes(s.status)) acts.push('<button type="button" class="btn" id="a-print">Print report</button>');
+    if (canWork && s.status === 'VERIFIED') acts.push(`<button type="button" class="btn" id="a-disp">${s.dispatchedAt ? 'Handed over again…' : 'Handed over…'}</button>`);
+    if (canReport && s.status === 'VERIFIED') acts.push('<button type="button" class="btn" id="a-add">Addendum…</button>', '<button type="button" class="btn btn-ghost" id="a-reopen">Re-open…</button>');
+    return `<div class="rd-head"><div><div class="nm">${esc(s.patientName)}</div>
+        <div class="meta">${esc(s.uhid)} · ${esc(ageSex(s))}${s.mobile ? ' · ' + esc(s.mobile) : ''}${s.ipNo ? ' · In-patient ' + esc(s.ipNo) + (s.wardBed ? ', ' + esc(s.wardBed) : '') : s.billNo ? ' · Bill ' + esc(s.billNo) : ''}</div></div>
+      <div class="acts">${acts.join('')}</div></div>
+      <div class="rd-study"><h2>${esc(s.serviceName)} ${s.modalityName ? `<span class="tag muted">${esc(s.modalityName)}</span>` : ''} ${R.statusTag(s.status)}
+          ${s.priority === 'URGENT' ? '<span class="tag danger">Urgent</span>' : ''}${s.isCritical ? '<span class="tag danger">Critical finding</span>' : ''}</h2>
+        <div class="kv">
+          <div><span>Accession no.</span>${esc(s.accessionNo || '— given on arrival')}</div>
+          <div><span>Referred by</span>${s.doctorName ? 'Dr ' + esc(s.doctorName) : 'Self'}</div>
+          <div><span>Ordered</span>${esc(when(s.orderedAt))}</div>
+          ${s.scheduledFor ? `<div><span>Scheduled for</span>${esc(when(s.scheduledFor))}</div>` : ''}
+          ${s.arrivedAt ? `<div><span>Arrived</span>${esc(when(s.arrivedAt))} · ${esc(s.arrivedBy || '')}</div>` : ''}
+          ${s.doneAt ? `<div><span>Done</span>${esc(when(s.doneAt))} · ${esc(s.doneBy || '')}</div>` : ''}
+          ${s.contrastGiven ? `<div><span>Contrast</span>${esc(s.contrastGiven)}</div>` : ''}
+          ${s.films != null ? `<div><span>Films</span>${esc(s.films)}</div>` : ''}
+          ${s.verifiedAt ? `<div><span>Verified</span>${esc(when(s.verifiedAt))} · ${esc(s.verifiedByName || s.verifiedBy || '')}</div>` : s.reportedAt ? `<div><span>Report saved</span>${esc(when(s.reportedAt))} · ${esc(s.reportedByName || s.reportedBy || '')}</div>` : ''}
+          ${s.dispatchedAt ? `<div><span>Handed over</span>${esc(when(s.dispatchedAt))} · ${esc(s.dispatchedTo || '')}</div>` : ''}
+        </div>
+        ${s.clinicalNote ? `<div style="margin-top:6px;font-size:var(--fs-sm)"><span class="help">Clinical details:</span> ${esc(s.clinicalNote)}</div>` : ''}
+        ${s.techNote ? `<div style="margin-top:4px;font-size:var(--fs-sm)"><span class="help">Radiographer's note:</span> ${esc(s.techNote)}</div>` : ''}
+        ${s.preparation && ['ORDERED', 'SCHEDULED', 'ARRIVED'].includes(s.status) ? `<div class="prep"><b>Preparation:</b> ${esc(s.preparation)}</div>` : ''}
+        ${s.needsContrast && ['ORDERED', 'SCHEDULED', 'ARRIVED'].includes(s.status) ? '<div class="prep"><b>With contrast:</b> check renal function and allergy before the study.</div>' : ''}
+      </div>`;
+  }
+
+  function drawDetail() {
+    const s = cur, box = $('#detail');
+    let body = '';
+    if (s.status === 'ARRIVED' && canWork) {
+      body = `<div class="done-f">
+        <div class="field"><label for="d-con">Contrast given ${s.needsContrast ? '<span class="req">*</span>' : ''}</label><input id="d-con" maxlength="120" placeholder="${s.needsContrast ? 'e.g. Iohexol 350, 80 mL IV, or none' : 'None'}" value="${esc(s.contrastGiven || '')}"></div>
+        <div class="field"><label for="d-films">Films</label><input id="d-films" type="number" min="0" max="50" value="${s.films ?? ''}"></div>
+        <div class="field wide"><label for="d-note">Note for the radiologist</label><input id="d-note" maxlength="500" value="${esc(s.techNote || '')}" placeholder="e.g. patient could not hold breath; repeat views taken"></div>
+        <div class="wide" style="display:flex;justify-content:flex-end"><button type="button" class="btn btn-primary" id="d-save">Study done</button></div></div>`;
+    } else if (['DONE', 'REPORTED'].includes(s.status) && canReport) {
+      const fit = templates.filter((t) => t.active && (!t.modalityCode || t.modalityCode === s.modalityCode));
+      body = `<div class="rep">
+        <div class="bar"><label for="r-tpl" style="font-size:var(--fs-sm);font-weight:600">Template</label>
+          <select id="r-tpl" style="min-width:260px"><option value="">— choose to fill the report —</option>${fit.map((t) => `<option value="${t.id}">${esc(t.name)}</option>`).join('')}</select>
+          <button type="button" class="btn btn-ghost btn-sm" id="r-sym" title="Type µ, ±, ×, ° and other symbols">Ω Symbols</button>
+          <span class="help" style="margin-left:auto">${s.status === 'REPORTED' ? 'Draft saved; verify to release it.' : 'Write the report; save a draft or verify it.'}</span></div>
+        <div class="field"><label for="r-tech">Technique</label><textarea id="r-tech" maxlength="2000">${esc(s.technique || '')}</textarea></div>
+        <div class="field"><label for="r-find">Findings</label><textarea id="r-find">${esc(s.findings || '')}</textarea></div>
+        <div class="field"><label for="r-imp">Impression <span class="req">*</span> <span class="help">(needed to verify)</span></label><textarea id="r-imp" maxlength="2000">${esc(s.impression || '')}</textarea></div>
+        <label class="check"><input type="checkbox" id="r-crit" ${s.isCritical ? 'checked' : ''}> <span>Critical finding — the referring doctor must be told at once</span></label>
+        <div class="foot"><button type="button" class="btn" id="r-prev">Preview</button><button type="button" class="btn" id="r-draft">Save draft</button><button type="button" class="btn btn-primary" id="r-verify">Save and verify</button></div></div>`;
+    } else if (['REPORTED', 'VERIFIED'].includes(s.status) || (s.status === 'DONE' && !canReport && s.findings)) {
+      body = `<div style="margin:0 14px 14px"><iframe class="preview" id="pv" title="Report"></iframe></div>`;
+    } else if (s.status === 'DONE') {
+      body = '<div class="empty" style="margin:20px"><strong>Waiting for the report</strong>A radiologist reports this study.</div>';
+    }
+    box.innerHTML = head(s) + body;
+    const pv = $('#pv'); if (pv) pv.srcdoc = R.reportDocument(s);
+    wire();
+  }
+
+  function wire() {
+    const s = cur, on = (sel, fn) => { const el = $(sel); if (el) el.addEventListener('click', fn); };
+    on('#a-arrive', () => act('arrive', {}, 'Patient arrived: accession number given'));
+    on('#a-sched', () => {
+      const body = document.createElement('div');
+      const v = s.scheduledFor ? new Date(new Date(s.scheduledFor).getTime() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16) : '';
+      body.innerHTML = `<div class="field"><label for="sc-at">Date and time</label><input id="sc-at" type="datetime-local" value="${v}"></div>
+        ${s.preparation ? `<p class="help">Tell the patient: ${esc(s.preparation)}</p>` : ''}<p class="help">Leave it empty to take the schedule off.</p>`;
+      const d = ui.dialog({ title: 'Schedule ' + s.serviceName, body, buttons: [{ label: 'Cancel', value: 'cancel' }, { label: 'Save', value: 'ok', primary: true }] });
+      d.beforeClose = (r) => {
+        if (r !== 'ok') return true;
+        const x = $('#sc-at', body).value;
+        return act('schedule', { scheduledFor: x ? new Date(x).toISOString() : null }, x ? 'Scheduled' : 'Schedule taken off').then((ok) => !!ok);
+      };
+    });
+    on('#d-save', () => {
+      const films = $('#d-films').value;
+      act('done', { contrastGiven: $('#d-con').value.trim() || null, films: films === '' ? null : Number(films), techNote: $('#d-note').value.trim() || null }, 'Study done: ready to report');
+    });
+    on('#a-print', () => R.printReport(s));
+    const ask = (title, label, path, msg, required, placeholder) => {
+      const body = document.createElement('div');
+      body.innerHTML = `<div class="field"><label for="ask-t">${esc(label)}</label><textarea id="ask-t" rows="3" style="width:100%" placeholder="${esc(placeholder || '')}"></textarea></div>`;
+      const d = ui.dialog({ title, body, buttons: [{ label: 'Cancel', value: 'cancel' }, { label: 'Save', value: 'ok', primary: true }] });
+      d.beforeClose = (r) => {
+        if (r !== 'ok') return true;
+        const t = $('#ask-t', body).value.trim(); if (required && !t) { ui.toast('Write it first', 'error'); return false; }
+        return act(path, { text: t || null }, msg).then((ok) => !!ok);
+      };
+    };
+    on('#a-disp', () => ask('Report handed over', 'Given to', 'dispatch', 'Marked as handed over', false, 'Patient / attendant name, ward, or doctor'));
+    on('#a-add', () => ask('Addendum', 'Addendum (printed under the report; the report stays verified)', 'addendum', 'Addendum added', true));
+    on('#a-reopen', () => ask('Re-open the report', 'Why is it being re-opened?', 'reopen', 'Report re-opened for changes', true));
+    // report editor
+    const tpl = $('#r-tpl');
+    if (tpl) {
+      if (!s.findings && !s.impression && s.templateId && templates.some((t) => t.id === s.templateId)) { tpl.value = s.templateId; fill(templates.find((t) => t.id === s.templateId)); }
+      tpl.addEventListener('change', async () => {
+        const t = templates.find((x) => String(x.id) === tpl.value); if (!t) return;
+        if (($('#r-find').value.trim() || $('#r-imp').value.trim()) && !(await ui.confirm('Use the template', 'Replace what is written with the template?', 'Replace'))) { tpl.value = ''; return; }
+        fill(t); dirty = true;
+      });
+      $('#detail').addEventListener('input', () => { dirty = true; });
+      H.lab.symbols($('#r-sym'), $('#detail'));
+      const body = (verify) => ({ technique: $('#r-tech').value, findings: $('#r-find').value, impression: $('#r-imp').value, isCritical: $('#r-crit').checked, verify });
+      const save = async (verify) => {
+        if (verify && !$('#r-imp').value.trim()) { ui.toast('Write the impression before verifying', 'error'); $('#r-imp').focus(); return; }
+        if (verify && $('#r-crit').checked && !(await ui.confirm('Critical finding', 'This report is marked critical. Has the referring doctor been told?', 'Yes, verify'))) return;
+        try { replace(await api.put('/api/rad/report?id=' + s.id, body(verify))); ui.toast(verify ? 'Report verified' : 'Draft saved'); } catch (e) { ui.toast(e.message, 'error'); }
+      };
+      on('#r-draft', () => save(false));
+      on('#r-verify', () => save(true));
+      on('#r-prev', () => {
+        const x = Object.assign({}, s, body(false), { status: 'REPORTED', reportedAt: new Date().toISOString(), reportedByName: ((H.auth.session() || {}).user || {}).displayName });
+        const f = document.createElement('div');
+        f.innerHTML = '<iframe class="preview" title="Preview"></iframe>';
+        $('iframe', f).srcdoc = R.reportDocument(x);
+        ui.dialog({ title: 'Preview', body: f, wide: true, buttons: [{ label: 'Close', value: 'ok', primary: true }] });
+      });
+    }
+  }
+  function fill(t) {
+    $('#r-tech').value = t.technique || ''; $('#r-find').value = t.findings || ''; $('#r-imp').value = t.impression || '';
+  }
+
+  (async () => {
+    $('#f-date').value = H.today();
+    try {
+      [templates, tests] = await Promise.all([api.get('/api/rad/templates').catch(() => []), api.get('/api/rad/tests').catch(() => [])]);
+      const mods = {}; tests.forEach((t) => { if (t.modalityCode) mods[t.modalityCode] = t.modalityName; });
+      $('#f-mod').innerHTML = '<option value="">All</option>' + Object.entries(mods).map(([k, v]) => `<option value="${esc(k)}">${esc(v)}</option>`).join('');
+    } catch { /* lists stay empty */ }
+    await load();
+    const id = Number(P.get('id')); if (id) open(id);
+    setInterval(() => { if (!document.hidden && !dirty) load(true); }, 60000);
+  })();
+  H.tools.attach({
+    history: () => (cur ? { entity: 'RadStudy', key: String(cur.id), title: cur.accessionNo || cur.serviceName } : null),
+    info: { what: 'Radiology services billed on the OP bill, or ordered on the ward for in-patients, come here. The radiographer schedules the study if needed, marks the patient arrived (this gives the accession number) and the study done. The radiologist writes the report from a template, saves a draft and verifies it; only verified reports reach the doctor. After verification a report can get an addendum, or be re-opened with a reason.', verify: 'Every step (arrived, done, report saved, verified, addendum, re-open) is kept in History with who did it and when.' }
+  });
+})();
+</script>
+</body>
+</html>

@@ -328,6 +328,32 @@
     }
   };
 
+  /* ---------------- radiology report (change 067) */
+  DOCS.RADREPORT = {
+    name: 'Radiology report', page: { size: 'A4' },
+    fields: [['patientName', 'Patient name'], ['uhid', 'UHID'], ['ageSex', 'Age / sex'], ['accessionNo', 'Accession no.'], ['study', 'Study'], ['modality', 'Modality'],
+      ['referredBy', 'Referred by'], ['billNo', 'Bill / IP no.'], ['doneAt', 'Study done'], ['reportedAt', 'Reported'], ['clinical', 'Clinical details'], ['technique', 'Technique'],
+      ['contrast', 'Contrast'], ['findings', 'Findings'], ['impression', 'Impression'], ['addendum', 'Addendum'], ['provisional', 'Provisional mark (empty when verified)'],
+      ['radiologist', 'Radiologist']],
+    tables: {},
+    view(s) {
+      return { f: {
+        patientName: s.patientName || '', uhid: s.uhid || '', ageSex: ageSex(s.dob, s.gender), accessionNo: s.accessionNo || '', study: s.serviceName || '', modality: s.modalityName || '',
+        referredBy: s.doctorName ? 'Dr ' + s.doctorName : 'Self', billNo: s.billNo || '', doneAt: dt(s.doneAt), reportedAt: dt(s.verifiedAt || s.reportedAt),
+        clinical: s.clinicalNote || '', technique: s.technique || '', contrast: s.contrastGiven || '', findings: s.findings || '', impression: s.impression || '', addendum: s.addendum || '',
+        provisional: s.status === 'VERIFIED' ? '' : 'PROVISIONAL – not yet verified', radiologist: s.verifiedByName || s.reportedByName || s.verifiedBy || s.reportedBy || '' }, t: {} };
+    },
+    sample: () => ({ patientName: 'Mrs Sample Patient', uhid: 'JM2611000123', dob: '1975-02-10', gender: 'F', accessionNo: 'R2612160001', serviceName: 'USG whole abdomen',
+      modalityName: 'Ultrasound', doctorName: 'Sample Doctor', billNo: 'OPB/26-27/000123', status: 'VERIFIED', doneAt: new Date().toISOString(), verifiedAt: new Date().toISOString(),
+      technique: 'Real-time ultrasonography of the abdomen and pelvis.', findings: 'Liver: normal in size and echotexture.\nGall bladder: normal.', impression: 'No significant abnormality.', verifiedByName: 'Dr Radiologist' }),
+    loadHint: 'Accession no.',
+    async load(ref) {
+      const list = await H.api.get('/api/rad/worklist?status=VERIFIED&q=' + encodeURIComponent(ref.trim().toUpperCase()));
+      if (!list || !list[0]) throw new Error('No verified study ' + ref);
+      return list[0];
+    }
+  };
+
   /** The values a template can show for this document: fields (text) and tables (rows of text). */
   function view(doc, data) {
     const d = DOCS[doc];

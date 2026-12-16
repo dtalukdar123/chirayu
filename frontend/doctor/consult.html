@@ -20,6 +20,7 @@
 <script src="../assets/opd.js"></script>
 <script src="../assets/emr.js"></script>
 <script src="../assets/lab.js"></script>
+<script src="../assets/rad.js"></script>
 <script src="../assets/er.js"></script>
 <style>
   .cs-wrap { display: flex; flex-direction: column; gap: 8px; min-height: 0; flex: 1; }
@@ -734,13 +735,14 @@
   /* ================================================================ side: reports (documents and tests ordered) */
   // Clinical document types are listed first in the upload form.
   const CLINICAL_DOCS = ['LABREPORT', 'RADREPORT', 'IMAGING', 'ECGREPORT', 'DISCHARGE', 'OLDRX', 'PREVREC', 'REFERRAL'];
-  let repDocs = [], pOrders = [], labRes = [];
+  let repDocs = [], pOrders = [], labRes = [], radRes = [];
   const canUpload = canWrite || H.auth.can('patient.register') || H.auth.can('patient.edit');
   async function loadReports() {
-    [repDocs, pOrders, labRes] = await Promise.all([
+    [repDocs, pOrders, labRes, radRes] = await Promise.all([
       api.get('/api/patients/documents?uhid=' + encodeURIComponent(enc.uhid)).catch(() => []),
       api.get('/api/emr/orders?uhid=' + encodeURIComponent(enc.uhid)).catch(() => []),
-      api.get('/api/lab/patient-results?uhid=' + encodeURIComponent(enc.uhid)).catch(() => [])
+      api.get('/api/lab/patient-results?uhid=' + encodeURIComponent(enc.uhid)).catch(() => []),
+      api.get('/api/rad/patient?uhid=' + encodeURIComponent(enc.uhid)).catch(() => [])
     ]);
     drawReports();
   }
@@ -748,7 +750,7 @@
     const clinical = (d) => CLINICAL_DOCS.includes(d.docType);
     const dated = (d) => d.reportDate || String(d.uploadedAt).slice(0, 10);
     const list = repDocs.slice().sort((a, b) => (clinical(b) - clinical(a)) || dated(b).localeCompare(dated(a)));
-    const nAll = repDocs.length + pOrders.length + labRes.length;
+    const nAll = repDocs.length + pOrders.length + labRes.length + radRes.length;
     $('#rep-n').textContent = nAll ? `(${nAll})` : '';
     const resFor = (o) => labRes.find((r) => r.encounterOrderId && r.encounterOrderId === o.orderId);
     const byDay = {};
@@ -757,6 +759,8 @@
     $('#p-rep').innerHTML = `
       <div class="rep-h"><span>Lab results</span></div>
       ${labRes.length ? labRes.map(labCard).join('') : '<div class="grid-empty">No lab result yet.</div>'}
+      <div class="rep-h" style="margin-top:8px"><span>Radiology</span></div>
+      ${radRes.length ? radRes.map(radCard).join('') : '<div class="grid-empty">No X-ray or scan done here yet.</div>'}
       <div class="rep-h" style="margin-top:8px"><span>Documents and outside reports</span>${canUpload ? '<button type="button" class="btn btn-sm" id="rep-add">Attach…</button>' : ''}</div>
       ${list.length ? list.map((d) => `<button type="button" class="doc" data-doc="${d.id}" title="Open">
           <span class="ic">${d.contentType === 'application/pdf' ? 'PDF' : 'IMG'}</span>
@@ -767,8 +771,7 @@
           ${byDay[day].map((o) => `<div class="ord"><span class="n">${esc(o.serviceName)}${o.qty > 1 ? ' × ' + o.qty : ''}${o.priority === 'URGENT' ? ' <span class="tag danger">urgent</span>' : ''}</span>
             ${resFor(o) ? `<button type="button" class="tag ${resFor(o).status === 'VERIFIED' ? 'ok' : 'warn'}" data-lab="${resFor(o).labOrderId}" title="Show the result">${resFor(o).status === 'VERIFIED' ? 'Result' : 'Result (not verified)'}</button>`
               : `<span class="tag ${(st[o.status] || [''])[0]}" title="${esc(o.billNo || '')}">${esc((st[o.status] || ['', o.status])[1])}</span>`}</div>`).join('')}`).join('')
-        : '<div class="grid-empty">No test ordered for this patient yet.</div>'}
-      <div class="grid-empty" style="font-size:var(--fs-xs)">Radiology results will appear here once the Radiology module is live.</div>`;
+        : '<div class="grid-empty">No test ordered for this patient yet.</div>'}`;
     const add = $('#rep-add'); if (add) add.addEventListener('click', attachReport);
   }
   let viewing = null;
@@ -779,6 +782,22 @@
       <span class="s">${esc(H.fmtDate(r.collectedAt))}${r.sampleNo ? ' · ' + esc(r.sampleNo) : ''}</span>
       ${abn.length ? `<span class="ab">${abn.slice(0, 3).map((l) => `${esc(l.name)} ${esc(l.value)} ${esc(l.flag)}`).join(' · ')}${abn.length > 3 ? ' …' : ''}</span>` : ''}
       ${r.interpretation ? `<span class="s" style="font-style:italic">${esc(String(r.interpretation).split('\n')[0].slice(0, 140))}</span>` : ''}</button>`;
+  }
+  function radCard(s) {
+    const done = s.status === 'VERIFIED';
+    return `<button type="button" class="lab-item ${viewing === 'r' + s.id ? 'active' : ''}" ${done ? `data-rad="${s.id}" title="Open the report"` : 'disabled'}>
+      <span><strong>${esc(s.serviceName)}</strong> ${done ? '' : H.rad.statusTag(s.status)}${s.isCritical ? ' <span class="tag danger">critical</span>' : ''}</span>
+      <span class="s">${esc(H.fmtDate(s.doneAt || s.orderedAt))}${s.accessionNo ? ' · ' + esc(s.accessionNo) : ''}</span>
+      ${done && s.impression ? `<span class="s" style="font-style:italic">${esc(String(s.impression).split('\n')[0].slice(0, 140))}</span>` : ''}</button>`;
+  }
+  function openRad(id) {
+    const s = radRes.find((x) => x.id === id); if (!s) return;
+    viewing = 'r' + id;
+    $('#vw-title').textContent = s.serviceName + ' · ' + H.fmtDate(s.doneAt || s.orderedAt);
+    $('#vw-tag').hidden = !s.isCritical; $('#vw-tag').className = 'tag danger'; $('#vw-tag').textContent = 'critical';
+    $('#vw-frame').srcdoc = H.rad.reportDocument(s);
+    $('#cs-view').hidden = false; $('.cs-body').classList.add('viewing');
+    drawReports();
   }
   // The report opens beside the note, in its print format.
   async function openReport(id) {
@@ -798,6 +817,8 @@
   $('#vw-print').addEventListener('click', () => { const w = $('#vw-frame').contentWindow; try { w.focus(); w.print(); } catch (ex) { ui.toast('Could not print: ' + ex.message, 'error'); } });
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && viewing && !document.querySelector('dialog[open]') && !document.querySelector('.emr-ta:not([hidden])')) closeReport(); });
   $('#p-rep').addEventListener('click', async (e) => {
+    const rb = e.target.closest('[data-rad]');
+    if (rb) { const id = Number(rb.dataset.rad); if (viewing === 'r' + id) closeReport(); else openRad(id); return; }
     const lb = e.target.closest('[data-lab]');
     if (lb) { const id = Number(lb.dataset.lab); if (viewing === id) closeReport(); else openReport(id); return; }
     const b = e.target.closest('[data-doc]'); if (!b) return;
