@@ -63,11 +63,13 @@
 
   /** Columns and row height so that n tiles fill the box. Rows never get lower than minH (the box then scrolls).
    *  maxW: tiles never get wider than this (nor taller than maxW / ideal), so two or three tiles stay tile-sized
-   *  instead of filling the screen; they then sit at the top left. */
+   *  instead of filling the screen. On a wide screen the limit grows so that four tiles fill a row edge to edge,
+   *  and tiles that do not fill the width sit in the middle, not at the left. */
   function fit(grid, n, ideal, minH, maxW = 340) {
     const gap = 10, w = grid.clientWidth - 4, h = grid.clientHeight - 4;
+    maxW = Math.max(maxW, Math.floor((w - 3 * gap) / 4));
     if (!n || w <= 0) return;
-    if (window.matchMedia('(max-width: 900px)').matches) { grid.style.gridTemplateColumns = 'repeat(auto-fill, minmax(150px, 1fr))'; grid.style.gridAutoRows = ''; return; }
+    if (window.matchMedia('(max-width: 900px)').matches) { grid.style.gridTemplateColumns = 'repeat(auto-fill, minmax(150px, 1fr))'; grid.style.gridAutoRows = ''; grid.style.justifyContent = ''; return; }
     let best = null;
     for (let c = 1; c <= n; c++) {
       const r = Math.ceil(n / c), tw = (w - (c - 1) * gap) / c, th = (h - (r - 1) * gap) / r;
@@ -84,6 +86,7 @@
     if (best.th > maxH) best.th = maxH;
     best.capped = capped;
     grid.style.gridTemplateColumns = capped ? `repeat(${best.c}, ${Math.floor(best.tw)}px)` : `repeat(${best.c}, minmax(0, 1fr))`;
+    grid.style.justifyContent = capped ? 'center' : '';
     grid.style.gridAutoRows = Math.floor(best.th) + 'px';
     grid.classList.toggle('fit', best.th * Math.ceil(n / best.c) + (Math.ceil(n / best.c) - 1) * gap <= h + 1);
     return best;
