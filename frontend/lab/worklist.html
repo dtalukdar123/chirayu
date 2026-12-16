@@ -43,6 +43,15 @@
   .rt tr.f-H input, .rt tr.f-L input, .rt tr.f-A select { border-color: var(--warn); background: var(--warn-tint); font-weight: 700; }
   .rt tr.f-HH input, .rt tr.f-LL input { border-color: var(--danger); background: var(--danger-tint); font-weight: 700; color: var(--danger); }
   .rt .prev { color: var(--ink-3); font-size: var(--fs-xs); }
+  /* smart reporting (change 061) */
+  .rt tr input.nt { border-color: transparent !important; background: transparent !important; font-style: italic; color: var(--ink-2); font-weight: 400 !important; }
+  .rt tr input.nt:hover, .rt tr input.nt:focus { border-color: var(--line) !important; background: var(--surface) !important; }
+  .rt tr.f-HH input.nt, .rt tr.f-LL input.nt { color: var(--danger); }
+  .rt td.ntx { font-style: italic; color: var(--ink-2); font-size: var(--fs-xs); }
+  .interp { margin: 8px 8px 0; } .interp label { display: flex; align-items: center; gap: 8px; font-size: var(--fs-xs); font-weight: 600; color: var(--ink-2); margin-bottom: 3px; }
+  .interp label .s { font-weight: 400; color: var(--ink-3); } .interp label button { margin-left: auto; }
+  .interp textarea { width: 100%; min-height: 76px; font: inherit; font-size: var(--fs-sm); padding: 5px 8px; resize: vertical; }
+  .interp .ro { white-space: pre-line; font-size: var(--fs-sm); padding: 6px 8px; background: var(--surface-2); border-radius: 6px; }
   .rt .req { color: var(--danger); }
   .test .foot { display: flex; gap: 8px; align-items: center; padding: 6px 10px; border-top: 1px solid var(--line); }
   .test .foot input { flex: 1; height: 30px; }
@@ -137,6 +146,27 @@
     if (l.resultType === 'MEMO') return `<textarea data-p="${l.parameterId}" ${locked ? 'readonly' : ''}>${esc(v)}</textarea>`;
     return `<input data-p="${l.parameterId}" value="${esc(v)}" ${l.resultType === 'NUMERIC' ? 'inputmode="decimal"' : ''} ${locked ? 'readonly' : ''} autocomplete="off">`;
   }
+  /* Interpretation under the test: what the rules suggest, which the lab may change (change 061). */
+  function interpBox(t, locked) {
+    const o = t.order, sug = t.suggestedInterpretation || '';
+    if (locked) return o.interpretation ? `<div class="interp"><label>Interpretation</label><div class="ro">${esc(o.interpretation)}</div></div>` : '';
+    if (!t.lines.length && !(t.rules || []).length && !o.interpretation) return '';
+    const text = o.interpretation != null ? o.interpretation : sug;
+    const man = o.interpretation != null && o.interpretation !== sug;
+    const n = (t.rules || []).length;
+    return `<div class="interp"><label>Interpretation <span class="s">${n ? `suggested from ${n} rule${n === 1 ? '' : 's'} as you enter values; printed under the test` : 'printed under the test'}</span>
+        ${n ? '<button type="button" class="btn btn-sm btn-ghost" data-resuggest>Suggest again</button>' : ''}</label>
+      <textarea data-interp ${man ? 'data-man="1"' : ''} maxlength="2000" placeholder="${n ? 'Nothing matches yet' : 'Optional'}">${esc(text)}</textarea></div>`;
+  }
+  function liveValues(sec, t) {
+    const vals = {};
+    t.lines.forEach((l) => { const el = $(`[data-p="${l.parameterId}"]`, sec); const v = el ? el.value : l.value; vals[String(l.code).toUpperCase()] = { value: v, flag: L.flagFor(l, v) ?? (el ? null : l.flag) }; });
+    return vals;
+  }
+  function refreshInterp(sec, t, force) {
+    const ta = $('[data-interp]', sec); if (!ta || (ta.dataset.man && !force)) return;
+    ta.value = L.suggest(t.rules, liveValues(sec, t)) || ''; delete ta.dataset.man;
+  }
   function drawSheet() {
     const s = sheet.sample;
     const anyReport = sheet.tests.some((t) => ['RESULTED', 'VERIFIED'].includes(t.order.status));
@@ -154,14 +184,19 @@
         return `<section class="test ${locked ? 'locked' : ''}" data-t="${ti}">
           <header><h3>${esc(o.serviceName)}</h3>${L.statusTag(o.status)}${o.priority === 'URGENT' ? '<span class="tag danger">urgent</span>' : ''}<span class="sp"></span>
             <small>${o.verifiedAt ? 'Verified by ' + esc(o.verifiedBy) + ', ' + esc(H.fmtDateTime(o.verifiedAt)) : o.resultedAt ? 'Entered by ' + esc(o.resultedBy) + ', ' + esc(H.fmtDateTime(o.resultedAt)) : esc(o.sectionName || '')}</small></header>
-          ${t.lines.length ? `<table class="rt"><thead><tr><th style="width:32%">Parameter</th><th style="width:20%">Result</th><th style="width:44px">Flag</th><th style="width:12%">Unit</th><th>Normal range</th><th style="width:15%">Last time</th></tr></thead><tbody>
+          ${t.lines.length ? `<table class="rt"><thead><tr><th style="width:21%">Parameter</th><th style="width:12%">Result</th><th style="width:44px">Flag</th><th style="width:11%">Unit</th><th style="width:12%">Normal range</th><th>Interpretation</th><th style="width:10%">Last time</th></tr></thead><tbody>
             ${t.lines.map((l) => {
-              const h = l.heading && l.heading !== head ? `<tr class="hd"><td colspan="6">${esc(l.heading)}</td></tr>` : '';
+              const h = l.heading && l.heading !== head ? `<tr class="hd"><td colspan="7">${esc(l.heading)}</td></tr>` : '';
               head = l.heading || head;
+              const auto = L.noteFor(l, l.flag) || '';
+              const note = l.value != null && l.note != null ? l.note : auto;
+              const man = l.value != null && l.note != null && l.note !== auto;
               return `${h}<tr class="${l.flag ? 'f-' + l.flag : ''}" data-row="${l.parameterId}"><td>${esc(l.name)}${l.isMandatory ? '' : ' <span class="prev">(optional)</span>'}</td>
                 <td>${inputFor(l, locked)}</td><td class="fl">${L.flagTag(l.flag)}</td><td>${esc(l.unit || '')}</td><td>${esc(l.refText || '')}</td>
+                ${locked ? `<td class="ntx">${esc(l.note || '')}</td>` : `<td><input class="nt" data-note="${l.parameterId}" ${man ? 'data-man="1"' : ''} value="${esc(note)}" maxlength="300" autocomplete="off" title="Printed under the value. Change it if needed."></td>`}
                 <td class="prev">${l.previousValue != null ? esc(l.previousValue) + (l.previousAt ? ' · ' + esc(H.fmtDate(l.previousAt)) : '') : ''}</td></tr>`;
             }).join('')}</tbody></table>` : `<div class="empty" style="padding:10px"><strong>No parameters set up for this test</strong>Add them in <a href="tests.html?serviceId=${o.serviceId}">Lab tests and parameters</a>, or write the result as a comment below.</div>`}
+          ${interpBox(t, locked)}
           <div class="foot"><input data-comment value="${esc(o.comment || '')}" placeholder="Comment printed under the test (optional)" maxlength="1000" ${locked ? 'readonly' : ''}>
             ${locked ? (o.status === 'VERIFIED' && canVerify ? '<button type="button" class="btn btn-sm" data-unverify>Un-verify</button>' : '')
               : `<button type="button" class="btn btn-sm" data-save>Save</button>${canVerify ? '<button type="button" class="btn btn-sm btn-primary" data-verify>Save and verify</button>' : ''}`}</div></section>`;
@@ -173,13 +208,18 @@
   }
   // Live flag while typing, and Enter moves to the next box.
   $('#sheet').addEventListener('input', (e) => {
-    const el = e.target.closest('[data-p]'); if (!el && !e.target.closest('[data-comment]')) return;
+    const el = e.target.closest('[data-p]');
+    const own = e.target.closest('[data-note], [data-interp]');
+    if (!el && !own && !e.target.closest('[data-comment]')) return;
     const sec = e.target.closest('.test'); const t = sheet.tests[Number(sec.dataset.t)];
     dirty.add(Number(sec.dataset.t));
+    if (own) { own.dataset.man = '1'; return; }   // the lab wrote its own note or interpretation: keep it
     if (el) {
       const l = t.lines.find((x) => x.parameterId === Number(el.dataset.p));
       const f = L.flagFor(l, el.value);
       const tr = el.closest('tr'); tr.className = f ? 'f-' + f : ''; $('.fl', tr).innerHTML = L.flagTag(f);
+      const nt = $('[data-note]', tr); if (nt && !nt.dataset.man) nt.value = el.value.trim() ? (L.noteFor(l, f) || '') : '';
+      refreshInterp(sec, t);
     }
   });
   $('#sheet').addEventListener('change', (e) => { if (e.target.tagName === 'SELECT' && e.target.dataset.p) e.target.dispatchEvent(new Event('input', { bubbles: true })); });
@@ -198,14 +238,19 @@
       try { sheet = await api.post('/api/lab/results/unverify?labOrderId=' + t.order.id, { reason: why }); drawSheet(); load(true); } catch (ex) { ui.toast(ex.message, 'error'); }
       return;
     }
+    if (e.target.closest('[data-resuggest]')) { refreshInterp(sec, t, true); dirty.add(ti); return; }
     const verify = !!e.target.closest('[data-verify]');
     if (!verify && !e.target.closest('[data-save]')) return;
-    const values = $$('[data-p]', sec).map((el) => ({ parameterId: Number(el.dataset.p), value: el.value.trim() || null }));
+    const values = $$('[data-p]', sec).map((el) => {
+      const nt = $(`[data-note="${el.dataset.p}"]`, sec);
+      return { parameterId: Number(el.dataset.p), value: el.value.trim() || null, note: nt ? nt.value.trim() : null };
+    });
+    const ta = $('[data-interp]', sec);
     const crit = $$('tr.f-HH, tr.f-LL', sec).map((tr) => t.lines.find((l) => l.parameterId === Number(tr.dataset.row)).name);
     if (verify && crit.length && !(await ui.confirm('Critical values', `Critical: ${crit.join(', ')}. Inform the doctor now. Verify the report?`, 'Verify'))) return;
     const btns = $$('button', sec); btns.forEach((b) => { b.disabled = true; });
     try {
-      sheet = await api.put('/api/lab/results?labOrderId=' + t.order.id, { values, comment: $('[data-comment]', sec).value.trim() || null, verify });
+      sheet = await api.put('/api/lab/results?labOrderId=' + t.order.id, { values, comment: $('[data-comment]', sec).value.trim() || null, verify, interpretation: ta ? ta.value.trim() : null });
       dirty.delete(ti);
       ui.toast(verify ? `${t.order.serviceName} verified` : 'Results saved');
       drawSheet(); load(true);
@@ -249,7 +294,7 @@
     setInterval(() => { if (!document.hidden && !dirty.size && !document.querySelector('dialog[open]')) load(true); }, 30000);
   })();
   H.tools.attach({
-    info: { what: 'Samples in the lab: receive them (scan the sample number), enter results and verify them. Values outside the normal range are flagged H / L, critical values HH / LL.', verify: 'Every saved value and verification is kept in History. A verified test can be re-opened with Un-verify and a reason.' },
+    info: { what: 'Samples in the lab: receive them (scan the sample number), enter results and verify them. Values outside the normal range are flagged H / L, critical values HH / LL. Each flagged value gets its interpretation from the parameter set-up, and the rules in Lab tests suggest an interpretation for the whole test; both can be changed before saving and are printed on the report.', verify: 'Every saved value and verification is kept in History. A verified test can be re-opened with Un-verify and a reason.' },
     history: () => (sheet ? { entity: 'LabSample', key: sheet.sample.sampleNo, title: sheet.sample.sampleNo } : null)
   });
 })();
