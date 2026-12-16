@@ -61,14 +61,21 @@ public sealed class AssetService
 
     private static Task<IEnumerable<AssetNameDto>> NamesQuery(SqlConnection c, int facilityId, int? id, IDbTransaction? tx = null) =>
         c.QueryAsync<AssetNameDto>(@"SELECT n.AssetNameId AS Id, n.CategoryId, n.Name, n.IsActive AS Active,
-                (SELECT COUNT(*) FROM ast.Asset a WHERE a.CategoryId = n.CategoryId AND a.Name = n.Name AND a.FacilityId = @facilityId AND a.ParentAssetId IS NULL) AS Assets
+                (SELECT COUNT(*) FROM ast.Asset a WHERE a.CategoryId = n.CategoryId AND a.TypeName = n.Name AND a.FacilityId = @facilityId AND a.ParentAssetId IS NULL) AS Assets
             FROM ast.AssetName n WHERE (@id IS NULL OR n.AssetNameId = @id) ORDER BY n.CategoryId, n.Name", new { facilityId, id }, tx);
+
+    /// <summary>The next running number of a category in the unit (change 063).</summary>
+    private static Task<int> NextInCategory(SqlConnection c, IDbTransaction tx, int facilityId, int categoryId) =>
+        c.ExecuteScalarAsync<int>(@"IF NOT EXISTS (SELECT 1 FROM ast.CategoryCounter WITH (UPDLOCK, HOLDLOCK) WHERE FacilityId = @facilityId AND CategoryId = @categoryId)
+                INSERT ast.CategoryCounter (FacilityId, CategoryId, LastNo) VALUES (@facilityId, @categoryId, 0);
+            UPDATE ast.CategoryCounter SET LastNo = LastNo + 1 OUTPUT INSERTED.LastNo WHERE FacilityId = @facilityId AND CategoryId = @categoryId;",
+            new { facilityId, categoryId }, tx);
 
     /// <summary>Adds or changes a name. Renaming also renames the assets that carry the old name in that category.</summary>
     public async Task<AssetNameDto> SaveNameAsync(int? id, AssetNameEdit b, int facilityId, string by)
     {
         var name = Clean(b.Name, 150);
-        if (name is null || name.Length < 2) throw Invalid("name", "Enter the asset name");
+        if (name is null || name.Length < 2) throw Invalid("name", "Enter the asset type");
         await using var c = await _db.OpenAsync();
         await using var tx = await c.BeginTransactionAsync();
         (int CategoryId, string? Name) old = default;
@@ -87,7 +94,7 @@ public sealed class AssetService
             await c.ExecuteAsync("UPDATE ast.AssetName SET Name = @name, IsActive = @active, UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @by WHERE AssetNameId = @id",
                 new { id, name, active = b.Active ?? true, by }, tx);
             if (!string.Equals(old.Name, name, StringComparison.Ordinal))
-                renamed = await c.ExecuteAsync("UPDATE ast.Asset SET Name = @name, UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @by WHERE CategoryId = @cat AND Name = @oldName AND ParentAssetId IS NULL",
+                renamed = await c.ExecuteAsync("UPDATE ast.Asset SET TypeName = @name, UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @by WHERE CategoryId = @cat AND TypeName = @oldName AND ParentAssetId IS NULL",
                     new { name, by, cat, oldName = old.Name }, tx);
         }
         await Audit(c, tx, "AssetName", id.Value.ToString(), old.Name is null ? "C" : "U", old.Name is null ? null : new { name = old.Name }, new { name, b.Active, renamedAssets = renamed }, by);
@@ -133,6 +140,12 @@ public sealed class AssetService
         if (await c.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM ast.Vertical WHERE Code = @VerticalCode", new { k.VerticalCode }, tx) == 0) throw Invalid("verticalCode", "Choose the team");
         if (await c.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM ast.Category WHERE Name = @Name AND (@id IS NULL OR CategoryId <> @id)", new { k.Name, id }, tx) > 0) throw Invalid("name", "That name is already used");
         var args = new { id, k.VerticalCode, k.Name, k.PpmMonths, k.LifeYears, k.Criticality, k.Active, by };
+        // Renamed: its assets' names ("<category> <number>", change 063) follow.
+        var oldName = id is null ? null : await c.ExecuteScalarAsync<string?>("SELECT Name FROM ast.Category WHERE CategoryId = @id", new { id }, tx);
+        if (oldName is not null && oldName != k.Name)
+            await c.ExecuteAsync(@"UPDATE ast.Asset SET Name = @Name + SUBSTRING(Name, LEN(@oldName) + 1, 20), UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @by
+                 WHERE CategoryId = @id AND ParentAssetId IS NULL AND LEFT(Name, LEN(@oldName) + 1) = @oldName + N' '
+                   AND ISNUMERIC(SUBSTRING(Name, LEN(@oldName) + 2, 20)) = 1", new { k.Name, oldName, id, by }, tx);
         if (id is null)
             id = await c.ExecuteScalarAsync<int>(@"INSERT ast.Category (VerticalCode, Name, PpmMonths, LifeYears, Criticality, IsActive, CreatedBy) OUTPUT INSERTED.CategoryId
                 VALUES (@VerticalCode, @Name, @PpmMonths, @LifeYears, @Criticality, @Active, @by)", args, tx);
@@ -147,7 +160,7 @@ public sealed class AssetService
     // ================================================================ the register
 
     internal const string AssetSql = @"
-        SELECT a.AssetId AS Id, a.AssetNo, a.CategoryId, k.Name AS CategoryName, k.VerticalCode, v.Name AS VerticalName, a.Name, a.Make, a.Model, a.SerialNo, a.TagNo,
+        SELECT a.AssetId AS Id, a.AssetNo, a.CategoryId, k.Name AS CategoryName, k.VerticalCode, v.Name AS VerticalName, a.Name, a.TypeName, a.Make, a.Model, a.SerialNo, a.TagNo,
                a.ItemId, i.Name AS ItemName, a.StockTxnId, x.RefNo AS StockRefNo, a.DepartmentId, d.Name AS DepartmentName, a.Location, a.Custodian, a.Status, a.Criticality,
                a.PurchaseDate, a.InstallDate, a.Cost, a.SupplierId, s.Name AS SupplierName, a.WarrantyTill, a.ContractType, a.ContractVendorId, cv.Name AS ContractVendorName,
                a.ContractNo, a.ContractFrom, a.ContractTill, a.ContractCost, a.PpmMonths, a.LastPpmDate, a.NextPpmDue, a.Remarks,
@@ -167,7 +180,7 @@ public sealed class AssetService
         var today = Today;
         return await c.QueryAsync<AssetDto>($@"SELECT TOP (@limit) * FROM ({AssetSql}
              WHERE a.FacilityId = @facilityId
-               AND (@q IS NULL OR a.AssetNo LIKE '%' + @q + '%' OR a.Name LIKE '%' + @q + '%' OR a.SerialNo LIKE '%' + @q + '%' OR a.TagNo LIKE '%' + @q + '%'
+               AND (@q IS NULL OR a.AssetNo LIKE '%' + @q + '%' OR a.Name LIKE '%' + @q + '%' OR a.TypeName LIKE '%' + @q + '%' OR a.SerialNo LIKE '%' + @q + '%' OR a.TagNo LIKE '%' + @q + '%'
                     OR a.Model LIKE '%' + @q + '%' OR a.Make LIKE '%' + @q + '%' OR a.Location LIKE '%' + @q + '%' OR a.Custodian LIKE '%' + @q + '%')
                AND (@vertical IS NULL OR k.VerticalCode = @vertical) AND (@categoryId IS NULL OR a.CategoryId = @categoryId)
                AND (@departmentId IS NULL OR a.DepartmentId = @departmentId)
@@ -190,7 +203,7 @@ public sealed class AssetService
         return await c.QueryAsync<AssetLookupRow>(@"SELECT TOP (20) a.AssetId AS Id, a.AssetNo, a.Name, a.SerialNo, k.Name AS CategoryName, k.VerticalCode, d.Name AS DepartmentName, a.Location, a.Status, a.DepartmentId
             FROM ast.Asset a JOIN ast.Category k ON k.CategoryId = a.CategoryId LEFT JOIN core.Department d ON d.DepartmentId = a.DepartmentId
            WHERE a.FacilityId = @facilityId AND a.Status <> 'CONDEMNED'
-             AND (a.AssetNo LIKE '%' + @t + '%' OR a.SerialNo LIKE @t + '%' OR a.TagNo LIKE @t + '%' OR a.Name LIKE '%' + @t + '%' OR a.Location LIKE '%' + @t + '%')
+             AND (a.AssetNo LIKE '%' + @t + '%' OR a.SerialNo LIKE @t + '%' OR a.TagNo LIKE @t + '%' OR a.Name LIKE '%' + @t + '%' OR a.TypeName LIKE '%' + @t + '%' OR a.Location LIKE '%' + @t + '%')
            ORDER BY CASE WHEN a.AssetNo = @t OR a.TagNo = @t OR a.SerialNo = @t THEN 0 ELSE 1 END, a.AssetNo DESC", new { facilityId, t });
     }
 
@@ -212,7 +225,7 @@ public sealed class AssetService
         void Bad(string k, string m) => e.TryAdd(k, new[] { m });
         var a = new AssetDto
         {
-            CategoryId = b.CategoryId, Name = (b.Name ?? "").Trim(), Make = Clean(b.Make, 100), Model = Clean(b.Model, 100), SerialNo = Clean(b.SerialNo, 80)?.ToUpperInvariant(),
+            CategoryId = b.CategoryId, Name = (b.Name ?? "").Trim(), TypeName = Clean(b.TypeName, 150), Make = Clean(b.Make, 100), Model = Clean(b.Model, 100), SerialNo = Clean(b.SerialNo, 80)?.ToUpperInvariant(),
             TagNo = Clean(b.TagNo, 40), ItemId = b.ItemId, StockTxnId = b.StockTxnId, DepartmentId = b.DepartmentId, Location = Clean(b.Location, 150), Custodian = Clean(b.Custodian, 100),
             Status = (b.Status ?? "IN_USE").ToUpperInvariant(), Criticality = (b.Criticality ?? "MEDIUM").ToUpperInvariant(), PurchaseDate = b.PurchaseDate, InstallDate = b.InstallDate,
             Cost = b.Cost, SupplierId = b.SupplierId, WarrantyTill = b.WarrantyTill, ContractType = (b.ContractType ?? "NONE").ToUpperInvariant(), ContractVendorId = b.ContractVendorId,
@@ -234,7 +247,7 @@ public sealed class AssetService
             var dupe = parts.Where(x => x.SerialNo is not null).GroupBy(x => x.SerialNo).FirstOrDefault(g => g.Count() > 1);
             if (dupe is not null) Bad("parts", $"Serial no. {dupe.Key} is entered twice");
         }
-        if (a.Name.Length is < 2 or > 150) Bad("name", "Choose the asset name");
+        if (a.Name.Length > 150) Bad("name", "The name is too long");
         if (!Statuses.Contains(a.Status)) Bad("status", "Choose the status");
         if (!Crit.Contains(a.Criticality)) Bad("criticality", "Choose high, medium or low");
         if (a.ContractType is not ("NONE" or "AMC" or "CMC")) Bad("contractType", "Choose none, AMC or CMC");
@@ -252,8 +265,20 @@ public sealed class AssetService
 
         await using var c = await _db.OpenAsync();
         await using var tx = await c.BeginTransactionAsync();
-        var cat = await c.QuerySingleOrDefaultAsync<(int Id, int? Ppm, bool Active)>("SELECT CategoryId, PpmMonths, IsActive FROM ast.Category WHERE CategoryId = @CategoryId", new { a.CategoryId }, tx);
+        var cat = await c.QuerySingleOrDefaultAsync<(int Id, int? Ppm, bool Active, string Name)>("SELECT CategoryId, PpmMonths, IsActive, Name FROM ast.Category WHERE CategoryId = @CategoryId", new { a.CategoryId }, tx);
         if (cat.Id == 0 || (!cat.Active && id is null)) throw Invalid("categoryId", "Choose what kind of asset it is");
+        // The name (change 063): a part keeps the name it is given; a main asset is called "<category> <number>",
+        // numbered per category in the unit, and gets a new number when it moves to another category.
+        (int CategoryId, string? Name, long? ParentAssetId) was = default;
+        if (id is not null) was = await c.QuerySingleOrDefaultAsync<(int CategoryId, string? Name, long? ParentAssetId)>(
+            "SELECT CategoryId, Name, ParentAssetId FROM ast.Asset WHERE AssetId = @id AND FacilityId = @facilityId", new { id, facilityId }, tx);
+        if (was.ParentAssetId is not null)
+        {
+            if (a.Name.Length < 2) throw Invalid("name", "Enter what the part is");
+            a.TypeName = null;
+        }
+        else if (id is not null && was.CategoryId == a.CategoryId && !string.IsNullOrEmpty(was.Name)) a.Name = was.Name;
+        else a.Name = $"{cat.Name} {await NextInCategory(c, tx, facilityId, a.CategoryId):D3}";
         if (a.DepartmentId is { } dep && await c.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM core.Department WHERE DepartmentId = @dep AND FacilityId = @facilityId", new { dep, facilityId }, tx) == 0)
             throw Invalid("departmentId", "Choose a department of this unit");
         if (a.StoreId is { } sid && await c.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM scm.Store WHERE StoreId = @sid AND FacilityId = @facilityId", new { sid, facilityId }, tx) == 0)
@@ -263,10 +288,10 @@ public sealed class AssetService
         if (a.SerialNo is not null && await c.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM ast.Asset WHERE SerialNo = @SerialNo AND ISNULL(ItemId, -1) = ISNULL(@ItemId, -1) AND ISNULL(Make, '') = ISNULL(@Make, '') AND (@id IS NULL OR AssetId <> @id)",
                 new { a.SerialNo, a.ItemId, a.Make, id }, tx) > 0)
             throw Invalid("serialNo", $"Serial number {a.SerialNo} is already in the register");
-        // A main asset's name joins its category's list of names (change 062); parts keep their own free names.
-        if (id is null || await c.ExecuteScalarAsync<long?>("SELECT ParentAssetId FROM ast.Asset WHERE AssetId = @id", new { id }, tx) is null)
-            await c.ExecuteAsync(@"IF NOT EXISTS (SELECT 1 FROM ast.AssetName WHERE CategoryId = @CategoryId AND Name = @Name)
-                INSERT ast.AssetName (CategoryId, Name, CreatedBy) VALUES (@CategoryId, @Name, @by)", new { a.CategoryId, a.Name, by }, tx);
+        // A new asset type joins its category's list (changes 062, 063).
+        if (a.TypeName is not null)
+            await c.ExecuteAsync(@"IF NOT EXISTS (SELECT 1 FROM ast.AssetName WHERE CategoryId = @CategoryId AND Name = @TypeName)
+                INSERT ast.AssetName (CategoryId, Name, CreatedBy) VALUES (@CategoryId, @TypeName, @by)", new { a.CategoryId, a.TypeName, by }, tx);
         // Without a date of its own, maintenance falls due a full interval after the last one, the installation or today.
         a.PpmMonths ??= id is null ? cat.Ppm : null;
         if (a.PpmMonths is { } pm && a.NextPpmDue is null) a.NextPpmDue = (a.LastPpmDate ?? a.InstallDate ?? Today).AddMonths(pm);
@@ -275,7 +300,7 @@ public sealed class AssetService
 
         var p = new DynamicParameters(new
         {
-            facilityId, a.CategoryId, a.Name, a.Make, a.Model, a.SerialNo, a.TagNo, a.ItemId, a.DepartmentId, a.Location, a.Custodian, a.Status, a.Criticality, a.Cost,
+            facilityId, a.CategoryId, a.Name, a.TypeName, a.Make, a.Model, a.SerialNo, a.TagNo, a.ItemId, a.DepartmentId, a.Location, a.Custodian, a.Status, a.Criticality, a.Cost,
             a.SupplierId, a.ContractType, a.ContractVendorId, a.ContractNo, a.ContractCost, a.PpmMonths, a.Remarks, by, a.StoreId,
             purchaseDate = D(a.PurchaseDate), installDate = D(a.InstallDate), warrantyTill = D(a.WarrantyTill), contractFrom = D(a.ContractFrom), contractTill = D(a.ContractTill),
             lastPpm = D(a.LastPpmDate), nextPpm = D(a.NextPpmDue)
@@ -296,11 +321,11 @@ public sealed class AssetService
             if (a.StockTxnId is null) p.Add("txnItem", null, DbType.Int32);
             var no = $"AST/{FinancialYear}/{await NextNumber(c, tx, facilityId, "ASSET", FinancialYear):D6}";
             p.Add("no", no); p.Add("txn", a.StockTxnId);
-            id = await c.ExecuteScalarAsync<long>(@"INSERT ast.Asset (AssetNo, FacilityId, CategoryId, Name, Make, Model, SerialNo, TagNo, ItemId, StockTxnId, DepartmentId, Location, Custodian,
+            id = await c.ExecuteScalarAsync<long>(@"INSERT ast.Asset (AssetNo, FacilityId, CategoryId, Name, TypeName, Make, Model, SerialNo, TagNo, ItemId, StockTxnId, DepartmentId, Location, Custodian,
                     Status, Criticality, PurchaseDate, InstallDate, Cost, SupplierId, WarrantyTill, ContractType, ContractVendorId, ContractNo, ContractFrom, ContractTill, ContractCost,
                     PpmMonths, LastPpmDate, NextPpmDue, Remarks, StoreId, CreatedBy)
                 OUTPUT INSERTED.AssetId
-                VALUES (@no, @facilityId, @CategoryId, @Name, @Make, @Model, @SerialNo, @TagNo, ISNULL(@txnItem, @ItemId), @txn, @DepartmentId, @Location, @Custodian,
+                VALUES (@no, @facilityId, @CategoryId, @Name, @TypeName, @Make, @Model, @SerialNo, @TagNo, ISNULL(@txnItem, @ItemId), @txn, @DepartmentId, @Location, @Custodian,
                     @Status, @Criticality, @purchaseDate, @installDate, @Cost, @SupplierId, @warrantyTill, @ContractType, @ContractVendorId, @ContractNo, @contractFrom, @contractTill, @ContractCost,
                     @PpmMonths, @lastPpm, @nextPpm, @Remarks, @StoreId, @by)", p, tx);
             await Event(c, tx, id.Value, "CREATED", "Registered" + (a.StockTxnId is null ? "" : " from a Stores receipt"), null, by);
@@ -310,7 +335,7 @@ public sealed class AssetService
         {
             var old = await c.QuerySingleOrDefaultAsync<AssetDto>(AssetSql + " WHERE a.AssetId = @id AND a.FacilityId = @facilityId", new { id, facilityId }, tx) ?? throw new NotFound("Asset not found");
             p.Add("rowId", id);
-            await c.ExecuteAsync(@"UPDATE ast.Asset SET CategoryId = @CategoryId, Name = @Name, Make = @Make, Model = @Model, SerialNo = @SerialNo, TagNo = @TagNo, ItemId = @ItemId,
+            await c.ExecuteAsync(@"UPDATE ast.Asset SET CategoryId = @CategoryId, Name = @Name, TypeName = @TypeName, Make = @Make, Model = @Model, SerialNo = @SerialNo, TagNo = @TagNo, ItemId = @ItemId,
                     DepartmentId = @DepartmentId, Location = @Location, Custodian = @Custodian, Status = @Status, Criticality = @Criticality, PurchaseDate = @purchaseDate,
                     InstallDate = @installDate, Cost = @Cost, SupplierId = @SupplierId, WarrantyTill = @warrantyTill, ContractType = @ContractType, ContractVendorId = @ContractVendorId,
                     ContractNo = @ContractNo, ContractFrom = @contractFrom, ContractTill = @contractTill, ContractCost = @ContractCost, PpmMonths = @PpmMonths, LastPpmDate = @lastPpm,
@@ -325,6 +350,7 @@ public sealed class AssetService
             if (old.Custodian != a.Custodian) changes.Add($"custodian {a.Custodian ?? "—"}");
             if (old.ContractTill != a.ContractTill || old.ContractType != a.ContractType) changes.Add($"contract {a.ContractType} till {a.ContractTill:dd-MM-yyyy}");
             await Event(c, tx, id.Value, changes.Count > 0 && old.Status != a.Status ? "STATUS" : "EDITED", changes.Count > 0 ? string.Join("; ", changes) : "Details changed", null, by);
+            if (old.Name != a.Name) changes.Add($"renamed {old.Name} → {a.Name}");
             await Audit(c, tx, "Asset", old.AssetNo, "U", new { old.Name, old.DepartmentId, old.Location, old.Status, old.ContractTill }, new { a.Name, a.DepartmentId, a.Location, a.Status, a.ContractTill }, by);
         }
         if (parts is not null) await SyncParts(c, tx, id.Value, parts, by);

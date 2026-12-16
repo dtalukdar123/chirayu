@@ -84,7 +84,8 @@
     $('#rows').innerHTML = rows.map((a) => `<tr class="clickable" data-id="${a.id}">
       <td class="sel-col"><input type="checkbox" data-sel="${a.id}" ${sel.has(a.id) ? 'checked' : ''} aria-label="Select ${esc(a.assetNo)}"></td>
       <td><strong>${esc(a.assetNo)}</strong>${a.tagNo ? `<span class="sub">Tag ${esc(a.tagNo)}</span>` : ''}</td>
-      <td>${esc(a.name)}<span class="sub">${esc([a.make, a.model].filter(Boolean).join(' '))}${a.serialNo ? ' · S/N ' + esc(a.serialNo) : ''}${a.parentAssetNo ? ' · part of ' + esc(a.parentAssetNo) : ''}${a.partCount ? ` · ${a.partCount} part${a.partCount === 1 ? '' : 's'}` : ''}</span></td>
+      <td>${esc(a.name)}<span class="sub">${esc([a.typeName, [a.make, a.model].filter(Boolean).join(' '), a.serialNo ? 'S/N ' + a.serialNo : '', a.parentAssetNo ? 'part of ' + a.parentAssetNo : '',
+        a.partCount ? `${a.partCount} part${a.partCount === 1 ? '' : 's'}` : ''].filter(Boolean).join(' · '))}</span></td>
       <td>${esc(a.verticalName)}<span class="sub">${esc(a.categoryName)}</span></td>
       <td>${a.status === 'IN_STORE' ? esc(a.storeName || 'In store') : esc(a.departmentName || '')}<span class="sub">${esc(a.status === 'IN_STORE' ? '' : a.location || '')}</span></td>
       <td>${A.statusTag(a.status)}${a.openTickets ? `<span class="sub">${a.openTickets} open job${a.openTickets === 1 ? '' : 's'}</span>` : ''}</td>
@@ -142,7 +143,7 @@
     const dl = (pairs) => `<dl>${pairs.filter(([, v]) => v != null && v !== '').map(([k, v]) => `<dt>${esc(k)}</dt><dd>${v}</dd>`).join('')}</dl>`;
     const money = (n) => n == null ? '' : esc(A.fmtMoney(n));
     const contract = a.contractType !== 'NONE' ? `${esc(a.contractType)} with ${esc(a.contractVendorName || '')}${a.contractNo ? ' (' + esc(a.contractNo) + ')' : ''}` : 'None';
-    $('#one-view').innerHTML = `<div class="as-head"><div><h2>${esc(a.name)}</h2><div class="job-tags" style="margin-top:6px">${A.statusTag(a.status)} <span class="tag">${esc(a.verticalName)}</span> <span class="tag">${esc(a.categoryName)}</span> <span class="tag">${esc(A.CRIT[a.criticality])} criticality</span></div></div>
+    $('#one-view').innerHTML = `<div class="as-head"><div><h2>${esc(a.name)}</h2>${a.typeName ? `<div class="help" style="margin-top:2px">${esc(a.typeName)}</div>` : ''}<div class="job-tags" style="margin-top:6px">${A.statusTag(a.status)} <span class="tag">${esc(a.verticalName)}</span> <span class="tag">${esc(a.categoryName)}</span> <span class="tag">${esc(A.CRIT[a.criticality])} criticality</span></div></div>
         <div class="acts"><button class="btn btn-sm" type="button" data-a="back">Back to the register</button><button class="btn btn-sm" type="button" data-a="tag">Print QR tag</button>
           ${manage && a.status === 'IN_STORE' && !a.parentAssetId ? '<button class="btn btn-sm btn-primary" type="button" data-a="issue">Issue to department</button>' : ''}
           ${manage && !['IN_STORE', 'CONDEMNED'].includes(a.status) && !a.parentAssetId ? '<button class="btn btn-sm" type="button" data-a="return">Return to store</button>' : ''}
@@ -231,10 +232,11 @@
     const num = (id, attrs) => `<input id="e-${id}" type="number" ${attrs || ''}>`;
     body.innerHTML = `<div class="fields" style="display:grid;grid-template-columns:repeat(12,1fr);gap:12px 14px">
       ${intake ? `<p class="help" style="grid-column:span 12;margin:0">From Stores: ${esc(intake.itemName)}, ${esc(intake.refNo)} at ${esc(intake.storeName)} (${intake.registered + 1} of ${intake.received}).</p>` : ''}
-      ${F(6, 'categoryId', 'Category<span class="req">*</span>', '<select id="e-categoryId"></select>', '<span class="err">Choose what kind of asset it is</span>')}
-      <div class="field w6" id="name-f"><label for="e-nameSel">Asset name<span class="req">*</span></label>
-        <select id="e-nameSel"></select>${txt('name', 150, 'Type the new name, e.g. Multipara patient monitor')}
-        <span class="help" id="name-help"></span><span class="err">Choose the asset name</span></div>
+      ${F(4, 'categoryId', 'Category<span class="req">*</span>', '<select id="e-categoryId"></select>', '<span class="err">Choose what kind of asset it is</span>')}
+      <div class="field w4" id="type-f"><label for="e-typeSel">Asset type</label>
+        <select id="e-typeSel"></select>${txt('typeName', 150, 'Type the new type, e.g. Multipara patient monitor')}
+        <span class="help" id="type-help"></span></div>
+      <div class="field w4"><label for="e-name">Asset name</label>${txt('name', 150)}<span class="help" id="name-help"></span><span class="err">Enter what the part is</span></div>
       ${F(3, 'make', 'Make', txt('make', 100))}${F(3, 'model', 'Model', txt('model', 100))}${F(3, 'serialNo', 'Serial no.', txt('serialNo', 80), '<span class="err">Already in the register</span>')}${F(3, 'tagNo', 'Old tag no.', txt('tagNo', 40), '<span class="help">A number already painted or stuck on it</span>')}
       ${F(4, 'departmentId', 'Department', '<select id="e-departmentId"></select>')}${F(5, 'location', 'Place', txt('location', 150, 'Floor, room, bed'))}${F(3, 'custodian', 'Custodian', txt('custodian', 100, 'Who looks after it'))}
       ${F(3, 'status', 'Status', `<select id="e-status">${Object.entries(A.STATUS).map(([k, v]) => `<option value="${k}">${esc(v[0])}</option>`).join('')}</select>`)}
@@ -265,8 +267,8 @@
     $('#e-categoryId', body).innerHTML = '<option value="">Choose</option>' + S.verticals.map((v) => `<optgroup label="${esc(v.name)}">${S.categories.filter((k) => k.verticalCode === v.code && (k.active || (a && k.id === a.categoryId))).map((k) => `<option value="${k.id}">${esc(k.name)}</option>`).join('')}</optgroup>`).join('');
     ui.fillSelect($('#e-departmentId', body), S.departments, { placeholder: '—', valueKey: 'id' });
     const x = a || { status: 'IN_USE', criticality: 'MEDIUM', contractType: 'NONE' };
-    if (intake) Object.assign(x, { name: intake.itemName, categoryId: intake.categoryId, make: intake.manufacturerName, cost: intake.unitCost, purchaseDate: String(intake.txnAt).slice(0, 10), status: 'IN_STORE' });
-    ['name', 'make', 'model', 'serialNo', 'tagNo', 'location', 'custodian', 'status', 'criticality', 'purchaseDate', 'installDate', 'cost', 'warrantyTill', 'contractType', 'contractNo', 'contractFrom', 'contractTill', 'contractCost', 'ppmMonths', 'lastPpmDate', 'nextPpmDue', 'remarks']
+    if (intake) Object.assign(x, { typeName: intake.itemName, categoryId: intake.categoryId, make: intake.manufacturerName, cost: intake.unitCost, purchaseDate: String(intake.txnAt).slice(0, 10), status: 'IN_STORE' });
+    ['name', 'typeName', 'make', 'model', 'serialNo', 'tagNo', 'location', 'custodian', 'status', 'criticality', 'purchaseDate', 'installDate', 'cost', 'warrantyTill', 'contractType', 'contractNo', 'contractFrom', 'contractTill', 'contractCost', 'ppmMonths', 'lastPpmDate', 'nextPpmDue', 'remarks']
       .forEach((k) => { $('#e-' + k, body).value = x[k] ?? ''; });
     $('#e-categoryId', body).value = x.categoryId || ''; $('#e-departmentId', body).value = x.departmentId || '';
     // Store: shown while the status is "In store"
@@ -294,31 +296,41 @@
     vendorPicker($('#e-supplier', body), $('#e-supplierId', body)); vendorPicker($('#e-cvendor', body), $('#e-contractVendorId', body));
     const onCon = () => { const on = $('#e-contractType', body).value !== 'NONE'; $$('.k-con', body).forEach((f) => { f.hidden = !on; }); };
     $('#e-contractType', body).addEventListener('change', onCon); onCon();
-    // Asset name: chosen from the category's list; "Add a new name" lets you type one, which joins the list on save (change 062).
+    // Asset name (change 063): made on save from the category and a running number, e.g. "Patient monitor 004"; a part keeps its own name.
+    // Asset type: what the equipment is, from the category's list; "Add a new type" lets you type one, which joins the list on save (change 062).
     const isPart = !!(a && a.parentAssetId);
-    const nameSel = $('#e-nameSel', body), nameIn = $('#e-name', body);
-    const typing = (on) => {
-      nameSel.hidden = on; nameIn.hidden = !on;
-      $('#name-help', body).innerHTML = on ? (isPart ? '' : 'It is added to this category\'s list. <a href="#" id="name-back">Pick from the list</a>') : '';
-      const bk = $('#name-back', body); if (bk) bk.addEventListener('click', (ev) => { ev.preventDefault(); nameIn.value = nameSel.value === '__new' ? '' : nameSel.value; fillNames(); });
+    const typeSel = $('#e-typeSel', body), typeIn = $('#e-typeName', body), nameIn = $('#e-name', body);
+    $('#type-f', body).hidden = isPart;
+    nameIn.readOnly = !isPart;
+    const showName = () => {
+      if (isPart) { $('#name-help', body).textContent = 'Part of ' + a.parentAssetNo; return; }
+      const k = S.categories.find((c) => c.id === Number($('#e-categoryId', body).value));
+      const keeps = a && k && k.id === a.categoryId;
+      nameIn.value = keeps ? a.name : '';
+      nameIn.placeholder = k ? `${k.name} + next number` : 'Made from the category';
+      $('#name-help', body).textContent = keeps ? 'Made by the system' : k ? (a ? `Gets the next ${k.name} number on save` : 'Given on save, e.g. ' + k.name + ' 001') : 'Choose the category';
     };
-    function fillNames() {
-      const cat = Number($('#e-categoryId', body).value), cur = nameIn.value.trim();
-      if (isPart) { typing(true); return; }
-      if (!cat) { nameSel.innerHTML = '<option value="">Choose the category first</option>'; nameSel.disabled = true; typing(false); return; }
+    const typing = (on) => {
+      typeSel.hidden = on; typeIn.hidden = !on;
+      $('#type-help', body).innerHTML = on ? 'Added to this category\'s list. <a href="#" id="type-back">Pick from the list</a>' : 'What it is, e.g. Multipara patient monitor';
+      const bk = $('#type-back', body); if (bk) bk.addEventListener('click', (ev) => { ev.preventDefault(); typeIn.value = typeSel.value === '__new' ? '' : typeSel.value; fillTypes(); });
+    };
+    function fillTypes() {
+      const cat = Number($('#e-categoryId', body).value), cur = typeIn.value.trim();
+      if (!cat) { typeSel.innerHTML = '<option value="">Choose the category first</option>'; typeSel.disabled = true; typing(false); return; }
       const list = (S.names || []).filter((n) => n.categoryId === cat && (n.active || n.name === cur)).map((n) => n.name);
       if (cur && !list.includes(cur)) list.unshift(cur);
-      nameSel.disabled = false;
-      nameSel.innerHTML = `<option value="">Choose</option>${list.map((n) => `<option ${n === cur ? 'selected' : ''}>${esc(n)}</option>`).join('')}<option value="__new">＋ Add a new name…</option>`;
-      if (!list.includes(cur)) nameIn.value = '';
+      typeSel.disabled = false;
+      typeSel.innerHTML = `<option value="">—</option>${list.map((n) => `<option ${n === cur ? 'selected' : ''}>${esc(n)}</option>`).join('')}<option value="__new">＋ Add a new type…</option>`;
+      if (!list.includes(cur)) typeIn.value = '';
       typing(false);
     }
-    nameSel.addEventListener('change', () => {
-      if (nameSel.value === '__new') { nameIn.value = ''; typing(true); nameIn.focus(); return; }
-      nameIn.value = nameSel.value;
+    typeSel.addEventListener('change', () => {
+      if (typeSel.value === '__new') { typeIn.value = ''; typing(true); typeIn.focus(); return; }
+      typeIn.value = typeSel.value;
     });
     const onCat = () => {
-      fillNames();
+      if (!isPart) { fillTypes(); showName(); }
       const k = S.categories.find((c) => c.id === Number($('#e-categoryId', body).value));
       $('#ppm-help', body).textContent = k ? (k.ppmMonths ? `Category: every ${k.ppmMonths} months${isNew ? ' (used when empty)' : ''}` : 'Category: none') : 'Empty: none';
       if (k && isNew && !intake) $('#e-criticality', body).value = k.criticality;
@@ -331,7 +343,7 @@
     d.beforeClose = (btn) => {
       if (btn !== 'save' && btn !== 'next') return true;
       const v = (k) => $('#e-' + k, body).value.trim() || null, n = (k) => $('#e-' + k, body).value === '' ? null : Number($('#e-' + k, body).value);
-      const p = { name: v('name') || '', categoryId: n('categoryId') || 0, make: v('make'), model: v('model'), serialNo: v('serialNo'), tagNo: v('tagNo'), departmentId: n('departmentId'), location: v('location'),
+      const p = { name: isPart ? v('name') || '' : '', typeName: isPart ? null : v('typeName'), categoryId: n('categoryId') || 0, make: v('make'), model: v('model'), serialNo: v('serialNo'), tagNo: v('tagNo'), departmentId: n('departmentId'), location: v('location'),
         custodian: v('custodian'), status: v('status'), criticality: v('criticality'), purchaseDate: v('purchaseDate'), installDate: v('installDate'), cost: n('cost'), supplierId: n('supplierId'),
         warrantyTill: v('warrantyTill'), contractType: v('contractType'), contractVendorId: n('contractVendorId'), contractNo: v('contractNo'), contractFrom: v('contractFrom'), contractTill: v('contractTill'),
         contractCost: n('contractCost'), ppmMonths: n('ppmMonths'), lastPpmDate: v('lastPpmDate'), nextPpmDue: v('nextPpmDue'), remarks: v('remarks'),
@@ -348,12 +360,12 @@
       const goneOk = !gone.length ? Promise.resolve(true) : ui.confirm('Take parts off?', `${gone.map((x) => x.assetNo + ' ' + x.name).join(', ')} will come off ${a.assetNo} and go to the store on their own.`, 'Take off');
       $$('.field.invalid', body).forEach((f) => f.classList.remove('invalid'));
       const mark = (id, ok) => { if (!ok) $('#e-' + id, body).closest('.field').classList.add('invalid'); return ok; };
-      const ok = [mark('name', p.name.length >= 2), mark('categoryId', !!p.categoryId),
+      const ok = [!isPart || mark('name', p.name.length >= 2), mark('categoryId', !!p.categoryId),
         p.contractType === 'NONE' || mark('cvendor', !!p.contractVendorId), p.contractType === 'NONE' || mark('contractTill', !!p.contractTill)].every(Boolean);
       if (!ok) return false;
       return goneOk.then((go2) => !go2 ? false : (isNew ? api.post('/api/assets', p) : api.put('/api/assets?id=' + a.id, p)).then((r) => {
         saved = r; ui.toast(isNew ? `Added ${r.assetNo}` : `Saved ${r.assetNo}`);
-        if (!r.parentAssetId && S.names && !S.names.some((n) => n.categoryId === r.categoryId && n.name === r.name)) S.names.push({ id: 0, categoryId: r.categoryId, name: r.name, active: true, assets: 1 });
+        if (r.typeName && S.names && !S.names.some((n) => n.categoryId === r.categoryId && n.name === r.typeName)) S.names.push({ id: 0, categoryId: r.categoryId, name: r.typeName, active: true, assets: 1 });
         if (btn === 'next') { intake.registered += 1; setTimeout(() => editor(null, intake), 50); saved = null; }
         return true;
       }).catch((e) => {

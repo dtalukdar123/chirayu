@@ -47,6 +47,8 @@ public sealed class AssetDto
     public string? VerticalCode { get; set; }
     public string? VerticalName { get; set; }
     public string Name { get; set; } = "";
+    /// <summary>What the equipment is, e.g. Multipara patient monitor (change 063); the name is made from the category and a number.</summary>
+    public string? TypeName { get; set; }
     public string? Make { get; set; }
     public string? Model { get; set; }
     public string? SerialNo { get; set; }
