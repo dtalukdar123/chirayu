@@ -68,7 +68,11 @@ public sealed class TariffItemDto
 /// line in rupees (when any line carries one, the bill-level discount is not spread). Remarks: shown on the bill.</summary>
 /// <summary>OrderId: the doctor's order this line bills (Doctor workbench); the service comes from the order.
 /// ConsultDoctorId: a consultation billed without a token first; saving the bill issues the OPD visit and token.</summary>
-public sealed record LineInput(int? ServiceId, long? VisitId, int? Qty, decimal? Rate, int? DoctorId = null, decimal? DiscountAmount = null, string? Remarks = null, long? OrderId = null, int? ConsultDoctorId = null);
+/// <summary>PackageDoctors: for an OP package with consultations, the doctor chosen in each department (change 066).</summary>
+public sealed record LineInput(int? ServiceId, long? VisitId, int? Qty, decimal? Rate, int? DoctorId = null, decimal? DiscountAmount = null, string? Remarks = null, long? OrderId = null, int? ConsultDoctorId = null,
+    List<PackageDoctor>? PackageDoctors = null);
+
+public sealed record PackageDoctor(int DepartmentId, int? DoctorId);
 
 public sealed record QuoteRequest(string? Uhid, int? TariffId, List<LineInput>? Lines, decimal? DiscountAmount);
 
@@ -98,6 +102,9 @@ public sealed class QuoteLine
     public decimal NetAmount { get; set; }
     /// <summary>An OP package (change 065): the services in it, billed with it at ₹0.</summary>
     public List<PackageItem>? Included { get; set; }
+    /// <summary>On a saved bill: the package line this item belongs to, and its share of the package (change 066).</summary>
+    [System.Text.Json.Serialization.JsonIgnore] public int? PackageLineNo { get; set; }
+    [System.Text.Json.Serialization.JsonIgnore] public decimal? PackageShare { get; set; }
 }
 
 public sealed class PackageItem
@@ -109,6 +116,14 @@ public sealed class PackageItem
     public int Qty { get; set; }
     /// <summary>The hospital price of the service, to show what the package is worth.</summary>
     public decimal Price { get; set; }
+    /// <summary>The item's share of the package price (change 066).</summary>
+    public decimal? Share { get; set; }
+    /// <summary>A consultation in a department: the doctor chosen on the bill (needed to save it).</summary>
+    public bool IsConsult { get; set; }
+    public int? DepartmentId { get; set; }
+    public string? DepartmentName { get; set; }
+    public int? DoctorId { get; set; }
+    public string? DoctorName { get; set; }
 }
 
 public sealed class Quote
@@ -438,4 +453,18 @@ internal sealed class LastVisitRow
     public DateOnly? VisitDate { get; set; }
     public decimal? Fee { get; set; }
     public int VisitCount { get; set; }
+}
+
+internal sealed class PackageItemRow
+{
+    public int PackageServiceId { get; set; }
+    public int ServiceId { get; set; }
+    public string Code { get; set; } = "";
+    public string Name { get; set; } = "";
+    public string GroupCode { get; set; } = "";
+    public short Qty { get; set; }
+    public decimal Price { get; set; }
+    public decimal? Share { get; set; }
+    public int? DepartmentId { get; set; }
+    public string? DepartmentName { get; set; }
 }

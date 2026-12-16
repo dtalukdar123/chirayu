@@ -56,7 +56,7 @@
   const { $, $$, esc, api, ui } = H;
   if (!H.shell.render()) return;
   const money = H.billing.money;
-  let list = [], services = null;
+  let list = [], services = null, departments = null;
   const TYPE = new URLSearchParams(location.search).get('type') === 'OP' ? 'OP' : 'IP', OP = TYPE === 'OP';
   $('#t-ip').setAttribute('aria-selected', String(!OP)); $('#t-op').setAttribute('aria-selected', String(OP));
   $('#help-op').hidden = !OP; $('#help-ip').hidden = OP; $('#h-days').textContent = OP ? 'Worth' : 'Days';
@@ -78,26 +78,48 @@
   async function edit(p) {
     if (!services) services = await api.get('/api/billing/services?limit=5000').then((r) => (Array.isArray(r) ? r : r.items || [])).catch(() => []);
     const svcs = services.filter((s) => s.groupCode !== 'IPPKG' && s.groupCode !== 'OPPKG' && !s.isSystem && s.active !== false);
-    let picked = (p ? p.rules.filter((r) => r.serviceId) : []).map((r) => ({ id: r.serviceId, name: r.serviceName, qty: r.qty || 1, price: r.servicePrice }));
+    if (OP && !departments) departments = await api.get('/api/departments').then((r) => (Array.isArray(r) ? r : r.items || []).filter((d) => d.active !== false)).catch(() => []);
+    const deptOf = (s) => (s && s.departmentName) || ((departments || []).find((d) => d.id === (s && s.departmentId)) || {}).name || '';
+    // An item is a service (id) or a consultation in a department (dept); share = its price in the package (OP).
+    let picked = (p ? p.rules.filter((r) => r.serviceId || r.departmentId) : []).map((r) => ({ id: r.serviceId, dept: r.departmentId, name: r.serviceName, qty: r.qty || 1,
+      price: r.servicePrice, share: r.price, depName: r.departmentId ? r.departmentName : r.serviceDepartment }));
     const gsel = new Set(p ? p.rules.filter((r) => r.groupCode).map((r) => r.groupCode) : ['BED', 'CONSULT']);
     const body = document.createElement('div');
     body.innerHTML = `<div class="field"><label for="pe-n">Name</label><input id="pe-n" maxlength="150" value="${esc(p ? p.name : '')}" placeholder="${OP ? 'e.g. Master health check-up' : 'e.g. Normal delivery package'}"></div>
       <div class="grid-auto" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:0 10px">
-        <div class="field"><label for="pe-p">Hospital price (₹)</label><input id="pe-p" type="number" min="0" step="0.01" value="${p ? p.price : ''}"></div>
+        <div class="field"><label for="pe-p">${OP ? "Package price (₹)" : "Hospital price (₹)"}</label><input id="pe-p" type="number" min="0" step="0.01" value="${p ? p.price : ''}"></div>
         <div class="field" ${OP ? 'hidden' : ''}><label for="pe-d">Days covered</label><input id="pe-d" type="number" min="1" max="90" value="${p ? p.days : 3}"></div>
         <div class="field"><label>&nbsp;</label><label class="check"><input type="checkbox" id="pe-a" ${!p || p.active ? 'checked' : ''}> Offered</label></div></div>
       <div class="field" ${OP ? 'hidden' : ''}><label>Covers these groups of services</label><div class="pk-groups">${groups().map((g) => `<label class="check"><input type="checkbox" data-g="${esc(g.code)}" ${gsel.has(g.code) ? 'checked' : ''}> ${esc(g.name)}</label>`).join('')}</div></div>
-      <div class="field"><label for="pe-s">${OP ? 'Services in the package' : '… and these single services'}</label><input id="pe-s" list="pe-sl" placeholder="Type to add a service" autocomplete="off">
+      <div class="field"><label for="pe-s">${OP ? 'Services in the package' : '… and these single services'}</label>
+        <div style="display:flex;gap:8px;flex-wrap:wrap"><input id="pe-s" list="pe-sl" placeholder="Type to add a service" autocomplete="off" style="flex:1;min-width:240px">
+        ${OP ? `<select id="pe-dep" aria-label="Add a consultation"><option value="">+ Consultation in a department…</option>${(departments || []).map((d) => `<option value="${d.id}">${esc(d.name)}</option>`).join('')}</select>` : ''}</div>
         <datalist id="pe-sl">${svcs.map((s) => `<option value="${esc(s.name)} · ${esc(s.code)}"></option>`).join('')}</datalist><div class="pk-svcs" id="pe-sv"></div></div>
       <div class="field"><label for="pe-no">What the patient is told (included, not included)</label><textarea id="pe-no" rows="3" maxlength="500">${esc(p && p.notes ? p.notes : '')}</textarea></div>
       <div class="err" id="pe-err" role="alert" style="color:var(--danger)"></div>`;
+    const r2 = (x) => Math.round(x * 100) / 100;
+    const pkgPrice = () => ($('#pe-p', body) && $('#pe-p', body).value !== '' ? Number($('#pe-p', body).value) : null);
+    const drawTotals = () => {
+      const pr = pkgPrice(), sum = r2(picked.reduce((t, s) => t + (Number(s.share) || 0) * (s.qty || 1), 0));
+      const worth = picked.reduce((t, s) => t + (s.price || 0) * (s.qty || 1), 0), ok = pr != null && Math.abs(sum - pr) < 0.005;
+      const el = $('#pe-tot', body); if (!el) return;
+      el.innerHTML = `Prices in the package add up to <b>${money(sum)}</b>${pr != null ? ` of the package price <b>${money(pr)}</b> ${ok ? '<span class="tag ok">matches</span>' : `<span class="tag danger">${money(r2(pr - sum))} ${pr > sum ? 'left to share' : 'too much'}</span>`}` : ''}
+        · worth ${money(worth)} at hospital prices`;
+    };
     const drawSv = () => {
       if (OP) {
-        const worth = picked.reduce((t, s) => t + (s.price || 0) * (s.qty || 1), 0);
-        $('#pe-sv', body).innerHTML = picked.length ? `<table class="pk-op"><thead><tr><th>Service</th><th style="width:90px">Qty</th><th class="num" style="width:110px">Hospital price</th><th style="width:30px"></th></tr></thead><tbody>
-          ${picked.map((s, i) => `<tr><td>${esc(s.name)}</td><td><input type="number" min="1" max="99" data-q="${i}" value="${s.qty || 1}"></td><td class="num">${money((s.price || 0) * (s.qty || 1))}</td>
+        $('#pe-sv', body).innerHTML = picked.length ? `<table class="pk-op"><thead><tr><th>Service</th><th style="width:170px">Department</th><th style="width:70px">Qty</th>
+            <th style="width:120px">Price in package (each)</th><th class="num" style="width:110px">Hospital price</th><th style="width:30px"></th></tr></thead><tbody>
+          ${picked.map((s, i) => `<tr><td>${esc(s.name)}</td><td>${esc(s.depName || '')}</td>
+            <td>${s.dept ? '1' : `<input type="number" min="1" max="99" data-q="${i}" value="${s.qty || 1}">`}</td>
+            <td><input type="number" min="0" step="0.01" data-sh="${i}" value="${s.share ?? ''}" style="width:110px" placeholder="₹"></td>
+            <td class="num">${s.dept ? '<span class="help">doctor\'s fee</span>' : money((s.price || 0) * (s.qty || 1))}</td>
             <td><button type="button" class="btn btn-ghost btn-sm" data-rm="${i}" aria-label="Remove">✕</button></td></tr>`).join('')}</tbody></table>
-          <p class="help" style="margin:4px 0 0">Worth ${money(worth)} at hospital prices${$('#pe-p', body) && $('#pe-p', body).value !== '' ? ` · package price ${money(Number($('#pe-p', body).value))}` : ''}</p>` : '<p class="help">No service yet</p>';
+          <div style="display:flex;gap:10px;align-items:center;margin-top:6px;flex-wrap:wrap"><span class="help" id="pe-tot"></span>
+            <button type="button" class="btn btn-sm" id="pe-spread" title="Shares the package price over the items in proportion to their hospital prices; consultations keep the price you gave them">Spread the price</button></div>
+          <p class="help" style="margin:4px 0 0">The prices in the package must add up to the package price. They share the package's revenue out over its services and departments (Reports › Billed services).</p>`
+          : '<p class="help">No service yet</p>';
+        drawTotals();
         return;
       }
       $('#pe-sv', body).innerHTML = picked.map((s, i) => `<span class="chip">${esc(s.name)}<button type="button" data-rm="${i}" aria-label="Remove">✕</button></span>`).join('');
@@ -106,16 +128,41 @@
     body.addEventListener('change', (e) => {
       if (e.target.id !== 'pe-s') return;
       const v = e.target.value, s = svcs.find((x) => `${x.name} · ${x.code}` === v);
-      if (s && !picked.some((x) => x.id === s.id)) { picked.push({ id: s.id, name: s.name, qty: 1, price: s.price }); drawSv(); }
+      if (s && !picked.some((x) => x.id === s.id && !x.dept)) { picked.push({ id: s.id, name: s.name, qty: 1, price: s.price, depName: deptOf(s) }); drawSv(); }
       e.target.value = '';
     });
+    if (OP) $('#pe-dep', body).addEventListener('change', (e) => {
+      const d = (departments || []).find((x) => String(x.id) === e.target.value); e.target.value = '';
+      if (!d) return;
+      if (picked.some((x) => x.dept === d.id)) { ui.toast(`A ${d.name} consultation is already in the package`); return; }
+      picked.push({ dept: d.id, name: 'Consultation, ' + d.name, depName: d.name, qty: 1, price: 0, share: null }); drawSv();
+    });
+    body.addEventListener('input', (e) => { if (e.target.dataset.sh != null) { picked[Number(e.target.dataset.sh)].share = e.target.value === '' ? null : Number(e.target.value); drawTotals(); } });
+    body.addEventListener('click', (e) => {
+      if (!e.target.closest('#pe-spread')) return;
+      const pr = pkgPrice(); if (pr == null) { ui.toast('Enter the package price first', 'error'); return; }
+      // Consultations keep what was typed; the rest is shared over the services by hospital price; the last takes the paise.
+      const fixed = picked.filter((s) => s.dept).reduce((t, s) => t + (Number(s.share) || 0), 0);
+      const svc = picked.filter((s) => !s.dept), worth = svc.reduce((t, s) => t + (s.price || 0) * (s.qty || 1), 0);
+      let left = r2(pr - fixed);
+      if (left < 0) { ui.toast('The consultations alone are more than the package price', 'error'); return; }
+      const lastOne = svc.map((s) => (s.qty || 1) === 1).lastIndexOf(true), taker = lastOne >= 0 ? lastOne : svc.length - 1;
+      svc.forEach((s, i) => {
+        if (i === taker) return;
+        const each = worth ? r2(((pr - fixed) * (s.price || 0) / worth)) : r2((pr - fixed) / svc.length);
+        s.share = r2(each / (s.qty || 1)); left = r2(left - s.share * (s.qty || 1));
+      });
+      if (svc[taker]) svc[taker].share = r2(left / (svc[taker].qty || 1));
+      drawSv();
+    });
     body.addEventListener('change', (e) => { if (e.target.dataset.q != null) { picked[Number(e.target.dataset.q)].qty = Math.max(1, Math.min(99, Number(e.target.value) || 1)); drawSv(); } });
-    body.addEventListener('input', (e) => { if (OP && e.target.id === 'pe-p') drawSv(); });
+    body.addEventListener('input', (e) => { if (OP && e.target.id === 'pe-p') drawTotals(); });
     body.addEventListener('click', (e) => { const b = e.target.closest('[data-rm]'); if (b) { picked.splice(Number(b.dataset.rm), 1); drawSv(); } });
-    const d = ui.dialog({ title: p ? 'Edit package ' + p.code : OP ? 'New OP package' : 'New package', body, buttons: [{ label: 'Cancel', value: 'cancel' }, { label: 'Save', value: 'ok', primary: true }] });
+    if (OP) $('#pe-sv', body).style.display = 'block';
+    const d = ui.dialog({ title: p ? 'Edit package ' + p.code : OP ? 'New OP package' : 'New package', body, wide: OP, buttons: [{ label: 'Cancel', value: 'cancel' }, { label: 'Save', value: 'ok', primary: true }] });
     d.beforeClose = async (v) => {
       if (v !== 'ok') return true;
-      const rules = (OP ? [] : $$('[data-g]', body).filter((x) => x.checked).map((x) => ({ groupCode: x.dataset.g }))).concat(picked.map((s) => ({ serviceId: s.id, qty: OP ? s.qty || 1 : null })));
+      const rules = (OP ? [] : $$('[data-g]', body).filter((x) => x.checked).map((x) => ({ groupCode: x.dataset.g }))).concat(picked.map((s) => (s.dept ? { departmentId: s.dept, price: s.share ?? null } : { serviceId: s.id, qty: OP ? s.qty || 1 : null, price: OP ? s.share ?? null : null })));
       try {
         await api.post('/api/ipbill/package-master' + (p ? '?id=' + p.id : ''), { name: $('#pe-n', body).value.trim(), price: $('#pe-p', body).value === '' ? null : Number($('#pe-p', body).value),
           days: OP ? null : Number($('#pe-d', body).value) || null, notes: $('#pe-no', body).value.trim() || null, active: $('#pe-a', body).checked, rules, type: TYPE });

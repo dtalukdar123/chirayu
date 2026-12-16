@@ -384,17 +384,41 @@ public sealed partial class BillingService
             line.GrossAmount = R2(line.UnitPrice * line.Qty);
             q.Lines.Add(line);
         }
-        // OP packages (change 065): what each holds, billed with it at ₹0 when the bill is saved.
+        // OP packages (changes 065, 066): what each holds, billed with it at ₹0 when the bill is saved; a consultation
+        // in a department takes the doctor chosen on the bill (the token is issued with the bill).
         var pkgIds = q.Lines.Where(x => x.GroupCode == "OPPKG").Select(x => x.ServiceId).Distinct().ToArray();
         if (pkgIds.Length > 0)
         {
-            var items = (await c.QueryAsync<(int PackageServiceId, int ServiceId, string Code, string Name, string GroupCode, short Qty, decimal Price)>(@"
-                SELECT p.ServiceId, s.ServiceId, s.Code, s.Name, s.GroupCode, r.Qty, s.Price
+            var items = (await c.QueryAsync<PackageItemRow>(@"
+                SELECT p.ServiceId AS PackageServiceId, s.ServiceId, s.Code, s.Name, s.GroupCode, r.Qty, s.Price, r.Price AS Share, r.DepartmentId, d.Name AS DepartmentName
                   FROM bill.Package p JOIN bill.PackageRule r ON r.PackageId = p.PackageId JOIN bill.Service s ON s.ServiceId = r.ServiceId
+                  LEFT JOIN core.Department d ON d.DepartmentId = r.DepartmentId
                  WHERE p.ServiceId IN @pkgIds AND p.PackageType = 'OP' ORDER BY r.PackageRuleId", new { pkgIds }, tx)).ToLookup(x => x.PackageServiceId);
-            foreach (var ln in q.Lines.Where(x => x.GroupCode == "OPPKG"))
+            var picks = lines.SelectMany(l => l.PackageDoctors ?? new()).Where(x => x.DoctorId is not null).Select(x => x.DoctorId!.Value).Distinct().ToArray();
+            var pickDocs = picks.Length == 0 ? new Dictionary<int, (int DepartmentId, string Name)>() :
+                (await c.QueryAsync<(int Id, int DepartmentId, string Name)>("SELECT DoctorId, DepartmentId, FullName FROM opd.Doctor WHERE DoctorId IN @picks AND FacilityId = @facilityId AND IsActive = 1",
+                    new { picks, facilityId }, tx)).ToDictionary(x => x.Id, x => (x.DepartmentId, x.Name));
+            for (var n = 0; n < q.Lines.Count; n++)
             {
-                ln.Included = items[ln.ServiceId].Select(x => new PackageItem { ServiceId = x.ServiceId, ServiceCode = x.Code, ServiceName = x.Name, GroupCode = x.GroupCode, Qty = x.Qty * ln.Qty, Price = x.Price }).ToList();
+                var ln = q.Lines[n];
+                if (ln.GroupCode != "OPPKG") continue;
+                if (ln.Qty != 1 && items[ln.ServiceId].Any(x => x.DepartmentId is not null)) throw Invalid("lines", $"{ln.ServiceName} has consultations: bill one at a time");
+                ln.Included = items[ln.ServiceId].Select(x =>
+                {
+                    var it = new PackageItem { ServiceId = x.ServiceId, ServiceCode = x.Code, ServiceName = x.Name, GroupCode = x.GroupCode, Qty = x.Qty * ln.Qty, Price = x.Price, Share = x.Share };
+                    if (x.DepartmentId is { } dep)
+                    {
+                        it.IsConsult = true; it.DepartmentId = dep; it.DepartmentName = x.DepartmentName; it.Price = 0;
+                        it.ServiceName = $"Consultation, {x.DepartmentName}";
+                        var pick = lines[n].PackageDoctors?.FirstOrDefault(p => p.DepartmentId == dep)?.DoctorId;
+                        if (pick is { } did)
+                        {
+                            if (!pickDocs.TryGetValue(did, out var doc) || doc.DepartmentId != dep) throw Invalid("lines", $"Choose a {x.DepartmentName} doctor for {ln.ServiceName}");
+                            it.DoctorId = did; it.DoctorName = doc.Name; it.ServiceName = $"Consultation, Dr {doc.Name} ({x.DepartmentName})";
+                        }
+                    }
+                    return it;
+                }).ToList();
                 if (ln.Included.Count == 0) throw Invalid("lines", $"{ln.ServiceName} has no services in it yet (Packages, OP packages)");
             }
         }
@@ -721,25 +745,46 @@ public sealed partial class BillingService
             ln.VisitId = visitId;
         }
         // An OP package's services follow it on the bill at ₹0, so the lab (and the record) gets each of them (change 065).
+        // Each carries its share of what was charged for the package, in proportion to its price in the package (change 066);
+        // a consultation gets its token now, with the doctor chosen.
         var saved = new List<QuoteLine>();
         foreach (var ln in q.Lines)
         {
             saved.Add(ln);
-            foreach (var it in ln.Included ?? new())
-                saved.Add(new QuoteLine { ServiceId = it.ServiceId, ServiceCode = it.ServiceCode, ServiceName = it.ServiceName, GroupCode = it.GroupCode, Qty = it.Qty,
-                    BasePrice = it.Price, UnitPrice = 0, DoctorRequirement = "NONE", Remarks = $"In package {ln.ServiceName}" });
+            var inc = ln.Included ?? new();
+            if (inc.Count == 0) continue;
+            var pkgNo = saved.Count;
+            var weights = inc.Select(it => (it.Share ?? it.Price) * (it.IsConsult ? 1 : it.Qty)).ToList();
+            var total = weights.Sum();
+            var left = ln.NetAmount;
+            for (var k = 0; k < inc.Count; k++)
+            {
+                var it = inc[k];
+                var share = k == inc.Count - 1 ? left : total == 0 ? R2(ln.NetAmount / inc.Count) : R2(ln.NetAmount * weights[k] / total);
+                left -= share;
+                var item = new QuoteLine { ServiceId = it.ServiceId, ServiceCode = it.ServiceCode, ServiceName = it.ServiceName, GroupCode = it.GroupCode, Qty = it.Qty,
+                    BasePrice = it.Price, UnitPrice = 0, DoctorRequirement = "NONE", Remarks = $"In package {ln.ServiceName}", PackageLineNo = pkgNo, PackageShare = share };
+                if (it.IsConsult)
+                {
+                    if (it.DoctorId is not { } did) throw Invalid("lines", $"Choose the {it.DepartmentName} doctor for {ln.ServiceName}");
+                    var (doc, vt) = await OpdService.WalkInQuote(c, tx, p.PatientId, did, facilityId, Today);
+                    var (visitId, _) = await OpdService.CreateWalkIn(c, tx, p.PatientId, p.Uhid, doc, vt, facilityId, Today, by);
+                    item.VisitId = visitId; item.DoctorId = did; item.DoctorName = doc.Name; item.Qty = 1;
+                }
+                saved.Add(item);
+            }
         }
         if (saved.Count > 400) throw Invalid("lines", "Too many lines on one bill once the packages are opened out");
         var lineNo = 0;
         foreach (var ln in saved)
             await c.ExecuteAsync(@"INSERT bill.BillLine (BillId, [LineNo], ServiceId, ServiceCode, ServiceName, DoctorId, VisitId, OrderId, Qty, UnitPrice, BasePrice,
-                    GrossAmount, DiscountAmount, TaxPercent, TaxAmount, NetAmount, Remarks)
+                    GrossAmount, DiscountAmount, TaxPercent, TaxAmount, NetAmount, Remarks, PackageLineNo, PackageShare)
                 VALUES (@billId, @lineNo, @ServiceId, @ServiceCode, @ServiceName, @DoctorId, @VisitId, @OrderId, @Qty, @UnitPrice, @BasePrice,
-                    @GrossAmount, @DiscountAmount, @TaxPercent, @TaxAmount, @NetAmount, @Remarks)",
+                    @GrossAmount, @DiscountAmount, @TaxPercent, @TaxAmount, @NetAmount, @Remarks, @PackageLineNo, @PackageShare)",
                 new
                 {
                     billId, lineNo = ++lineNo, ln.ServiceId, ln.ServiceCode, ln.ServiceName, ln.DoctorId, ln.VisitId, ln.OrderId, ln.Qty, ln.UnitPrice, ln.BasePrice,
-                    ln.GrossAmount, ln.DiscountAmount, ln.TaxPercent, ln.TaxAmount, ln.NetAmount, ln.Remarks
+                    ln.GrossAmount, ln.DiscountAmount, ln.TaxPercent, ln.TaxAmount, ln.NetAmount, ln.Remarks, PackageLineNo = (short?)ln.PackageLineNo, ln.PackageShare
                 }, tx);
         if (payments.Count > 0)
         {
@@ -748,7 +793,7 @@ public sealed partial class BillingService
                 await c.ExecuteAsync("INSERT bill.Payment (BillId, ReceiptNo, Mode, Amount, Reference, ReceivedBy) VALUES (@billId, @receiptNo, @mode, @amount, @reference, @by)",
                     new { billId, receiptNo, mode = pm.Mode!.ToUpperInvariant(), amount = R2(pm.Amount), reference = Clean(pm.Reference, 60), by }, tx);
         }
-        var visitIds = q.Lines.Where(x => x.VisitId is not null).Select(x => x.VisitId!.Value).ToArray();
+        var visitIds = saved.Where(x => x.VisitId is not null).Select(x => x.VisitId!.Value).ToArray();
         if (visitIds.Length > 0)
         {
             var n = await c.ExecuteAsync("UPDATE opd.Visit SET BillStatus = 'BILLED', UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @by WHERE VisitId IN @visitIds AND BillStatus = 'UNBILLED'",
