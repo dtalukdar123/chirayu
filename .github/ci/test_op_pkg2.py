@@ -82,7 +82,11 @@ import datetime
 t0 = datetime.date.today().isoformat()
 rep = call("POST", "/api/fx/reports/preview", {"definition": {"source": "op_bill_lines", "columns": [{"key": k} for k in ["billNo", "serviceName", "department", "package", "revenue", "net"]]},
            "from": t0, "to": t0}, tok)
-rows = [r for r in (rep.get("rows") or []) if r.get("billNo") == b["billNo"]]
+cols = [c.get("key") for c in rep.get("columns", [])]
+raw = rep.get("rows") or []
+raw = [dict(zip(cols, r)) if isinstance(r, list) else r for r in raw]
+print("cols", cols, str(raw[:2])[:300])
+rows = [r for r in raw if r.get("billNo") == b["billNo"]]
 print("report:", rows)
 check("report: revenue shared out, totals the bill", round(sum(float(r.get("revenue") or 0) for r in rows)) == 900 and any(r.get("package") for r in rows), rows)
 print("FAILS" if FAILS else "ALL PASS", FAILS if FAILS else "")
