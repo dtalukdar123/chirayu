@@ -722,7 +722,7 @@
     const name = H.brand && H.brand.displayName ? H.brand.displayName() : '';
     const cards = assets.map((a) => `<div class="lbl"><div class="qr">${P.qrSvg(tagUrl(a))}</div><div class="tx">
       <div class="h">${esc(name)}</div><div class="no">${esc(a.assetNo)}</div><div class="nm">${esc(a.name)}</div>
-      <div class="sm">${esc([a.make, a.model].filter(Boolean).join(' '))}${a.serialNo ? ' · S/N ' + esc(a.serialNo) : ''}</div>
+      <div class="sm">${esc([a.typeName, [a.make, a.model].filter(Boolean).join(' ')].filter(Boolean).join(' · '))}${a.serialNo ? ' · S/N ' + esc(a.serialNo) : ''}</div>
       <div class="sm">${esc(a.verticalName || '')} · Scan to report a fault</div></div></div>`).join('');
     P.printHtml(`<!doctype html><html><head><meta charset="utf-8"><title>Asset tags</title><style>
       @page { size: A4; margin: 10mm; } body { font-family: Arial, sans-serif; margin: 0; }

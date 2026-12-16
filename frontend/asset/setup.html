@@ -23,7 +23,7 @@
     <div class="am-tabs" role="tablist">
       <button type="button" data-tab="teams" aria-selected="true">Teams</button>
       <button type="button" data-tab="cats" aria-selected="false">Categories</button>
-      <button type="button" data-tab="names" aria-selected="false">Asset names</button>
+      <button type="button" data-tab="names" aria-selected="false">Asset types</button>
       <button type="button" data-tab="items" aria-selected="false">Stores items that are assets</button>
     </div>
     <section id="tab-teams">
@@ -40,12 +40,13 @@
       <div class="table-wrap"><table class="data"><thead><tr><th>Category</th><th>Team</th><th class="num" style="width:150px">Maintenance every</th><th class="num" style="width:100px">Life</th><th style="width:100px">Criticality</th><th class="num" style="width:80px">Assets</th><th style="width:100px">Status</th><th style="width:70px"></th></tr></thead><tbody id="cats"></tbody></table></div>
     </section>
     <section id="tab-names" hidden>
-      <p class="help" style="margin:0 0 10px;max-width:85ch">The names offered in the Asset name list when an asset of a category is added, so the same equipment is always called the same.
-        A name typed while adding an asset is added here on its own. Renaming a name renames the assets that carry it; a switched-off name is no longer offered.</p>
-      <div class="am-bar"><select id="name-cat" aria-label="Category"><option value="">Every category</option></select><input type="search" id="name-q" placeholder="Find a name" style="max-width:260px">
-        <span class="spacer"></span><button class="btn btn-primary btn-sm" type="button" id="add-name">Add asset name</button></div>
-      <div class="table-wrap"><table class="data"><thead><tr><th>Asset name</th><th style="width:280px">Category</th><th class="num" style="width:90px">Assets</th><th style="width:110px">Status</th><th style="width:70px"></th></tr></thead><tbody id="names"></tbody></table>
-        <div class="empty" id="names-empty" hidden><strong>No asset names</strong>Add one, or pick another category.</div></div>
+      <p class="help" style="margin:0 0 10px;max-width:85ch">What the equipment is (e.g. Multipara patient monitor), offered in the Asset type list when an asset of a category is added,
+        so the same equipment is always described the same. The asset's name itself is made by the system from the category and a number (e.g. Patient monitor 004).
+        A type typed while adding an asset is added here on its own. Renaming a type renames it on the assets; a switched-off type is no longer offered.</p>
+      <div class="am-bar"><select id="name-cat" aria-label="Category"><option value="">Every category</option></select><input type="search" id="name-q" placeholder="Find a type" style="max-width:260px">
+        <span class="spacer"></span><button class="btn btn-primary btn-sm" type="button" id="add-name">Add asset type</button></div>
+      <div class="table-wrap"><table class="data"><thead><tr><th>Asset type</th><th style="width:280px">Category</th><th class="num" style="width:90px">Assets</th><th style="width:110px">Status</th><th style="width:70px"></th></tr></thead><tbody id="names"></tbody></table>
+        <div class="empty" id="names-empty" hidden><strong>No asset types</strong>Add one, or pick another category.</div></div>
     </section>
     <section id="tab-items" hidden>
       <p class="help" style="margin:0 0 10px;max-width:85ch">Mark the Stores items that are equipment (a monitor, a printer, an AC unit). Every unit received into Stores
@@ -98,10 +99,10 @@
   $('#name-q').addEventListener('input', drawNames);
   function nameForm(n) {
     const body = form(`<div class="field w12"><label for="e-categoryId">Category<span class="req">*</span></label><select id="e-categoryId" ${n ? 'disabled' : ''}></select><span class="err">Choose the category</span></div>
-      <div class="field w12"><label for="e-name">Asset name<span class="req">*</span></label><input id="e-name" type="text" maxlength="150" placeholder="e.g. Multipara patient monitor"><span class="err">Enter the name</span>
+      <div class="field w12"><label for="e-name">Asset type<span class="req">*</span></label><input id="e-name" type="text" maxlength="150" placeholder="e.g. Multipara patient monitor"><span class="err">Enter the name</span>
         ${n && n.assets ? `<span class="help">Renaming also renames the ${n.assets} asset${n.assets === 1 ? '' : 's'} with this name.</span>` : ''}</div>
       <div class="field w12"><span class="label">Status</span><div class="checks"><label class="check"><input type="checkbox" id="e-active"> Offered when adding an asset</label></div></div>`,
-    n ? 'Edit ' + n.name : 'Add asset name', (b) => {
+    n ? 'Edit ' + n.name : 'Add asset type', (b) => {
       const p = { categoryId: Number($('#e-categoryId', b).value) || null, name: $('#e-name', b).value.trim(), active: $('#e-active', b).checked };
       return (n ? api.put('/api/assets/names?id=' + n.id, p) : api.post('/api/assets/names', p)).then(() => ui.toast('Saved ' + p.name));
     });
