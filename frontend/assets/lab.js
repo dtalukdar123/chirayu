@@ -53,12 +53,12 @@
     return out.length ? out : null;
   }
   function holds(c, x) {
-    if (!x || x.value == null || String(x.value).trim() === '') return false;
+    if (!x || x.value == null || String(x.value).trim() === '' || x.nn) return false;
     if (c.flag) return c.flag === 'L' ? ['L', 'LL'].includes(x.flag) : c.flag === 'H' ? ['H', 'HH'].includes(x.flag) : c.flag === 'N' ? !x.flag : c.flag === 'A' ? !!x.flag : x.flag === c.flag;
     const v = num(x.value); if (v == null) return false;
     return { '>=': v >= c.n, '<=': v <= c.n, '>': v > c.n, '<': v < c.n, '=': v === c.n }[c.op];
   }
-  /** values: { CODE: { value, flag } } */
+  /** values: { CODE: { value, flag, nn } }; nn: a number result that holds no number (it matches no rule) */
   function suggest(rules, values) {
     const texts = [];
     (rules || []).forEach((r) => { const cs = parseRule(r.condition); if (cs && cs.every((c) => holds(c, values[c.code])) && !texts.includes(r.text.trim())) texts.push(r.text.trim()); });

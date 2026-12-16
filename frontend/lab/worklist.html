@@ -161,7 +161,7 @@
   }
   function liveValues(sec, t) {
     const vals = {};
-    t.lines.forEach((l) => { const el = $(`[data-p="${l.parameterId}"]`, sec); const v = el ? el.value : l.value; vals[String(l.code).toUpperCase()] = { value: v, flag: L.flagFor(l, v) ?? (el ? null : l.flag) }; });
+    t.lines.forEach((l) => { const el = $(`[data-p="${l.parameterId}"]`, sec); const v = el ? el.value : l.value; vals[String(l.code).toUpperCase()] = { value: v, flag: L.flagFor(l, v) ?? (el ? null : l.flag), nn: L.notNumber(l, v) }; });
     return vals;
   }
   function refreshInterp(sec, t, force) {

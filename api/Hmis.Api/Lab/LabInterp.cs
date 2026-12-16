@@ -47,6 +47,7 @@ public static partial class LabInterp
     private static bool Holds(Clause c, ResultLine l)
     {
         if (string.IsNullOrWhiteSpace(l.Value)) return false;
+        if (l.ResultType == "NUMERIC" && !LabService.TryNumber(l.Value, out _)) return false;   // e.g. "Haemolysed": neither normal nor abnormal
         if (c.Flag is { } f) return f switch
         {
             "L" => l.Flag is "L" or "LL",
