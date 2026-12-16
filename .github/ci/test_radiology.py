@@ -115,7 +115,7 @@ call("POST", f"/api/rad/done?id={s2['id']}", {"films": 1, "contrastGiven": "None
 # bill cancel cancels ORDERED studies only
 b2 = call("POST", "/api/billing/bills", {"uhid": uhid2, "lines": [{"serviceId": cxr["id"]}], "payments": [{"mode": "CASH", "amount": 400}]}, tok)
 sid = int(sql(f"SELECT StudyId FROM rad.Study WHERE BillId = {b2['id']}")[0])
-call("PUT", f"/api/billing/bills/cancel?id={b2['id']}", {"reason": "CI"}, tok)
+call("PUT", f"/api/billing/bills/cancel?id={b2['id']}", {"reason": "CI test"}, tok)
 check("bill cancelled → study cancelled", sql(f"SELECT Status FROM rad.Study WHERE StudyId = {sid}")[0] == "CANCELLED")
 
 # ward order
