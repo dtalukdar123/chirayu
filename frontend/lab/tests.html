@@ -287,8 +287,8 @@
           <div class="field w12"><label for="u-cond">Condition <span class="req">*</span></label><input id="u-cond" maxlength="400" value="${esc(r ? r.condition : '')}" placeholder="HB:L & MCV:L & MCH:L" list="u-codes" ${ro}>
             <datalist id="u-codes">${params.filter((p) => p.active).map((p) => `<option value="${esc(p.code)}:">${esc(p.name)}</option>`).join('')}</datalist>
             <span class="help" id="u-check"></span></div>
-          <div class="field w12 rule-help">Parameter codes joined by <code>&amp;</code>. Each part is <code>CODE:L</code> low (or critically low), <code>CODE:H</code> high, <code>CODE:LL</code> / <code>CODE:HH</code> critical,
-            <code>CODE:N</code> within range, <code>CODE:A</code> any flag, or a number test such as <code>GLU_F&gt;=126</code> or <code>HBA1C&lt;6.5</code>. The rule applies to any test that has all the parameters named.</div>
+          <div class="field w12"><div class="rule-help">Parameter codes joined by <code>&amp;</code>. Each part is <code>CODE:L</code> low (or critically low), <code>CODE:H</code> high, <code>CODE:LL</code> / <code>CODE:HH</code> critical,
+            <code>CODE:N</code> within range, <code>CODE:A</code> any flag, or a number test such as <code>GLU_F&gt;=126</code> or <code>HBA1C&lt;6.5</code>. The rule applies to any test that has all the parameters named.</div></div>
           <div class="field w12"><label for="u-text">Interpretation to print <span class="req">*</span></label><textarea id="u-text" maxlength="600" rows="3" style="width:100%" ${ro}>${esc(r ? r.text : '')}</textarea></div>
         </div></section></div>
       <div class="form-foot"><span class="status" id="status"></span>${canEdit ? `<button class="btn btn-primary" type="button" id="u-save">${r ? 'Save rule' : 'Add rule'}</button>` : '<span class="help">Read only</span>'}</div>`;

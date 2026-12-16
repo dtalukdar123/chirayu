@@ -44,13 +44,13 @@
   .rt tr.f-HH input, .rt tr.f-LL input { border-color: var(--danger); background: var(--danger-tint); font-weight: 700; color: var(--danger); }
   .rt .prev { color: var(--ink-3); font-size: var(--fs-xs); }
   /* smart reporting (change 061) */
-  .rt input.nt { border-color: transparent; background: transparent; font-style: italic; color: var(--ink-2); font-weight: 400 !important; }
-  .rt input.nt:hover, .rt input.nt:focus { border-color: var(--line); background: var(--surface); }
+  .rt tr input.nt { border-color: transparent !important; background: transparent !important; font-style: italic; color: var(--ink-2); font-weight: 400 !important; }
+  .rt tr input.nt:hover, .rt tr input.nt:focus { border-color: var(--line) !important; background: var(--surface) !important; }
   .rt tr.f-HH input.nt, .rt tr.f-LL input.nt { color: var(--danger); }
   .rt td.ntx { font-style: italic; color: var(--ink-2); font-size: var(--fs-xs); }
   .interp { margin: 8px 8px 0; } .interp label { display: flex; align-items: center; gap: 8px; font-size: var(--fs-xs); font-weight: 600; color: var(--ink-2); margin-bottom: 3px; }
   .interp label .s { font-weight: 400; color: var(--ink-3); } .interp label button { margin-left: auto; }
-  .interp textarea { width: 100%; min-height: 48px; font: inherit; font-size: var(--fs-sm); padding: 5px 8px; resize: vertical; }
+  .interp textarea { width: 100%; min-height: 76px; font: inherit; font-size: var(--fs-sm); padding: 5px 8px; resize: vertical; }
   .interp .ro { white-space: pre-line; font-size: var(--fs-sm); padding: 6px 8px; background: var(--surface-2); border-radius: 6px; }
   .rt .req { color: var(--danger); }
   .test .foot { display: flex; gap: 8px; align-items: center; padding: 6px 10px; border-top: 1px solid var(--line); }
@@ -184,7 +184,7 @@
         return `<section class="test ${locked ? 'locked' : ''}" data-t="${ti}">
           <header><h3>${esc(o.serviceName)}</h3>${L.statusTag(o.status)}${o.priority === 'URGENT' ? '<span class="tag danger">urgent</span>' : ''}<span class="sp"></span>
             <small>${o.verifiedAt ? 'Verified by ' + esc(o.verifiedBy) + ', ' + esc(H.fmtDateTime(o.verifiedAt)) : o.resultedAt ? 'Entered by ' + esc(o.resultedBy) + ', ' + esc(H.fmtDateTime(o.resultedAt)) : esc(o.sectionName || '')}</small></header>
-          ${t.lines.length ? `<table class="rt"><thead><tr><th style="width:24%">Parameter</th><th style="width:15%">Result</th><th style="width:44px">Flag</th><th style="width:9%">Unit</th><th style="width:13%">Normal range</th><th>Interpretation</th><th style="width:11%">Last time</th></tr></thead><tbody>
+          ${t.lines.length ? `<table class="rt"><thead><tr><th style="width:21%">Parameter</th><th style="width:12%">Result</th><th style="width:44px">Flag</th><th style="width:11%">Unit</th><th style="width:12%">Normal range</th><th>Interpretation</th><th style="width:10%">Last time</th></tr></thead><tbody>
             ${t.lines.map((l) => {
               const h = l.heading && l.heading !== head ? `<tr class="hd"><td colspan="7">${esc(l.heading)}</td></tr>` : '';
               head = l.heading || head;
