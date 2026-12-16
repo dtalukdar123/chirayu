@@ -80,7 +80,7 @@ vs = sql(f"SELECT BillStatus FROM opd.Visit WHERE VisitId = {cons[0]['visitId']}
 check("visit marked billed", vs == "BILLED", vs)
 import datetime
 t0 = datetime.date.today().isoformat()
-rep = call("POST", "/api/reports/preview", {"definition": {"source": "op_bill_lines", "columns": [{"key": k} for k in ["billNo", "serviceName", "department", "package", "revenue", "net"]]},
+rep = call("POST", "/api/fx/reports/preview", {"definition": {"source": "op_bill_lines", "columns": [{"key": k} for k in ["billNo", "serviceName", "department", "package", "revenue", "net"]]},
            "from": t0, "to": t0}, tok)
 rows = [r for r in (rep.get("rows") or []) if r.get("billNo") == b["billNo"]]
 print("report:", rows)
