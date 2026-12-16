@@ -49,6 +49,7 @@ DROP TABLE IF EXISTS ast.AssetIssueLine;
 DROP TABLE IF EXISTS ast.AssetIssue;
 DROP TABLE IF EXISTS ast.AssetEvent;
 DROP TABLE IF EXISTS ast.AssetItem;
+DROP TABLE IF EXISTS ast.AssetName;
 DROP TABLE IF EXISTS ast.Asset;
 DROP TABLE IF EXISTS ast.Category;
 DROP TABLE IF EXISTS ast.Vertical;
