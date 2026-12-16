@@ -51,7 +51,7 @@
       <section class="card" aria-label="Patients">
         <div class="sc-tools">
           <div class="field"><label for="f-date">Date</label><input id="f-date" type="date"></div>
-          <div class="field"><label for="f-q">Find or scan</label><input id="f-q" type="search" autocomplete="off" placeholder="UHID, bill no., name or mobile"></div>
+          <div class="field"><label for="f-q">Find or scan</label><input id="f-q" type="search" autocomplete="off" placeholder="UHID, bill no., IP no., name or mobile"></div>
         </div>
         <div class="chips" id="chips" style="margin-bottom:6px"></div>
         <div class="doc-list-items col-scroll" id="list" role="listbox" aria-label="Patients"></div>
@@ -78,8 +78,9 @@
   function patients() {
     const by = {};
     rows.forEach((r) => {
-      const p = by[r.uhid] = by[r.uhid] || { uhid: r.uhid, name: r.patientName, gender: r.gender, dob: r.dob, mobile: r.mobile, isVip: r.isVip, pending: 0, done: 0, urgent: false, first: r.orderedAt, orders: [] };
+      const p = by[r.uhid] = by[r.uhid] || { uhid: r.uhid, name: r.patientName, gender: r.gender, dob: r.dob, mobile: r.mobile, isVip: r.isVip, ipNo: r.ipNo, wardBed: r.wardBed, pending: 0, done: 0, urgent: false, first: r.orderedAt, orders: [] };
       p.orders.push(r);
+      if (r.ipNo) { p.ipNo = r.ipNo; p.wardBed = r.wardBed; }
       if (r.status === 'ORDERED') { p.pending++; if (r.priority === 'URGENT') p.urgent = true; } else p.done++;
       if (r.orderedAt < p.first) p.first = r.orderedAt;
     });
@@ -93,9 +94,9 @@
     const list = (show === 'PENDING' ? pend : done).sort((a, b) => (b.urgent - a.urgent) || String(a.first).localeCompare(String(b.first)));
     $('#list').innerHTML = list.length ? list.map((p) => `<button type="button" class="doc-item pt-item ${current === p.uhid ? 'active' : ''}" data-uhid="${esc(p.uhid)}">
         <span class="n">${esc(p.name)} ${p.isVip ? '<span class="tag vip">VIP</span>' : ''}${p.urgent ? '<span class="tag danger">urgent</span>' : ''}<span class="cnt">${p.pending ? p.pending + ' to collect' : p.done + ' collected'}</span></span>
-        <span class="m">${esc(p.uhid)} · ${esc(O.ageSex(p))}</span>
+        <span class="m">${esc(p.uhid)} · ${esc(O.ageSex(p))}${p.ipNo ? ' · <b>' + esc(p.ipNo) + '</b>' + (p.wardBed ? ' · ' + esc(p.wardBed) : '') : ''}</span>
         <span class="m">${esc([...new Set(p.orders.map((o) => o.serviceName))].join(', ').slice(0, 90))}</span></button>`).join('')
-      : `<div class="empty" style="padding:12px"><strong>${show === 'PENDING' ? 'Nothing to collect' : 'Nothing collected'}</strong>${show === 'PENDING' ? 'Lab tests appear here once they are billed.' : 'Collected samples for the day show here.'}</div>`;
+      : `<div class="empty" style="padding:12px"><strong>${show === 'PENDING' ? 'Nothing to collect' : 'Nothing collected'}</strong>${show === 'PENDING' ? 'Lab tests appear here once they are billed (OP) or ordered on the ward (IP).' : 'Collected samples for the day show here.'}</div>`;
     if (current) drawDetail();
   }
   $('#chips').addEventListener('click', (e) => { const b = e.target.closest('[data-show]'); if (b) { show = b.dataset.show; draw(); } });
@@ -111,7 +112,7 @@
     p.orders.filter((o) => o.sampleId).forEach((o) => { (samples[o.sampleId] = samples[o.sampleId] || { id: o.sampleId, no: o.sampleNo, status: o.sampleStatus, at: o.collectedAt, by: o.collectedBy, st: o.sampleTypeCode, ct: o.containerCode, tests: [] }).tests.push(o); });
     $('#detail').innerHTML = `
       <div class="banner"><div><div class="nm">${esc(p.name)} ${p.isVip ? '<span class="tag vip">VIP</span>' : ''}</div>
-        <div class="meta">${esc(p.uhid)} · ${esc(O.ageSex(p))}${p.mobile ? ' · ' + esc(p.mobile) : ''}</div></div>
+        <div class="meta">${esc(p.uhid)} · ${esc(O.ageSex(p))}${p.mobile ? ' · ' + esc(p.mobile) : ''}${p.ipNo ? ' · In-patient ' + esc(p.ipNo) + (p.wardBed ? ', ' + esc(p.wardBed) : '') : ''}</div></div>
         <div class="meta">${esc([...new Set(p.orders.map((o) => o.billNo))].join(', '))}</div></div>
       <div class="col-scroll" style="flex:1">
         ${pending.length ? `<div class="tubes">${Object.entries(groups).map(([k, list]) => {

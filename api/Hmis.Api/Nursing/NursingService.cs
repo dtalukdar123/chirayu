@@ -607,6 +607,7 @@ public sealed class NursingService
                 OUTPUT INSERTED.OrderId VALUES (@f, @aid, @pid, @sid, @name, @grp, @qty, @pri, @rem, @doc, @by, @pct)",
                 new { f = me.FacilityId, aid = a.Id, pid = a.PatientId, sid = l.ServiceId, name = svc.Name, grp = svc.Generic, qty, pri, rem = Clean(l.Remarks, 200), doc = doc?.Id, by = me.Username, pct }, tx);
             await Audit(c, tx, "NurOrder", id.ToString(), "C", new { a.Id, svc.Name, qty, pri, discountPercent = pct }, me.Username);
+            await Hmis.Api.Lab.LabService.CreateOrdersForWard(c, tx, id);   // lab tests reach Sample collection
             ids.Add(id);
         }
         await tx.CommitAsync();
@@ -701,6 +702,7 @@ public sealed class NursingService
             OUTPUT INSERTED.OrderId VALUES (@f, @aid, @pid, @sid, @name, @grp, @qty, @pri, @rem, @doc, @by)",
             new { f = me.FacilityId, aid = a.Id, pid = a.PatientId, sid = r.ServiceId, name = svc.Name, grp = svc.Generic, qty, pri, rem = Clean(r.Remarks, 200), doc = doc?.Id, by = me.Username }, tx);
         await Audit(c, tx, "NurOrder", id.ToString(), "C", new { a.Id, svc.Name, qty, pri }, me.Username);
+        await Hmis.Api.Lab.LabService.CreateOrdersForWard(c, tx, id);   // lab tests reach Sample collection
         await tx.CommitAsync();
         return await c.QuerySingleAsync<NurOrderDto>(OrderSql + " WHERE o.OrderId = @id", new { id });
     }
@@ -722,10 +724,13 @@ public sealed class NursingService
         await using var c = await _db.OpenAsync();
         var aid = await c.ExecuteScalarAsync<long?>("SELECT AdmissionId FROM nur.[Order] WHERE OrderId = @id AND FacilityId = @f", new { id, f = me.FacilityId }) ?? throw new NotFound("Order not found");
         await ForOrderAsync(c, me, aid);
+        await using var tx = (SqlTransaction)await c.BeginTransactionAsync();
         var n = await c.ExecuteAsync("UPDATE nur.[Order] SET Status = 'CANCELLED', CancelledAt = sysutcdatetime(), CancelledBy = @by, CancelReason = @why WHERE OrderId = @id AND Status = 'ORDERED'",
-            new { id, by = me.Username, why });
+            new { id, by = me.Username, why }, tx);
         if (n == 0) throw new OpdConflict("This order is already done or cancelled.");
-        await Audit(c, null, "NurOrder", id.ToString(), "U", new { status = "CANCELLED" }, me.Username, why);
+        await Hmis.Api.Lab.LabService.CancelOrdersForWard(c, tx, id, me.Username, why);
+        await Audit(c, tx, "NurOrder", id.ToString(), "U", new { status = "CANCELLED" }, me.Username, why);
+        await tx.CommitAsync();
         return new { ok = true };
     }
 
