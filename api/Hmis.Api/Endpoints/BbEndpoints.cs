@@ -1,0 +1,86 @@
+using Hmis.Api.Auth;
+using Hmis.Api.BloodBank;
+using Hmis.Api.Opd;
+using Hmis.Api.Patients;
+
+namespace Hmis.Api.Endpoints;
+
+/// <summary>
+/// Blood centre (change 068).
+///   GET  /api/bb/components, PUT /api/bb/components?code=                 components (bb.masters)
+///   GET  /api/bb/donors?q=&group=, GET /api/bb/donor?id=, POST/PUT /api/bb/donors[?id=]   (bb.donor)
+///   GET  /api/bb/donations?date=&show=OPEN|DAY&q=, GET /api/bb/donation?id=
+///   POST /api/bb/donations                     screening: accepted (bag no.) or deferred (bb.donor)
+///   POST /api/bb/donations/test?id=            TTI and grouping (bb.lab)
+///   POST /api/bb/donations/separate?id=        components (bb.lab)
+///   POST /api/bb/donations/discard?id=         (bb.lab)
+///   GET  /api/bb/stock, GET /api/bb/units?status=&group=&component=&q=
+///   POST /api/bb/units/outside, POST /api/bb/units/discard?id=   (bb.issue)
+///   GET  /api/bb/requests?date=&show=&q=, GET /api/bb/request?id=, GET /api/bb/request/units?id=
+///   POST /api/bb/requests                      a request made in the blood centre (bb.lab or bb.issue)
+///   POST /api/bb/requests/sample?id=, /crossmatch?id= (bb.lab), /issue?id=, /close?id= (bb.issue)
+///   POST /api/bb/crossmatch/release?id= (bb.lab), /return?id=, /transfused?id=, /reaction?id= (bb.issue)
+///   GET  /api/bb/patient?uhid=                 a patient's transfusions (doctor, ward)
+///   GET  /api/bb/counts
+/// </summary>
+public static class BbEndpoints
+{
+    private static async Task<IResult> Run(HttpContext http, Func<int, string, Task<object>> work)
+    {
+        var fac = http.User.FacilityId();
+        if (fac == 0) return Results.Problem(title: "Your account has no facility. Ask IT to assign one.", statusCode: 403);
+        try { return Results.Ok(await work(fac, http.User.Username())); }
+        catch (ValidationFailed v)
+        {
+            var title = v.Errors.Count == 1 ? v.Errors.Values.First().First() : v.Message;
+            return Results.ValidationProblem(v.Errors, title: title);
+        }
+        catch (NotFound n) { return Results.Problem(title: n.Message, statusCode: 404); }
+        catch (OpdConflict x) { return Results.Problem(title: x.Message, statusCode: 409); }
+    }
+
+    private static bool Can(HttpContext h, params string[] perms) => h.User.HasClaim("role", "ADMIN") || perms.Any(p => h.User.HasClaim("perm", p));
+    private static IResult Denied() => Results.Problem(title: "You do not have permission for this.", statusCode: 403);
+
+    public static void MapBbEndpoints(this WebApplication app)
+    {
+        var g = app.MapGroup("/api/bb");
+        g.MapGet("/components", (BbService s, HttpContext h) => Run(h, async (f, _) => await s.ComponentsAsync(f))).RequireAuthorization(Permissions.BbAny);
+        g.MapPut("/components", (string code, BbComponentEdit b, BbService s, HttpContext h) => Run(h, async (f, by) => await s.SaveComponentAsync(code, b, f, by))).RequireAuthorization(Permissions.BbMasters);
+
+        g.MapGet("/donors", (string? q, string? group, BbService s, HttpContext h) => Run(h, async (f, _) => await s.DonorsAsync(f, q, group))).RequireAuthorization(Permissions.BbAny);
+        g.MapGet("/donor", (int id, BbService s, HttpContext h) => Run(h, async (f, _) => await s.DonorAsync(id, f))).RequireAuthorization(Permissions.BbAny);
+        g.MapPost("/donors", (BbDonorEdit b, BbService s, HttpContext h) => Run(h, async (f, by) => await s.SaveDonorAsync(null, b, f, by))).RequireAuthorization(Permissions.BbDonor);
+        g.MapPut("/donors", (int id, BbDonorEdit b, BbService s, HttpContext h) => Run(h, async (f, by) => await s.SaveDonorAsync(id, b, f, by))).RequireAuthorization(Permissions.BbDonor);
+
+        g.MapGet("/donations", (DateOnly? date, string? show, string? q, BbService s, HttpContext h) => Run(h, async (f, _) => await s.DonationsAsync(f, date, show, q))).RequireAuthorization(Permissions.BbAny);
+        g.MapGet("/donation", (long id, BbService s, HttpContext h) => Run(h, async (f, _) => await s.DonationAsync(id, f))).RequireAuthorization(Permissions.BbAny);
+        g.MapPost("/donations", (BbDonationInput b, BbService s, HttpContext h) => Run(h, async (f, by) => await s.ScreenAsync(b, f, by))).RequireAuthorization(Permissions.BbDonor);
+        g.MapPost("/donations/test", (long id, BbDonationTest b, BbService s, HttpContext h) => Run(h, async (f, by) => await s.TestAsync(id, b, f, by))).RequireAuthorization(Permissions.BbLab);
+        g.MapPost("/donations/separate", (long id, BbSeparate b, BbService s, HttpContext h) => Run(h, async (f, by) => await s.SeparateAsync(id, b, f, by))).RequireAuthorization(Permissions.BbLab);
+        g.MapPost("/donations/discard", (long id, BbText b, BbService s, HttpContext h) => Run(h, async (f, by) => await s.DiscardDonationAsync(id, b, f, by))).RequireAuthorization(Permissions.BbLab);
+
+        g.MapGet("/stock", (BbService s, HttpContext h) => Run(h, async (f, _) => await s.StockAsync(f))).RequireAuthorization(Permissions.BbAny);
+        g.MapGet("/units", (string? status, string? group, string? component, string? q, BbService s, HttpContext h) =>
+            Run(h, async (f, _) => await s.UnitsAsync(f, status, group, component, q))).RequireAuthorization(Permissions.BbAny);
+        g.MapPost("/units/outside", (BbOutsideUnit b, BbService s, HttpContext h) => Run(h, async (f, by) => await s.AddOutsideUnitAsync(b, f, by))).RequireAuthorization(Permissions.BbIssue);
+        g.MapPost("/units/discard", (long id, BbText b, BbService s, HttpContext h) => Run(h, async (f, by) => await s.DiscardUnitAsync(id, b, f, by))).RequireAuthorization(Permissions.BbIssue);
+
+        g.MapGet("/requests", (DateOnly? date, string? show, string? q, BbService s, HttpContext h) => Run(h, async (f, _) => await s.RequestsAsync(f, date, show, q))).RequireAuthorization(Permissions.BbAny);
+        g.MapGet("/request", (long id, BbService s, HttpContext h) => Run(h, async (f, _) => await s.RequestAsync(id, f))).RequireAuthorization(Permissions.BbAny);
+        g.MapGet("/request/units", (long id, BbService s, HttpContext h) => Run(h, async (f, _) => await s.CandidatesAsync(id, f))).RequireAuthorization(Permissions.BbAny);
+        g.MapPost("/requests", (BbRequestInput b, BbService s, HttpContext h) =>
+            Can(h, Permissions.BbLab, Permissions.BbIssue) ? Run(h, async (f, by) => await s.CreateRequestAsync(b, f, by)) : Task.FromResult(Denied())).RequireAuthorization(Permissions.BbAny);
+        g.MapPost("/requests/sample", (long id, BbSample b, BbService s, HttpContext h) => Run(h, async (f, by) => await s.SampleAsync(id, b, f, by))).RequireAuthorization(Permissions.BbLab);
+        g.MapPost("/requests/crossmatch", (long id, BbCrossMatchInput b, BbService s, HttpContext h) => Run(h, async (f, by) => await s.CrossMatchAsync(id, b, f, by))).RequireAuthorization(Permissions.BbLab);
+        g.MapPost("/requests/issue", (long id, BbIssue b, BbService s, HttpContext h) => Run(h, async (f, by) => await s.IssueAsync(id, b, f, by))).RequireAuthorization(Permissions.BbIssue);
+        g.MapPost("/requests/close", (long id, BbText b, BbService s, HttpContext h) => Run(h, async (f, by) => await s.CloseAsync(id, b, f, by))).RequireAuthorization(Permissions.BbIssue);
+        g.MapPost("/crossmatch/release", (long id, BbService s, HttpContext h) => Run(h, async (f, by) => await s.ReleaseAsync(id, f, by))).RequireAuthorization(Permissions.BbLab);
+        g.MapPost("/crossmatch/return", (long id, BbReturn b, BbService s, HttpContext h) => Run(h, async (f, by) => await s.ReturnAsync(id, b, f, by))).RequireAuthorization(Permissions.BbIssue);
+        g.MapPost("/crossmatch/transfused", (long id, BbService s, HttpContext h) => Run(h, async (f, by) => await s.TransfusedAsync(id, f, by))).RequireAuthorization(Permissions.BbIssue);
+        g.MapPost("/crossmatch/reaction", (long id, BbReaction b, BbService s, HttpContext h) => Run(h, async (f, by) => await s.ReactionAsync(id, b, f, by))).RequireAuthorization(Permissions.BbIssue);
+
+        g.MapGet("/patient", (string uhid, BbService s, HttpContext h) => Run(h, async (f, _) => await s.PatientRequestsAsync(f, uhid))).RequireAuthorization(Permissions.PatientsRead);
+        g.MapGet("/counts", (BbService s, HttpContext h) => Run(h, async (f, _) => await s.CountsAsync(f))).RequireAuthorization(Permissions.BbAny);
+    }
+}

@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cross-match and issue · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/tools.js"></script>
+<script src="../assets/lab.js"></script>
+<script src="../assets/bb.js"></script>
+<style>
+  .rq-cols { grid-template-columns: 390px minmax(0, 1fr); }
+  .rq-head { display: flex; justify-content: space-between; gap: 12px; align-items: flex-start; padding: 10px 14px; border-bottom: 1px solid var(--line); }
+  .rq-head .nm { font-size: 17px; font-weight: 700; } .rq-head .meta { color: var(--ink-2); font-size: var(--fs-sm); }
+  .rq-sec { margin: 12px 14px; } .rq-sec h3 { font-size: 14px; margin: 0 0 8px; display: flex; gap: 8px; align-items: center; }
+  .need { display: flex; gap: 18px; flex-wrap: wrap; margin: 10px 14px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; font-size: var(--fs-sm); }
+  .need b { font-size: 15px; } .need span { color: var(--ink-3); display: block; font-size: var(--fs-xs); }
+  .row { display: flex; gap: 8px; align-items: flex-end; flex-wrap: wrap; } .row .field { margin: 0; }
+  .doc-item.emerg { box-shadow: inset 3px 0 0 var(--danger); }
+  table.grid td, table.grid th { font-size: var(--fs-sm); vertical-align: middle; }
+  .rx { color: var(--danger); font-weight: 600; }
+  .nr-f { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; } .nr-f .field { margin: 0; } .nr-f .wide { grid-column: 1 / -1; }
+  @media (max-width: 1100px) { .rq-cols { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body data-root="../" data-module="bloodbank" data-title="Cross-match and issue" class="fill-page">
+<main id="page">
+  <div class="page-head">
+    <div><div class="crumbs"></div><h1 class="page-title">Cross-match and issue</h1></div>
+    <div class="page-actions"><a class="btn" href="stock.html">Component stock</a><button type="button" class="btn btn-primary" id="new-req">New request</button></div>
+  </div>
+  <div class="page-body">
+    <div class="cols rq-cols grow">
+      <section class="card" style="display:flex;flex-direction:column;min-height:0">
+        <div style="display:flex;gap:6px;margin-bottom:6px"><select id="show" style="width:140px"><option value="OPEN">Open requests</option><option value="DAY">Requested on</option></select>
+          <input id="day" type="date" hidden><input id="q" type="search" placeholder="Request, UHID, IP no., name" style="flex:1"></div>
+        <div class="chips" id="chips" style="margin-bottom:6px"></div>
+        <div class="doc-list-items col-scroll" id="list"></div>
+      </section>
+      <section class="card col-scroll" style="padding:0" id="detail"><div class="empty" style="margin:40px auto"><strong>Choose a request</strong>Blood ordered on the ward, billed at the counter, or requested here.</div></section>
+    </div>
+  </div>
+</main>
+<script>
+(function () {
+  const H = HMIS, B = H.bb;
+  const { $, $$, esc, api, ui, store } = H;
+  if (!H.shell.render()) return;
+  const canLab = H.auth.can('bb.lab'), canIssue = H.auth.can('bb.issue');
+  $('#new-req').hidden = !(canLab || canIssue);
+  $('#day').value = H.today();
+  let rows = [], cur = null, cands = [], comps = [];
+  let show = store.get('hmis.bb.show', 'ALL');
+  const FILTERS = [['ALL', 'All', () => true], ['EMERG', 'Emergency', (r) => r.priority === 'EMERGENCY' && ['REQUESTED', 'SAMPLE'].includes(r.status)],
+    ['REQUESTED', 'To group', (r) => r.status === 'REQUESTED'], ['SAMPLE', 'To cross-match / issue', (r) => r.status === 'SAMPLE'], ['ISSUED', 'Issued', (r) => r.status === 'ISSUED']];
+  const PRI = { EMERGENCY: '<span class="tag danger">Emergency</span>', URGENT: '<span class="tag warn">Urgent</span>', ROUTINE: '' };
+  const METHOD = { IS: 'Immediate spin', AHG: 'AHG (Coombs)', GEL: 'Gel card' };
+
+  async function load(quiet) {
+    const q = new URLSearchParams({ show: $('#show').value, date: $('#day').value || H.today() }); if ($('#q').value.trim()) q.set('q', $('#q').value.trim());
+    try { rows = await api.get('/api/bb/requests?' + q); draw(); } catch (e) { if (!quiet) ui.toast(e.message, 'error'); }
+  }
+  function draw() {
+    $('#chips').innerHTML = FILTERS.map(([k, n, f]) => `<button type="button" class="chip" data-show="${k}" aria-pressed="${show === k}">${esc(n)}<b>${rows.filter(f).length}</b></button>`).join('');
+    const f = (FILTERS.find((x) => x[0] === show) || FILTERS[0])[2], list = rows.filter(f);
+    $('#list').innerHTML = list.length ? list.map((r) => `<button type="button" class="doc-item ${r.priority === 'EMERGENCY' ? 'emerg' : ''} ${cur && cur.id === r.id ? 'active' : ''}" data-id="${r.id}">
+        <span class="n" style="display:flex;justify-content:space-between"><b>${esc(r.patientName)}</b>${B.groupTag(r.patientGroup)}</span>
+        <span class="m">${esc(r.requestNo)} · ${esc(r.uhid)}${r.ipNo ? ' · ' + esc(r.ipNo) + (r.wardBed ? ', ' + esc(r.wardBed) : '') : ''}</span>
+        <span style="display:flex;gap:4px;flex-wrap:wrap;margin-top:3px"><span class="tag">${esc(r.componentCode)} × ${r.units}</span>${B.statusTag('request', r.status)}${PRI[r.priority] || ''}
+          ${r.reserved ? `<span class="tag info">${r.reserved} reserved</span>` : ''}${r.issued ? `<span class="tag ok">${r.issued} issued</span>` : ''}</span></button>`).join('')
+      : '<div class="empty" style="padding:16px"><strong>No request</strong></div>';
+  }
+  $('#chips').addEventListener('click', (e) => { const b = e.target.closest('[data-show]'); if (!b) return; show = b.dataset.show; store.set('hmis.bb.show', show); draw(); });
+  $('#show').addEventListener('change', () => { $('#day').hidden = $('#show').value !== 'DAY'; load(); });
+  $('#day').addEventListener('change', () => load());
+  $('#q').addEventListener('input', H.debounce(() => load(true), 300));
+  $('#list').addEventListener('click', (e) => { const b = e.target.closest('[data-id]'); if (b) open(Number(b.dataset.id)); });
+
+  async function open(id) {
+    try {
+      cur = await api.get('/api/bb/request?id=' + id);
+      cands = ['REQUESTED', 'SAMPLE'].includes(cur.status) && (cur.patientGroup || cur.priority === 'EMERGENCY') ? await api.get('/api/bb/request/units?id=' + id) : [];
+      drawDetail(); draw();
+    } catch (e) { ui.toast(e.message, 'error'); }
+  }
+  async function act(path, body, msg) {
+    try { const r = await api.post(path, body || {}); if (msg) ui.toast(msg); const i = rows.findIndex((x) => x.id === r.id); if (i >= 0) rows[i] = r; await open(r.id); return r; }
+    catch (e) { ui.toast(e.message, 'error'); return null; }
+  }
+
+  function drawDetail() {
+    const r = cur, open_ = ['REQUESTED', 'SAMPLE'].includes(r.status), left = r.units - r.reserved - r.issued;
+    const mism = r.registeredGroup && r.patientGroup && r.registeredGroup !== r.patientGroup;
+    const grouping = open_ && canLab ? `<div class="rq-sec"><h3>Patient's sample ${r.patientGroup ? B.groupTag(r.patientGroup) : ''}</h3><div class="row">
+        <div class="field"><label for="g-grp">ABO / Rh group</label><select id="g-grp"><option value="">—</option>${B.GROUPS.map(([c, n]) => `<option value="${c}" ${(r.patientGroup || '') === c ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
+        <div class="field"><label for="g-ab">Antibody screen</label><select id="g-ab"><option value="NEG">Negative</option><option value="POS" ${r.antibodyScreen === 'POS' ? 'selected' : ''}>Positive</option></select></div>
+        <button type="button" class="btn ${r.patientGroup ? '' : 'btn-primary'}" id="g-save">${r.patientGroup ? 'Change' : 'Save group'}</button>
+        <span class="help">${r.registeredGroup ? 'Patient record: ' + esc(B.groupName(r.registeredGroup)) : 'No group on the patient record yet.'}${r.sampleAt ? ' · Grouped ' + esc(H.fmtDateTime(r.sampleAt)) + ' by ' + esc(r.sampleBy) : ''}</span></div>
+        ${mism ? '<p class="rx">The sample group differs from the patient record. Re-check before issuing.</p>' : ''}</div>`
+      : r.patientGroup ? `<div class="rq-sec"><h3>Patient's group ${B.groupTag(r.patientGroup)}</h3><p class="help">Antibody screen ${r.antibodyScreen === 'POS' ? '<b>positive</b>' : 'negative'} · ${esc(H.fmtDateTime(r.sampleAt))} by ${esc(r.sampleBy || '')}</p></div>` : '';
+    const emerg = r.priority === 'EMERGENCY';
+    const cross = open_ && canLab && left > 0 && (r.patientGroup || emerg) ? `<div class="rq-sec"><h3>Compatible units in stock <span class="help" style="font-weight:400">same group first, then the earliest expiry</span></h3>
+        ${!r.patientGroup ? '<p class="rx">Patient not grouped yet: only universal units are listed (O red cells, AB plasma). Group the sample as soon as possible.</p>' : ''}
+        <div class="row" style="margin-bottom:6px"><div class="field"><label for="x-m">Method</label><select id="x-m">${Object.entries(METHOD).map(([k, v]) => `<option value="${k}" ${k === 'AHG' ? 'selected' : ''}>${v}</option>`).join('')}</select></div></div>
+        ${cands.length ? `<table class="grid"><thead><tr><th>Unit no.</th><th>Group</th><th>Volume</th><th>Expires</th><th></th></tr></thead><tbody>
+          ${cands.map((u) => `<tr><td><b>${esc(u.unitNo)}</b></td><td>${B.groupTag(u.bloodGroup)}${u.identical ? '' : ' <span class="help">compatible</span>'}</td><td>${u.volumeMl ? esc(u.volumeMl) + ' mL' : ''}</td><td>${esc(H.fmtDateTime(u.expiresAt))}</td>
+            <td style="white-space:nowrap">${r.patientGroup ? `<button type="button" class="btn btn-sm btn-primary" data-x="COMPATIBLE" data-u="${u.id}">Compatible</button> <button type="button" class="btn btn-sm" data-x="INCOMPATIBLE" data-u="${u.id}">Incompatible</button>` : ''}
+              ${emerg ? ` <button type="button" class="btn btn-sm btn-danger" data-x="EMERGENCY" data-u="${u.id}" title="Issue without a cross-match">No cross-match</button>` : ''}</td></tr>`).join('')}</tbody></table>`
+          : '<p class="rx">No compatible unit in stock for this component. Arrange from another blood centre or ask for replacement donors.</p>'}</div>` : '';
+    const xs = r.crossMatches;
+    const reserved = xs.filter((x) => x.status === 'RESERVED');
+    const unitsTbl = xs.length ? `<div class="rq-sec"><h3>Units for this patient</h3><table class="grid"><thead><tr><th></th><th>Unit no.</th><th>Group</th><th>Expires</th><th>Cross-match</th><th>Status</th><th></th></tr></thead><tbody>
+        ${xs.map((x) => `<tr><td>${x.status === 'RESERVED' && canIssue ? `<input type="checkbox" class="pick" value="${x.id}" checked aria-label="Issue ${esc(x.unitNo)}">` : ''}</td>
+          <td><b>${esc(x.unitNo)}</b><br><span class="help">${esc(x.componentName || '')}</span></td><td>${B.groupTag(x.bloodGroup)}</td><td>${esc(H.fmtDateTime(x.expiresAt))}</td>
+          <td>${x.result === 'EMERGENCY' ? '<span class="rx">Not cross-matched</span>' : x.result === 'INCOMPATIBLE' ? '<span class="rx">Incompatible</span>' : 'Compatible'}${x.method ? ' · ' + esc(METHOD[x.method] || x.method) : ''}<br><span class="help">${esc(H.fmtDateTime(x.doneAt))} · ${esc(x.doneBy)}</span></td>
+          <td>${B.statusTag('cross', x.status)}${x.issuedTo ? `<br><span class="help">to ${esc(x.issuedTo)}, ${esc(H.fmtDateTime(x.issuedAt))}</span>` : ''}${x.returnReason ? `<br><span class="help">${esc(x.returnReason)}</span>` : ''}
+            ${x.reactionAt ? `<br><span class="rx">Reaction: ${esc(x.reactionType.toLowerCase())}, ${esc(x.severity.toLowerCase())}</span>` : ''}</td>
+          <td style="white-space:nowrap">${x.status === 'RESERVED' && canLab ? `<button type="button" class="btn btn-sm btn-ghost" data-rel="${x.id}">Release</button>` : ''}
+            ${x.status === 'ISSUED' && canIssue ? `<button type="button" class="btn btn-sm" data-tx="${x.id}">Transfused</button> <button type="button" class="btn btn-sm btn-ghost" data-ret="${x.id}">Returned…</button>` : ''}
+            ${['ISSUED', 'TRANSFUSED'].includes(x.status) && canIssue && !x.reactionAt ? ` <button type="button" class="btn btn-sm btn-ghost" data-rx="${x.id}">Reaction…</button>` : ''}</td></tr>`).join('')}</tbody></table>
+        ${reserved.length && canIssue ? `<div class="row" style="margin-top:8px"><div class="field" style="flex:1;max-width:360px"><label for="i-to">Issued to (who takes the blood)</label><input id="i-to" maxlength="100" placeholder="Name, ward"></div>
+          <button type="button" class="btn btn-primary" id="i-go">Issue the ticked units</button></div>` : ''}
+        ${xs.some((x) => ['ISSUED', 'TRANSFUSED'].includes(x.status)) ? '<div style="margin-top:8px"><button type="button" class="btn" id="i-print">Print issue slip</button></div>' : ''}</div>` : '';
+    const closeBtn = canIssue && ['REQUESTED', 'SAMPLE', 'ISSUED'].includes(r.status) ? `<button type="button" class="btn btn-ghost" id="close">${r.issued ? 'Close request…' : 'Cancel request…'}</button>` : '';
+    $('#detail').innerHTML = `<div class="rq-head"><div><div class="nm">${esc(r.patientName)} ${B.groupTag(r.patientGroup)}</div>
+        <div class="meta">${esc(r.uhid)} · ${esc(B.ageSex(r))}${r.ipNo ? ' · In-patient ' + esc(r.ipNo) + (r.wardBed ? ', ' + esc(r.wardBed) : '') : r.billNo ? ' · Bill ' + esc(r.billNo) : ''}${r.doctorName ? ' · Dr ' + esc(r.doctorName) : ''}</div></div>${closeBtn}</div>
+      <div class="need"><div><span>Request</span><b>${esc(r.requestNo)}</b></div><div><span>Component</span><b>${esc(r.componentName)}</b></div><div><span>Units</span><b>${r.units}</b></div>
+        <div><span>Reserved / issued</span><b>${r.reserved} / ${r.issued}</b></div><div><span>Priority</span><b>${esc(r.priority.toLowerCase())}</b></div><div><span>Status</span>${B.statusTag('request', r.status)}</div>
+        <div><span>Requested</span>${esc(H.fmtDateTime(r.requestedAt))} · ${esc(r.requestedBy)}</div>${r.indication ? `<div style="flex-basis:100%"><span>Indication</span>${esc(r.indication)}</div>` : ''}
+        ${r.cancelReason ? `<div style="flex-basis:100%"><span>Closed / cancelled</span>${esc(r.cancelReason)}</div>` : ''}</div>
+      ${grouping}${cross}${unitsTbl}`;
+    wire();
+  }
+
+  function ask(title, html, okLabel, danger, fn) {
+    const bd = document.createElement('div'); bd.innerHTML = html;
+    const dlg = ui.dialog({ title, body: bd, buttons: [{ label: 'Cancel', value: 'cancel' }, { label: okLabel, value: 'ok', primary: !danger, danger }] });
+    dlg.beforeClose = async (v) => (v !== 'ok' ? true : !!(await fn(bd)));
+  }
+
+  function wire() {
+    const r = cur, on = (s, f) => { const el = $(s); if (el) el.addEventListener('click', f); };
+    on('#g-save', async () => {
+      const body = { bloodGroup: $('#g-grp').value || null, antibodyScreen: $('#g-ab').value };
+      try { await api.post('/api/bb/requests/sample?id=' + r.id, body); ui.toast('Group saved'); open(r.id); }
+      catch (e) {
+        if (r.registeredGroup && body.bloodGroup && body.bloodGroup !== r.registeredGroup && await ui.confirm('Group differs', e.message, 'The sample is right: save', true))
+          act('/api/bb/requests/sample?id=' + r.id, Object.assign(body, { confirm: true }), 'Group saved');
+        else ui.toast(e.message, 'error');
+      }
+    });
+    $('#detail').onclick = async (e) => {
+      const b = e.target.closest('[data-x]');
+      if (b) {
+        const result = b.dataset.x;
+        if (result === 'EMERGENCY' && !(await ui.confirm('Blood without a cross-match', 'Issue this unit without a cross-match? The doctor takes responsibility for the emergency; cross-match afterwards on the pre-transfusion sample.', 'Reserve it', true))) return;
+        act('/api/bb/requests/crossmatch?id=' + r.id, { unitId: Number(b.dataset.u), result, method: result === 'EMERGENCY' ? null : $('#x-m').value }, result === 'INCOMPATIBLE' ? 'Recorded as incompatible' : 'Unit reserved');
+        return;
+      }
+      const rel = e.target.closest('[data-rel]'); if (rel) { act('/api/bb/crossmatch/release?id=' + rel.dataset.rel, {}, 'Unit back in stock'); return; }
+      const tx = e.target.closest('[data-tx]'); if (tx) { act('/api/bb/crossmatch/transfused?id=' + tx.dataset.tx, {}, 'Marked as transfused'); return; }
+      const ret = e.target.closest('[data-ret]');
+      if (ret) {
+        ask('Unit returned', `<div class="field"><label for="rt-r">Why did it come back?</label><input id="rt-r" maxlength="200" placeholder="e.g. Transfusion not needed"></div>
+          <label class="check"><input type="checkbox" id="rt-s"> <span>Back into stock: returned within 30 minutes, unopened and kept cold</span></label>`, 'Save', false,
+          (bd) => act('/api/bb/crossmatch/return?id=' + ret.dataset.ret, { text: $('#rt-r', bd).value, toStock: $('#rt-s', bd).checked }, 'Return recorded'));
+        return;
+      }
+      const rx = e.target.closest('[data-rx]');
+      if (rx) {
+        ask('Transfusion reaction', `<div class="nr-f"><div class="field"><label for="rx-t">Kind</label><select id="rx-t"><option value="FEBRILE">Febrile (fever, chills)</option><option value="ALLERGIC">Allergic (rash, itching)</option>
+            <option value="HAEMOLYTIC">Haemolytic</option><option value="ANAPHYLAXIS">Anaphylaxis</option><option value="TACO">Circulatory overload (TACO)</option><option value="TRALI">Lung injury (TRALI)</option><option value="OTHER">Other</option></select></div>
+          <div class="field"><label for="rx-s">Severity</label><select id="rx-s"><option value="MILD">Mild</option><option value="MODERATE">Moderate</option><option value="SEVERE">Severe</option></select></div>
+          <div class="field wide"><label for="rx-n">Signs and what was done</label><textarea id="rx-n" rows="3" style="width:100%" placeholder="e.g. Temp 38.6 °C, chills 20 min into transfusion; stopped, paracetamol given; bag and samples sent"></textarea></div></div>`, 'Save', true,
+          (bd) => act('/api/bb/crossmatch/reaction?id=' + rx.dataset.rx, { type: $('#rx-t', bd).value, severity: $('#rx-s', bd).value, note: $('#rx-n', bd).value }, 'Reaction recorded'));
+      }
+    };
+    on('#i-go', async () => {
+      const ids = $$('.pick').filter((c) => c.checked).map((c) => Number(c.value));
+      if (!ids.length) { ui.toast('Tick the units to issue', 'error'); return; }
+      const res = await act('/api/bb/requests/issue?id=' + r.id, { crossMatchIds: ids, issuedTo: $('#i-to').value }, 'Issued');
+      if (res) B.printIssueSlip(res, res.crossMatches.filter((x) => ids.includes(x.id)));
+    });
+    on('#i-print', () => B.printIssueSlip(r, r.crossMatches.filter((x) => ['ISSUED', 'TRANSFUSED'].includes(x.status))));
+    on('#close', () => ask(r.issued ? 'Close the request' : 'Cancel the request', `<div class="field"><label for="cl-r">${r.issued ? 'Note (optional)' : 'Why is it cancelled?'}</label><input id="cl-r" maxlength="200"></div>
+        <p class="help">Reserved units go back to stock.</p>`, r.issued ? 'Close' : 'Cancel request', !r.issued,
+      (bd) => act('/api/bb/requests/close?id=' + r.id, { text: $('#cl-r', bd).value }, r.issued ? 'Request closed' : 'Request cancelled')));
+  }
+
+  $('#new-req').addEventListener('click', () => {
+    ask('New blood request', `<div class="nr-f"><div class="field"><label for="n-u">Patient UHID</label><input id="n-u" maxlength="30" autocomplete="off"></div>
+        <div class="field"><label for="n-c">Component</label><select id="n-c">${comps.filter((c) => c.active).map((c) => `<option value="${c.code}" ${c.code === 'PRBC' ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></div>
+        <div class="field"><label for="n-n">Units</label><input id="n-n" type="number" min="1" max="20" value="1"></div>
+        <div class="field"><label for="n-p">Priority</label><select id="n-p"><option value="ROUTINE">Routine</option><option value="URGENT">Urgent</option><option value="EMERGENCY">Emergency</option></select></div>
+        <div class="field wide"><label for="n-i">Indication</label><input id="n-i" maxlength="300" placeholder="e.g. Hb 6.2 g/dL, symptomatic anaemia"></div></div>
+        <p class="help">Blood ordered on the ward or billed at the counter comes here by itself; use this for other requests (e.g. from the operation theatre or another hospital). It is not billed from here.</p>`, 'Save', false,
+    async (bd) => { try { const n = await api.post('/api/bb/requests', { uhid: $('#n-u', bd).value, componentCode: $('#n-c', bd).value, units: Number($('#n-n', bd).value), priority: $('#n-p', bd).value, indication: $('#n-i', bd).value });
+      ui.toast('Request ' + n.requestNo); await load(); open(n.id); return true; } catch (e) { ui.toast(e.message, 'error'); return false; } });
+  });
+
+  (async () => {
+    try { comps = await api.get('/api/bb/components'); } catch { comps = []; }
+    await load();
+    const id = Number(new URLSearchParams(location.search).get('id')); if (id) open(id);
+    setInterval(() => { if (!document.hidden && !document.querySelector('dialog[open]')) load(true); }, 60000);
+  })();
+  H.tools.attach({
+    history: () => (cur ? { entity: 'BbRequest', key: String(cur.id), title: cur.requestNo } : null),
+    info: { what: 'Blood asked for a patient: group the patient\'s sample, cross-match compatible units (only ABO/Rh-compatible units are offered), issue them with the issue slip, then mark them transfused or returned. Record any transfusion reaction on the unit. Emergency requests can take universal units without a cross-match.', verify: 'Grouping, cross-matches, issues, returns and reactions are kept in History.' }
+  });
+})();
+</script>
+</body>
+</html>

@@ -609,6 +609,7 @@ public sealed class NursingService
             await Audit(c, tx, "NurOrder", id.ToString(), "C", new { a.Id, svc.Name, qty, pri, discountPercent = pct }, me.Username);
             await Hmis.Api.Lab.LabService.CreateOrdersForWard(c, tx, id);   // lab tests reach Sample collection
             await Hmis.Api.Radiology.RadService.CreateForWard(c, tx, id);   // imaging reaches the radiology worklist
+            await Hmis.Api.BloodBank.BbService.CreateForWard(c, tx, id, _off);   // blood reaches the blood centre
             ids.Add(id);
         }
         await tx.CommitAsync();
@@ -705,6 +706,7 @@ public sealed class NursingService
         await Audit(c, tx, "NurOrder", id.ToString(), "C", new { a.Id, svc.Name, qty, pri }, me.Username);
         await Hmis.Api.Lab.LabService.CreateOrdersForWard(c, tx, id);   // lab tests reach Sample collection
         await Hmis.Api.Radiology.RadService.CreateForWard(c, tx, id);
+        await Hmis.Api.BloodBank.BbService.CreateForWard(c, tx, id, _off);
         await tx.CommitAsync();
         return await c.QuerySingleAsync<NurOrderDto>(OrderSql + " WHERE o.OrderId = @id", new { id });
     }
@@ -732,6 +734,7 @@ public sealed class NursingService
         if (n == 0) throw new OpdConflict("This order is already done or cancelled.");
         await Hmis.Api.Lab.LabService.CancelOrdersForWard(c, tx, id, me.Username, why);
         await Hmis.Api.Radiology.RadService.CancelForWard(c, tx, id, me.Username, why);
+        await Hmis.Api.BloodBank.BbService.CancelForWard(c, tx, id, me.Username, why);
         await Audit(c, tx, "NurOrder", id.ToString(), "U", new { status = "CANCELLED" }, me.Username, why);
         await tx.CommitAsync();
         return new { ok = true };

@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Donor registration · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/tools.js"></script>
+<script src="../assets/lab.js"></script>
+<script src="../assets/bb.js"></script>
+<style>
+  .bd-cols { grid-template-columns: 360px minmax(0, 1fr); }
+  .bd-head { display: flex; justify-content: space-between; gap: 12px; align-items: flex-start; padding: 10px 14px; border-bottom: 1px solid var(--line); }
+  .bd-head .nm { font-size: 17px; font-weight: 700; } .bd-head .meta { color: var(--ink-2); font-size: var(--fs-sm); }
+  .bd-sec { margin: 10px 14px; } .bd-sec h3 { font-size: 14px; margin: 0 0 6px; }
+  .defer { margin: 10px 14px; padding: 8px 12px; border-radius: 8px; background: var(--danger-tint, #fdecec); color: var(--danger); font-weight: 600; }
+  .vit { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 8px; }
+  .vit .field { margin: 0; } .vit .wide { grid-column: span 2; }
+  .qs { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 16px; font-size: var(--fs-sm); margin: 8px 0; }
+  .donor-f { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 8px; } .donor-f .field { margin: 0; } .donor-f .wide { grid-column: 1 / -1; }
+  table.grid td, table.grid th { font-size: var(--fs-sm); }
+  @media (max-width: 1100px) { .bd-cols { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body data-root="../" data-module="bloodbank" data-title="Donor registration" class="fill-page">
+<main id="page">
+  <div class="page-head">
+    <div><div class="crumbs"></div><h1 class="page-title">Donor registration</h1></div>
+    <div class="page-actions"><a class="btn" href="donations.html">Testing and components</a><button type="button" class="btn btn-primary" id="new-donor">New donor</button></div>
+  </div>
+  <div class="page-body">
+    <div class="cols bd-cols grow">
+      <section class="card" style="display:flex;flex-direction:column;min-height:0">
+        <div style="display:flex;gap:6px;margin-bottom:6px"><input id="q" type="search" placeholder="Donor no., mobile or name" style="flex:1"><select id="grp" style="width:90px"><option value="">Group</option></select></div>
+        <div class="doc-list-items col-scroll" id="list"></div>
+      </section>
+      <section class="card col-scroll" style="padding:0" id="detail"><div class="empty" style="margin:40px auto"><strong>Find the donor or register a new one</strong>Then screen the donor for today's donation.</div></section>
+    </div>
+  </div>
+</main>
+<script>
+(function () {
+  const H = HMIS, B = H.bb;
+  const { $, esc, api, ui } = H;
+  if (!H.shell.render()) return;
+  const canDonor = H.auth.can('bb.donor');
+  $('#new-donor').hidden = !canDonor;
+  $('#grp').innerHTML += B.GROUPS.map(([c, n]) => `<option value="${c}">${n}</option>`).join('');
+  let donors = [], cur = null;
+  const fmtD = (v) => (v ? H.fmtDate(v) : '');
+  const deferred = (d) => d.deferredUntil && String(d.deferredUntil).slice(0, 10) > H.today();
+
+  async function load() {
+    const q = new URLSearchParams(); if ($('#q').value.trim()) q.set('q', $('#q').value.trim()); if ($('#grp').value) q.set('group', $('#grp').value);
+    try { donors = await api.get('/api/bb/donors?' + q); draw(); } catch (e) { ui.toast(e.message, 'error'); }
+  }
+  function draw() {
+    $('#list').innerHTML = donors.length ? donors.map((d) => `<button type="button" class="doc-item ${cur && cur.donor.id === d.id ? 'active' : ''}" data-id="${d.id}">
+        <span class="n" style="display:flex;justify-content:space-between"><b>${esc(d.name)}</b>${B.groupTag(d.bloodGroup)}</span>
+        <span class="m">${esc(d.donorNo)}${d.mobile ? ' · ' + esc(d.mobile) : ''} · ${d.donations} donation${d.donations === 1 ? '' : 's'}${d.lastDonatedAt ? ', last ' + esc(fmtD(d.lastDonatedAt)) : ''}</span>
+        ${deferred(d) ? `<span class="m" style="color:var(--danger)">Deferred until ${esc(fmtD(d.deferredUntil))}</span>` : ''}</button>`).join('')
+      : '<div class="empty" style="padding:16px"><strong>No donor found</strong>Register a new donor.</div>';
+  }
+  $('#q').addEventListener('input', H.debounce(load, 300));
+  $('#grp').addEventListener('change', load);
+  $('#list').addEventListener('click', (e) => { const b = e.target.closest('[data-id]'); if (b) open(Number(b.dataset.id)); });
+  $('#new-donor').addEventListener('click', () => donorForm(null));
+
+  async function open(id) {
+    try { cur = await api.get('/api/bb/donor?id=' + id); drawDetail(); draw(); } catch (e) { ui.toast(e.message, 'error'); }
+  }
+
+  function donorForm(d) {
+    const x = d || {};
+    const body = document.createElement('div');
+    body.innerHTML = `<div class="donor-f">
+      <div class="field wide"><label for="d-name">Name <span class="req">*</span></label><input id="d-name" maxlength="150" value="${esc(x.name || '')}"></div>
+      <div class="field"><label for="d-gen">Gender <span class="req">*</span></label><select id="d-gen"><option value="">—</option>${[['M', 'Male'], ['F', 'Female'], ['T', 'Transgender']].map(([c, n]) => `<option value="${c}" ${x.gender === c ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
+      <div class="field"><label for="d-dob">Date of birth <span class="req">*</span></label><input id="d-dob" type="date" value="${esc(String(x.dob || '').slice(0, 10))}"></div>
+      <div class="field"><label for="d-mob">Mobile</label><input id="d-mob" inputmode="numeric" maxlength="10" value="${esc(x.mobile || '')}"></div>
+      <div class="field"><label for="d-grp">Blood group (if known)</label><select id="d-grp"><option value="">Not known</option>${B.GROUPS.map(([c, n]) => `<option value="${c}" ${x.bloodGroup === c ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
+      <div class="field"><label for="d-id">ID proof</label><input id="d-id" maxlength="60" placeholder="e.g. Aadhaar xxxx 1234" value="${esc(x.idProof || '')}"></div>
+      <div class="field wide"><label for="d-adr">Address</label><input id="d-adr" maxlength="300" value="${esc(x.address || '')}"></div></div>
+      <p class="help">Donors must be 18 to 65 years old. The group found when the bag is tested replaces what is written here.</p>`;
+    const dlg = ui.dialog({ title: d ? 'Edit donor' : 'New donor', body, wide: true, buttons: [{ label: 'Cancel', value: 'cancel' }, { label: 'Save', value: 'ok', primary: true }] });
+    dlg.beforeClose = async (v) => {
+      if (v !== 'ok') return true;
+      const b = { name: $('#d-name', body).value, gender: $('#d-gen', body).value, dob: $('#d-dob', body).value || null, mobile: $('#d-mob', body).value, bloodGroup: $('#d-grp', body).value || null, idProof: $('#d-id', body).value, address: $('#d-adr', body).value };
+      try {
+        const s = d ? await api.put('/api/bb/donors?id=' + d.id, b) : await api.post('/api/bb/donors', b);
+        ui.toast(d ? 'Donor saved' : 'Donor ' + s.donorNo + ' registered');
+        await load(); await open(s.id); return true;
+      } catch (e) { ui.toast(e.message, 'error'); return false; }
+    };
+    setTimeout(() => $('#d-name', body).focus(), 50);
+  }
+
+  const QUESTIONS = ['Feeling well today; ate in the last 4 hours', 'No fever, cold or infection in the last 2 weeks', 'No major surgery in the last 6 months, no minor surgery or tooth extraction in the last month',
+    'No tattoo, piercing or acupuncture in the last 12 months', 'Not pregnant, not breastfeeding, no abortion in the last 6 months (women)', 'No jaundice, HIV, hepatitis B or C, syphilis, malaria in the last 3 months',
+    'Not on antibiotics, aspirin (last 3 days) or other medicines that defer', 'No alcohol in the last 24 hours', 'No high-risk behaviour; understands why blood is tested'];
+
+  function drawDetail() {
+    const d = cur.donor, list = cur.donations, can = canDonor && !deferred(d);
+    const rows = list.map((n) => `<tr><td>${esc(fmtD(n.screenedAt))}</td><td>${n.bagNo ? '<b>' + esc(n.bagNo) + '</b>' : '—'}</td><td>${esc({ VOLUNTARY: 'Voluntary', REPLACEMENT: 'Replacement', CAMP: 'Camp' }[n.donationType])}${n.forUhid ? ' for ' + esc(n.forPatientName) + ' (' + esc(n.forUhid) + ')' : ''}${n.campName ? ': ' + esc(n.campName) : ''}</td>
+        <td>${n.hbGdl != null ? 'Hb ' + esc(n.hbGdl) : ''}${n.weightKg != null ? ' · ' + esc(n.weightKg) + ' kg' : ''}${n.bpSys ? ' · ' + esc(n.bpSys) + '/' + esc(n.bpDia) : ''}</td>
+        <td>${B.statusTag('donation', n.status)}${n.deferReason ? ' ' + esc(n.deferReason) : ''}${n.discardReason ? ' <span class="help">' + esc(n.discardReason) + '</span>' : ''}</td></tr>`).join('');
+    $('#detail').innerHTML = `<div class="bd-head"><div><div class="nm">${esc(d.name)} ${B.groupTag(d.bloodGroup)}</div>
+        <div class="meta">${esc(d.donorNo)} · ${esc(B.ageSex(d))}${d.mobile ? ' · ' + esc(d.mobile) : ''}${d.address ? ' · ' + esc(d.address) : ''}</div></div>
+        ${canDonor ? '<button type="button" class="btn" id="edit">Edit</button>' : ''}</div>
+      ${deferred(d) ? `<div class="defer">Deferred until ${String(d.deferredUntil).startsWith('9999') ? 'further notice (permanent)' : esc(fmtD(d.deferredUntil))}: ${esc(d.deferReason || '')}</div>` : ''}
+      ${can ? `<div class="bd-sec"><h3>Screening for today's donation</h3>
+        <div class="vit">
+          <div class="field"><label for="s-type">Donation</label><select id="s-type"><option value="VOLUNTARY">Voluntary</option><option value="REPLACEMENT">Replacement</option><option value="CAMP">Camp</option></select></div>
+          <div class="field wide" id="s-for-f" hidden><label for="s-for">For patient (UHID)</label><input id="s-for" maxlength="30" autocomplete="off"></div>
+          <div class="field wide" id="s-camp-f" hidden><label for="s-camp">Camp</label><input id="s-camp" maxlength="150"></div>
+          <div class="field"><label for="s-w">Weight (kg)</label><input id="s-w" type="number" step="0.1" min="30" max="200"></div>
+          <div class="field"><label for="s-hb">Hb (g/dL)</label><input id="s-hb" type="number" step="0.1" min="5" max="20"></div>
+          <div class="field"><label for="s-sys">BP systolic</label><input id="s-sys" type="number" min="60" max="250"></div>
+          <div class="field"><label for="s-dia">BP diastolic</label><input id="s-dia" type="number" min="30" max="150"></div>
+          <div class="field"><label for="s-pulse">Pulse / min</label><input id="s-pulse" type="number" min="30" max="200"></div>
+          <div class="field"><label for="s-temp">Temp (°C)</label><input id="s-temp" type="number" step="0.1" min="34" max="42" value="36.8"></div>
+          <div class="field"><label for="s-bag">Bag</label><select id="s-bag"><option value="TRIPLE">Triple</option><option value="DOUBLE">Double</option><option value="QUAD">Quadruple</option><option value="SINGLE">Single</option></select></div>
+          <div class="field"><label for="s-vol">Volume</label><select id="s-vol"><option value="350">350 mL</option><option value="450">450 mL</option></select></div>
+        </div>
+        <div class="qs">${QUESTIONS.map((q, i) => `<label class="check"><input type="checkbox" class="s-q" data-i="${i}"> <span>${esc(q)}</span></label>`).join('')}</div>
+        <div style="display:flex;gap:8px;justify-content:flex-end"><button type="button" class="btn" id="s-defer">Defer…</button><button type="button" class="btn btn-primary" id="s-ok">Fit: collect blood</button></div>
+        <p class="help" style="text-align:right">Fit means age 18–65, weight ≥ 45 kg (≥ 55 kg for 450 mL), Hb ≥ 12.5, pulse 60–100, BP 100–140 / 60–90, temperature ≤ 37.5 °C, and 90 days (120 for women) since the last donation.</p></div>` : ''}
+      <div class="bd-sec"><h3>Donations</h3>${list.length ? `<table class="grid"><thead><tr><th>Date</th><th>Bag no.</th><th>Type</th><th>Screening</th><th>Status</th></tr></thead><tbody>${rows}</tbody></table>` : '<p class="help">First donation.</p>'}</div>`;
+    const ed = $('#edit'); if (ed) ed.addEventListener('click', () => donorForm(d));
+    if (!can) return;
+    $('#s-type').addEventListener('change', () => { $('#s-for-f').hidden = $('#s-type').value !== 'REPLACEMENT'; $('#s-camp-f').hidden = $('#s-type').value !== 'CAMP'; });
+    const num = (id) => { const v = $(id).value; return v === '' ? null : Number(v); };
+    const body = (accepted, extra) => Object.assign({ donorId: d.id, donationType: $('#s-type').value, forUhid: $('#s-for').value || null, campName: $('#s-camp').value || null,
+      weightKg: num('#s-w'), hbGdl: num('#s-hb'), bpSys: num('#s-sys'), bpDia: num('#s-dia'), pulse: num('#s-pulse'), tempC: num('#s-temp'), bagType: $('#s-bag').value, volumeMl: Number($('#s-vol').value), accepted }, extra || {});
+    $('#s-ok').addEventListener('click', async () => {
+      if ([...document.querySelectorAll('.s-q')].some((c) => !c.checked)) { ui.toast('Go through the questionnaire: tick each answer that is fine, or defer the donor', 'error'); return; }
+      try {
+        const n = await api.post('/api/bb/donations', body(true));
+        ui.toast('Fit to donate: bag ' + n.bagNo);
+        await open(d.id); load();
+        ui.dialog({ title: 'Bag ' + n.bagNo, body: `<p>Write <b>${esc(n.bagNo)}</b> on the bag and the sample tubes. After collection, the bag goes to testing (TTI and grouping) and to component separation.</p>`, buttons: [{ label: 'Close', value: 'ok', primary: true }] });
+      } catch (e) { ui.toast(e.message, 'error'); }
+    });
+    $('#s-defer').addEventListener('click', () => {
+      const bd = document.createElement('div');
+      bd.innerHTML = `<div class="field"><label for="df-r">Reason <span class="req">*</span></label><input id="df-r" maxlength="200" list="df-l" placeholder="e.g. Low haemoglobin (11.8 g/dL)"><datalist id="df-l">
+          <option>Low haemoglobin</option><option>Underweight</option><option>High blood pressure</option><option>Fever / infection</option><option>Recent tattoo or piercing</option><option>On medication</option><option>Recent surgery</option><option>Pregnant or breastfeeding</option><option>Alcohol in the last 24 hours</option></datalist></div>
+        <div class="field"><label for="df-d">Deferred for</label><select id="df-d"><option value="0">Today only</option><option value="7">1 week</option><option value="30">1 month</option><option value="90">3 months</option><option value="180">6 months</option><option value="365">1 year</option><option value="36500">Permanently</option></select></div>`;
+      const dlg = ui.dialog({ title: 'Defer ' + d.name, body: bd, buttons: [{ label: 'Cancel', value: 'cancel' }, { label: 'Defer', value: 'ok', danger: true }] });
+      dlg.beforeClose = async (v) => {
+        if (v !== 'ok') return true;
+        try { await api.post('/api/bb/donations', body(false, { deferReason: $('#df-r', bd).value, deferDays: Number($('#df-d', bd).value) })); ui.toast('Donor deferred'); await open(d.id); load(); return true; }
+        catch (e) { ui.toast(e.message, 'error'); return false; }
+      };
+    });
+  }
+
+  load();
+  H.tools.attach({
+    history: () => (cur ? { entity: 'BbDonor', key: String(cur.donor.id), title: cur.donor.donorNo } : null),
+    info: { what: 'Register blood donors and screen them for donation. A fit donor gets a bag number; the bag then goes to Testing and components. A donor can be deferred for a time or permanently; a donor whose blood tests reactive is deferred permanently.', verify: 'Every registration, screening and deferral is kept in History.' }
+  });
+})();
+</script>
+</body>
+</html>

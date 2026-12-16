@@ -70,6 +70,7 @@ if (backgroundJobs) builder.Services.AddHostedService<Hmis.Api.Assets.MaintWorke
 builder.Services.AddScoped<EmrService>();
 builder.Services.AddScoped<LabService>();
 builder.Services.AddScoped<Hmis.Api.Radiology.RadService>();
+builder.Services.AddScoped<Hmis.Api.BloodBank.BbService>();
 builder.Services.AddScoped<ScmService>();
 builder.Services.AddScoped<Hmis.Api.Org.OrgService>();
 builder.Services.AddScoped<Hmis.Api.Ipd.IpdService>();
@@ -148,6 +149,9 @@ builder.Services.AddAuthorization(o =>
         ctx.User.HasClaim(cl => cl.Type == "perm" && cl.Value.StartsWith("ipd.", StringComparison.Ordinal))));
     o.AddPolicy(Permissions.AdmissionAdvise, policy => policy.RequireAssertion(ctx =>
         ctx.User.HasClaim("role", "ADMIN") || ctx.User.HasClaim("perm", Permissions.IpdAdmit) || ctx.User.HasClaim("perm", Permissions.EmrWrite)));
+    o.AddPolicy(Permissions.BbAny, policy => policy.RequireAssertion(ctx =>
+        ctx.User.HasClaim("role", "ADMIN") ||
+        ctx.User.HasClaim(cl => cl.Type == "perm" && cl.Value.StartsWith("bb.", StringComparison.Ordinal))));
     o.AddPolicy(Permissions.RadAny, policy => policy.RequireAssertion(ctx =>
         ctx.User.HasClaim("role", "ADMIN") ||
         ctx.User.HasClaim(cl => cl.Type == "perm" && cl.Value.StartsWith("rad.", StringComparison.Ordinal))));
@@ -267,6 +271,7 @@ app.MapAuditEndpoints();
 app.MapEmrEndpoints();
 app.MapLabEndpoints();
 app.MapRadEndpoints();
+app.MapBbEndpoints();
 app.MapScmEndpoints();
 app.MapIpdEndpoints();
 app.MapAdmissionEndpoints();

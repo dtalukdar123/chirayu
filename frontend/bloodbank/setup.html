@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Blood components · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/tools.js"></script>
+<style>
+  table.grid td input { width: 100%; } table.grid td.n input { width: 90px; } table.grid td.c { text-align: center; }
+</style>
+</head>
+<body data-root="../" data-module="bloodbank" data-title="Blood components">
+<main id="page">
+  <div class="page-head"><div><div class="crumbs"></div><h1 class="page-title">Blood components</h1></div></div>
+  <div class="page-body">
+    <section class="card">
+      <p class="help" style="margin-top:0">Shelf life sets each unit's expiry from the collection time. The <b>bill service</b> is what a unit costs when it is billed at the counter or ordered on the ward: a service of the <b>Blood centre</b> group (Billing masters › Services) whose code is set here sends the request to the blood centre, and its quantity is the number of units.</p>
+      <table class="grid"><thead><tr><th>Code</th><th>Component</th><th>Shelf life (days)</th><th>Storage</th><th>Default mL</th><th>Bill service code</th><th>Price</th><th>Active</th><th></th></tr></thead><tbody id="rows"></tbody></table>
+    </section>
+  </div>
+</main>
+<script>
+(function () {
+  const H = HMIS;
+  const { $, esc, api, ui } = H;
+  if (!H.shell.render()) return;
+  const can = H.auth.can('bb.masters'), dis = can ? '' : 'disabled';
+  let comps = [];
+  const draw = () => {
+    $('#rows').innerHTML = comps.map((c) => `<tr data-c="${c.code}"><td><b>${esc(c.code)}</b><br><span class="help">${esc({ RED: 'red cells', WHOLE: 'whole blood', PLASMA: 'plasma', PLATELET: 'platelets' }[c.kind])}</span></td>
+      <td><input data-k="name" maxlength="100" value="${esc(c.name)}" ${dis}></td><td class="n"><input data-k="shelfLifeDays" type="number" min="1" max="3650" value="${c.shelfLifeDays}" ${dis}></td>
+      <td><input data-k="storage" maxlength="100" value="${esc(c.storage || '')}" ${dis}></td><td class="n"><input data-k="defaultMl" type="number" min="5" max="600" value="${c.defaultMl ?? ''}" ${dis}></td>
+      <td class="n"><input data-k="serviceCode" maxlength="30" value="${esc(c.serviceCode || '')}" ${dis}><br><span class="help">${esc(c.serviceName || (c.serviceCode ? 'no such service' : 'not billed'))}</span></td>
+      <td>${c.price != null ? '₹' + esc(Number(c.price).toLocaleString('en-IN')) : ''}</td><td class="c"><input type="checkbox" data-k="active" ${c.active ? 'checked' : ''} ${dis} aria-label="Active"></td>
+      <td>${can ? '<button type="button" class="btn btn-sm" data-save hidden>Save</button>' : ''}</td></tr>`).join('');
+  };
+  $('#rows').addEventListener('input', (e) => { const b = e.target.closest('tr').querySelector('[data-save]'); if (b) b.hidden = false; });
+  $('#rows').addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-save]'); if (!b) return;
+    const tr = b.closest('tr'), v = (k) => tr.querySelector(`[data-k="${k}"]`);
+    try {
+      const s = await api.put('/api/bb/components?code=' + tr.dataset.c, { name: v('name').value, shelfLifeDays: Number(v('shelfLifeDays').value), storage: v('storage').value,
+        defaultMl: v('defaultMl').value ? Number(v('defaultMl').value) : null, serviceCode: v('serviceCode').value || null, active: v('active').checked });
+      comps[comps.findIndex((c) => c.code === s.code)] = s; draw(); ui.toast('Saved ' + s.name);
+    } catch (er) { ui.toast(er.message, 'error'); }
+  });
+  api.get('/api/bb/components').then((c) => { comps = c; draw(); }).catch((e) => ui.toast(e.message, 'error'));
+  H.tools.attach({ info: { what: 'The blood components the centre makes: shelf life, storage, default volume, and the bill service for a unit.', verify: 'Changes are kept in History.' } });
+})();
+</script>
+</body>
+</html>
