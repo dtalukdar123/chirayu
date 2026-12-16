@@ -132,18 +132,18 @@
         }).join('')}
       </div></div></div>`;
     const grid = $('#mods');
-    // Fixed-size tiles in balanced rows, centred; the heading lines up with them. The size is one of a few steps:
+    // Fixed-size tiles in balanced rows, centred under the heading (which keeps the full width). The size is one of a few steps:
     // the largest at which every tile shows without scrolling (else the smallest). Phones keep the fitted grid.
     const SIZES = [[290, 182, ''], [250, 162, ''], [220, 146, 'wide'], [190, 120, 'small']], GAP = 12;
     const layout = () => {
       const shown = $$('.mt', grid).filter((x) => !x.hidden);
       if (window.matchMedia('(max-width: 900px)').matches) {
-        grid.classList.remove('fixed'); page.classList.remove('home-fixed');
+        grid.classList.remove('fixed');
         const b = fit(grid, shown.length, 1.55, 104, 330);
         if (b) $$('.mt', grid).forEach((x) => { x.classList.toggle('small', b.th < 128 || b.tw < 170); x.classList.toggle('wide', b.th < 150 && b.tw >= 170); });
         return;
       }
-      grid.classList.add('fixed'); page.classList.add('home-fixed');
+      grid.classList.add('fixed');
       grid.style.gridTemplateColumns = ''; grid.style.gridAutoRows = ''; grid.style.maxWidth = ''; grid.classList.remove('fit');
       const avail = page.clientWidth - 2 * parseFloat(getComputedStyle(page).getPropertyValue('--page-x') || 16) - 4;
       const high = grid.clientHeight - 4, n = Math.max(1, shown.length);
@@ -159,7 +159,6 @@
       $$('.mt', grid).forEach((x) => { x.classList.toggle('small', pick.cls === 'small'); x.classList.toggle('wide', pick.cls === 'wide'); });
       const span = (k) => k * pick.tw + (k - 1) * GAP + 4;
       grid.style.maxWidth = span(pick.cols) + 'px';
-      page.style.setProperty('--home-w', span(Math.max(pick.cols, Math.min(pick.most, 3))) + 'px');
     };
     let dom = null;
     const apply = () => {

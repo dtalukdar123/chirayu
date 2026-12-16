@@ -1182,7 +1182,6 @@ html[data-theme="dark"] .brand-mark.brand-app { background: none; }
 @media (max-width: 600px) { [role="tablist"] { max-width: 100%; overflow-x: auto; scrollbar-width: none; } [role="tablist"] > * { flex: none; } .pane-tools { flex-wrap: wrap; row-gap: 6px; } }
 .acc-no-create #btn-new, .acc-no-create [data-acc="create"], .acc-no-modify [data-acc="modify"], .acc-view-only [data-acc="save"] { display: none !important; }
 
-/* Home: fixed-size module tiles in centred, balanced rows; the heading lines up with them */
+/* Home: fixed-size module tiles in centred, balanced rows; the heading stays full width at the left */
 .bp-grid.fixed { display: flex; flex-wrap: wrap; justify-content: center; align-content: flex-start; gap: 12px; margin: 0 auto; width: 100%; }
 .bp-grid.fixed > .mt { flex: none; width: var(--tw, 290px); height: var(--th, 182px); }
-.home-fixed .bp-head, .home-fixed .bp-body { width: 100%; max-width: calc(var(--home-w, 100%) + 2 * var(--page-x)); margin-left: auto; margin-right: auto; box-sizing: border-box; }
