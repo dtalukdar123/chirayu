@@ -562,7 +562,8 @@ check("monthly: donors, TTI, issues, equipment", mo["donors"]["screened"] > 5 an
 call("GET", "/api/bb/monthly?year=2026&month=13", token=tok, expect=400)
 tk = call("GET", "/api/tasks?keys=bb.tempdue,bb.equipment,bb.lowstock,bb.callbacks", token=tok)
 print("tasks", tk)
-check("task counts", tk.get("bb.lowstock", 0) >= 2 and tk.get("bb.callbacks") == 1 and tk.get("bb.tempdue") == 0 and "bb.equipment" in tk, tk)
+# the SMS after the call-back is the latest contact, so no call-back is pending
+check("task counts", tk.get("bb.lowstock", 0) >= 2 and tk.get("bb.callbacks") == 0 and tk.get("bb.tempdue") == 0 and "bb.equipment" in tk, tk)
 json.dump({"lab": n8["id"], "reactive": n4["id"], "resolved": vl["id"], "donor": d2["id"], "donation": n2["id"], "visit": n8["id"], "camp": camp["id"], "fresh": fresh["id"], "exam": exm["id"], "d8": d8["id"],
            "req": r1["id"], "ward": wp["id"], "wardFfp": wf["id"], "aid": aid, "reaction": wr["reactions"][0]["id"], "open": n3["id"],
            "fridge": fr["id"], "bag": bag["id"], "nb1": nb1["id"]}, open("/tmp/ci-ids.json", "w"))
