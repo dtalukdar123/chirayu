@@ -55,7 +55,7 @@ for code, name, price in [("PRBC", "PRBC per unit (CI)", 1450), ("FFP", "FFP per
     s = call("POST", "/api/billing/services", {"name": name, "groupCode": "BLOOD", "price": price, "active": True}, tok)
     svc[code] = s
     comp = call("PUT", f"/api/bb/components?code={code}", {"name": {"PRBC": "Packed red blood cells (PRBC)", "FFP": "Fresh frozen plasma (FFP)"}[code],
-                "shelfLifeDays": 42 if code == "PRBC" else 365, "storage": "cold", "defaultMl": 250 if code == "PRBC" else 200, "serviceCode": s["code"], "active": True}, tok)
+                "shelfLifeDays": 42 if code == "PRBC" else 365, "storage": "cold", "defaultMl": 250 if code == "PRBC" else 200, "serviceCode": s["code"], "active": True, "maxHours": None if code == "PRBC" else 8}, tok)
     check(f"{code} linked to its bill service", comp["serviceCode"] == s["code"] and comp["serviceName"] == name, comp)
 call("PUT", "/api/bb/components?code=PRBC", {"name": "x", "shelfLifeDays": 42, "serviceCode": "NOPE"}, tok, expect=400)
 comps = call("GET", "/api/bb/components", token=tok)
