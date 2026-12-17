@@ -850,7 +850,7 @@ public sealed class BbService
     /// and every TTI marker non-reactive. With a positive antibody screen only red cells are released; plasma, platelets
     /// and whole blood are discarded.
     /// </summary>
-    public Task<BbDonationDto> ReleaseAsync(long id, int facilityId, string by) =>
+    public Task<BbDonationDto> ReleaseBagAsync(long id, int facilityId, string by) =>
         DonationStep(id, facilityId, by, "Released", async (c, tx, d) =>
         {
             if (d.Status == "DISCARDED") throw new OpdConflict($"Bag {d.BagNo} is discarded.");
