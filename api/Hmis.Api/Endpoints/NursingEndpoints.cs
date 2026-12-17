@@ -75,6 +75,18 @@ public static class NursingEndpoints
             (ids ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries).Select(x => int.TryParse(x, out var n) ? n : 0).ToArray(), me.FacilityId))));
         g.MapPost("/med-grid", (NurGridOrder body, NursingService s, HttpContext h) => Run(h, async me => Results.Ok(await s.OrderGridAsync(me, body))));
         g.MapPost("/service-grid", (NurServiceOrder body, NursingService s, HttpContext h) => Run(h, async me => Results.Ok(await s.OrderServicesAsync(me, body))));
+
+        // blood (change 071): the requisition by the doctor; sample, bedside check, transfusion and reactions by the nurse
+        static void Chart(NurUser me) { if (!me.CanChart && !me.IsAdmin) throw new Forbidden("Only nurses on the ward record this (permission nur.chart)."); }
+        g.MapGet("/blood/components", (Hmis.Api.BloodBank.BbService s, HttpContext h) => Run(h, async me => Results.Ok((await s.ComponentsAsync(me.FacilityId)).Where(c => c.Active))));
+        g.MapGet("/blood", (long admissionId, Hmis.Api.BloodBank.BbService s, HttpContext h) => Run(h, async me => Results.Ok(await s.AdmissionRequestsAsync(me.FacilityId, admissionId))));
+        g.MapPost("/blood/requisition", (Hmis.Api.BloodBank.BbRequisition body, NursingService s, HttpContext h) => Run(h, async me => Results.Ok(await s.OrderBloodAsync(me, body))));
+        g.MapPost("/blood/sample", (long id, Hmis.Api.BloodBank.BbSampleCollected body, Hmis.Api.BloodBank.BbService s, HttpContext h) => Run(h, async me => { Chart(me); return Results.Ok(await s.CollectSampleAsync(id, body, me.FacilityId, me.Username)); }));
+        g.MapPost("/blood/bedside", (long id, Hmis.Api.BloodBank.BbBedside body, Hmis.Api.BloodBank.BbService s, HttpContext h) => Run(h, async me => { Chart(me); return Results.Ok(await s.BedsideAsync(id, body, me.FacilityId, me.Username)); }));
+        g.MapPost("/blood/start", (long id, Hmis.Api.BloodBank.BbStart body, Hmis.Api.BloodBank.BbService s, HttpContext h) => Run(h, async me => { Chart(me); return Results.Ok(await s.StartTransfusionAsync(id, body, me.FacilityId, me.Username)); }));
+        g.MapPost("/blood/observe", (long id, Hmis.Api.BloodBank.BbObs body, Hmis.Api.BloodBank.BbService s, HttpContext h) => Run(h, async me => { Chart(me); return Results.Ok(await s.ObservationAsync(id, body, me.FacilityId, me.Username)); }));
+        g.MapPost("/blood/end", (long id, Hmis.Api.BloodBank.BbEnd body, Hmis.Api.BloodBank.BbService s, HttpContext h) => Run(h, async me => { Chart(me); return Results.Ok(await s.EndTransfusionAsync(id, body, me.FacilityId, me.Username)); }));
+        g.MapPost("/blood/reaction", (long id, Hmis.Api.BloodBank.BbWardReaction body, Hmis.Api.BloodBank.BbService s, HttpContext h) => Run(h, async me => { Chart(me); return Results.Ok(await s.WardReactionAsync(id, body, me.FacilityId, me.Username)); }));
         g.MapGet("/indents", (long admissionId, Hmis.Api.Billing.IpBillingService b, HttpContext h) => Run(h, async me => Results.Ok(await b.WardIndentsAsync(admissionId, me.FacilityId))));
         g.MapPost("/indents/cancel-line", (long id, NurTextRequest body, Hmis.Api.Billing.IpBillingService b, HttpContext h) => Run(h, async me =>
         {

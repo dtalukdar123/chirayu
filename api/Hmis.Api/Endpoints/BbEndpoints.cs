@@ -93,14 +93,17 @@ public static class BbEndpoints
         g.MapGet("/request/units", (long id, BbService s, HttpContext h) => Run(h, async (f, _) => await s.CandidatesAsync(id, f))).RequireAuthorization(Permissions.BbAny);
         g.MapPost("/requests", (BbRequestInput b, BbService s, HttpContext h) =>
             Can(h, Permissions.BbLab, Permissions.BbIssue) ? Run(h, async (f, by) => await s.CreateRequestAsync(b, f, by)) : Task.FromResult(Denied())).RequireAuthorization(Permissions.BbAny);
-        g.MapPost("/requests/sample", (long id, BbSample b, BbService s, HttpContext h) => Run(h, async (f, by) => await s.SampleAsync(id, b, f, by))).RequireAuthorization(Permissions.BbLab);
+        g.MapPost("/requests/receive", (long id, BbReceive b, BbService s, HttpContext h) => Run(h, async (f, by) => await s.ReceiveSampleAsync(id, b, f, by))).RequireAuthorization(Permissions.BbLab);
+        g.MapPost("/requests/group", (long id, BbPatientGroup b, BbService s, HttpContext h) => Run(h, async (f, by) => await s.GroupPatientAsync(id, b, Can(h, Permissions.BbMo), f, by))).RequireAuthorization(Permissions.BbLab);
         g.MapPost("/requests/crossmatch", (long id, BbCrossMatchInput b, BbService s, HttpContext h) => Run(h, async (f, by) => await s.CrossMatchAsync(id, b, f, by))).RequireAuthorization(Permissions.BbLab);
         g.MapPost("/requests/issue", (long id, BbIssue b, BbService s, HttpContext h) => Run(h, async (f, by) => await s.IssueAsync(id, b, f, by))).RequireAuthorization(Permissions.BbIssue);
         g.MapPost("/requests/close", (long id, BbText b, BbService s, HttpContext h) => Run(h, async (f, by) => await s.CloseAsync(id, b, f, by))).RequireAuthorization(Permissions.BbIssue);
         g.MapPost("/crossmatch/release", (long id, BbService s, HttpContext h) => Run(h, async (f, by) => await s.ReleaseAsync(id, f, by))).RequireAuthorization(Permissions.BbLab);
         g.MapPost("/crossmatch/return", (long id, BbReturn b, BbService s, HttpContext h) => Run(h, async (f, by) => await s.ReturnAsync(id, b, f, by))).RequireAuthorization(Permissions.BbIssue);
         g.MapPost("/crossmatch/transfused", (long id, BbService s, HttpContext h) => Run(h, async (f, by) => await s.TransfusedAsync(id, f, by))).RequireAuthorization(Permissions.BbIssue);
-        g.MapPost("/crossmatch/reaction", (long id, BbReaction b, BbService s, HttpContext h) => Run(h, async (f, by) => await s.ReactionAsync(id, b, f, by))).RequireAuthorization(Permissions.BbIssue);
+        g.MapPost("/crossmatch/reaction", (long id, BbWardReaction b, BbService s, HttpContext h) => Run(h, async (f, by) => await s.WardReactionAsync(id, b, f, by))).RequireAuthorization(Permissions.BbIssue);
+        g.MapGet("/reactions", (string? show, BbService s, HttpContext h) => Run(h, async (f, _) => await s.ReactionsAsync(f, show))).RequireAuthorization(Permissions.BbAny);
+        g.MapPost("/reactions/investigate", (long id, BbInvestigation b, BbService s, HttpContext h) => Run(h, async (f, by) => await s.InvestigateAsync(id, b, f, by))).RequireAuthorization(Permissions.BbMo);
 
         g.MapGet("/patient", (string uhid, BbService s, HttpContext h) => Run(h, async (f, _) => await s.PatientRequestsAsync(f, uhid))).RequireAuthorization(Permissions.PatientsRead);
         g.MapGet("/counts", (BbService s, HttpContext h) => Run(h, async (f, _) => await s.CountsAsync(f))).RequireAuthorization(Permissions.BbAny);

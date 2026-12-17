@@ -53,14 +53,14 @@
 
   function printIssueSlip(r, list) {
     const rows = list.map((x) => `<tr><td><b>${esc(x.unitNo)}</b></td><td>${esc(x.componentName || '')}</td><td><b>${esc(groupName(x.bloodGroup))}</b></td><td>${x.volumeMl ? esc(x.volumeMl) + ' mL' : ''}</td>
-        <td>${esc(H.fmtDate(x.expiresAt))}</td><td>${x.result === 'EMERGENCY' ? '<b>NOT CROSS-MATCHED (emergency)</b>' : 'Compatible' + (x.method ? ' (' + esc({ IS: 'immediate spin', AHG: 'AHG', GEL: 'gel card' }[x.method] || x.method) + ')' : '')}</td></tr>`).join('');
+        <td>${esc(H.fmtDate(x.expiresAt))}</td><td>${x.result === 'EMERGENCY' ? '<b>NOT CROSS-MATCHED (emergency)</b>' : 'Compatible' + (x.method === 'GEL' ? ' (gel card ' + esc(x.ahgResult || '0') + ')' : x.isResult || x.ahgResult ? ' (IS ' + esc(x.isResult || '0') + ', AHG ' + esc(x.ahgResult || '0') + ')' : '')}</td></tr>`).join('');
     const body = `${H.brand.printHeader({ sub: 'Blood Centre', right: '<b>BLOOD ISSUE AND<br>COMPATIBILITY REPORT</b>' })}
       <table class="pt"><tr><td>Patient</td><td><b>${esc(r.patientName)}</b></td><td>UHID</td><td><b>${esc(r.uhid)}</b></td></tr>
         <tr><td>Age / sex</td><td>${esc(ageSex(r))}</td><td>Patient's group</td><td><b style="font-size:12pt">${esc(groupName(r.patientGroup))}</b>${r.antibodyScreen === 'POS' ? ' · antibody screen positive' : ''}</td></tr>
         <tr><td>${r.ipNo ? 'IP no. / bed' : 'Bill no.'}</td><td>${esc(r.ipNo ? r.ipNo + (r.wardBed ? ' · ' + r.wardBed : '') : r.billNo || '')}</td><td>Request</td><td>${esc(r.requestNo)} · ${esc(r.priority.toLowerCase())}</td></tr>
         <tr><td>Doctor</td><td>${r.doctorName ? 'Dr ' + esc(r.doctorName) : ''}</td><td>Issued</td><td>${esc(dt(list[0] && list[0].issuedAt))}</td></tr></table>
       <table class="u"><thead><tr><th>Unit no.</th><th>Component</th><th>Group</th><th>Volume</th><th>Expiry</th><th>Cross-match</th></tr></thead><tbody>${rows}</tbody></table>
-      <p>Issued by <b>${esc((list[0] && list[0].issuedBy) || '')}</b> to <b>${esc((list[0] && list[0].issuedTo) || '')}</b>.</p>
+      <p>Antibody screen ${r.antibodyScreen === 'POS' ? '<b>positive</b>' + (r.antibodyNote ? ' (' + esc(r.antibodyNote) + ')' : '') : 'negative'}. Issued by <b>${esc((list[0] && list[0].issuedBy) || '')}</b> to <b>${esc((list[0] && list[0].issuedTo) || '')}</b>${list[0] && list[0].issuedToRole ? ', ' + esc(list[0].issuedToRole) : ''}, after the pre-issue checks.</p>
       <div class="chk"><b>Before starting the transfusion, at the bedside:</b> check the patient's name, UHID and group against this slip and the bag label, and the unit number and expiry;
         start within 30 minutes of issue; watch the patient closely for the first 15 minutes, and record pulse, BP and temperature before, at 15 minutes and at the end.
         If there is any reaction (fever, chills, rash, breathlessness, back pain, fall in BP, dark urine), <b>stop the transfusion</b>, keep the line open with normal saline,
@@ -193,5 +193,40 @@
     };
   }
 
-  H.bb = { GROUPS, groupName, groupTag, statusTag, compatible, ageSex, printUnitLabels, printIssueSlip, signaturePad, printDonorCard, printCertificate, printConsent, qcDialog };
+  const SYMPTOMS = [['FEVER', 'Fever (rise ≥ 1 °C)'], ['CHILLS', 'Chills'], ['RIGORS', 'Rigors'], ['RASH', 'Rash'], ['ITCHING', 'Itching'], ['URTICARIA', 'Hives'],
+    ['BREATHLESS', 'Breathlessness'], ['WHEEZE', 'Wheeze'], ['CHEST_PAIN', 'Chest pain'], ['BACK_PAIN', 'Back / loin pain'], ['HYPOTENSION', 'Fall in BP'], ['HYPERTENSION', 'Rise in BP'],
+    ['TACHYCARDIA', 'Fast pulse'], ['NAUSEA', 'Nausea / vomiting'], ['HAEMATURIA', 'Red / dark urine'], ['JAUNDICE', 'Jaundice'], ['BLEEDING', 'Unexplained bleeding'], ['SHOCK', 'Shock'],
+    ['ANXIETY', 'Restlessness, sense of doom'], ['OTHER', 'Other']];
+  const symptomNames = (csv) => String(csv || '').split(',').filter(Boolean).map((c) => (SYMPTOMS.find((s) => s[0] === c) || [c, c])[1]).join(', ');
+  const vitalsHtml = (p) => `<div style="display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px">
+      ${[['tempC', 'Temp °C', '0.1'], ['pulse', 'Pulse', '1'], ['bpSys', 'BP sys', '1'], ['bpDia', 'BP dia', '1'], ['rr', 'Resp.', '1'], ['spo2', 'SpO₂ %', '1']].map(([k, l, s]) =>
+        `<div class="field" style="margin:0"><label for="${p}-${k}">${l}</label><input id="${p}-${k}" data-v="${k}" type="number" step="${s}"></div>`).join('')}</div>`;
+  const readVitals = (el) => { const v = {}; el.querySelectorAll('[data-v]').forEach((i) => { v[i.dataset.v] = i.value === '' ? null : Number(i.value); }); return v; };
+
+  /** Report a transfusion reaction: signs, vital signs now, whether the transfusion was stopped, what was done. */
+  function reactionDialog(path, after) {
+    const body = document.createElement('div');
+    body.innerHTML = `<p class="rx" style="margin-top:0;color:var(--danger);font-weight:600">Stop the transfusion, keep the line open with normal saline, inform the doctor, and send the bag, giving set and fresh blood and urine samples to the blood centre.</p>
+      <b style="font-size:13px">Signs and symptoms</b><div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:2px 12px;margin:4px 0 8px">
+      ${SYMPTOMS.map(([c, n]) => `<label class="check"><input type="checkbox" class="sy" value="${c}"> <span>${esc(n)}</span></label>`).join('')}</div>
+      <b style="font-size:13px">Vital signs now</b>${vitalsHtml('rv')}
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px">
+        <div class="field" style="margin:0"><label for="rv-on">Minutes after the start</label><input id="rv-on" type="number" min="0"></div>
+        <div class="field" style="margin:0"><label for="rv-vol">Volume given so far (mL)</label><input id="rv-vol" type="number" min="0" max="700"></div></div>
+      <label class="check" style="margin-top:6px"><input type="checkbox" id="rv-stop" checked> <span>Transfusion stopped</span></label>
+      <div class="field"><label for="rv-act">What was done</label><textarea id="rv-act" rows="2" style="width:100%" placeholder="e.g. Stopped at 14:20, NS running, Dr informed, inj. hydrocortisone and pheniramine given; bag and samples sent"></textarea></div>`;
+    const dlg = H.ui.dialog({ title: 'Transfusion reaction', body, wide: true, buttons: [{ label: 'Cancel', value: 'cancel' }, { label: 'Report', value: 'ok', danger: true }] });
+    dlg.beforeClose = async (v) => {
+      if (v !== 'ok') return true;
+      const num = (s) => { const x = body.querySelector(s).value; return x === '' ? null : Number(x); };
+      try {
+        await H.api.post(path, { symptoms: [...body.querySelectorAll('.sy:checked')].map((c) => c.value), vitals: readVitals(body), onsetMinutes: num('#rv-on'), volumeGivenMl: num('#rv-vol'),
+          stopped: body.querySelector('#rv-stop').checked, actionTaken: body.querySelector('#rv-act').value });
+        H.ui.toast('Reaction reported to the blood centre'); if (after) after(); return true;
+      } catch (e) { H.ui.toast(e.message, 'error'); return false; }
+    };
+  }
+
+  H.bb = { GROUPS, groupName, groupTag, statusTag, compatible, ageSex, printUnitLabels, printIssueSlip, signaturePad, printDonorCard, printCertificate, printConsent, qcDialog,
+    SYMPTOMS, symptomNames, vitalsHtml, readVitals, reactionDialog };
 })();

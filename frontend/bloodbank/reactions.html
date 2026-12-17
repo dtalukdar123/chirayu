@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Haemovigilance · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/tools.js"></script>
+<script src="../assets/bb.js"></script>
+<style>
+  .rx-cols { grid-template-columns: 380px minmax(0, 1fr); }
+  .sec { margin: 12px 14px; border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; } .sec h3 { font-size: 14px; margin: 0 0 8px; }
+  .kv { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 4px 16px; font-size: var(--fs-sm); } .kv span { display: block; color: var(--ink-3); font-size: var(--fs-xs); }
+  .f3 { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 8px; } .f3 .field { margin: 0; } .f3 .wide { grid-column: 1 / -1; }
+  @media (max-width: 1100px) { .rx-cols { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body data-root="../" data-module="bloodbank" data-title="Haemovigilance" class="fill-page">
+<main id="page">
+  <div class="page-head"><div><div class="crumbs"></div><h1 class="page-title">Haemovigilance: transfusion reactions</h1></div>
+    <div class="page-actions"><a class="btn" href="requests.html">Cross-match and issue</a></div></div>
+  <div class="page-body">
+    <div class="cols rx-cols grow">
+      <section class="card" style="display:flex;flex-direction:column;min-height:0">
+        <select id="show" style="margin-bottom:6px"><option value="OPEN">Under investigation</option><option value="ALL">All reactions</option></select>
+        <div class="doc-list-items col-scroll" id="list"></div>
+      </section>
+      <section class="card col-scroll" style="padding:0" id="detail"><div class="empty" style="margin:40px auto"><strong>Choose a reaction</strong>Reactions reported from the wards are investigated here and reported to the Haemovigilance Programme of India (HvPI).</div></section>
+    </div>
+  </div>
+</main>
+<script>
+(function () {
+  const H = HMIS, B = H.bb;
+  const { $, esc, api, ui } = H;
+  if (!H.shell.render()) return;
+  const canMo = H.auth.can('bb.mo');
+  let rows = [], cur = null;
+  const dt = (v) => (v ? H.fmtDateTime(v) : '');
+  const opt = (list, v, blank) => (blank != null ? `<option value="">${blank}</option>` : '') + list.map(([c, n]) => `<option value="${esc(c)}" ${v === c ? 'selected' : ''}>${esc(n)}</option>`).join('');
+  const TYPES = [['FEBRILE', 'Febrile non-haemolytic'], ['ALLERGIC', 'Allergic'], ['ANAPHYLAXIS', 'Anaphylaxis'], ['AHTR', 'Acute haemolytic'], ['DHTR', 'Delayed haemolytic'], ['TACO', 'Circulatory overload (TACO)'],
+    ['TRALI', 'Lung injury (TRALI)'], ['TAD', 'Transfusion-associated dyspnoea'], ['SEPSIS', 'Bacterial contamination / sepsis'], ['HYPOTENSIVE', 'Hypotensive reaction'], ['OTHER', 'Other']];
+  const SEV = [['MILD', 'Mild (non-severe)'], ['MODERATE', 'Moderate'], ['SEVERE', 'Severe (life-threatening)'], ['DEATH', 'Death']];
+  const IMP = [['DEFINITE', 'Definite (certain)'], ['PROBABLE', 'Probable (likely)'], ['POSSIBLE', 'Possible'], ['UNLIKELY', 'Unlikely (doubtful)'], ['EXCLUDED', 'Excluded']];
+  const OUT = [['RECOVERED', 'Recovered'], ['SEQUELAE', 'Recovered with sequelae'], ['DEATH', 'Death'], ['UNKNOWN', 'Not known']];
+  const name = (l, c) => (l.find((x) => x[0] === c) || [c, c || ''])[1];
+
+  async function load() {
+    try { rows = await api.get('/api/bb/reactions?show=' + $('#show').value); } catch (e) { ui.toast(e.message, 'error'); return; }
+    $('#list').innerHTML = rows.length ? rows.map((e) => `<button type="button" class="doc-item ${cur && cur.id === e.id ? 'active' : ''}" data-id="${e.id}">
+        <span class="n" style="display:flex;justify-content:space-between"><b>${esc(e.patientName)}</b>${e.closedAt ? '<span class="tag ok">Closed</span>' : '<span class="tag danger">Open</span>'}</span>
+        <span class="m">${esc(e.unitNo)} · ${esc(e.componentName)} · ${esc(dt(e.reportedAt))}</span><span class="m">${esc(B.symptomNames(e.symptoms))}</span></button>`).join('')
+      : '<div class="empty" style="padding:16px"><strong>No reaction</strong></div>';
+  }
+  $('#show').addEventListener('change', load);
+  $('#list').addEventListener('click', (e) => { const b = e.target.closest('[data-id]'); if (b) { cur = rows.find((x) => x.id === Number(b.dataset.id)); drawDetail(); load(); } });
+
+  function drawDetail() {
+    const e = cur, ed = canMo && !e.closedAt;
+    $('#detail').innerHTML = `<div class="sec"><h3>${esc(e.patientName)} · ${esc(e.uhid)} · request ${esc(e.requestNo)}</h3><div class="kv">
+        <div><span>Unit</span><b>${esc(e.unitNo)}</b> ${B.groupTag(e.unitGroup)}</div><div><span>Component</span>${esc(e.componentName)}</div><div><span>Patient's group</span>${B.groupTag(e.patientGroup)}</div>
+        <div><span>Reported</span>${esc(dt(e.reportedAt))} by ${esc(e.reportedBy)}</div><div><span>Onset</span>${e.onsetMinutes != null ? e.onsetMinutes + ' min after the start' : '—'}</div>
+        <div><span>Transfusion</span>${e.transfusionStopped ? '<b style="color:var(--danger)">Stopped</b>' : 'Not stopped'}${e.volumeGivenMl ? ', ' + e.volumeGivenMl + ' mL given' : ''}</div>
+        <div style="grid-column:1/-1"><span>Signs</span>${esc(B.symptomNames(e.symptoms))}</div>
+        <div style="grid-column:1/-1"><span>Vital signs then</span>Temp ${esc(e.tempC)} °C · pulse ${esc(e.pulse)} · BP ${esc(e.bpSys)}/${esc(e.bpDia)}${e.rr ? ' · resp. ' + esc(e.rr) : ''}${e.spo2 ? ' · SpO₂ ' + esc(e.spo2) + ' %' : ''}</div>
+        <div style="grid-column:1/-1"><span>What was done</span>${esc(e.actionTaken)}</div></div></div>
+      <div class="sec"><h3>Blood centre investigation</h3><div class="f3">
+        <div class="field"><label for="i-pg">Post-transfusion group</label><select id="i-pg" ${ed ? '' : 'disabled'}>${opt(B.GROUPS, e.postGroup, '—')}</select></div>
+        <div class="field"><label for="i-dat">Post-transfusion DAT</label><select id="i-dat" ${ed ? '' : 'disabled'}>${opt([['NEG', 'Negative'], ['POS', 'Positive']], e.postDat, '—')}</select></div>
+        <div class="field"><label for="i-xm">Repeat cross-match</label><select id="i-xm" ${ed ? '' : 'disabled'}>${opt([['COMPATIBLE', 'Compatible'], ['INCOMPATIBLE', 'Incompatible']], e.repeatXm, '—')}</select></div>
+        <div class="field"><label for="i-cu">Bag culture</label><select id="i-cu" ${ed ? '' : 'disabled'}>${opt([['PENDING', 'Sent, pending'], ['STERILE', 'Sterile'], ['GROWTH', 'Growth']], e.bagCulture, '—')}</select></div>
+        <div class="field"><label for="i-ph">Plasma Hb</label><input id="i-ph" maxlength="30" value="${esc(e.plasmaHb || '')}" ${ed ? '' : 'disabled'}></div>
+        <div class="field"><label for="i-uh">Urine Hb</label><input id="i-uh" maxlength="30" value="${esc(e.urineHb || '')}" ${ed ? '' : 'disabled'}></div>
+        <div class="field wide"><label for="i-note">Findings</label><textarea id="i-note" rows="2" style="width:100%" ${ed ? '' : 'disabled'}>${esc(e.investigationNote || '')}</textarea></div></div></div>
+      <div class="sec"><h3>Classification and HvPI</h3><div class="f3">
+        <div class="field"><label for="c-t">Type</label><select id="c-t" ${ed ? '' : 'disabled'}>${opt(TYPES, e.reactionType, '—')}</select></div>
+        <div class="field"><label for="c-s">Severity</label><select id="c-s" ${ed ? '' : 'disabled'}>${opt(SEV, e.severity, '—')}</select></div>
+        <div class="field"><label for="c-i">Imputability</label><select id="c-i" ${ed ? '' : 'disabled'}>${opt(IMP, e.imputability, '—')}</select></div>
+        <div class="field"><label for="c-o">Outcome</label><select id="c-o" ${ed ? '' : 'disabled'}>${opt(OUT, e.outcome, '—')}</select></div>
+        <div class="field"><label for="c-hv">Reported to HvPI</label><select id="c-hv" ${ed ? '' : 'disabled'}>${opt([['Y', 'Yes'], ['N', 'No']], e.hvpiReported == null ? '' : e.hvpiReported ? 'Y' : 'N', '—')}</select></div>
+        <div class="field"><label for="c-ref">HvPI reference</label><input id="c-ref" maxlength="40" value="${esc(e.hvpiRef || '')}" ${ed ? '' : 'disabled'}></div>
+        <div class="field"><label for="c-at">Reported on</label><input id="c-at" type="date" value="${esc(String(e.hvpiDate || '').slice(0, 10))}" ${ed ? '' : 'disabled'}></div></div>
+        ${e.closedAt ? `<p class="help">Closed ${esc(dt(e.closedAt))} by Dr ${esc(e.closedBy)}: ${esc(name(TYPES, e.reactionType))}, ${esc(name(SEV, e.severity).toLowerCase())}, ${esc(name(IMP, e.imputability).toLowerCase())}.</p>`
+          : ed ? '<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:10px"><button type="button" class="btn" id="i-save">Save</button><button type="button" class="btn btn-primary" id="i-close">Save and close</button></div>'
+          : '<p class="help">The blood centre medical officer investigates and closes the reaction.</p>'}</div>`;
+    const save = async (close) => {
+      const v = (s) => $(s).value || null;
+      try {
+        await api.post('/api/bb/reactions/investigate?id=' + e.id, { postGroup: v('#i-pg'), postDat: v('#i-dat'), repeatXm: v('#i-xm'), bagCulture: v('#i-cu'), plasmaHb: v('#i-ph'), urineHb: v('#i-uh'), note: v('#i-note'),
+          reactionType: v('#c-t'), severity: v('#c-s'), imputability: v('#c-i'), outcome: v('#c-o'), hvpiReported: { Y: true, N: false }[$('#c-hv').value] ?? null, hvpiRef: v('#c-ref'), hvpiDate: v('#c-at'), close });
+        ui.toast(close ? 'Reaction closed' : 'Saved');
+        rows = await api.get('/api/bb/reactions?show=ALL'); cur = rows.find((x) => x.id === e.id) || cur; drawDetail(); load();
+      } catch (er) { ui.toast(er.message, 'error'); }
+    };
+    if ($('#i-save')) { $('#i-save').addEventListener('click', () => save(false)); $('#i-close').addEventListener('click', () => save(true)); }
+  }
+  (async () => {
+    await load();
+    const id = Number(new URLSearchParams(location.search).get('id'));
+    if (id) { if (!rows.some((x) => x.id === id)) { $('#show').value = 'ALL'; await load(); } cur = rows.find((x) => x.id === id); if (cur) { drawDetail(); load(); } }
+  })();
+  H.tools.attach({ info: { what: 'Transfusion reactions reported from the wards: the blood centre investigates (repeat grouping, DAT, cross-match, bag culture, plasma and urine Hb), classifies them (type, severity, imputability, outcome) and records the report to the Haemovigilance Programme of India.', verify: 'Every change is kept in the request\'s History.' } });
+})();
+</script>
+</body>
+</html>
