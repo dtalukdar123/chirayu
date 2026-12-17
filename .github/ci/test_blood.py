@@ -206,6 +206,7 @@ check("question added", nq["code"] == "COVIDPOS", nq)
 call("POST", "/api/bb/questions?code=COVIDPOS", {"text": "x"}, tok, expect=400)
 uq = call("PUT", "/api/bb/questions?code=TATTOO", {"category": "PROCEDURE", "text": "Tattoo or piercing in the last 12 months?", "deferType": "TEMP", "deferDays": 365, "askWhen": True, "sortOrder": 340, "active": True}, tok)
 check("question changed", uq["text"].startswith("Tattoo or piercing"), uq)
+qs = call("GET", "/api/bb/questions", token=tok)
 
 stock = call("GET", "/api/bb/stock", token=tok)
 op = [x for x in stock if x["bloodGroup"] == "OP" and x["componentCode"] == "PRBC"]
