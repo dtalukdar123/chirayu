@@ -13,9 +13,10 @@ public sealed class BbComponentDto
     public string? ServiceName { get; set; }
     public decimal? Price { get; set; }
     public bool Active { get; set; }
+    public int? MaxHours { get; set; }
 }
 
-public sealed record BbComponentEdit(string? Name, int? ShelfLifeDays, string? Storage, int? DefaultMl, string? ServiceCode, bool? Active);
+public sealed record BbComponentEdit(string? Name, int? ShelfLifeDays, string? Storage, int? DefaultMl, string? ServiceCode, bool? Active, int? MaxHours);
 
 public sealed class BbDonorDto
 {
@@ -172,8 +173,84 @@ public sealed class BbDonationDto
     public bool? Refreshment { get; set; }
     public bool? CertificateGiven { get; set; }
     public DateTime? AftercareAt { get; set; }
+    public string? AntiA { get; set; }
+    public string? AntiB { get; set; }
+    public string? AntiAB { get; set; }
+    public string? AntiD { get; set; }
+    public string? ACells { get; set; }
+    public string? BCells { get; set; }
+    public string? OCells { get; set; }
+    public string? WeakD { get; set; }
+    public string? GroupMethod { get; set; }
+    public string? GroupNote { get; set; }
+    public DateTime? GroupedAt { get; set; }
+    public string? GroupedBy { get; set; }
+    public string? GroupResolvedBy { get; set; }
+    public string? NotifyStatus { get; set; }
+    public DateTime? NotifiedAt { get; set; }
+    public string? NotifiedBy { get; set; }
+    public string? NotifyMethod { get; set; }
+    public string? ReferredTo { get; set; }
+    public string? NotifyNote { get; set; }
+    public DateTime? ReleasedAt { get; set; }
+    public string? ReleasedBy { get; set; }
+    public List<BbTtiDto> Tti { get; set; } = new();
     public List<BbUnitDto> Units { get; set; } = new();
 }
+
+public sealed class BbTtiDto
+{
+    public long Id { get; set; }
+    public string Marker { get; set; } = "";
+    public int Run { get; set; }
+    public string Method { get; set; } = "";
+    public string KitName { get; set; } = "";
+    public string KitLot { get; set; } = "";
+    public DateTime KitExpiry { get; set; }
+    public decimal? OdValue { get; set; }
+    public decimal? CutOff { get; set; }
+    public string Result { get; set; } = "";
+    public DateTime DoneAt { get; set; }
+    public string DoneBy { get; set; } = "";
+}
+public sealed class BbKitDto
+{
+    public string Marker { get; set; } = "";
+    public string Method { get; set; } = "";
+    public string KitName { get; set; } = "";
+    public string KitLot { get; set; } = "";
+    public DateTime KitExpiry { get; set; }
+}
+public sealed record BbGrouping(string? AntiA, string? AntiB, string? AntiAB, string? AntiD, string? ACells, string? BCells, string? OCells, string? WeakD,
+    string? Method, string? AntibodyScreen, string? Note, string? ResolveGroup);
+public sealed record BbTtiRun(string? Marker, string? Method, string? KitName, string? KitLot, DateOnly? KitExpiry, string? Result, decimal? OdValue, decimal? CutOff);
+public sealed record BbTti(List<BbTtiRun>? Tests);
+public sealed record BbNotify(string? Status, string? Method, string? ReferredTo, string? Note);
+
+public sealed class BbQcSpecDto
+{
+    public string ComponentCode { get; set; } = "";
+    public string Parameter { get; set; } = "";
+    public string Label { get; set; } = "";
+    public string? UnitText { get; set; }
+    public decimal? MinValue { get; set; }
+    public decimal? MaxValue { get; set; }
+}
+public sealed class BbQcDto
+{
+    public long Id { get; set; }
+    public long UnitId { get; set; }
+    public string UnitNo { get; set; } = "";
+    public string ComponentCode { get; set; } = "";
+    public string Parameter { get; set; } = "";
+    public decimal Value { get; set; }
+    public bool Pass { get; set; }
+    public string? Note { get; set; }
+    public DateTime DoneAt { get; set; }
+    public string DoneBy { get; set; } = "";
+}
+public sealed record BbQcValue(string? Parameter, decimal? Value);
+public sealed record BbQcInput(List<BbQcValue>? Values, bool? UsedUp, string? Note);
 
 public sealed record BbAnswer(string? Code, bool Yes, DateOnly? When);
 /// <summary>Step 1: the donor answers the questionnaire and signs the consent.</summary>
@@ -187,8 +264,7 @@ public sealed record BbCollect(string? BagMake, string? BagLot, DateOnly? BagExp
     DateTime? Start, DateTime? End, int? CollectedMl, string? Result, string? Note);
 /// <summary>Step 4: after the donation.</summary>
 public sealed record BbAftercare(int? ObservedMinutes, bool? Refreshment, bool? CertificateGiven, string? ReactionType, string? ReactionSeverity, string? ReactionAt, string? ReactionCare);
-public sealed record BbDonationTest(string? BloodGroup, string? Hiv, string? Hbsag, string? Hcv, string? Syphilis, string? Malaria, string? AntibodyScreen);
-public sealed record BbPart(string? Code, int? VolumeMl);
+public sealed record BbPart(string? Code, int? VolumeMl, string? Location);
 public sealed record BbSeparate(List<BbPart>? Parts);
 
 public sealed class BbUnitDto
@@ -212,6 +288,10 @@ public sealed class BbUnitDto
     public string? RequestNo { get; set; }
     public string? PatientName { get; set; }
     public string? DiscardReason { get; set; }
+    public DateTime? PreparedAt { get; set; }
+    public string? Location { get; set; }
+    public DateTime? ReleasedAt { get; set; }
+    public int QcCount { get; set; }
     /// <summary>For a request: the unit is the same ABO and Rh group as the patient.</summary>
     public bool Identical { get; set; }
 }

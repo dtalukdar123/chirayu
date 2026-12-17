@@ -43,7 +43,8 @@
         <div class="bc">${H.lab ? H.lab.barcode(u.unitNo) : ''}</div>
         <div class="r"><b>${esc(u.unitNo)}</b><span>${u.volumeMl ? esc(u.volumeMl) + ' mL' : ''}</span></div>
         <div class="r"><span>Collected ${esc(H.fmtDate(u.collectedAt))}</span><span><b>Expires ${esc(H.fmtDate(u.expiresAt))}</b></span></div>
-        <div class="r s"><span>${esc(H.brand.displayName())}</span><span>${u.status === 'QUARANTINE' ? 'QUARANTINE – not tested' : 'TTI non-reactive'}</span></div></div>`;
+        <div class="r s"><span>${esc(H.brand.displayName())}</span><span>${u.status === 'QUARANTINE' ? 'QUARANTINE – NOT FOR ISSUE' : 'Released · TTI non-reactive'}</span></div></div>`;
+    units = units.filter((u) => u.status !== 'DISCARDED');
     printHtml('Bag labels', `@page { size: 70mm 40mm; margin: 0; }
       .lb { width: 70mm; height: 40mm; box-sizing: border-box; padding: 1.5mm 2.5mm; page-break-after: always; overflow: hidden; font-size: 8pt; }
       .r { display: flex; justify-content: space-between; gap: 2mm; white-space: nowrap; } .g { font-size: 20pt; line-height: 1; } .c { font-weight: 700; font-size: 9pt; align-self: center; }
@@ -159,5 +160,38 @@
       .sig { display: flex; justify-content: space-between; margin-top: 2mm; font-size: 8pt; } .sig div { width: 45%; } .sig img { height: 16mm; display: block; } .sig span { display: block; border-top: .3mm solid #000; padding-top: .5mm; }`, body);
   }
 
-  H.bb = { GROUPS, groupName, groupTag, statusTag, compatible, ageSex, printUnitLabels, printIssueSlip, signaturePad, printDonorCard, printCertificate, printConsent };
+  /** Quality control of one unit: a value for each parameter of its component, checked against the limits. */
+  let specCache = null;
+  async function qcDialog(u, after) {
+    if (!u) return;
+    try { specCache = specCache || await H.api.get('/api/bb/qc/specs'); } catch (e) { H.ui.toast(e.message, 'error'); return; }
+    const specs = specCache.filter((s) => s.componentCode === u.componentCode);
+    if (!specs.length) { H.ui.toast('No QC parameters are set for ' + (u.componentName || u.componentCode), 'error'); return; }
+    const lim = (s) => [s.minValue != null ? '≥ ' + s.minValue : '', s.maxValue != null ? '≤ ' + s.maxValue : ''].filter(Boolean).join(', ');
+    let old = []; try { old = await H.api.get('/api/bb/units/qc?id=' + u.id); } catch { old = []; }
+    const body = document.createElement('div');
+    body.innerHTML = `<p class="help" style="margin-top:0">Unit <b>${esc(u.unitNo)}</b> · ${esc(u.componentName || '')}</p>
+      <table class="grid"><thead><tr><th>Parameter</th><th>Limit</th><th>Value</th><th></th></tr></thead><tbody>
+      ${specs.map((s) => `<tr data-p="${esc(s.parameter)}"><td>${esc(s.label)}${s.unitText ? ' <span class="help">(' + esc(s.unitText) + ')</span>' : ''}</td><td>${esc(lim(s))}</td>
+        <td><input type="number" step="0.01" style="width:100px"></td><td class="pf"></td></tr>`).join('')}</tbody></table>
+      <div class="field" style="margin-top:8px"><label for="qc-n">Note</label><input id="qc-n" maxlength="200"></div>
+      <label class="check"><input type="checkbox" id="qc-used"> <span>The unit was used up for the test (it is discarded as “used for QC”)</span></label>
+      ${old.length ? `<p class="help" style="margin-bottom:0">Earlier: ${old.map((q) => esc(q.parameter + ' ' + q.value + (q.pass ? ' ✓' : ' ✗'))).join(', ')}</p>` : ''}`;
+    body.addEventListener('input', () => {
+      body.querySelectorAll('tr[data-p]').forEach((tr) => {
+        const s = specs.find((x) => x.parameter === tr.dataset.p), v = tr.querySelector('input').value;
+        const ok = v === '' ? null : (s.minValue == null || Number(v) >= s.minValue) && (s.maxValue == null || Number(v) <= s.maxValue);
+        tr.querySelector('.pf').innerHTML = ok == null ? '' : ok ? '<span class="tag ok">Pass</span>' : '<span class="tag danger">Fail</span>';
+      });
+    });
+    const dlg = H.ui.dialog({ title: 'Quality control', body, buttons: [{ label: 'Cancel', value: 'cancel' }, { label: 'Save', value: 'ok', primary: true }] });
+    dlg.beforeClose = async (v) => {
+      if (v !== 'ok') return true;
+      const values = [...body.querySelectorAll('tr[data-p]')].map((tr) => ({ parameter: tr.dataset.p, value: tr.querySelector('input').value === '' ? null : Number(tr.querySelector('input').value) })).filter((x) => x.value != null);
+      try { await H.api.post('/api/bb/units/qc?id=' + u.id, { values, usedUp: body.querySelector('#qc-used').checked, note: body.querySelector('#qc-n').value || null }); H.ui.toast('QC saved'); if (after) after(); return true; }
+      catch (e) { H.ui.toast(e.message, 'error'); return false; }
+    };
+  }
+
+  H.bb = { GROUPS, groupName, groupTag, statusTag, compatible, ageSex, printUnitLabels, printIssueSlip, signaturePad, printDonorCard, printCertificate, printConsent, qcDialog };
 })();

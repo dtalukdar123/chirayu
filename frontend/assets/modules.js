@@ -203,15 +203,17 @@
       tasks: [
         t('bb.emergency', 'Emergency requests', 'bloodbank/requests.html', 'alert', 'Blood needed now'),
         t('bb.requests', 'Requests to group, cross-match or issue', 'bloodbank/requests.html', 'todo'),
-        t('bb.totest', 'Bags to test (TTI, grouping)', 'bloodbank/donations.html', 'todo'),
-        t('bb.toseparate', 'Bags to separate into components', 'bloodbank/donations.html', 'todo'),
+        t('bb.toinform', 'Reactive donors to inform', 'bloodbank/donations.html?show=INFORM', 'alert'),
+        t('bb.totest', 'Bags to group and test', 'bloodbank/donations.html?show=TTI', 'todo'),
+        t('bb.torelease', 'Bags to release (medical officer)', 'bloodbank/donations.html?show=RELEASE', 'todo'),
+        t('bb.toseparate', 'Bags to separate into components', 'bloodbank/donations.html?show=SEPARATE', 'todo'),
         t('bb.expiring', 'Units expiring in 3 days', 'bloodbank/stock.html?status=EXPIRING', 'alert'),
         t('bb.tomo', 'Donors waiting for the doctor', 'bloodbank/donors.html', 'todo'),
         t('bb.donors', 'Donations today', 'bloodbank/donors.html', 'info')],
       groups: [
         { name: 'Donors', screens: [s('Donor registration', 'bloodbank/donors.html'), s('Blood donation camps', 'bloodbank/camps.html'), s('Testing and components', 'bloodbank/donations.html')] },
         { name: 'Patients', screens: [s('Cross-match and issue', 'bloodbank/requests.html')] },
-        { name: 'Stock', screens: [s('Component stock', 'bloodbank/stock.html')] },
+        { name: 'Stock', screens: [s('Component stock', 'bloodbank/stock.html'), s('Component quality control', 'bloodbank/qc.html')] },
         { name: 'Masters', screens: [s('Blood components', 'bloodbank/setup.html'), s('Donor questionnaire', 'bloodbank/setup.html?tab=questions')] }]
     },
     {
@@ -373,7 +375,8 @@
     'radiology/setup.html': a(['rad.view'], ['rad.masters'], ['rad.masters']),
     'bloodbank/donors.html': a(['bb.view'], ['bb.donor'], ['bb.donor'], ['bb.mo']),
     'bloodbank/camps.html': a(['bb.view'], ['bb.donor'], ['bb.donor']),
-    'bloodbank/donations.html': a(['bb.view'], ['bb.lab'], ['bb.lab']),
+    'bloodbank/donations.html': a(['bb.view'], ['bb.lab'], ['bb.lab'], ['bb.mo']),
+    'bloodbank/qc.html': a(['bb.view'], ['bb.lab'], ['bb.lab']),
     'bloodbank/requests.html': a(['bb.view'], ['bb.lab', 'bb.issue'], ['bb.lab', 'bb.issue']),
     'bloodbank/stock.html': a(['bb.view'], ['bb.issue'], ['bb.issue']),
     'bloodbank/setup.html': a(['bb.view'], ['bb.masters'], ['bb.masters']),

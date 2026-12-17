@@ -143,7 +143,7 @@ public sealed class BbService
 
     // ================================================================== components
 
-    private const string ComponentSql = @"SELECT t.Code, t.Name, t.Kind, t.ShelfLifeDays, t.Storage, t.DefaultMl, t.ServiceCode, s.Name AS ServiceName, s.Price, t.IsActive AS Active
+    private const string ComponentSql = @"SELECT t.Code, t.Name, t.Kind, t.ShelfLifeDays, t.Storage, t.DefaultMl, t.ServiceCode, s.Name AS ServiceName, s.Price, t.IsActive AS Active, t.MaxHours
           FROM bb.ComponentType t OUTER APPLY (SELECT TOP (1) Name, Price FROM bill.Service x WHERE x.Code = t.ServiceCode AND x.FacilityId = @facilityId) s";
 
     public async Task<IEnumerable<BbComponentDto>> ComponentsAsync(int facilityId)
@@ -161,9 +161,10 @@ public sealed class BbService
         await using var c = await _db.OpenAsync();
         if (svc is not null && await c.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM bill.Service WHERE Code = @svc AND FacilityId = @facilityId", new { svc, facilityId }) == 0)
             throw Invalid("serviceCode", $"There is no service with code {svc} (Billing masters › Services)");
+        if (b.MaxHours is < 1 or > 72) throw Invalid("maxHours", "Prepare within 1 to 72 hours, or leave empty");
         if (await c.ExecuteAsync(@"UPDATE bb.ComponentType SET Name = @name, ShelfLifeDays = @days, Storage = @storage, DefaultMl = @ml, ServiceCode = @svc, IsActive = @active,
-              UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @by WHERE Code = @code",
-            new { code, name, days, storage = Clean(b.Storage, 100), ml = b.DefaultMl, svc, active = b.Active ?? true, by }) == 0) throw new NotFound("Component not found");
+              MaxHours = @maxH, UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @by WHERE Code = @code",
+            new { code, name, days, storage = Clean(b.Storage, 100), ml = b.DefaultMl, svc, active = b.Active ?? true, maxH = b.MaxHours, by }) == 0) throw new NotFound("Component not found");
         await Audit(c, null, "BbComponent", code, "U", new { name, days, svc, b.Active }, by);
         return await c.QuerySingleAsync<BbComponentDto>(ComponentSql + " WHERE t.Code = @code", new { code, facilityId });
     }
@@ -375,13 +376,16 @@ public sealed class BbService
                n.HbMethod, CAST(n.HeightCm AS int) AS HeightCm, n.GeneralOk, n.ArmOk, n.ExamNote, n.ExaminedAt, n.ExaminedBy, n.DeferType, n.DeferUntil, n.NoPlatelets,
                n.BagMake, n.BagLot, n.BagExpiry, n.Anticoagulant, n.SegmentNo, n.Arm, n.CollectionStart, n.CollectionEnd, CAST(n.CollectedMl AS int) AS CollectedMl,
                n.CollectionResult, n.Phlebotomist, n.CollectionNote, n.ReactionType, n.ReactionSeverity, n.ReactionAt, n.ReactionCare,
-               CAST(n.ObservedMinutes AS int) AS ObservedMinutes, n.Refreshment, n.CertificateGiven, n.AftercareAt
+               CAST(n.ObservedMinutes AS int) AS ObservedMinutes, n.Refreshment, n.CertificateGiven, n.AftercareAt,
+               n.AntiA, n.AntiB, n.AntiAB, n.AntiD, n.ACells, n.BCells, n.OCells, n.WeakD, n.GroupMethod, n.GroupNote, n.GroupedAt, n.GroupedBy, n.GroupResolvedBy,
+               n.NotifyStatus, n.NotifiedAt, n.NotifiedBy, n.NotifyMethod, n.ReferredTo, n.NotifyNote, n.ReleasedAt, n.ReleasedBy
           FROM bb.Donation n JOIN bb.Donor d ON d.DonorId = n.DonorId LEFT JOIN pat.Patient p ON p.PatientId = n.ForPatientId
           LEFT JOIN bb.Camp cp ON cp.CampId = n.CampId";
 
     private const string UnitSql = @"SELECT u.UnitId AS Id, u.UnitNo, u.DonationId, n.BagNo, u.ComponentCode, t.Name AS ComponentName, t.Kind, u.BloodGroup, CAST(u.VolumeMl AS int) AS VolumeMl,
                u.CollectedAt, u.ExpiresAt, CAST(CASE WHEN u.ExpiresAt < SYSUTCDATETIME() THEN 1 ELSE 0 END AS bit) AS Expired, u.Source, u.SourceNote, u.Status,
-               u.RequestId, r.RequestNo, CONCAT_WS(' ', p.FirstName, p.MiddleName, p.LastName) AS PatientName, u.DiscardReason
+               u.RequestId, r.RequestNo, CONCAT_WS(' ', p.FirstName, p.MiddleName, p.LastName) AS PatientName, u.DiscardReason,
+               u.PreparedAt, u.Location, u.ReleasedAt, (SELECT COUNT(*) FROM bb.Qc q WHERE q.UnitId = u.UnitId) AS QcCount
           FROM bb.Unit u JOIN bb.ComponentType t ON t.Code = u.ComponentCode LEFT JOIN bb.Donation n ON n.DonationId = u.DonationId
           LEFT JOIN bb.Request r ON r.RequestId = u.RequestId LEFT JOIN pat.Patient p ON p.PatientId = r.PatientId";
 
@@ -394,7 +398,14 @@ public sealed class BbService
         var list = (await c.QueryAsync<BbDonationDto>(DonationSql + @"
              WHERE n.FacilityId = @facilityId
                AND (@t IS NOT NULL
-                    OR (@show = 'OPEN' AND n.Status IN ('COLLECTED', 'TESTED', 'SEPARATED') AND (n.TestedAt IS NULL OR n.SeparatedAt IS NULL))
+                    OR (@show = 'OPEN' AND ((n.Status IN ('COLLECTED', 'TESTED', 'SEPARATED') AND (n.GroupedAt IS NULL OR n.TestedAt IS NULL OR n.SeparatedAt IS NULL
+                            OR EXISTS (SELECT 1 FROM bb.Unit q WHERE q.DonationId = n.DonationId AND q.Status = 'QUARANTINE'))) OR n.NotifyStatus = 'PENDING'))
+                    OR (@show = 'GROUP' AND n.Status IN ('COLLECTED', 'TESTED', 'SEPARATED') AND n.GroupedAt IS NULL)
+                    OR (@show = 'TTI' AND n.Status IN ('COLLECTED', 'TESTED', 'SEPARATED') AND n.TestedAt IS NULL)
+                    OR (@show = 'SEPARATE' AND n.Status IN ('COLLECTED', 'TESTED'))
+                    OR (@show = 'RELEASE' AND n.Status <> 'DISCARDED' AND n.GroupedAt IS NOT NULL AND n.TestedAt IS NOT NULL
+                        AND EXISTS (SELECT 1 FROM bb.Unit q WHERE q.DonationId = n.DonationId AND q.Status = 'QUARANTINE'))
+                    OR (@show = 'INFORM' AND n.NotifyStatus = 'PENDING')
                     OR (@show = 'QUEUE' AND CAST(DATEADD(MINUTE, @off, n.ScreenedAt) AS date) = @today
                         AND (n.Status IN ('SCREENING', 'FIT') OR (n.CollectionStart IS NOT NULL AND n.AftercareAt IS NULL)))
                     OR (@show = 'DAY' AND CAST(DATEADD(MINUTE, @off, n.ScreenedAt) AS date) = @day))
@@ -413,6 +424,8 @@ public sealed class BbService
         var d = await c.QuerySingleOrDefaultAsync<BbDonationDto>(DonationSql + " WHERE n.DonationId = @id AND n.FacilityId = @facilityId", new { id, facilityId }, tx)
             ?? throw new NotFound("Donation not found");
         d.Units = (await c.QueryAsync<BbUnitDto>(UnitSql + " WHERE u.DonationId = @id ORDER BY t.SortOrder", new { id }, tx)).ToList();
+        d.Tti = (await c.QueryAsync<BbTtiDto>(@"SELECT TtiTestId AS Id, Marker, CAST(Run AS int) AS Run, Method, KitName, KitLot, KitExpiry, OdValue, CutOff, Result, DoneAt, DoneBy
+              FROM bb.TtiTest WHERE DonationId = @id ORDER BY Marker, Run", new { id }, tx)).ToList();
         return d;
     }
 
@@ -640,40 +653,170 @@ public sealed class BbService
         return await Donation(c, null, id, facilityId);
     }
 
-    /// <summary>TTI tests and grouping of a bag. Non-reactive: its units leave quarantine. Reactive: the bag and its units are
-    /// discarded and the donor is deferred permanently (to be told and referred by the medical officer).</summary>
-    public Task<BbDonationDto> TestAsync(long id, BbDonationTest b, int facilityId, string by) =>
-        DonationStep(id, facilityId, by, "Tested", async (c, tx, d) =>
+    // ================================================================== lab: grouping, TTI, components, release
+
+    private static readonly string[] Reactions = { "0", "W", "1+", "2+", "3+", "4+" };
+    private static readonly string[] Markers = { "HIV", "HBSAG", "HCV", "SYPHILIS", "MALARIA" };
+    private static readonly Dictionary<string, string> MarkerName = new() { ["HIV"] = "HIV", ["HBSAG"] = "HBsAg", ["HCV"] = "HCV", ["SYPHILIS"] = "Syphilis", ["MALARIA"] = "Malaria" };
+    private static string? Reaction(string? v, string f, bool required = true)
+    {
+        var x = Clean(v, 3)?.ToUpperInvariant().Replace("W+", "W");
+        if (x is null) return required ? throw Invalid(f, "Write the reaction (0, w, 1+ to 4+)") : null;
+        return Reactions.Contains(x) ? x : throw Invalid(f, "Reaction: 0, w, 1+, 2+, 3+ or 4+");
+    }
+    private static bool Pos(string? r) => r is not null and not "0";
+
+    /// <summary>
+    /// ABO and Rh grouping of a bag. Forward: anti-A, anti-B (and anti-AB), anti-D. Reverse: A, B and O cells.
+    /// The forward and reverse groups must agree and the O cells must not react; otherwise it is a discrepancy, and only
+    /// the medical officer can give the group (after the work-up), with a note. A D-negative bag must have a weak D test:
+    /// weak D positive is labelled D positive.
+    /// </summary>
+    public Task<BbDonationDto> GroupAsync(long id, BbGrouping b, bool isMo, int facilityId, string by) =>
+        DonationStep(id, facilityId, by, "Grouped", async (c, tx, d) =>
         {
-            if (d.Status is "DEFERRED" or "DISCARDED" or "SCREENING" or "FIT" || d.TestedAt is not null) throw new OpdConflict($"Bag {d.BagNo} is {(d.TestedAt is null ? d.Status.ToLowerInvariant() : "already tested")}.");
-            var g = Group(b.BloodGroup, "bloodGroup") ?? throw Invalid("bloodGroup", "Write the blood group found");
-            string tti(string? v, string f) => (Clean(v, 2)?.ToUpperInvariant()) switch { "NR" => "NR", "R" => "R", _ => throw Invalid(f, "Reactive or non-reactive") };
-            var r = new { hiv = tti(b.Hiv, "hiv"), hbsag = tti(b.Hbsag, "hbsag"), hcv = tti(b.Hcv, "hcv"), syphilis = tti(b.Syphilis, "syphilis"), malaria = tti(b.Malaria, "malaria") };
-            var ab = (Clean(b.AntibodyScreen, 3) ?? "NEG").ToUpperInvariant();
-            if (ab is not ("NEG" or "POS")) throw Invalid("antibodyScreen", "Negative or positive");
-            var reactive = new[] { ("HIV", r.hiv), ("HBsAg", r.hbsag), ("HCV", r.hcv), ("Syphilis", r.syphilis), ("Malaria", r.malaria) }.Where(x => x.Item2 == "R").Select(x => x.Item1).ToList();
-            var why = reactive.Count > 0 ? "TTI reactive: " + string.Join(", ", reactive) : null;
-            await c.ExecuteAsync(@"UPDATE bb.Donation SET BloodGroup = @g, Hiv = @hiv, Hbsag = @hbsag, Hcv = @hcv, Syphilis = @syphilis, Malaria = @malaria, AntibodyScreen = @ab,
-                    TestedAt = SYSUTCDATETIME(), TestedBy = @by,
-                    Status = CASE WHEN @why IS NOT NULL THEN 'DISCARDED' WHEN Status = 'COLLECTED' THEN 'TESTED' ELSE Status END,
-                    DiscardReason = @why, DiscardedAt = CASE WHEN @why IS NULL THEN NULL ELSE SYSUTCDATETIME() END, DiscardedBy = CASE WHEN @why IS NULL THEN NULL ELSE @by END
+            if (d.CollectionStart is null || d.Status is "DISCARDED" or "DEFERRED") throw new OpdConflict($"This bag is {d.Status.ToLowerInvariant()}.");
+            if (d.Units.Any(u => u.Status is "AVAILABLE" or "RESERVED" or "ISSUED" or "TRANSFUSED")) throw new OpdConflict("Units of this bag are released; the group cannot change now.");
+            var aA = Reaction(b.AntiA, "antiA"); var aB = Reaction(b.AntiB, "antiB"); var aAB = Reaction(b.AntiAB, "antiAB", false); var aD = Reaction(b.AntiD, "antiD");
+            var cA = Reaction(b.ACells, "aCells"); var cB = Reaction(b.BCells, "bCells"); var cO = Reaction(b.OCells, "oCells");
+            var fwd = (Pos(aA), Pos(aB)) switch { (true, true) => "AB", (true, false) => "A", (false, true) => "B", _ => "O" };
+            var rev = (Pos(cA), Pos(cB)) switch { (false, false) => "AB", (false, true) => "A", (true, false) => "B", _ => "O" };
+            var problems = new List<string>();
+            if (fwd != rev) problems.Add($"forward {fwd}, reverse {rev}");
+            if (Pos(cO)) problems.Add("O cells react (irregular antibody or auto-antibody)");
+            if (aAB is not null && Pos(aAB) != (fwd != "O")) problems.Add("anti-AB does not match anti-A / anti-B");
+            if (new[] { aA, aB, aD, cA, cB }.Contains("W")) problems.Add("weak reaction");
+            string? weakD = null;
+            if (!Pos(aD))
+            {
+                weakD = Clean(b.WeakD, 3)?.ToUpperInvariant();
+                if (weakD is not ("POS" or "NEG")) throw Invalid("weakD", "A D-negative bag needs the weak D test");
+            }
+            var rh = Pos(aD) || weakD == "POS" ? "P" : "N";
+            var method = Clean(b.Method, 10)?.ToUpperInvariant() ?? "TUBE";
+            if (method is not ("TUBE" or "GEL" or "MICROPLATE")) throw Invalid("method", "Tube, gel card or microplate");
+            var ab = (Clean(b.AntibodyScreen, 3) ?? "").ToUpperInvariant();
+            if (ab is not ("NEG" or "POS")) throw Invalid("antibodyScreen", "Write the antibody screen: negative or positive");
+            var note = Clean(b.Note, 300);
+            string group; string? resolvedBy = null;
+            if (problems.Count > 0)
+            {
+                var res = Group(b.ResolveGroup, "resolveGroup");
+                if (res is null) throw Invalid("resolveGroup", "Discrepancy: " + string.Join("; ", problems) + ". Repeat the test, or the medical officer resolves it with a note");
+                if (!isMo) throw new OpdConflict("Only the blood centre medical officer can resolve a grouping discrepancy.");
+                if (note is null) throw Invalid("note", "Write how the discrepancy was resolved");
+                group = res; resolvedBy = by;
+            }
+            else group = fwd + rh;
+            await c.ExecuteAsync(@"UPDATE bb.Donation SET AntiA = @aA, AntiB = @aB, AntiAB = @aAB, AntiD = @aD, ACells = @cA, BCells = @cB, OCells = @cO, WeakD = @weakD,
+                    GroupMethod = @method, GroupNote = @note, AntibodyScreen = @ab, BloodGroup = @group, GroupedAt = SYSUTCDATETIME(), GroupedBy = @by, GroupResolvedBy = @resolvedBy,
+                    Status = CASE WHEN Status = 'COLLECTED' AND TestedAt IS NOT NULL THEN 'TESTED' ELSE Status END
                   WHERE DonationId = @id;
-                UPDATE bb.Unit SET BloodGroup = @g, Status = CASE WHEN @why IS NOT NULL THEN 'DISCARDED' ELSE 'AVAILABLE' END,
-                    DiscardReason = @why, DiscardedAt = CASE WHEN @why IS NULL THEN NULL ELSE SYSUTCDATETIME() END, DiscardedBy = CASE WHEN @why IS NULL THEN NULL ELSE @by END
-                  WHERE DonationId = @id AND Status = 'QUARANTINE';
-                UPDATE bb.Donor SET BloodGroup = @g,
-                    DeferredUntil = CASE WHEN @why IS NOT NULL THEN '99991231' ELSE DeferredUntil END, DeferReason = CASE WHEN @why IS NOT NULL THEN @why ELSE DeferReason END,
-                    UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @by WHERE DonorId = @donor",
-                new { id, g, r.hiv, r.hbsag, r.hcv, r.syphilis, r.malaria, ab, by, why, donor = d.DonorId }, tx);
-            return new { group = g, r.hiv, r.hbsag, r.hcv, r.syphilis, r.malaria, ab, discarded = why };
+                UPDATE bb.Unit SET BloodGroup = @group WHERE DonationId = @id AND Status = 'QUARANTINE';
+                UPDATE bb.Donor SET BloodGroup = @group, UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @by WHERE DonorId = @donor",
+                new { id, aA, aB, aAB, aD, cA, cB, cO, weakD, method, note, ab, group, by, resolvedBy, donor = d.DonorId }, tx);
+            return new { group, fwd, rev, rh, ab, discrepancy = problems.Count > 0 ? string.Join("; ", problems) : null };
         });
 
-    /// <summary>Makes the units of a bag. The bag decides how many components it can give (single: whole blood only).</summary>
+    public async Task<IEnumerable<BbKitDto>> KitsAsync()
+    {
+        await using var c = await _db.OpenAsync();
+        return await c.QueryAsync<BbKitDto>("SELECT Marker, Method, KitName, KitLot, KitExpiry FROM bb.KitInUse");
+    }
+
+    /// <summary>
+    /// TTI runs. Run 1 for each marker; an initially reactive or equivocal result is repeated in duplicate (runs 2 and 3).
+    /// Final: non-reactive when run 1 is non-reactive, or both repeats are; reactive when either repeat is reactive or equivocal.
+    /// When all five markers are final: any reactive discards the bag and its units, defers the donor permanently and
+    /// puts the donor on the list to be informed and referred.
+    /// </summary>
+    public Task<BbDonationDto> TtiAsync(long id, BbTti b, int facilityId, string by) =>
+        DonationStep(id, facilityId, by, "TTI", async (c, tx, d) =>
+        {
+            if (d.CollectionStart is null || d.Status is "DISCARDED" or "DEFERRED") throw new OpdConflict($"This bag is {d.Status.ToLowerInvariant()}.");
+            if (d.TestedAt is not null) throw new OpdConflict($"The TTI tests of bag {d.BagNo} are complete.");
+            var runs = d.Tti.ToList();
+            var added = new List<object>();
+            foreach (var t in b.Tests ?? new())
+            {
+                var m = Clean(t.Marker, 10)?.ToUpperInvariant();
+                if (m is null || !Markers.Contains(m)) throw Invalid("marker", "Unknown TTI marker");
+                var method = Clean(t.Method, 10)?.ToUpperInvariant();
+                if (method is not ("ELISA" or "CLIA" or "RAPID" or "NAT" or "RPR" or "TPHA" or "SMEAR")) throw Invalid("method", $"{MarkerName[m]}: choose the method");
+                var kit = Clean(t.KitName, 100) ?? throw Invalid("kitName", $"{MarkerName[m]}: write the kit");
+                var lot = Clean(t.KitLot, 40) ?? throw Invalid("kitLot", $"{MarkerName[m]}: write the kit lot");
+                var exp = t.KitExpiry ?? throw Invalid("kitExpiry", $"{MarkerName[m]}: write the kit expiry");
+                if (exp < Today) throw Invalid("kitExpiry", $"{MarkerName[m]}: the kit expired on {exp:dd-MM-yyyy}");
+                var res = Clean(t.Result, 3)?.ToUpperInvariant();
+                if (res is not ("NR" or "R" or "IND")) throw Invalid("result", $"{MarkerName[m]}: non-reactive, reactive or equivocal");
+                var mine = runs.Where(r => r.Marker == m).OrderBy(r => r.Run).ToList();
+                if (mine.Count >= 3 || (mine.Count == 1 && mine[0].Result == "NR")) throw new OpdConflict($"{MarkerName[m]} is already concluded for this bag.");
+                var run = mine.Count + 1;
+                await c.ExecuteAsync(@"INSERT bb.TtiTest (DonationId, Marker, Run, Method, KitName, KitLot, KitExpiry, OdValue, CutOff, Result, DoneBy)
+                    VALUES (@id, @m, @run, @method, @kit, @lot, @exp, @od, @cut, @res, @by)",
+                    new { id, m, run = (byte)run, method, kit, lot, exp = exp.ToDateTime(TimeOnly.MinValue), od = t.OdValue, cut = t.CutOff, res, by }, tx);
+                await c.ExecuteAsync(@"MERGE bb.KitInUse AS k USING (SELECT @m AS Marker) s ON k.Marker = s.Marker
+                    WHEN MATCHED THEN UPDATE SET Method = @method, KitName = @kit, KitLot = @lot, KitExpiry = @exp, UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @by
+                    WHEN NOT MATCHED THEN INSERT (Marker, Method, KitName, KitLot, KitExpiry, UpdatedAt, UpdatedBy) VALUES (@m, @method, @kit, @lot, @exp, SYSUTCDATETIME(), @by);",
+                    new { m, method, kit, lot, exp = exp.ToDateTime(TimeOnly.MinValue), by }, tx);
+                runs.Add(new BbTtiDto { Marker = m, Run = run, Result = res });
+                added.Add(new { m, run, res });
+            }
+            if (added.Count == 0) throw Invalid("tests", "Enter at least one result");
+            // conclusions
+            var final = new Dictionary<string, string?>();
+            foreach (var m in Markers)
+            {
+                var mine = runs.Where(r => r.Marker == m).OrderBy(r => r.Run).ToList();
+                final[m] = mine.Count == 0 ? null
+                    : mine[0].Result == "NR" ? "NR"
+                    : mine.Count < 3 ? null
+                    : mine.Skip(1).Any(r => r.Result != "NR") ? "R" : "NR";
+            }
+            var done = final.Values.All(v => v is not null);
+            var reactive = final.Where(kv => kv.Value == "R").Select(kv => MarkerName[kv.Key]).ToList();
+            var why = done && reactive.Count > 0 ? "TTI reactive: " + string.Join(", ", reactive) : null;
+            await c.ExecuteAsync(@"UPDATE bb.Donation SET Hiv = @hiv, Hbsag = @hbsag, Hcv = @hcv, Syphilis = @syp, Malaria = @mal,
+                    TestedAt = CASE WHEN @done = 1 THEN SYSUTCDATETIME() END, TestedBy = CASE WHEN @done = 1 THEN @by END,
+                    Status = CASE WHEN @why IS NOT NULL THEN 'DISCARDED' WHEN @done = 1 AND Status = 'COLLECTED' AND GroupedAt IS NOT NULL THEN 'TESTED' ELSE Status END,
+                    DiscardReason = ISNULL(@why, DiscardReason), DiscardedAt = CASE WHEN @why IS NULL THEN DiscardedAt ELSE SYSUTCDATETIME() END,
+                    DiscardedBy = CASE WHEN @why IS NULL THEN DiscardedBy ELSE @by END, NotifyStatus = CASE WHEN @why IS NULL THEN NotifyStatus ELSE 'PENDING' END
+                  WHERE DonationId = @id;
+                IF @why IS NOT NULL
+                BEGIN
+                    UPDATE bb.Unit SET Status = 'DISCARDED', DiscardReason = @why, DiscardedAt = SYSUTCDATETIME(), DiscardedBy = @by WHERE DonationId = @id AND Status = 'QUARANTINE';
+                    UPDATE bb.Donor SET DeferredUntil = '99991231', DeferReason = @why, UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @by WHERE DonorId = @donor;
+                END",
+                new { id, hiv = final["HIV"], hbsag = final["HBSAG"], hcv = final["HCV"], syp = final["SYPHILIS"], mal = final["MALARIA"], done, why, by, donor = d.DonorId }, tx);
+            return new { added, done, discarded = why };
+        });
+
+    /// <summary>A reactive donor is told (in person or by call), counselled and referred (ICTC for HIV, physician for hepatitis …).</summary>
+    public Task<BbDonationDto> NotifyAsync(long id, BbNotify b, int facilityId, string by) =>
+        DonationStep(id, facilityId, by, "Donor informed", async (c, tx, d) =>
+        {
+            if (d.NotifyStatus is null) throw new OpdConflict("This donor has no reactive result to be informed of.");
+            var st = (Clean(b.Status, 12) ?? "").ToUpperInvariant();
+            if (st is not ("INFORMED" or "UNREACHABLE" or "REFERRED")) throw Invalid("status", "Informed, referred or could not be reached");
+            var how = Clean(b.Method, 10)?.ToUpperInvariant();
+            if (how is not ("CALL" or "LETTER" or "VISIT")) throw Invalid("method", "Call, letter or visit");
+            var to = Clean(b.ReferredTo, 150);
+            if (st == "REFERRED" && to is null) throw Invalid("referredTo", "Write where the donor was referred");
+            await c.ExecuteAsync(@"UPDATE bb.Donation SET NotifyStatus = @st, NotifiedAt = SYSUTCDATETIME(), NotifiedBy = @by, NotifyMethod = @how, ReferredTo = @to, NotifyNote = @note WHERE DonationId = @id",
+                new { id, st, by, how, to, note = Clean(b.Note, 300) }, tx);
+            return new { st, how, to };
+        });
+
+    /// <summary>
+    /// Makes the units of a bag, after it is grouped. The bag decides how many components it can give (single: whole blood only);
+    /// platelets, plasma and cryo only within their hours after collection. Every unit stays in quarantine until release.
+    /// </summary>
     public Task<BbDonationDto> SeparateAsync(long id, BbSeparate b, int facilityId, string by) =>
         DonationStep(id, facilityId, by, "Components made", async (c, tx, d) =>
         {
             if (d.Status is not ("COLLECTED" or "TESTED")) throw new OpdConflict($"Bag {d.BagNo} is {d.Status.ToLowerInvariant()}.");
-            var parts = (b.Parts ?? new()).Where(p => Clean(p.Code, 10) is not null).Select(p => (Code: p.Code!.Trim().ToUpperInvariant(), p.VolumeMl)).ToList();
+            if (d.GroupedAt is null || d.BloodGroup is null) throw Invalid("parts", "Group the bag (forward and reverse) before making components");
+            var parts = (b.Parts ?? new()).Where(p => Clean(p.Code, 10) is not null).Select(p => (Code: p.Code!.Trim().ToUpperInvariant(), p.VolumeMl, Location: Clean(p.Location, 100))).ToList();
             if (parts.Count == 0) throw Invalid("parts", "Choose the components made from this bag");
             if (parts.Select(p => p.Code).Distinct().Count() != parts.Count) throw Invalid("parts", "A component can be made once from a bag");
             var max = d.BagType switch { "SINGLE" => 1, "DOUBLE" => 2, "TRIPLE" => 3, _ => 4 };
@@ -682,23 +825,119 @@ public sealed class BbService
             if (d.BagType == "SINGLE" && parts[0].Code != "WB") throw Invalid("parts", "A single bag gives whole blood only");
             if (d.CollectionResult is "LOW" or "OVER" && parts.Any(p => p.Code is not ("PRBC" or "WB")))
                 throw Invalid("parts", $"This bag was {(d.CollectionResult == "LOW" ? "under" : "over")}-collected ({d.CollectedMl} mL): red cells only");
-            if (d.NoPlatelets && parts.Any(p => p.Code == "PC"))
+            if (d.NoPlatelets && parts.Any(p => p.Code is "PC"))
                 throw Invalid("parts", "No platelets from this bag (aspirin / painkillers, or bleeding took over 12 minutes)");
             var types = (await c.QueryAsync<BbComponentDto>(ComponentSql + " WHERE t.IsActive = 1", new { facilityId }, tx)).ToDictionary(x => x.Code);
-            var group = d.BloodGroup ?? d.DonorGroup ?? throw Invalid("parts", "Group the bag (or the donor) before making components");
-            var ok = d.TestedAt is not null;
+            var collected = d.CollectionEnd ?? d.CollectionStart ?? d.ScreenedAt;
+            var hours = (DateTime.UtcNow - collected).TotalHours;
             foreach (var p in parts)
             {
                 if (!types.TryGetValue(p.Code, out var t)) throw Invalid("parts", $"Unknown component {p.Code}");
+                if (t.MaxHours is { } mh && hours > mh)
+                    throw Invalid("parts", $"{t.Name} must be prepared within {mh} hours of collection; this bag was collected {hours:0.#} hours ago");
                 var ml = p.VolumeMl ?? t.DefaultMl;
                 if (ml is < 5 or > 600) throw Invalid("parts", $"{t.Name}: volume 5 to 600 mL");
-                await c.ExecuteAsync(@"INSERT bb.Unit (FacilityId, UnitNo, DonationId, ComponentCode, BloodGroup, VolumeMl, CollectedAt, ExpiresAt, Status, CreatedBy)
-                    VALUES (@facilityId, @no, @id, @code, @group, @ml, @at, @exp, @status, @by)",
-                    new { facilityId, no = d.BagNo + "-" + p.Code, id, code = p.Code, group, ml = (short?)ml, at = d.CollectionStart ?? d.ScreenedAt, exp = (d.CollectionStart ?? d.ScreenedAt).AddDays(t.ShelfLifeDays), status = ok ? "AVAILABLE" : "QUARANTINE", by }, tx);
+                await c.ExecuteAsync(@"INSERT bb.Unit (FacilityId, UnitNo, DonationId, ComponentCode, BloodGroup, VolumeMl, CollectedAt, ExpiresAt, Status, CreatedBy, PreparedAt, PreparedBy, Location)
+                    VALUES (@facilityId, @no, @id, @code, @group, @ml, @at, @exp, 'QUARANTINE', @by, SYSUTCDATETIME(), @by, @loc)",
+                    new { facilityId, no = d.BagNo + "-" + p.Code, id, code = p.Code, group = d.BloodGroup, ml = (short?)ml, at = collected, exp = collected.AddDays(t.ShelfLifeDays), by, loc = p.Location }, tx);
             }
             await c.ExecuteAsync("UPDATE bb.Donation SET Status = 'SEPARATED', SeparatedAt = SYSUTCDATETIME(), SeparatedBy = @by WHERE DonationId = @id", new { id, by }, tx);
-            return new { parts = parts.Select(p => p.Code) };
+            return new { parts = parts.Select(p => p.Code), hours = Math.Round(hours, 1) };
         });
+
+    /// <summary>
+    /// The medical officer releases a bag's units into stock: the bag must be grouped (forward and reverse, no open discrepancy)
+    /// and every TTI marker non-reactive. With a positive antibody screen only red cells are released; plasma, platelets
+    /// and whole blood are discarded.
+    /// </summary>
+    public Task<BbDonationDto> ReleaseAsync(long id, int facilityId, string by) =>
+        DonationStep(id, facilityId, by, "Released", async (c, tx, d) =>
+        {
+            if (d.Status == "DISCARDED") throw new OpdConflict($"Bag {d.BagNo} is discarded.");
+            if (d.GroupedAt is null) throw new OpdConflict("The bag is not grouped yet.");
+            if (d.TestedAt is null) throw new OpdConflict("The TTI tests are not complete.");
+            if (new[] { d.Hiv, d.Hbsag, d.Hcv, d.Syphilis, d.Malaria }.Any(x => x != "NR")) throw new OpdConflict("A TTI result is not non-reactive.");
+            var q = d.Units.Where(u => u.Status == "QUARANTINE").ToList();
+            if (q.Count == 0) throw new OpdConflict(d.Units.Count == 0 ? "Make the components first." : "Nothing is waiting for release.");
+            var drop = d.AntibodyScreen == "POS" ? q.Where(u => u.Kind != "RED").Select(u => u.Id).ToList() : new List<long>();
+            await c.ExecuteAsync(@"UPDATE bb.Unit SET Status = 'AVAILABLE', ReleasedAt = SYSUTCDATETIME(), ReleasedBy = @by WHERE DonationId = @id AND Status = 'QUARANTINE' AND UnitId NOT IN @drop;
+                UPDATE bb.Unit SET Status = 'DISCARDED', DiscardReason = N'Irregular antibody screen positive', DiscardedAt = SYSUTCDATETIME(), DiscardedBy = @by WHERE UnitId IN @drop;
+                UPDATE bb.Donation SET ReleasedAt = SYSUTCDATETIME(), ReleasedBy = @by WHERE DonationId = @id",
+                new { id, by, drop = drop.Count == 0 ? new List<long> { -1 } : drop }, tx);
+            return new { released = q.Count - drop.Count, discarded = drop.Count };
+        });
+
+    // ================================================================== component QC
+
+    public async Task<IEnumerable<BbQcSpecDto>> QcSpecsAsync()
+    {
+        await using var c = await _db.OpenAsync();
+        return await c.QueryAsync<BbQcSpecDto>("SELECT ComponentCode, Parameter, Label, UnitText, MinValue, MaxValue FROM bb.QcSpec ORDER BY ComponentCode, SortOrder");
+    }
+
+    /// <summary>QC values for a unit, checked against the specification. A unit used up by the test is discarded ("used for QC").</summary>
+    public async Task<IEnumerable<BbQcDto>> SaveQcAsync(long unitId, BbQcInput b, int facilityId, string by)
+    {
+        await using var c = await _db.OpenAsync();
+        await using var tx = (SqlTransaction)await c.BeginTransactionAsync();
+        var u = await c.QuerySingleOrDefaultAsync<BbUnitDto>(UnitSql + " WHERE u.UnitId = @unitId AND u.FacilityId = @facilityId", new { unitId, facilityId }, tx) ?? throw new NotFound("Unit not found");
+        if (u.Status is "ISSUED" or "TRANSFUSED") throw new OpdConflict("This unit has been issued.");
+        var specs = (await c.QueryAsync<BbQcSpecDto>("SELECT ComponentCode, Parameter, Label, UnitText, MinValue, MaxValue FROM bb.QcSpec WHERE ComponentCode = @code", new { code = u.ComponentCode }, tx)).ToDictionary(s => s.Parameter);
+        var vals = (b.Values ?? new()).Where(v => v.Value is not null && Clean(v.Parameter, 12) is not null).ToList();
+        if (vals.Count == 0) throw Invalid("values", "Enter at least one QC value");
+        var note = Clean(b.Note, 200);
+        foreach (var v in vals)
+        {
+            var p = v.Parameter!.Trim().ToUpperInvariant();
+            if (!specs.TryGetValue(p, out var s)) throw Invalid("values", $"{p} is not a QC parameter for {u.ComponentName}");
+            var pass = (s.MinValue is null || v.Value >= s.MinValue) && (s.MaxValue is null || v.Value <= s.MaxValue);
+            await c.ExecuteAsync("INSERT bb.Qc (UnitId, Parameter, Value, Pass, Note, DoneBy) VALUES (@unitId, @p, @v, @pass, @note, @by)", new { unitId, p, v = v.Value, pass, note, by }, tx);
+        }
+        if (b.UsedUp == true)
+        {
+            if (u.Status is not ("AVAILABLE" or "QUARANTINE")) throw new OpdConflict("Only a unit in stock can be used up for QC.");
+            await c.ExecuteAsync("UPDATE bb.Unit SET Status = 'DISCARDED', DiscardReason = N'Used for quality control', DiscardedAt = SYSUTCDATETIME(), DiscardedBy = @by WHERE UnitId = @unitId", new { unitId, by }, tx);
+        }
+        await Audit(c, tx, "BbUnit", unitId.ToString(), "U", new { qc = vals, usedUp = b.UsedUp }, by, "Quality control");
+        await tx.CommitAsync();
+        return await c.QueryAsync<BbQcDto>(QcSql + " WHERE q.UnitId = @unitId ORDER BY q.DoneAt DESC", new { unitId });
+    }
+
+    private const string QcSql = @"SELECT q.QcId AS Id, q.UnitId, u.UnitNo, u.ComponentCode, q.Parameter, q.Value, q.Pass, q.Note, q.DoneAt, q.DoneBy FROM bb.Qc q JOIN bb.Unit u ON u.UnitId = q.UnitId";
+
+    /// <summary>QC done in a month, and per component how many units were made and how many were checked and passed.</summary>
+    public async Task<object> QcMonthAsync(int facilityId, int year, int month)
+    {
+        if (year is < 2000 or > 2100 || month is < 1 or > 12) throw Invalid("month", "Choose the month");
+        var from = new DateTime(year, month, 1); var to = from.AddMonths(1);
+        await using var c = await _db.OpenAsync();
+        var list = await c.QueryAsync<BbQcDto>(QcSql + " WHERE u.FacilityId = @facilityId AND q.DoneAt >= @from AND q.DoneAt < @to ORDER BY q.DoneAt DESC", new { facilityId, from, to });
+        var made = await c.QueryAsync<(string Code, int Made)>(@"SELECT ComponentCode, COUNT(*) FROM bb.Unit WHERE FacilityId = @facilityId AND Source = 'OWN'
+              AND PreparedAt >= @from AND PreparedAt < @to GROUP BY ComponentCode", new { facilityId, from, to });
+        var summary = made.Select(m => new
+        {
+            componentCode = m.Code, made = m.Made,
+            checkedUnits = list.Where(q => q.ComponentCode == m.Code).Select(q => q.UnitId).Distinct().Count(),
+            passedUnits = list.Where(q => q.ComponentCode == m.Code).GroupBy(q => q.UnitId).Count(g => g.All(q => q.Pass))
+        });
+        return new { summary, tests = list };
+    }
+
+    public async Task<IEnumerable<BbQcDto>> UnitQcAsync(long unitId)
+    {
+        await using var c = await _db.OpenAsync();
+        return await c.QueryAsync<BbQcDto>(QcSql + " WHERE q.UnitId = @unitId ORDER BY q.DoneAt DESC", new { unitId });
+    }
+
+    public async Task<BbUnitDto> MoveUnitAsync(long id, BbText b, int facilityId, string by)
+    {
+        var loc = Clean(b.Text, 100) ?? throw Invalid("text", "Write where the unit is kept");
+        await using var c = await _db.OpenAsync();
+        if (await c.ExecuteAsync("UPDATE bb.Unit SET Location = @loc WHERE UnitId = @id AND FacilityId = @facilityId AND Status IN ('QUARANTINE', 'AVAILABLE', 'RESERVED')", new { id, facilityId, loc }) == 0)
+            throw new OpdConflict("Only a unit in the blood centre can be moved.");
+        await Audit(c, null, "BbUnit", id.ToString(), "U", new { location = loc }, by, "Moved");
+        return await c.QuerySingleAsync<BbUnitDto>(UnitSql + " WHERE u.UnitId = @id", new { id });
+    }
 
     public Task<BbDonationDto> DiscardDonationAsync(long id, BbText b, int facilityId, string by) =>
         DonationStep(id, facilityId, by, "Bag discarded", async (c, tx, d) =>
