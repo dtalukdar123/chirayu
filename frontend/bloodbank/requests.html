@@ -278,7 +278,7 @@
   }
 
   $('#new-req').addEventListener('click', () => {
-    ask('New blood request', `<div class="nr-f"><div class="field"><label for="n-u">Patient UHID</label><input id="n-u" maxlength="30" autocomplete="off"></div>
+    ask('New blood request', `<div class="nr-f grid-auto"><div class="field"><label for="n-u">Patient UHID</label><input id="n-u" maxlength="30" autocomplete="off"></div>
         <div class="field"><label for="n-c">Component</label><select id="n-c">${comps.filter((c) => c.active).map((c) => `<option value="${c.code}" ${c.code === 'PRBC' ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></div>
         <div class="field"><label for="n-n">Units</label><input id="n-n" type="number" min="1" max="20" value="1"></div>
         <div class="field"><label for="n-p">Priority</label><select id="n-p"><option value="ROUTINE">Routine</option><option value="URGENT">Urgent</option><option value="EMERGENCY">Emergency</option></select></div>

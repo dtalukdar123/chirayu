@@ -68,7 +68,7 @@
         <div style="grid-column:1/-1"><span>Signs</span>${esc(B.symptomNames(e.symptoms))}</div>
         <div style="grid-column:1/-1"><span>Vital signs then</span>Temp ${esc(e.tempC)} °C · pulse ${esc(e.pulse)} · BP ${esc(e.bpSys)}/${esc(e.bpDia)}${e.rr ? ' · resp. ' + esc(e.rr) : ''}${e.spo2 ? ' · SpO₂ ' + esc(e.spo2) + ' %' : ''}</div>
         <div style="grid-column:1/-1"><span>What was done</span>${esc(e.actionTaken)}</div></div></div>
-      <div class="sec"><h3>Blood centre investigation</h3><div class="f3">
+      <div class="sec"><h3>Blood centre investigation</h3><div class="f3 grid-auto">
         <div class="field"><label for="i-pg">Post-transfusion group</label><select id="i-pg" ${ed ? '' : 'disabled'}>${opt(B.GROUPS, e.postGroup, '—')}</select></div>
         <div class="field"><label for="i-dat">Post-transfusion DAT</label><select id="i-dat" ${ed ? '' : 'disabled'}>${opt([['NEG', 'Negative'], ['POS', 'Positive']], e.postDat, '—')}</select></div>
         <div class="field"><label for="i-xm">Repeat cross-match</label><select id="i-xm" ${ed ? '' : 'disabled'}>${opt([['COMPATIBLE', 'Compatible'], ['INCOMPATIBLE', 'Incompatible']], e.repeatXm, '—')}</select></div>
@@ -76,7 +76,7 @@
         <div class="field"><label for="i-ph">Plasma Hb</label><input id="i-ph" maxlength="30" value="${esc(e.plasmaHb || '')}" ${ed ? '' : 'disabled'}></div>
         <div class="field"><label for="i-uh">Urine Hb</label><input id="i-uh" maxlength="30" value="${esc(e.urineHb || '')}" ${ed ? '' : 'disabled'}></div>
         <div class="field wide"><label for="i-note">Findings</label><textarea id="i-note" rows="2" style="width:100%" ${ed ? '' : 'disabled'}>${esc(e.investigationNote || '')}</textarea></div></div></div>
-      <div class="sec"><h3>Classification and HvPI</h3><div class="f3">
+      <div class="sec"><h3>Classification and HvPI</h3><div class="f3 grid-auto">
         <div class="field"><label for="c-t">Type</label><select id="c-t" ${ed ? '' : 'disabled'}>${opt(TYPES, e.reactionType, '—')}</select></div>
         <div class="field"><label for="c-s">Severity</label><select id="c-s" ${ed ? '' : 'disabled'}>${opt(SEV, e.severity, '—')}</select></div>
         <div class="field"><label for="c-i">Imputability</label><select id="c-i" ${ed ? '' : 'disabled'}>${opt(IMP, e.imputability, '—')}</select></div>

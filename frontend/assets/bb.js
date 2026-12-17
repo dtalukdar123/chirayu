@@ -198,7 +198,7 @@
     ['TACHYCARDIA', 'Fast pulse'], ['NAUSEA', 'Nausea / vomiting'], ['HAEMATURIA', 'Red / dark urine'], ['JAUNDICE', 'Jaundice'], ['BLEEDING', 'Unexplained bleeding'], ['SHOCK', 'Shock'],
     ['ANXIETY', 'Restlessness, sense of doom'], ['OTHER', 'Other']];
   const symptomNames = (csv) => String(csv || '').split(',').filter(Boolean).map((c) => (SYMPTOMS.find((s) => s[0] === c) || [c, c])[1]).join(', ');
-  const vitalsHtml = (p) => `<div style="display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px">
+  const vitalsHtml = (p) => `<div class="grid-auto" style="display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px">
       ${[['tempC', 'Temp °C', '0.1'], ['pulse', 'Pulse', '1'], ['bpSys', 'BP sys', '1'], ['bpDia', 'BP dia', '1'], ['rr', 'Resp.', '1'], ['spo2', 'SpO₂ %', '1']].map(([k, l, s]) =>
         `<div class="field" style="margin:0"><label for="${p}-${k}">${l}</label><input id="${p}-${k}" data-v="${k}" type="number" step="${s}"></div>`).join('')}</div>`;
   const readVitals = (el) => { const v = {}; el.querySelectorAll('[data-v]').forEach((i) => { v[i.dataset.v] = i.value === '' ? null : Number(i.value); }); return v; };
@@ -207,10 +207,10 @@
   function reactionDialog(path, after) {
     const body = document.createElement('div');
     body.innerHTML = `<p class="rx" style="margin-top:0;color:var(--danger);font-weight:600">Stop the transfusion, keep the line open with normal saline, inform the doctor, and send the bag, giving set and fresh blood and urine samples to the blood centre.</p>
-      <b style="font-size:13px">Signs and symptoms</b><div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:2px 12px;margin:4px 0 8px">
+      <b style="font-size:13px">Signs and symptoms</b><div class="grid-auto" style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:2px 12px;margin:4px 0 8px">
       ${SYMPTOMS.map(([c, n]) => `<label class="check"><input type="checkbox" class="sy" value="${c}"> <span>${esc(n)}</span></label>`).join('')}</div>
       <b style="font-size:13px">Vital signs now</b>${vitalsHtml('rv')}
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px">
+      <div class="grid-auto" style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px">
         <div class="field" style="margin:0"><label for="rv-on">Minutes after the start</label><input id="rv-on" type="number" min="0"></div>
         <div class="field" style="margin:0"><label for="rv-vol">Volume given so far (mL)</label><input id="rv-vol" type="number" min="0" max="700"></div></div>
       <label class="check" style="margin-top:6px"><input type="checkbox" id="rv-stop" checked> <span>Transfusion stopped</span></label>

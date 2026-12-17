@@ -87,7 +87,7 @@
   });
   $('#outside').addEventListener('click', () => {
     const bd = document.createElement('div');
-    bd.innerHTML = `<div class="out-f"><div class="field"><label for="o-no">Unit (bag) number</label><input id="o-no" maxlength="30"></div>
+    bd.innerHTML = `<div class="out-f grid-auto"><div class="field"><label for="o-no">Unit (bag) number</label><input id="o-no" maxlength="30"></div>
       <div class="field"><label for="o-c">Component</label><select id="o-c">${comps.filter((c) => c.active).map((c) => `<option value="${c.code}">${esc(c.name)}</option>`).join('')}</select></div>
       <div class="field"><label for="o-g">Group</label><select id="o-g"><option value="">—</option>${B.GROUPS.map(([c, n]) => `<option value="${c}">${n}</option>`).join('')}</select></div>
       <div class="field"><label for="o-ml">Volume (mL)</label><input id="o-ml" type="number" min="5" max="600"></div>

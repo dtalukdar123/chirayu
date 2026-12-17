@@ -82,7 +82,7 @@
     const female = ctx.gender === 'F';
     const line = () => `<div class="rl" style="display:flex;gap:6px;margin-bottom:4px"><select class="rl-c" style="flex:1">${opt(comps.map((c) => [c.code, c.name]), '', '— component —')}</select>
       <input class="rl-n" type="number" min="1" max="20" value="1" style="width:80px" aria-label="Units"><button type="button" class="btn btn-sm btn-ghost rl-x" title="Remove">✕</button></div>`;
-    const body = dialog('Blood requisition', `<div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px">
+    const body = dialog('Blood requisition', `<div class="grid-auto" style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px">
         <div class="field" style="grid-column:1/-1;margin:0"><label>Components and units <span class="req">*</span></label><div id="rq-lines">${line()}</div><button type="button" class="btn btn-sm btn-ghost" id="rq-add">+ Another component</button></div>
         <div class="field" style="grid-column:span 2;margin:0"><label for="rq-dx">Diagnosis <span class="req">*</span></label><input id="rq-dx" maxlength="200"></div>
         <div class="field" style="margin:0"><label for="rq-ind">Indication <span class="req">*</span></label><select id="rq-ind">${opt(IND, '', '—')}</select></div>
@@ -138,7 +138,7 @@
   function vitalsStep(title, path, phase, after) {
     dialog(title, `${phase === 'BEFORE' || phase === 'END' ? `<div class="field"><label for="vs-at">${phase === 'END' ? 'Ended at' : 'Started at'}</label><input id="vs-at" type="datetime-local" value="${nowLocal()}"></div>` : ''}
       <b style="font-size:13px">Vital signs</b>${B.vitalsHtml('vs')}
-      ${phase === 'END' ? '<div style="display:grid;grid-template-columns:1fr 2fr;gap:8px;margin-top:8px"><div class="field" style="margin:0"><label for="vs-vol">Volume given (mL)</label><input id="vs-vol" type="number" min="1" max="700"></div><div class="field" style="margin:0"><label for="vs-note">Note</label><input id="vs-note" maxlength="300"></div></div>' : ''}
+      ${phase === 'END' ? '<div class="grid-auto" style="display:grid;grid-template-columns:1fr 2fr;gap:8px;margin-top:8px"><div class="field" style="margin:0"><label for="vs-vol">Volume given (mL)</label><input id="vs-vol" type="number" min="1" max="700"></div><div class="field" style="margin:0"><label for="vs-note">Note</label><input id="vs-note" maxlength="300"></div></div>' : ''}
       <p class="help">${phase === 'BEFORE' ? 'Start slowly for the first 15 minutes and stay with the patient.' : phase === '15MIN' ? 'Compare with the values before the start; a rise of 1 °C or more, a fall in BP, breathlessness or a rash is a reaction: stop and report.' : 'Finish each unit within 4 hours of starting.'}</p>`,
     'Save', async (bd) => {
       const vitals = B.readVitals(bd);
