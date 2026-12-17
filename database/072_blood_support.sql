@@ -112,7 +112,7 @@ BEGIN
         Ref        nvarchar(60)   NULL,       -- bag no. or donation
         Note       nvarchar(200)  NULL,
         At         datetime2(3)   NOT NULL CONSTRAINT DF_BbSupplyMove_At DEFAULT (sysutcdatetime()),
-        By         varchar(50)    NOT NULL
+        DoneBy     varchar(50)    NOT NULL
     );
     CREATE INDEX IX_BbSupplyMove_Lot ON bb.SupplyMove (LotId, At DESC);
 END
@@ -128,7 +128,7 @@ BEGIN
         CallbackOn  date           NULL,
         Note        nvarchar(300)  NULL,
         At          datetime2(3)   NOT NULL CONSTRAINT DF_BbDonorContact_At DEFAULT (sysutcdatetime()),
-        By          varchar(50)    NOT NULL
+        DoneBy      varchar(50)    NOT NULL
     );
     CREATE INDEX IX_BbDonorContact_Donor ON bb.DonorContact (DonorId, At DESC);
 END

@@ -299,7 +299,7 @@ public sealed class BbSupportService
         var s = await c.QuerySingleOrDefaultAsync<BbSupplyDto>(SupplySql + " WHERE s.SupplyId = @id AND s.FacilityId = @facilityId", new { id, facilityId, today }) ?? throw new NotFound("Item not found");
         s.Lots = (await c.QueryAsync<BbSupplyLotDto>(LotSql + " WHERE l.SupplyId = @id ORDER BY CASE WHEN l.Balance > 0 THEN 0 ELSE 1 END, l.Expiry", new { id, today, soon = today.AddDays(30) })).ToList();
         s.Low = s.Active && s.UsableBalance <= s.ReorderLevel;
-        var moves = await c.QueryAsync<BbSupplyMoveDto>(@"SELECT TOP (200) m.MoveId AS Id, m.Kind, m.Qty, m.Ref, m.Note, m.At, m.By, l.LotNo
+        var moves = await c.QueryAsync<BbSupplyMoveDto>(@"SELECT TOP (200) m.MoveId AS Id, m.Kind, m.Qty, m.Ref, m.Note, m.At, m.DoneBy AS [By], l.LotNo
               FROM bb.SupplyMove m JOIN bb.SupplyLot l ON l.LotId = m.LotId WHERE l.SupplyId = @id ORDER BY m.At DESC, m.MoveId DESC", new { id });
         return new { supply = s, moves };
     }
@@ -354,7 +354,7 @@ public sealed class BbSupportService
             lotId = await c.ExecuteScalarAsync<long>(@"INSERT bb.SupplyLot (SupplyId, LotNo, Expiry, Received, Balance, Supplier, InvoiceNo, LotQc, ReceivedBy)
                 OUTPUT INSERTED.LotId VALUES (@supplyId, @lot, @exp, @q, @q, @sup, @inv, @qc, @by)",
                 new { supplyId, lot, exp = expDt, q = b.Qty, sup = Clean(b.Supplier, 150), inv = Clean(b.InvoiceNo, 40), qc, by }, tx);
-        await c.ExecuteAsync("INSERT bb.SupplyMove (LotId, Kind, Qty, Ref, Note, By) VALUES (@lotId, 'RECEIVE', @q, @inv, @sup, @by)",
+        await c.ExecuteAsync("INSERT bb.SupplyMove (LotId, Kind, Qty, Ref, Note, DoneBy) VALUES (@lotId, 'RECEIVE', @q, @inv, @sup, @by)",
             new { lotId, q = b.Qty, inv = Clean(b.InvoiceNo, 40), sup = Clean(b.Supplier, 150), by }, tx);
         await tx.CommitAsync();
         return await SupplyAsync(supplyId, facilityId);
@@ -375,7 +375,7 @@ public sealed class BbSupportService
         var delta = kind == "ADJUST" ? q : -q;
         if (l.Balance + delta < 0) throw new OpdConflict($"Only {l.Balance} left in this lot.");
         await c.ExecuteAsync("UPDATE bb.SupplyLot SET Balance = Balance + @delta WHERE LotId = @lotId", new { lotId, delta }, tx);
-        await c.ExecuteAsync("INSERT bb.SupplyMove (LotId, Kind, Qty, Note, By) VALUES (@lotId, @kind, @delta, @note, @by)", new { lotId, kind, delta, note, by }, tx);
+        await c.ExecuteAsync("INSERT bb.SupplyMove (LotId, Kind, Qty, Note, DoneBy) VALUES (@lotId, @kind, @delta, @note, @by)", new { lotId, kind, delta, note, by }, tx);
         await tx.CommitAsync();
         return await SupplyAsync(l.SupplyId, facilityId);
     }
@@ -397,7 +397,7 @@ public sealed class BbSupportService
         if (x.LotQc == "FAILED") throw new OpdConflict($"{x.Name} lot {lotNo} failed its quality check; do not use it.");
         if (x.Balance < qty) throw new OpdConflict($"The stock register shows no {what}s left in {x.Name} lot {lotNo}. Receive the stock in Bags & kits first.");
         await c.ExecuteAsync("UPDATE bb.SupplyLot SET Balance = Balance - @qty WHERE LotId = @id", new { id = x.LotId, qty }, tx);
-        await c.ExecuteAsync("INSERT bb.SupplyMove (LotId, Kind, Qty, Ref, By) VALUES (@id, 'USE', @neg, @reference, @by)", new { id = x.LotId, neg = -qty, reference, by }, tx);
+        await c.ExecuteAsync("INSERT bb.SupplyMove (LotId, Kind, Qty, Ref, DoneBy) VALUES (@id, 'USE', @neg, @reference, @by)", new { id = x.LotId, neg = -qty, reference, by }, tx);
         return true;
     }
 
@@ -457,7 +457,7 @@ public sealed class BbSupportService
     public async Task<IEnumerable<BbContactDto>> ContactsAsync(int donorId, int facilityId)
     {
         await using var c = await _db.OpenAsync();
-        return await c.QueryAsync<BbContactDto>(@"SELECT k.ContactId AS Id, k.DonorId, k.Method, k.Outcome, k.CallbackOn, k.Note, k.At, k.By FROM bb.DonorContact k
+        return await c.QueryAsync<BbContactDto>(@"SELECT k.ContactId AS Id, k.DonorId, k.Method, k.Outcome, k.CallbackOn, k.Note, k.At, k.DoneBy AS [By] FROM bb.DonorContact k
               JOIN bb.Donor d ON d.DonorId = k.DonorId WHERE k.DonorId = @donorId AND d.FacilityId = @facilityId ORDER BY k.At DESC", new { donorId, facilityId });
     }
 
@@ -473,7 +473,7 @@ public sealed class BbSupportService
         await using var c = await _db.OpenAsync();
         await using var tx = (SqlTransaction)await c.BeginTransactionAsync();
         if (await c.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM bb.Donor WHERE DonorId = @donorId AND FacilityId = @facilityId", new { donorId, facilityId }, tx) == 0) throw new NotFound("Donor not found");
-        await c.ExecuteAsync("INSERT bb.DonorContact (DonorId, Method, Outcome, CallbackOn, Note, By) VALUES (@donorId, @method, @outcome, @cb, @note, @by)",
+        await c.ExecuteAsync("INSERT bb.DonorContact (DonorId, Method, Outcome, CallbackOn, Note, DoneBy) VALUES (@donorId, @method, @outcome, @cb, @note, @by)",
             new { donorId, method, outcome, cb = b.CallbackOn?.ToDateTime(TimeOnly.MinValue), note = Clean(b.Note, 300), by }, tx);
         if (outcome == "DO_NOT_CALL")
             await c.ExecuteAsync("UPDATE bb.Donor SET MayCall = 0, UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @by WHERE DonorId = @donorId", new { donorId, by }, tx);
@@ -507,7 +507,7 @@ public sealed class BbSupportService
             var fields = new Dictionary<string, string> { ["name"] = d.Name, ["hospital"] = hospital, ["need"] = need is null ? "" : need.TrimEnd('.') + ". " };
             if (await MessageService.EnqueueAsync(c, tx, null, tpl, to, null, fields, $"bbrecall:{d.Id}:{Today:yyyyMMdd}:{ch}", null, null, by))
             {
-                await c.ExecuteAsync("INSERT bb.DonorContact (DonorId, Method, Outcome, Note, By) VALUES (@id, @ch, 'SENT', @need, @by)", new { id = d.Id, ch, need, by }, tx);
+                await c.ExecuteAsync("INSERT bb.DonorContact (DonorId, Method, Outcome, Note, DoneBy) VALUES (@id, @ch, 'SENT', @need, @by)", new { id = d.Id, ch, need, by }, tx);
                 sent++;
             }
             else skipped.Add($"{d.Name} (already sent today)");
@@ -605,11 +605,11 @@ public sealed class BbSupportService
                       WHERE e.FacilityId = @facilityId AND l.ReadAt >= @a AND l.ReadAt < @b ORDER BY e.Code, l.ReadAt",
                 new[] { new[] { "At", "Read at", "dt" }, new[] { "Code", "Equipment" }, new[] { "Name", "Name" }, new[] { "Location", "Location" }, new[] { "Range", "Range °C" },
                         new[] { "TempC", "°C" }, new[] { "Ok", "In range" }, new[] { "Action", "Action taken" }, new[] { "ReadBy", "By" } }),
-            "SUPPLY" => ($@"SELECT {L("m.At")} AS At, s.Kind, s.Name, l.LotNo, l.Expiry, m.Kind AS Move, m.Qty, m.Ref, m.Note, m.By
+            "SUPPLY" => ($@"SELECT {L("m.At")} AS At, s.Kind, s.Name, l.LotNo, l.Expiry, m.Kind AS Move, m.Qty, m.Ref, m.Note, m.DoneBy
                        FROM bb.SupplyMove m JOIN bb.SupplyLot l ON l.LotId = m.LotId JOIN bb.Supply s ON s.SupplyId = l.SupplyId
                       WHERE s.FacilityId = @facilityId AND m.At >= @a AND m.At < @b ORDER BY m.At",
                 new[] { new[] { "At", "Date & time", "dt" }, new[] { "Kind", "Kind" }, new[] { "Name", "Item" }, new[] { "LotNo", "Lot" }, new[] { "Expiry", "Expiry", "d" },
-                        new[] { "Move", "Entry" }, new[] { "Qty", "Qty" }, new[] { "Ref", "Ref." }, new[] { "Note", "Note" }, new[] { "By", "By" } }),
+                        new[] { "Move", "Entry" }, new[] { "Qty", "Qty" }, new[] { "Ref", "Ref." }, new[] { "Note", "Note" }, new[] { "DoneBy", "By" } }),
             _ => ($@"SELECT c.CampDate AS At, c.CampNo, c.Name, c.Venue, c.City, c.Organiser, c.MedicalOfficer, c.TargetUnits,
                             (SELECT COUNT(*) FROM bb.Donation n WHERE n.CampId = c.CampId) AS Registered,
                             (SELECT COUNT(*) FROM bb.Donation n WHERE n.CampId = c.CampId AND n.CollectionStart IS NOT NULL AND n.CollectionResult <> 'STOPPED') AS Collected,
