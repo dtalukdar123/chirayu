@@ -618,6 +618,39 @@ public sealed class NursingService
         return new { ordered = ids.Count };
     }
 
+    /// <summary>
+    /// Blood requisition for an in-patient (change 071), by the doctor: each component becomes a ward order (charged to the
+    /// account like any order) and a request in the blood centre carrying the requisition details. The patient's sample is
+    /// then collected at the bedside and sent.
+    /// </summary>
+    public async Task<object> OrderBloodAsync(NurUser me, Hmis.Api.BloodBank.BbRequisition r)
+    {
+        await using var c = await _db.OpenAsync();
+        await using var tx = (SqlTransaction)await c.BeginTransactionAsync();
+        var a = await ForOrderAsync(c, me, r.AdmissionId, tx);
+        var gender = await c.ExecuteScalarAsync<string?>("SELECT GenderCode FROM pat.Patient WHERE PatientId = @pid", new { pid = a.PatientId }, tx);
+        var lines = await Hmis.Api.BloodBank.BbService.CheckRequisition(c, tx, r, me.FacilityId, gender);
+        var doc = await _emr.MeAsync(me.Username);
+        var pri = (Clean(r.Priority, 10) ?? "ROUTINE").ToUpperInvariant() switch { "EMERGENCY" => "STAT", "URGENT" => "URGENT", _ => "ROUTINE" };
+        var ids = new List<long>();
+        foreach (var l in lines)
+        {
+            if (await c.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM nur.[Order] WHERE AdmissionId = @aid AND ServiceId = @sid AND Status = 'ORDERED'", new { aid = a.Id, sid = l.ServiceId }, tx) > 0)
+                throw new OpdConflict($"{l.Code} is already requested for this patient and not issued yet. Ask the blood centre, or cancel that request first.");
+            var name = await c.ExecuteScalarAsync<string>("SELECT Name FROM bill.Service WHERE ServiceId = @sid", new { sid = l.ServiceId }, tx);
+            var id = await c.ExecuteScalarAsync<long>(@"INSERT nur.[Order] (FacilityId, AdmissionId, PatientId, ServiceId, ServiceName, GroupCode, Qty, Priority, Remarks, DoctorId, OrderedBy, DiscountPercent)
+                OUTPUT INSERTED.OrderId VALUES (@f, @aid, @pid, @sid, @name, 'BLOOD', @qty, @pri, @rem, @doc, @by, 0)",
+                new { f = me.FacilityId, aid = a.Id, pid = a.PatientId, sid = l.ServiceId, name, qty = l.Units, pri, rem = Clean(r.Diagnosis, 200), doc = doc?.Id, by = me.Username }, tx);
+            await Audit(c, tx, "NurOrder", id.ToString(), "C", new { a.Id, name, qty = l.Units, pri, blood = true }, me.Username);
+            await Hmis.Api.BloodBank.BbService.CreateForWard(c, tx, id, _off);
+            ids.Add(id);
+        }
+        var no = await Hmis.Api.BloodBank.BbService.ApplyRequisition(c, tx, me.FacilityId, ids, r, me.Username, _off);
+        await tx.CommitAsync();
+        try { await _ipbill.AccountAsync(a.Id, me.FacilityId, me.Username); } catch (OpdConflict) { /* the hourly run posts them */ }
+        return new { requisitionNo = no, components = lines.Count };
+    }
+
     public async Task<object> StopMedicineAsync(NurUser me, long id, string? reason)
     {
         var why = Clean(reason, 200) ?? throw Invalid("text", "Give the reason for stopping");

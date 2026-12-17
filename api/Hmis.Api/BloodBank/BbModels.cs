@@ -332,7 +332,40 @@ public sealed class BbRequestDto
     public int Reserved { get; set; }
     public int Issued { get; set; }
     public string? CancelReason { get; set; }
+    public string? RequisitionNo { get; set; }
+    public string? Diagnosis { get; set; }
+    public string? IndicationCode { get; set; }
+    public decimal? HbGdl { get; set; }
+    public int? Platelets { get; set; }
+    public decimal? Inr { get; set; }
+    public DateTime? RequiredBy { get; set; }
+    public bool? PrevTransfusion { get; set; }
+    public string? PrevTransfusionNote { get; set; }
+    public bool? PrevReaction { get; set; }
+    public string? PrevReactionNote { get; set; }
+    public int? Pregnancies { get; set; }
+    public string? Special { get; set; }
+    public bool? ConsentTaken { get; set; }
+    public string? ConsentBy { get; set; }
+    public string? SampleStatus { get; set; }
+    public DateTime? SampleCollectedAt { get; set; }
+    public string? SampleCollectedBy { get; set; }
+    public DateTime? SampleReceivedAt { get; set; }
+    public string? SampleReceivedBy { get; set; }
+    public string? SampleRejectReason { get; set; }
+    public string? AntiA { get; set; }
+    public string? AntiB { get; set; }
+    public string? AntiD { get; set; }
+    public string? ACells { get; set; }
+    public string? BCells { get; set; }
+    public string? GroupNote { get; set; }
+    public string? GroupResolvedBy { get; set; }
+    public string? Dat { get; set; }
+    public string? AntibodyNote { get; set; }
+    /// <summary>Earlier groups of this patient found by the blood centre (history check).</summary>
+    public string? PreviousGroup { get; set; }
     public List<BbCrossMatchDto> CrossMatches { get; set; } = new();
+    public List<BbReactionDto> Reactions { get; set; } = new();
 }
 
 public sealed class BbCrossMatchDto
@@ -361,12 +394,87 @@ public sealed class BbCrossMatchDto
     public string? ReactionType { get; set; }
     public string? Severity { get; set; }
     public string? ReactionNote { get; set; }
+    public string? IsResult { get; set; }
+    public string? AhgResult { get; set; }
+    public bool? ChkVisual { get; set; }
+    public bool? ChkLabel { get; set; }
+    public bool? ChkExpiry { get; set; }
+    public bool? ChkPatient { get; set; }
+    public bool? ChkCold { get; set; }
+    public string? IssuedToRole { get; set; }
+    public DateTime? BedsideAt { get; set; }
+    public string? BedsideBy { get; set; }
+    public string? BedsideBy2 { get; set; }
+    public DateTime? StartedAt { get; set; }
+    public DateTime? EndedAt { get; set; }
+    public int? VolumeGivenMl { get; set; }
+    public string? Vitals { get; set; }
+    public string? TransfusionNote { get; set; }
+    public bool StoppedEarly { get; set; }
+}
+
+public sealed class BbReactionDto
+{
+    public long Id { get; set; }
+    public long CrossMatchId { get; set; }
+    public long RequestId { get; set; }
+    public string? UnitNo { get; set; }
+    public string? RequestNo { get; set; }
+    public string? Uhid { get; set; }
+    public string? PatientName { get; set; }
+    public string? ComponentName { get; set; }
+    public string? UnitGroup { get; set; }
+    public string? PatientGroup { get; set; }
+    public DateTime ReportedAt { get; set; }
+    public string ReportedBy { get; set; } = "";
+    public string Symptoms { get; set; } = "";
+    public int? OnsetMinutes { get; set; }
+    public decimal? TempC { get; set; }
+    public int? Pulse { get; set; }
+    public int? BpSys { get; set; }
+    public int? BpDia { get; set; }
+    public int? Rr { get; set; }
+    public int? Spo2 { get; set; }
+    public bool TransfusionStopped { get; set; }
+    public int? VolumeGivenMl { get; set; }
+    public string ActionTaken { get; set; } = "";
+    public string? PostGroup { get; set; }
+    public string? PostDat { get; set; }
+    public string? RepeatXm { get; set; }
+    public string? BagCulture { get; set; }
+    public string? PlasmaHb { get; set; }
+    public string? UrineHb { get; set; }
+    public string? InvestigationNote { get; set; }
+    public string? ReactionType { get; set; }
+    public string? Severity { get; set; }
+    public string? Imputability { get; set; }
+    public string? Outcome { get; set; }
+    public bool? HvpiReported { get; set; }
+    public string? HvpiRef { get; set; }
+    public DateTime? HvpiDate { get; set; }
+    public DateTime? ClosedAt { get; set; }
+    public string? ClosedBy { get; set; }
 }
 
 public sealed record BbRequestInput(string? Uhid, long? AdmissionId, string? ComponentCode, int? Units, string? Priority, string? Indication);
-public sealed record BbSample(string? BloodGroup, string? AntibodyScreen, bool? Confirm);
-public sealed record BbCrossMatchInput(long UnitId, string? Result, string? Method, string? Note);
-public sealed record BbIssue(List<long>? CrossMatchIds, string? IssuedTo);
+/// <summary>The in-patient requisition, made by the doctor on the ward; one request per component.</summary>
+public sealed record BbReqLine(string? ComponentCode, int? Units);
+public sealed record BbRequisition(long AdmissionId, string? Diagnosis, string? IndicationCode, decimal? HbGdl, int? Platelets, decimal? Inr, DateTime? RequiredBy,
+    string? Priority, bool? PrevTransfusion, string? PrevTransfusionNote, bool? PrevReaction, string? PrevReactionNote, int? Pregnancies, string? Special,
+    bool? ConsentTaken, string? Indication, List<BbReqLine>? Lines);
+public sealed record BbSampleCollected(DateTime? CollectedAt, bool? TwoIdentifiers);
+public sealed record BbReceive(bool Accept, bool? Labelled, bool? MatchesForm, bool? NotHaemolysed, bool? Within72h, string? Reason);
+public sealed record BbPatientGroup(string? AntiA, string? AntiB, string? AntiD, string? ACells, string? BCells, string? AntibodyScreen, string? Dat,
+    string? Note, string? AntibodyNote, string? ResolveGroup, bool? Confirm);
+public sealed record BbCrossMatchInput(long UnitId, string? Method, string? IsResult, string? AhgResult, bool? Emergency, string? Note);
+public sealed record BbIssue(List<long>? CrossMatchIds, string? IssuedTo, string? IssuedToRole, bool? ChkVisual, bool? ChkLabel, bool? ChkExpiry, bool? ChkPatient, bool? ChkCold);
 public sealed record BbReturn(string? Text, bool? ToStock);
-public sealed record BbReaction(string? Type, string? Severity, string? Note);
+public sealed record BbVitals(decimal? TempC, int? Pulse, int? BpSys, int? BpDia, int? Rr, int? Spo2);
+public sealed record BbBedside(string? SecondCheckBy, bool? PatientId, bool? UnitMatches, bool? GroupMatches, bool? Expiry, bool? BagIntact);
+public sealed record BbStart(DateTime? At, BbVitals? Vitals);
+public sealed record BbObs(string? Phase, BbVitals? Vitals);
+public sealed record BbEnd(DateTime? At, int? VolumeGivenMl, string? Note, BbVitals? Vitals);
+public sealed record BbWardReaction(List<string>? Symptoms, int? OnsetMinutes, BbVitals? Vitals, bool? Stopped, int? VolumeGivenMl, string? ActionTaken);
+public sealed record BbInvestigation(string? PostGroup, string? PostDat, string? RepeatXm, string? BagCulture, string? PlasmaHb, string? UrineHb, string? Note,
+    string? ReactionType, string? Severity, string? Imputability, string? Outcome, bool? HvpiReported, string? HvpiRef, DateOnly? HvpiDate, bool? Close);
 public sealed record BbText(string? Text);

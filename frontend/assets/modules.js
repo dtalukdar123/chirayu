@@ -99,7 +99,7 @@
         { name: 'Ward work', screens: [s('Nursing station board', 'nursing/station.html')] },
         { name: 'Set-up', screens: [s('NABH forms set-up', 'nursing/forms-setup.html')] },
         { name: 'Medication', screens: [s('Drug requests', null, 2), s('Drug returns', null, 2)] },
-        { name: 'Orders', screens: [s('Blood requisition', null, 3), s('Diet status', null, 2)] }
+        { name: 'Orders', screens: [s('Diet status', null, 2)] }
       ]
     },
     {
@@ -202,7 +202,9 @@
       summary: 'Donors, screening, TTI testing, components and stock, cross-match, issue, transfusion reactions',
       tasks: [
         t('bb.emergency', 'Emergency requests', 'bloodbank/requests.html', 'alert', 'Blood needed now'),
+        t('bb.samples', 'Samples to receive', 'bloodbank/requests.html', 'todo'),
         t('bb.requests', 'Requests to group, cross-match or issue', 'bloodbank/requests.html', 'todo'),
+        t('bb.reactions', 'Transfusion reactions to investigate', 'bloodbank/reactions.html', 'alert'),
         t('bb.toinform', 'Reactive donors to inform', 'bloodbank/donations.html?show=INFORM', 'alert'),
         t('bb.totest', 'Bags to group and test', 'bloodbank/donations.html?show=TTI', 'todo'),
         t('bb.torelease', 'Bags to release (medical officer)', 'bloodbank/donations.html?show=RELEASE', 'todo'),
@@ -212,7 +214,7 @@
         t('bb.donors', 'Donations today', 'bloodbank/donors.html', 'info')],
       groups: [
         { name: 'Donors', screens: [s('Donor registration', 'bloodbank/donors.html'), s('Blood donation camps', 'bloodbank/camps.html'), s('Testing and components', 'bloodbank/donations.html')] },
-        { name: 'Patients', screens: [s('Cross-match and issue', 'bloodbank/requests.html')] },
+        { name: 'Patients', screens: [s('Cross-match and issue', 'bloodbank/requests.html'), s('Haemovigilance (reactions)', 'bloodbank/reactions.html')] },
         { name: 'Stock', screens: [s('Component stock', 'bloodbank/stock.html'), s('Component quality control', 'bloodbank/qc.html')] },
         { name: 'Masters', screens: [s('Blood components', 'bloodbank/setup.html'), s('Donor questionnaire', 'bloodbank/setup.html?tab=questions')] }]
     },
@@ -379,6 +381,7 @@
     'bloodbank/qc.html': a(['bb.view'], ['bb.lab'], ['bb.lab']),
     'bloodbank/requests.html': a(['bb.view'], ['bb.lab', 'bb.issue'], ['bb.lab', 'bb.issue']),
     'bloodbank/stock.html': a(['bb.view'], ['bb.issue'], ['bb.issue']),
+    'bloodbank/reactions.html': a(['bb.view'], ['bb.mo'], ['bb.mo']),
     'bloodbank/setup.html': a(['bb.view'], ['bb.masters'], ['bb.masters']),
     'billing/packages.html': a(['bill.view'], ['masters.billing'], ['masters.billing']),
     'admin/services.html': a(['bill.view'], ['masters.billing'], ['masters.billing']),

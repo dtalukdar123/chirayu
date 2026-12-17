@@ -57,7 +57,7 @@
   function form(c) {
     const x = c || { status: 'PLANNED', campDate: H.today() };
     const body = document.createElement('div');
-    body.innerHTML = `<div class="cf">
+    body.innerHTML = `<div class="cf grid-auto">
       <div class="field wide"><label for="f-name">Camp name <span class="req">*</span></label><input id="f-name" maxlength="150" value="${esc(x.name || '')}" placeholder="e.g. JECRC University NSS camp"></div>
       <div class="field"><label for="f-date">Date <span class="req">*</span></label><input id="f-date" type="date" value="${esc(String(x.campDate || '').slice(0, 10))}"></div>
       <div class="field"><label for="f-st">Status</label><select id="f-st">${Object.entries(ST).map(([k, v]) => `<option value="${k}" ${x.status === k ? 'selected' : ''}>${v[0]}</option>`).join('')}</select></div>

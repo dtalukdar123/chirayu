@@ -19,6 +19,9 @@
 <script src="../assets/emr.js"></script>
 <script src="../assets/nursing.js"></script>
 <script src="../assets/nursing-forms.js"></script>
+<script src="../assets/lab.js"></script>
+<script src="../assets/bb.js"></script>
+<script src="../assets/bbward.js"></script>
 </head>
 <body data-root="../" data-module="nursing" data-title="Nursing chart">
 <main id="page">
@@ -32,6 +35,7 @@
       <button type="button" role="tab" data-tab="vitals">Vitals</button>
       <button type="button" role="tab" data-tab="mar">Medicines</button>
       <button type="button" role="tab" data-tab="orders">Investigations</button>
+      <button type="button" role="tab" data-tab="blood">Blood</button>
       <button type="button" role="tab" data-tab="io">Intake and output</button>
       <button type="button" role="tab" data-tab="assess">Assessments</button>
       <button type="button" role="tab" data-tab="notes">Notes and handover</button>
@@ -318,7 +322,11 @@
     if (e.target.closest('[data-hist]')) openEntries(d);
   });
 
-  const VIEWS = { overview, forms, vitals, mar, orders, io, assess, notes };
+  async function blood() {
+    $('#pane').innerHTML = '<span class="help">Loading…</span>';
+    await H.bbWard.render($('#pane'), { admissionId: id, canChart: !!canChart(), canOrder: !!canOrder(), gender: t().genderCode });
+  }
+  const VIEWS = { overview, forms, vitals, mar, orders, io, assess, notes, blood };
   async function show(name) {
     tab = VIEWS[name] ? name : 'overview';
     $$('#tabs [data-tab]').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.tab === tab)));

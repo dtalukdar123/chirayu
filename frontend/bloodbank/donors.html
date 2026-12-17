@@ -137,7 +137,7 @@
   function donorForm(d) {
     const x = d || { mayCall: true, donorType: 'VOLUNTARY', stateCode: 'RJ' };
     const body = document.createElement('div');
-    body.innerHTML = `<div class="donor-f">
+    body.innerHTML = `<div class="donor-f grid-auto">
       <h4>Personal</h4>
       <div class="field wide"><label for="d-name">Full name <span class="req">*</span></label><input id="d-name" maxlength="150" value="${esc(x.name || '')}"></div>
       <div class="field"><label for="d-gen">Gender <span class="req">*</span></label><select id="d-gen">${opt([['M', 'Male'], ['F', 'Female'], ['T', 'Transgender']], x.gender, '—')}</select></div>
@@ -256,7 +256,7 @@
     const d = cur.donor, qs = questions.filter((q) => q.appliesTo === 'A' || (q.appliesTo === 'F' && d.gender === 'F'));
     const cats = [...new Set(qs.map((q) => q.category))];
     const campOpts = camps.filter((c) => c.status !== 'CANCELLED').map((c) => [String(c.id), `${c.campNo} · ${c.name} (${fmtD(c.campDate)})`]);
-    return `<div class="grid4" style="margin-top:8px">
+    return `<div class="grid4 grid-auto" style="margin-top:8px">
         <div class="field wide"><label for="v-type">Type of donation</label><select id="v-type">${opt(TYPES, d.donorType || 'VOLUNTARY')}</select></div>
         <div class="field" id="v-for-f" hidden><label for="v-for">For patient (UHID)</label><input id="v-for" maxlength="30" data-f="forUhid"></div>
         <div class="field wide"><label for="v-camp">Where</label><select id="v-camp">${opt(campOpts, '', 'In the blood centre')}</select></div></div>
@@ -269,7 +269,7 @@
       <div class="field" style="margin-top:8px"><label for="v-med">Medicines the donor takes now</label><input id="v-med" maxlength="300" placeholder="Name and dose, or leave empty"></div>
       <div id="q-verdict"></div>
       <div class="consent"><b>Informed consent</b>
-        <div class="grid4" style="margin:6px 0"><div class="field"><label for="v-lang">Explained in</label><select id="v-lang"><option value="hi">Hindi</option><option value="en">English</option><option value="other">Other language</option></select></div></div>
+        <div class="grid4 grid-auto" style="margin:6px 0"><div class="field"><label for="v-lang">Explained in</label><select id="v-lang"><option value="hi">Hindi</option><option value="en">English</option><option value="other">Other language</option></select></div></div>
         <label class="check"><input type="checkbox" class="cs" data-k="consentRead"> <span>I have read (or been read) the donor information, understood it, and had my questions answered. I am donating of my own free will and without payment.</span></label>
         <label class="check"><input type="checkbox" class="cs" data-k="consentTests"> <span>I agree that my blood will be tested for HIV, hepatitis B and C, syphilis and malaria, grouped, and used for any patient, or discarded if found unsafe.</span></label>
         <label class="check"><input type="checkbox" class="cs" data-k="consentResults"> <span>I agree to be informed of any abnormal test result, and to be called for counselling and further tests.</span></label>
@@ -335,7 +335,7 @@
   const LIM = { weightKg: [45, 250, '≥ 45 kg (≥ 55 for 450 mL)'], hbGdl: [12.5, 20, '≥ 12.5 g/dL'], pulse: [60, 100, '60–100, regular'], bpSys: [100, 140, '100–140'], bpDia: [60, 90, '60–90'], tempC: [35, 37.5, '≤ 37.5 °C'] };
   function stepExam() {
     const f = (k, label, attrs) => `<div class="field"><label for="x-${k}">${label}</label><input id="x-${k}" data-f="${k}" type="number" ${attrs}><span class="lim">${LIM[k] ? LIM[k][2] : ''}</span></div>`;
-    return `<div class="grid4" style="margin-top:8px">
+    return `<div class="grid4 grid-auto" style="margin-top:8px">
         ${f('weightKg', 'Weight (kg)', 'step="0.1" min="30" max="250"')}<div class="field"><label for="x-heightCm">Height (cm)</label><input id="x-heightCm" data-f="heightCm" type="number" min="100" max="230"></div>
         ${f('hbGdl', 'Hb (g/dL)', 'step="0.1" min="4" max="20"')}<div class="field"><label for="x-hbMethod">Hb method</label><select id="x-hbMethod" data-f="hbMethod">${opt([['HEMOCUE', 'Haemoglobinometer'], ['CUSO4', 'Copper sulphate'], ['ANALYSER', 'Cell counter']], 'HEMOCUE')}</select></div>
         ${f('bpSys', 'BP systolic', 'min="60" max="250"')}${f('bpDia', 'BP diastolic', 'min="30" max="150"')}${f('pulse', 'Pulse / min', 'min="30" max="200"')}${f('tempC', 'Temperature (°C)', 'step="0.1" min="34" max="42" value="36.8"')}
@@ -399,7 +399,7 @@
   function stepCollect(n) {
     const lo = n.volumeMl === 450 ? 405 : 315, hi = n.volumeMl === 450 ? 495 : 385;
     return `<p class="ok-note" style="margin:8px 0">Bag <b>${esc(n.bagNo)}</b>: write it on the bag, the segments and the sample tubes before the needle goes in.</p>
-      <div class="grid4">
+      <div class="grid4 grid-auto">
         <div class="field wide"><label for="c-make">Bag make <span class="req">*</span></label><input id="c-make" data-f="bagMake" maxlength="60" list="c-makes"><datalist id="c-makes"><option>Terumo Penpol</option><option>HLL Lifecare</option><option>Fresenius Kabi</option><option>Mitra</option></datalist></div>
         <div class="field"><label for="c-lot">Lot no. <span class="req">*</span></label><input id="c-lot" data-f="bagLot" maxlength="30"></div>
         <div class="field"><label for="c-exp">Bag expiry <span class="req">*</span></label><input id="c-exp" data-f="bagExpiry" type="date"></div>
@@ -439,7 +439,7 @@
 
   /* step 4: after-care */
   function stepAftercare() {
-    return `<div class="grid4" style="margin-top:8px">
+    return `<div class="grid4 grid-auto" style="margin-top:8px">
         <div class="field"><label for="a-obs">Observed (minutes)</label><input id="a-obs" data-f="observedMinutes" type="number" min="0" max="240" value="15"></div>
         <div class="field"><label class="check"><input type="checkbox" id="a-ref" checked> <span>Refreshment given</span></label></div>
         <div class="field wide"><label class="check"><input type="checkbox" id="a-cert" checked> <span>Certificate and donor card given</span></label></div>

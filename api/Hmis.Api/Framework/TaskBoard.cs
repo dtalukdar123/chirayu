@@ -84,6 +84,8 @@ public sealed class TaskBoardService
         ["bb.requests"] = new(new[] { "bb.lab", "bb.issue", "bb.view" }, "SELECT COUNT(*) FROM bb.Request WHERE FacilityId = @f AND Status IN ('REQUESTED', 'SAMPLE')"),
         ["bb.totest"] = new(new[] { "bb.lab" }, "SELECT COUNT(*) FROM bb.Donation WHERE FacilityId = @f AND Status IN ('COLLECTED', 'TESTED', 'SEPARATED') AND (TestedAt IS NULL OR GroupedAt IS NULL)"),
         ["bb.torelease"] = new(new[] { "bb.mo" }, "SELECT COUNT(*) FROM bb.Donation n WHERE n.FacilityId = @f AND n.Status <> 'DISCARDED' AND n.GroupedAt IS NOT NULL AND n.TestedAt IS NOT NULL AND EXISTS (SELECT 1 FROM bb.Unit u WHERE u.DonationId = n.DonationId AND u.Status = 'QUARANTINE')"),
+        ["bb.samples"] = new(new[] { "bb.lab" }, "SELECT COUNT(*) FROM bb.Request WHERE FacilityId = @f AND Status = 'REQUESTED' AND SampleStatus = 'COLLECTED'"),
+        ["bb.reactions"] = new(new[] { "bb.mo" }, "SELECT COUNT(*) FROM bb.Reaction e JOIN bb.Request r ON r.RequestId = e.RequestId WHERE r.FacilityId = @f AND e.ClosedAt IS NULL"),
         ["bb.toinform"] = new(new[] { "bb.mo" }, "SELECT COUNT(*) FROM bb.Donation WHERE FacilityId = @f AND NotifyStatus = 'PENDING'"),
         ["bb.toseparate"] = new(new[] { "bb.lab" }, "SELECT COUNT(*) FROM bb.Donation WHERE FacilityId = @f AND Status IN ('COLLECTED', 'TESTED')"),
         ["bb.expiring"] = new(new[] { "bb.lab", "bb.issue", "bb.view" }, "SELECT COUNT(*) FROM bb.Unit WHERE FacilityId = @f AND Status IN ('AVAILABLE', 'RESERVED', 'QUARANTINE') AND ExpiresAt < DATEADD(day, 3, @now)"),
