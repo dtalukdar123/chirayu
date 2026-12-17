@@ -227,6 +227,19 @@
     };
   }
 
-  H.bb = { GROUPS, groupName, groupTag, statusTag, compatible, ageSex, printUnitLabels, printIssueSlip, signaturePad, printDonorCard, printCertificate, printConsent, qcDialog,
+  /** A <datalist id="bb-eq"> of the blood centre's storage equipment, for the "kept in" fields. */
+  let eqList = null;
+  function equipmentList() {
+    if (eqList) return eqList;
+    eqList = H.api.get('/api/bb/equipment').then((list) => {
+      const dl = document.createElement('datalist'); dl.id = 'bb-eq';
+      dl.innerHTML = list.filter((x) => x.status === 'ACTIVE' && ['REFRIGERATOR', 'DEEP_FREEZER', 'PLATELET_AGITATOR'].includes(x.kind))
+        .map((x) => `<option value="${esc(x.name)}">${esc([x.code, x.location].filter(Boolean).join(' · '))}</option>`).join('');
+      document.body.appendChild(dl);
+    }).catch(() => {});
+    return eqList;
+  }
+
+  H.bb = { printHtml, equipmentList, GROUPS, groupName, groupTag, statusTag, compatible, ageSex, printUnitLabels, printIssueSlip, signaturePad, printDonorCard, printCertificate, printConsent, qcDialog,
     SYMPTOMS, symptomNames, vitalsHtml, readVitals, reactionDialog };
 })();

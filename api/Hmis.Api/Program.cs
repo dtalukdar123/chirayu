@@ -71,6 +71,7 @@ builder.Services.AddScoped<EmrService>();
 builder.Services.AddScoped<LabService>();
 builder.Services.AddScoped<Hmis.Api.Radiology.RadService>();
 builder.Services.AddScoped<Hmis.Api.BloodBank.BbService>();
+builder.Services.AddScoped<Hmis.Api.BloodBank.BbSupportService>();
 builder.Services.AddScoped<ScmService>();
 builder.Services.AddScoped<Hmis.Api.Org.OrgService>();
 builder.Services.AddScoped<Hmis.Api.Ipd.IpdService>();
