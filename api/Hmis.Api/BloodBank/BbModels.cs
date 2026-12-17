@@ -33,9 +33,68 @@ public sealed class BbDonorDto
     public bool Active { get; set; }
     public int Donations { get; set; }
     public DateTime? LastDonatedAt { get; set; }
+    public string? RelationType { get; set; }
+    public string? RelationName { get; set; }
+    public string? MaritalStatus { get; set; }
+    public string? Occupation { get; set; }
+    public string? Email { get; set; }
+    public string? City { get; set; }
+    public string? District { get; set; }
+    public string? StateCode { get; set; }
+    public string? Pincode { get; set; }
+    public string? IdType { get; set; }
+    public string? IdLast4 { get; set; }
+    public string? DonorType { get; set; }
+    public bool MayCall { get; set; }
+    public string? PreferredContact { get; set; }
+    public string? Organisation { get; set; }
+    public string? Notes { get; set; }
+    /// <summary>When the donor may give whole blood again (90 days after the last donation, 120 for women), or after a deferral.</summary>
+    public DateTime? NextEligible { get; set; }
 }
 
-public sealed record BbDonorEdit(string? Name, string? Gender, DateOnly? Dob, string? Mobile, string? BloodGroup, string? Address, string? IdProof);
+public sealed record BbDonorEdit(string? Name, string? Gender, DateOnly? Dob, string? Mobile, string? BloodGroup, string? Address, string? IdProof,
+    string? RelationType, string? RelationName, string? MaritalStatus, string? Occupation, string? Email, string? City, string? District, string? StateCode,
+    string? Pincode, string? IdType, string? IdNumber, string? DonorType, bool? MayCall, string? PreferredContact, string? Organisation, string? Notes);
+
+public sealed class BbQuestionDto
+{
+    public string Code { get; set; } = "";
+    public string Category { get; set; } = "";
+    public string Text { get; set; } = "";
+    public string? TextHi { get; set; }
+    public string AppliesTo { get; set; } = "A";
+    public string DeferType { get; set; } = "";
+    public int DeferDays { get; set; }
+    public bool AskWhen { get; set; }
+    public int SortOrder { get; set; }
+    public bool Active { get; set; }
+}
+public sealed record BbQuestionEdit(string? Category, string? Text, string? TextHi, string? AppliesTo, string? DeferType, int? DeferDays, bool? AskWhen, int? SortOrder, bool? Active);
+
+public sealed class BbCampDto
+{
+    public int Id { get; set; }
+    public string CampNo { get; set; } = "";
+    public string Name { get; set; } = "";
+    public string? Organiser { get; set; }
+    public string? OrganiserContact { get; set; }
+    public string Venue { get; set; } = "";
+    public string? City { get; set; }
+    public DateTime CampDate { get; set; }
+    public TimeSpan? StartTime { get; set; }
+    public TimeSpan? EndTime { get; set; }
+    public int? TargetUnits { get; set; }
+    public string? MedicalOfficer { get; set; }
+    public string? Team { get; set; }
+    public string Status { get; set; } = "";
+    public string? Note { get; set; }
+    public int Registered { get; set; }
+    public int Deferred { get; set; }
+    public int Collected { get; set; }
+}
+public sealed record BbCampEdit(string? Name, string? Organiser, string? OrganiserContact, string? Venue, string? City, DateOnly? CampDate, string? StartTime, string? EndTime,
+    int? TargetUnits, string? MedicalOfficer, string? Team, string? Status, string? Note);
 
 public sealed class BbDonationDto
 {
@@ -75,11 +134,59 @@ public sealed class BbDonationDto
     public string? TestedBy { get; set; }
     public DateTime? SeparatedAt { get; set; }
     public string? DiscardReason { get; set; }
+    public int? CampId { get; set; }
+    public string? CampNo { get; set; }
+    public string? Answers { get; set; }
+    public string? MedicineNote { get; set; }
+    public DateTime? ConsentAt { get; set; }
+    public string? ConsentLanguage { get; set; }
+    public string? ConsentWitness { get; set; }
+    public bool Signed { get; set; }
+    public string? HbMethod { get; set; }
+    public int? HeightCm { get; set; }
+    public bool? GeneralOk { get; set; }
+    public bool? ArmOk { get; set; }
+    public string? ExamNote { get; set; }
+    public DateTime? ExaminedAt { get; set; }
+    public string? ExaminedBy { get; set; }
+    public string? DeferType { get; set; }
+    public DateTime? DeferUntil { get; set; }
+    public bool NoPlatelets { get; set; }
+    public string? BagMake { get; set; }
+    public string? BagLot { get; set; }
+    public DateTime? BagExpiry { get; set; }
+    public string? Anticoagulant { get; set; }
+    public string? SegmentNo { get; set; }
+    public string? Arm { get; set; }
+    public DateTime? CollectionStart { get; set; }
+    public DateTime? CollectionEnd { get; set; }
+    public int? CollectedMl { get; set; }
+    public string? CollectionResult { get; set; }
+    public string? Phlebotomist { get; set; }
+    public string? CollectionNote { get; set; }
+    public string? ReactionType { get; set; }
+    public string? ReactionSeverity { get; set; }
+    public string? ReactionAt { get; set; }
+    public string? ReactionCare { get; set; }
+    public int? ObservedMinutes { get; set; }
+    public bool? Refreshment { get; set; }
+    public bool? CertificateGiven { get; set; }
+    public DateTime? AftercareAt { get; set; }
     public List<BbUnitDto> Units { get; set; } = new();
 }
 
-public sealed record BbDonationInput(int DonorId, string? DonationType, string? ForUhid, string? CampName, decimal? WeightKg, decimal? HbGdl,
-    int? BpSys, int? BpDia, int? Pulse, decimal? TempC, bool Accepted, string? DeferReason, int? DeferDays, string? BagType, int? VolumeMl);
+public sealed record BbAnswer(string? Code, bool Yes, DateOnly? When);
+/// <summary>Step 1: the donor answers the questionnaire and signs the consent.</summary>
+public sealed record BbVisitStart(int DonorId, string? DonationType, string? ForUhid, int? CampId, List<BbAnswer>? Answers, string? MedicineNote,
+    bool? ConsentRead, bool? ConsentTests, bool? ConsentResults, bool? ConsentTruthful, string? ConsentLanguage, string? Signature, string? ConsentWitness);
+/// <summary>Step 2: the medical officer examines the donor; FIT (with the bag) or DEFER.</summary>
+public sealed record BbExam(decimal? WeightKg, int? HeightCm, decimal? HbGdl, string? HbMethod, int? BpSys, int? BpDia, int? Pulse, decimal? TempC,
+    bool? GeneralOk, bool? ArmOk, string? Note, string? Decision, string? DeferReason, int? DeferDays, bool? Permanent, string? BagType, int? VolumeMl);
+/// <summary>Step 3: phlebotomy.</summary>
+public sealed record BbCollect(string? BagMake, string? BagLot, DateOnly? BagExpiry, string? Anticoagulant, string? SegmentNo, string? Arm,
+    DateTime? Start, DateTime? End, int? CollectedMl, string? Result, string? Note);
+/// <summary>Step 4: after the donation.</summary>
+public sealed record BbAftercare(int? ObservedMinutes, bool? Refreshment, bool? CertificateGiven, string? ReactionType, string? ReactionSeverity, string? ReactionAt, string? ReactionCare);
 public sealed record BbDonationTest(string? BloodGroup, string? Hiv, string? Hbsag, string? Hcv, string? Syphilis, string? Malaria, string? AntibodyScreen);
 public sealed record BbPart(string? Code, int? VolumeMl);
 public sealed record BbSeparate(List<BbPart>? Parts);

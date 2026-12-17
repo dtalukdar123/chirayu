@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Blood components · HMIS</title>
+<title>Blood centre set-up · HMIS</title>
 <link rel="stylesheet" href="../assets/hmis.css">
 <script src="../assets/config.js"></script>
 <script src="../assets/modules.js"></script>
@@ -11,14 +11,22 @@
 <script src="../assets/hmis.js"></script>
 <script src="../assets/tools.js"></script>
 <style>
-  table.grid td input { width: 100%; } table.grid td.n input { width: 90px; } table.grid td.c { text-align: center; }
+  table.grid td input, table.grid td select { width: 100%; } table.grid td.n input { width: 90px; } table.grid td.c { text-align: center; }
+  table.grid td { vertical-align: top; } #qrows td.t input { min-width: 320px; }
 </style>
 </head>
 <body data-root="../" data-module="bloodbank" data-title="Blood components">
 <main id="page">
-  <div class="page-head"><div><div class="crumbs"></div><h1 class="page-title">Blood components</h1></div></div>
+  <div class="page-head"><div><div class="crumbs"></div><h1 class="page-title">Blood centre set-up</h1></div></div>
   <div class="page-body">
-    <section class="card">
+    <div class="tabs" role="tablist"><button type="button" id="tab-c" aria-selected="true">Components</button><button type="button" id="tab-q" aria-selected="false">Donor questionnaire</button></div>
+    <section class="card" id="p-q" hidden>
+      <p class="help" style="margin-top:0">The questions asked of every donor before donation, and what a <b>yes</b> does: <b>Temporary</b> defers for the days given, counted from the date the donor gives (or from today; 0 = today only);
+        <b>Permanent</b> defers for good; <b>No platelets</b> lets the donor give but no platelets are made from the bag; <b>Note</b> is for the doctor to decide. The defaults follow the NBTC donor selection guidelines (2017); change them if the guidelines change.</p>
+      <div style="display:flex;justify-content:flex-end;margin-bottom:6px"><button type="button" class="btn" id="q-add">Add a question</button></div>
+      <div style="overflow:auto"><table class="grid"><thead><tr><th>Section</th><th>Question (English / Hindi)</th><th>For</th><th>A yes means</th><th>Days</th><th>Ask date</th><th>Order</th><th>Active</th><th></th></tr></thead><tbody id="qrows"></tbody></table></div>
+    </section>
+    <section class="card" id="p-c">
       <p class="help" style="margin-top:0">Shelf life sets each unit's expiry from the collection time. The <b>bill service</b> is what a unit costs when it is billed at the counter or ordered on the ward: a service of the <b>Blood centre</b> group (Billing masters › Services) whose code is set here sends the request to the blood centre, and its quantity is the number of units.</p>
       <table class="grid"><thead><tr><th>Code</th><th>Component</th><th>Shelf life (days)</th><th>Storage</th><th>Default mL</th><th>Bill service code</th><th>Price</th><th>Active</th><th></th></tr></thead><tbody id="rows"></tbody></table>
     </section>
@@ -50,6 +58,39 @@
     } catch (er) { ui.toast(er.message, 'error'); }
   });
   api.get('/api/bb/components').then((c) => { comps = c; draw(); }).catch((e) => ui.toast(e.message, 'error'));
+
+  /* ---------------- questionnaire */
+  const tab = (w) => { $('#tab-c').setAttribute('aria-selected', w === 'c'); $('#tab-q').setAttribute('aria-selected', w === 'q'); $('#p-c').hidden = w !== 'c'; $('#p-q').hidden = w !== 'q'; };
+  $('#tab-c').addEventListener('click', () => tab('c')); $('#tab-q').addEventListener('click', () => tab('q'));
+  const CATS = [['TODAY', 'Today'], ['ILLNESS', 'Illness'], ['PROCEDURE', 'Procedures'], ['MEDICINE', 'Medicines'], ['RISK', 'Risk'], ['WOMEN', 'Women']];
+  const DT = [['TEMP', 'Temporary'], ['PERM', 'Permanent'], ['NO_PLATELETS', 'No platelets'], ['NOTE', 'Note for the doctor']];
+  const sel = (k, list, v) => `<select data-k="${k}" ${dis}>${list.map(([c, n]) => `<option value="${c}" ${v === c ? 'selected' : ''}>${n}</option>`).join('')}</select>`;
+  let qs = [];
+  const qrow = (q) => `<tr data-q="${esc(q.code)}" ${q.code ? '' : 'data-new="1"'}><td>${q.code ? '' : '<input data-k="code" maxlength="20" placeholder="CODE">'}${sel('category', CATS, q.category)}</td>
+      <td class="t"><input data-k="text" maxlength="300" value="${esc(q.text || '')}" ${dis}><input data-k="textHi" maxlength="300" value="${esc(q.textHi || '')}" placeholder="हिन्दी में" style="margin-top:3px" ${dis}></td>
+      <td>${sel('appliesTo', [['A', 'All'], ['F', 'Women']], q.appliesTo)}</td><td>${sel('deferType', DT, q.deferType)}</td>
+      <td class="n"><input data-k="deferDays" type="number" min="0" max="3650" value="${q.deferDays ?? 0}" ${dis}></td>
+      <td class="c"><input type="checkbox" data-k="askWhen" ${q.askWhen ? 'checked' : ''} ${dis}></td><td class="n"><input data-k="sortOrder" type="number" value="${q.sortOrder ?? ''}" ${dis}></td>
+      <td class="c"><input type="checkbox" data-k="active" ${q.active !== false ? 'checked' : ''} ${dis}></td><td>${can ? `<button type="button" class="btn btn-sm" data-qsave ${q.code ? 'hidden' : ''}>Save</button>` : ''}</td></tr>`;
+  const drawQ = () => { $('#qrows').innerHTML = qs.map(qrow).join(''); };
+  $('#qrows').addEventListener('input', (e) => { const b = e.target.closest('tr').querySelector('[data-qsave]'); if (b) b.hidden = false; });
+  $('#qrows').addEventListener('change', (e) => { const b = e.target.closest('tr').querySelector('[data-qsave]'); if (b) b.hidden = false; });
+  $('#q-add').hidden = !can;
+  $('#q-add').addEventListener('click', () => { $('#qrows').insertAdjacentHTML('afterbegin', qrow({ category: 'ILLNESS', appliesTo: 'A', deferType: 'TEMP', deferDays: 0, sortOrder: 999, active: true })); });
+  $('#qrows').addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-qsave]'); if (!b) return;
+    const tr = b.closest('tr'), v = (k) => tr.querySelector(`[data-k="${k}"]`), isNew = !!tr.dataset.new;
+    const body = { category: v('category').value, text: v('text').value, textHi: v('textHi').value || null, appliesTo: v('appliesTo').value, deferType: v('deferType').value,
+      deferDays: Number(v('deferDays').value) || 0, askWhen: v('askWhen').checked, sortOrder: Number(v('sortOrder').value) || 999, active: v('active').checked };
+    const code = isNew ? v('code').value.trim() : tr.dataset.q;
+    try {
+      const s = isNew ? await api.post('/api/bb/questions?code=' + encodeURIComponent(code), body) : await api.put('/api/bb/questions?code=' + encodeURIComponent(code), body);
+      const i = qs.findIndex((x) => x.code === s.code); if (i >= 0) qs[i] = s; else qs.push(s);
+      qs.sort((a, c) => a.sortOrder - c.sortOrder); drawQ(); ui.toast('Question saved');
+    } catch (er) { ui.toast(er.message, 'error'); }
+  });
+  api.get('/api/bb/questions?all=true').then((q) => { qs = q; drawQ(); }).catch(() => {});
+  if (new URLSearchParams(location.search).get('tab') === 'questions') tab('q');
   H.tools.attach({ info: { what: 'The blood components the centre makes: shelf life, storage, default volume, and the bill service for a unit.', verify: 'Changes are kept in History.' } });
 })();
 </script>

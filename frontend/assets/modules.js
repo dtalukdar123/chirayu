@@ -206,12 +206,13 @@
         t('bb.totest', 'Bags to test (TTI, grouping)', 'bloodbank/donations.html', 'todo'),
         t('bb.toseparate', 'Bags to separate into components', 'bloodbank/donations.html', 'todo'),
         t('bb.expiring', 'Units expiring in 3 days', 'bloodbank/stock.html?status=EXPIRING', 'alert'),
+        t('bb.tomo', 'Donors waiting for the doctor', 'bloodbank/donors.html', 'todo'),
         t('bb.donors', 'Donations today', 'bloodbank/donors.html', 'info')],
       groups: [
-        { name: 'Donors', screens: [s('Donor registration', 'bloodbank/donors.html'), s('Testing and components', 'bloodbank/donations.html')] },
+        { name: 'Donors', screens: [s('Donor registration', 'bloodbank/donors.html'), s('Blood donation camps', 'bloodbank/camps.html'), s('Testing and components', 'bloodbank/donations.html')] },
         { name: 'Patients', screens: [s('Cross-match and issue', 'bloodbank/requests.html')] },
         { name: 'Stock', screens: [s('Component stock', 'bloodbank/stock.html')] },
-        { name: 'Masters', screens: [s('Blood components', 'bloodbank/setup.html')] }]
+        { name: 'Masters', screens: [s('Blood components', 'bloodbank/setup.html'), s('Donor questionnaire', 'bloodbank/setup.html?tab=questions')] }]
     },
     {
       id: 'billing', name: 'IP Billing', domain: 'revenue', icon: 'bill', phase: 2,
@@ -370,7 +371,8 @@
     'lab/tests.html': a(['lab.view'], ['lab.masters'], ['lab.masters']),
     'radiology/worklist.html': a(['rad.view'], ['rad.work'], ['rad.work'], ['rad.report']),
     'radiology/setup.html': a(['rad.view'], ['rad.masters'], ['rad.masters']),
-    'bloodbank/donors.html': a(['bb.view'], ['bb.donor'], ['bb.donor']),
+    'bloodbank/donors.html': a(['bb.view'], ['bb.donor'], ['bb.donor'], ['bb.mo']),
+    'bloodbank/camps.html': a(['bb.view'], ['bb.donor'], ['bb.donor']),
     'bloodbank/donations.html': a(['bb.view'], ['bb.lab'], ['bb.lab']),
     'bloodbank/requests.html': a(['bb.view'], ['bb.lab', 'bb.issue'], ['bb.lab', 'bb.issue']),
     'bloodbank/stock.html': a(['bb.view'], ['bb.issue'], ['bb.issue']),

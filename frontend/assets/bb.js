@@ -10,7 +10,7 @@
   const groupTag = (g) => (g ? `<span class="tag" style="font-weight:700">${esc(groupName(g))}</span>` : '<span class="tag muted">not grouped</span>');
   const ST = {
     unit: { QUARANTINE: ['Quarantine', 'warn'], AVAILABLE: ['Available', 'ok'], RESERVED: ['Reserved', 'info'], ISSUED: ['Issued', 'info'], TRANSFUSED: ['Transfused', 'muted'], DISCARDED: ['Discarded', 'danger'] },
-    donation: { DEFERRED: ['Deferred', 'muted'], COLLECTED: ['To test', 'warn'], TESTED: ['To separate', 'warn'], SEPARATED: ['Components made', 'ok'], DISCARDED: ['Discarded', 'danger'] },
+    donation: { SCREENING: ['With the doctor', 'warn'], FIT: ['To collect', 'info'], DEFERRED: ['Deferred', 'muted'], COLLECTED: ['To test', 'warn'], TESTED: ['To separate', 'warn'], SEPARATED: ['Components made', 'ok'], DISCARDED: ['Discarded', 'danger'] },
     request: { REQUESTED: ['To group', 'warn'], SAMPLE: ['To cross-match / issue', 'info'], ISSUED: ['Issued', 'ok'], CLOSED: ['Closed', 'muted'], CANCELLED: ['Cancelled', 'muted'] },
     cross: { RESERVED: ['Reserved', 'info'], RELEASED: ['Released', 'muted'], REJECTED: ['Incompatible', 'danger'], ISSUED: ['Issued', 'ok'], RETURNED: ['Returned', 'muted'], TRANSFUSED: ['Transfused', 'ok'] }
   };
@@ -73,5 +73,91 @@
       .sg { display: flex; justify-content: space-between; margin-top: 12mm; font-size: 8.5pt; } .sg span { border-top: 1px solid #000; padding-top: 1mm; width: 30%; text-align: center; }`, body);
   }
 
-  H.bb = { GROUPS, groupName, groupTag, statusTag, compatible, ageSex, printUnitLabels, printIssueSlip };
+  /** Signature box on a canvas: pen by mouse, finger or stylus. */
+  function signaturePad(cv) {
+    const ctx = cv.getContext('2d'); let drawing = false, used = false, last = null;
+    ctx.lineWidth = 3; ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.strokeStyle = '#111';
+    const pos = (e) => { const r = cv.getBoundingClientRect(); return [(e.clientX - r.left) * cv.width / r.width, (e.clientY - r.top) * cv.height / r.height]; };
+    cv.addEventListener('pointerdown', (e) => { drawing = true; last = pos(e); cv.setPointerCapture(e.pointerId); e.preventDefault(); });
+    cv.addEventListener('pointermove', (e) => { if (!drawing) return; const p = pos(e); ctx.beginPath(); ctx.moveTo(last[0], last[1]); ctx.lineTo(p[0], p[1]); ctx.stroke(); last = p; used = true; });
+    const stop = () => { drawing = false; };
+    cv.addEventListener('pointerup', stop); cv.addEventListener('pointercancel', stop);
+    return { clear() { ctx.clearRect(0, 0, cv.width, cv.height); used = false; }, empty: () => !used, data: () => cv.toDataURL('image/png') };
+  }
+
+  const relName = (d) => ({ SO: 'S/o', DO: 'D/o', WO: 'W/o' }[d.relationType] || '') + ' ' + (d.relationName || '');
+  const nextDate = (d) => (d.nextEligible ? H.fmtDate(d.nextEligible) : 'now');
+
+  /** Donor card, credit-card size (85.6 × 54 mm), two sides. */
+  function printDonorCard(d) {
+    const perm = String(d.deferredUntil || '').startsWith('9999');
+    printHtml('Donor card ' + d.donorNo, `@page { size: 85.6mm 54mm; margin: 0; }
+      .c { width: 85.6mm; height: 54mm; box-sizing: border-box; padding: 3mm 4mm; page-break-after: always; overflow: hidden; font-size: 7.5pt; position: relative; }
+      .h { display: flex; justify-content: space-between; align-items: center; border-bottom: .3mm solid #000; padding-bottom: 1mm; font-weight: 700; font-size: 8pt; }
+      .g { position: absolute; right: 4mm; top: 11mm; font-size: 26pt; font-weight: 700; border: .6mm solid #000; border-radius: 2mm; padding: 0 2mm; }
+      .n { font-size: 11pt; font-weight: 700; margin-top: 2mm; } .r { margin-top: .8mm; } .bc svg { width: 52mm; height: 9mm; display: block; margin-top: 2mm; }
+      ul { margin: 1mm 0 0 3mm; padding: 0; } li { margin: .4mm 0; }`,
+      `<div class="c"><div class="h"><span>${esc(H.brand.displayName())}</span><span>BLOOD DONOR CARD</span></div>
+        <div class="g">${esc(groupName(d.bloodGroup) || '?')}</div>
+        <div class="n">${esc(d.name)}</div><div class="r">${esc(relName(d))}</div>
+        <div class="r">Donor no. <b>${esc(d.donorNo)}</b> · ${esc(ageSex(d))}</div>
+        <div class="r">Donations: <b>${esc(d.donations)}</b>${d.lastDonatedAt ? ' · last ' + esc(H.fmtDate(d.lastDonatedAt)) : ''}</div>
+        <div class="r">${perm ? '' : 'Next donation from: <b>' + esc(nextDate(d)) + '</b>'}</div>
+        <div class="bc">${H.lab ? H.lab.barcode(d.donorNo) : ''}</div></div>
+       <div class="c"><div class="h"><span>Thank you for giving blood</span><span>Show this card when you donate</span></div>
+        <ul><li>Men may give whole blood every 3 months, women every 4 months.</li><li>Eat well and sleep well before donating; do not come on an empty stomach.</li>
+        <li>Tell the blood centre if you fall ill within 2 weeks after donating.</li><li>Bring your family and friends: one donation can help up to three patients.</li></ul>
+        <div class="r" style="margin-top:2mm">${esc(H.brand.displayName())} Blood Centre${d.mobile ? '' : ''}</div></div>`);
+  }
+
+  /** Certificate of appreciation for a donation (A4 landscape). */
+  function printCertificate(d, n) {
+    printHtml('Certificate ' + (n.bagNo || ''), `@page { size: A4 landscape; margin: 12mm; }
+      .f { border: 3mm double #8a1c1c; height: 180mm; box-sizing: border-box; padding: 12mm 18mm; text-align: center; font-family: Georgia, 'Times New Roman', serif; }
+      h1 { font-size: 30pt; color: #8a1c1c; margin: 6mm 0 2mm; letter-spacing: .04em; } h2 { font-size: 14pt; font-weight: 400; margin: 0 0 10mm; }
+      .nm { font-size: 24pt; font-weight: 700; margin: 4mm 0; border-bottom: .4mm solid #000; display: inline-block; padding: 0 10mm 1mm; }
+      p { font-size: 13pt; line-height: 1.6; margin: 3mm 0; } .sg { display: flex; justify-content: space-between; margin-top: 24mm; font-size: 11pt; }
+      .sg span { border-top: .3mm solid #000; padding-top: 1mm; width: 70mm; } .meta { font-size: 10pt; margin-top: 6mm; }`,
+      `<div class="f">${H.brand.printHeader({ sub: 'Blood Centre', right: '' })}
+        <h1>Certificate of Appreciation</h1><h2>for voluntary blood donation</h2>
+        <p>This is to certify that</p><div class="nm">${esc(d.name)}</div><p>${esc(relName(d))}</p>
+        <p>donated blood on <b>${esc(H.fmtDate(n.collectionStart || n.screenedAt))}</b>${n.campName ? ' at <b>' + esc(n.campName) + '</b>' : ' at our blood centre'}.
+          This gift of life will help patients in need. We thank you for this noble act.</p>
+        <div class="meta">Donor no. ${esc(d.donorNo)} · Bag no. ${esc(n.bagNo || '')} · Donation no. ${esc(d.donations)}</div>
+        <div class="sg"><span>Medical officer, Blood Centre</span><span>In-charge, Blood Centre</span></div></div>`);
+  }
+
+  /** The donor record: registration, questionnaire, consent with signature, examination, collection, after-care (A4). */
+  function printConsent(d, n, questions, signature) {
+    let a = []; try { a = JSON.parse(n.answers || '[]'); } catch { a = []; }
+    const qrow = (x) => { const q = questions.find((y) => y.code === x.code) || { text: x.code }; return `<tr><td>${esc(q.text)}</td><td class="c"><b>${x.yes ? 'Yes' : 'No'}</b></td><td>${x.when ? esc(H.fmtDate(x.when)) : ''}</td></tr>`; };
+    const v = (label, val) => `<td class="l">${label}</td><td>${val == null || val === '' ? '—' : esc(val)}</td>`;
+    const body = `${H.brand.printHeader({ sub: 'Blood Centre', right: '<b>BLOOD DONOR RECORD<br>AND CONSENT</b>' })}
+      <table class="k"><tr>${v('Name', d.name)}${v('Donor no.', d.donorNo)}</tr><tr>${v('Relation', relName(d))}${v('Age / sex', ageSex(d))}</tr>
+        <tr>${v('Address', [d.address, d.city, d.district, d.pincode].filter(Boolean).join(', '))}${v('Mobile', d.mobile)}</tr>
+        <tr>${v('Occupation', d.occupation ? H.lookupName('OCCUPATION', d.occupation) : '')}${v('ID', d.idType ? d.idType + ' …' + (d.idLast4 || '') : '')}</tr>
+        <tr>${v('Donation', ({ VOLUNTARY: 'Voluntary', REPLACEMENT: 'Replacement', FAMILY: 'Family / friend', AUTOLOGOUS: 'Autologous', APHERESIS: 'Apheresis' }[n.donationType] || n.donationType) + (n.forUhid ? ' for ' + n.forPatientName + ' (' + n.forUhid + ')' : ''))}${v('Date', H.fmtDateTime(n.screenedAt))}</tr>
+        ${n.campName ? `<tr>${v('Camp', n.campName)}${v('Previous donations', d.donations)}</tr>` : ''}</table>
+      <h3>Questionnaire</h3><table class="q"><thead><tr><th>Question</th><th>Answer</th><th>When</th></tr></thead><tbody>${a.map(qrow).join('')}</tbody></table>
+      ${n.medicineNote ? `<p>Medicines: ${esc(n.medicineNote)}</p>` : ''}
+      <h3>Consent</h3><ol class="cs"><li>I have read (or been read) the donor information, understood it, and had my questions answered. I am donating of my own free will and without payment.</li>
+        <li>I agree that my blood will be tested for HIV, hepatitis B and C, syphilis and malaria, grouped, and used for any patient, or discarded if found unsafe.</li>
+        <li>I agree to be informed of any abnormal test result, and to be called for counselling and further tests.</li>
+        <li>The answers I have given are true to the best of my knowledge.</li></ol>
+      <div class="sig"><div>${signature ? `<img src="${signature}" alt="Signature">` : ''}<span>Donor's signature · ${esc(H.fmtDateTime(n.consentAt))}</span></div><div><span style="margin-top:14mm">Witness: ${esc(n.consentWitness || '')}</span></div></div>
+      ${n.examinedAt ? `<h3>Medical examination</h3><table class="k"><tr>${v('Weight', n.weightKg + ' kg')}${v('Hb', n.hbGdl + ' g/dL (' + (n.hbMethod || '') + ')')}</tr>
+        <tr>${v('BP', n.bpSys + '/' + n.bpDia + ' mmHg')}${v('Pulse / temp', n.pulse + ' /min, ' + n.tempC + ' °C')}</tr>
+        <tr>${v('Decision', n.status === 'DEFERRED' && !n.bagNo ? 'Deferred: ' + (n.deferReason || '') : 'Fit to donate')}${v('Medical officer', n.examinedBy + ', ' + H.fmtDateTime(n.examinedAt))}</tr></table>` : ''}
+      ${n.collectionStart ? `<h3>Collection</h3><table class="k"><tr>${v('Bag no.', n.bagNo)}${v('Bag', (n.bagType || '').toLowerCase() + ' ' + n.volumeMl + ' mL · ' + (n.bagMake || '') + ' lot ' + (n.bagLot || ''))}</tr>
+        <tr>${v('Time', H.fmtDateTime(n.collectionStart) + ' – ' + H.fmtDateTime(n.collectionEnd).slice(-5))}${v('Collected', n.collectedMl + ' mL (' + (n.collectionResult || '').toLowerCase() + ')')}</tr>
+        <tr>${v('Phlebotomist', n.phlebotomist)}${v('Donor reaction', n.reactionType ? n.reactionType.toLowerCase() + ', ' + (n.reactionSeverity || '').toLowerCase() + ': ' + (n.reactionCare || '') : (n.aftercareAt ? 'None' : ''))}</tr></table>` : ''}`;
+    printHtml('Donor record ' + d.donorNo, `@page { size: A4 portrait; margin: 10mm 12mm; }
+      h3 { font-size: 10pt; margin: 3mm 0 1mm; text-transform: uppercase; letter-spacing: .04em; border-bottom: .3mm solid #000; }
+      table { width: 100%; border-collapse: collapse; } .k td { padding: .6mm 1.5mm; font-size: 8.5pt; vertical-align: top; } .k td.l { color: #333; width: 16%; }
+      .q th, .q td { border: .2mm solid #999; padding: .5mm 1.5mm; font-size: 7.8pt; text-align: left; } .q td.c { text-align: center; width: 12mm; } .q td:last-child { width: 22mm; }
+      .cs { font-size: 8pt; margin: 1mm 0 0 5mm; padding: 0; } p { font-size: 8.5pt; margin: 1mm 0; }
+      .sig { display: flex; justify-content: space-between; margin-top: 2mm; font-size: 8pt; } .sig div { width: 45%; } .sig img { height: 16mm; display: block; } .sig span { display: block; border-top: .3mm solid #000; padding-top: .5mm; }`, body);
+  }
+
+  H.bb = { GROUPS, groupName, groupTag, statusTag, compatible, ageSex, printUnitLabels, printIssueSlip, signaturePad, printDonorCard, printCertificate, printConsent };
 })();
