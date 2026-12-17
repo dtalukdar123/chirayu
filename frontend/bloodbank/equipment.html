@@ -1,0 +1,202 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Equipment and temperature · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/tools.js"></script>
+<script src="../assets/bb.js"></script>
+<style>
+  table.grid td, table.grid th { font-size: var(--fs-sm); } table.grid tr[data-id] { cursor: pointer; }
+  .cf { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 8px; } .cf .field { margin: 0; } .cf .wide { grid-column: span 2; } .cf .full { grid-column: 1 / -1; }
+  .eqs { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 10px; }
+  .eq { border: 1px solid var(--border, #d9dde3); border-radius: 8px; padding: 10px 12px; background: var(--surface, #fff); cursor: pointer; display: flex; flex-direction: column; gap: 4px; }
+  .eq.out { border-color: var(--danger, #c53030); box-shadow: inset 3px 0 0 var(--danger, #c53030); } .eq.due { box-shadow: inset 3px 0 0 var(--warn, #b7791f); }
+  .eq .t { font-size: 22px; font-weight: 700; line-height: 1.1; } .eq .t.bad { color: var(--danger, #c53030); }
+  .eq .row { display: flex; justify-content: space-between; gap: 6px; align-items: center; }
+  .eq .log { align-self: flex-start; }
+  svg.chart { width: 100%; height: auto; max-height: 220px; display: block; } svg.chart text { font-size: 10px; fill: var(--muted, #666); }
+</style>
+</head>
+<body data-root="../" data-module="bloodbank" data-title="Equipment and temperature">
+<main id="page">
+  <div class="page-head">
+    <div><div class="crumbs"></div><h1 class="page-title">Equipment and temperature</h1></div>
+    <div class="page-actions"><a class="btn" href="reports.html?kind=TEMP">Temperature register</a><button type="button" class="btn btn-primary" id="new">Add equipment</button></div>
+  </div>
+  <div class="page-body">
+    <section class="card">
+      <div style="display:flex;gap:8px;margin-bottom:10px;align-items:center;flex-wrap:wrap">
+        <label class="check"><input type="checkbox" id="all"> Show retired</label>
+        <span class="help" id="sum"></span>
+      </div>
+      <div class="eqs" id="eqs"></div>
+    </section>
+  </div>
+</main>
+<script>
+(function () {
+  const H = HMIS;
+  const { $, esc, api, ui } = H;
+  if (!H.shell.render()) return;
+  const canMaster = H.auth.can('bb.masters');
+  const canEvent = H.auth.can('bb.lab') || canMaster;
+  $('#new').hidden = !canMaster;
+  const KINDS = { REFRIGERATOR: 'Blood bank refrigerator', DEEP_FREEZER: 'Deep freezer', PLATELET_AGITATOR: 'Platelet incubator-agitator', CENTRIFUGE: 'Refrigerated centrifuge',
+    PLASMA_THAWER: 'Plasma thawer', WATER_BATH: 'Water bath', INCUBATOR: 'Incubator', OTHER: 'Other' };
+  // usual ranges (°C) and log frequency: prefilled when a kind is chosen
+  const DEF = { REFRIGERATOR: [2, 6, 4], DEEP_FREEZER: [-80, -30, 4], PLATELET_AGITATOR: [20, 24, 4], CENTRIFUGE: [2, 22, null], PLASMA_THAWER: [30, 37, null], WATER_BATH: [36, 38, null], INCUBATOR: [36, 38, null] };
+  const STS = { ACTIVE: ['In use', 'ok'], DOWN: ['Out of order', 'danger'], RETIRED: ['Retired', 'muted'] };
+  const EV = { CALIBRATION: 'Calibration', MAINTENANCE: 'Preventive maintenance', BREAKDOWN: 'Breakdown', REPAIR: 'Repaired' };
+  let list = [];
+  const ago = (iso) => { if (!iso) return 'never'; const m = Math.round((Date.now() - new Date(iso)) / 60000); return m < 60 ? m + ' min ago' : m < 1440 ? Math.round(m / 60) + ' h ago' : Math.round(m / 1440) + ' days ago'; };
+  const num = (v) => (v == null || v === '' ? null : Number(v));
+
+  async function load() {
+    try { list = await api.get('/api/bb/equipment?all=' + $('#all').checked); } catch (e) { ui.toast(e.message, 'error'); return; }
+    const due = list.filter((x) => x.logDue).length, out = list.filter((x) => x.lastOut).length, cal = list.filter((x) => x.calibrationOverdue).length;
+    $('#sum').innerHTML = [due ? `<span class="tag warn">${due} reading${due > 1 ? 's' : ''} due</span>` : '', out ? `<span class="tag danger">${out} out of range</span>` : '',
+      cal ? `<span class="tag warn">${cal} calibration overdue</span>` : ''].join(' ') || 'All readings up to date.';
+    $('#eqs').innerHTML = list.length ? list.map((x) => `<div class="eq ${x.lastOut ? 'out' : x.logDue ? 'due' : ''}" data-id="${x.id}">
+        <div class="row"><b>${esc(x.name)}</b><span class="tag ${STS[x.status][1]}">${STS[x.status][0]}</span></div>
+        <div class="help">${esc(x.code)} · ${esc(KINDS[x.kind] || x.kind)}${x.location ? ' · ' + esc(x.location) : ''}</div>
+        ${x.minTemp != null ? `<div class="row"><span class="t ${x.lastOut ? 'bad' : ''}">${x.lastTemp != null ? esc(x.lastTemp) + ' °C' : '—'}</span><span class="help">range ${esc(x.minTemp)} to ${esc(x.maxTemp)} °C</span></div>
+          <div class="help">${x.lastReadAt ? 'read ' + esc(ago(x.lastReadAt)) : 'no reading yet'}${x.logHours ? ' · every ' + x.logHours + ' h' : ''}${x.logDue ? ' · <b style="color:var(--warn,#b7791f)">reading due</b>' : ''}${x.outToday ? ` · ${x.outToday} out of range today` : ''}</div>` : '<div class="help">No temperature log</div>'}
+        <div class="help">${x.calibrationDue ? `Calibration due ${esc(H.fmtDate(x.calibrationDue))}${x.calibrationOverdue ? ' <b style="color:var(--danger,#c53030)">overdue</b>' : ''}` : 'Calibration due date not set'}</div>
+        ${x.minTemp != null && x.status !== 'RETIRED' ? `<button type="button" class="btn btn-sm log" data-log="${x.id}">Log temperature</button>` : ''}</div>`).join('')
+      : '<div class="empty" style="padding:16px"><strong>No equipment yet</strong>Add the blood bank refrigerators, deep freezers, platelet agitators and centrifuges to keep their temperature log and calibration here.</div>';
+  }
+  $('#all').addEventListener('change', load);
+  $('#new').addEventListener('click', () => edit(null));
+  $('#eqs').addEventListener('click', (e) => {
+    const lg = e.target.closest('[data-log]'); if (lg) { logTemp(list.find((x) => x.id === Number(lg.dataset.log))); return; }
+    const c = e.target.closest('.eq[data-id]'); if (c) open(Number(c.dataset.id));
+  });
+
+  function logTemp(x, after) {
+    const body = document.createElement('div');
+    const now = new Date(); now.setMinutes(now.getMinutes() - now.getTimezoneOffset());
+    body.innerHTML = `<p class="help" style="margin-top:0">${esc(x.name)} · allowed ${esc(x.minTemp)} to ${esc(x.maxTemp)} °C</p>
+      <div class="cf grid-auto"><div class="field"><label for="t-c">Temperature (°C) <span class="req">*</span></label><input id="t-c" type="number" step="0.1" inputmode="decimal" autofocus></div>
+      <div class="field"><label for="t-at">Read at</label><input id="t-at" type="datetime-local" value="${now.toISOString().slice(0, 16)}"></div>
+      <div class="field full" id="t-actf" hidden><label for="t-act">Out of range: action taken <span class="req">*</span></label><input id="t-act" maxlength="300" placeholder="Units moved to Refrigerator 2; engineer called; door was open"></div></div>`;
+    const chk = () => { const v = num($('#t-c', body).value); $('#t-actf', body).hidden = !(v != null && (v < x.minTemp || v > x.maxTemp)); };
+    $('#t-c', body).addEventListener('input', chk);
+    const dlg = ui.dialog({ title: 'Log temperature', body, buttons: [{ label: 'Cancel', value: 'cancel' }, { label: 'Save', value: 'ok', primary: true }] });
+    dlg.beforeClose = async (v) => {
+      if (v !== 'ok') return true;
+      const at = $('#t-at', body).value;
+      try {
+        await api.post('/api/bb/equipment/temp?id=' + x.id, { tempC: num($('#t-c', body).value), readAt: at ? new Date(at).toISOString() : null, action: $('#t-act', body).value.trim() || null });
+        ui.toast('Reading saved'); load(); if (after) after(); return true;
+      } catch (e) { ui.toast(e.message, 'error'); return false; }
+    };
+  }
+
+  function chart(logs, x) {
+    const pts = logs.slice().reverse();
+    if (pts.length < 2) return '<p class="help">The chart shows once there are two readings.</p>';
+    const W = 640, Hh = 180, L = 34, R = 8, T = 10, B = 22;
+    const t0 = new Date(pts[0].readAt).getTime(), t1 = new Date(pts[pts.length - 1].readAt).getTime() || t0 + 1;
+    const vals = pts.map((p) => p.tempC).concat([x.minTemp, x.maxTemp]);
+    let lo = Math.min(...vals), hi = Math.max(...vals); const pad = (hi - lo) * 0.15 || 1; lo -= pad; hi += pad;
+    const X = (t) => L + (W - L - R) * (t - t0) / Math.max(1, t1 - t0), Y = (v) => T + (Hh - T - B) * (hi - v) / (hi - lo);
+    const band = `<rect x="${L}" y="${Y(x.maxTemp)}" width="${W - L - R}" height="${Y(x.minTemp) - Y(x.maxTemp)}" fill="rgba(47,133,90,.10)"/>`;
+    const line = pts.map((p, i) => (i ? 'L' : 'M') + X(new Date(p.readAt).getTime()).toFixed(1) + ',' + Y(p.tempC).toFixed(1)).join(' ');
+    const dots = pts.map((p) => `<circle cx="${X(new Date(p.readAt).getTime()).toFixed(1)}" cy="${Y(p.tempC).toFixed(1)}" r="${p.outOfRange ? 4 : 2.5}" fill="${p.outOfRange ? '#c53030' : '#2b6cb0'}"><title>${esc(H.fmtDateTime(p.readAt))}: ${p.tempC} °C</title></circle>`).join('');
+    const ax = [x.minTemp, x.maxTemp].map((v) => `<text x="${L - 4}" y="${Y(v) + 3}" text-anchor="end">${v}</text><line x1="${L}" x2="${W - R}" y1="${Y(v)}" y2="${Y(v)}" stroke="#2f855a" stroke-dasharray="3 3" stroke-width="1"/>`).join('');
+    return `<svg class="chart" viewBox="0 0 ${W} ${Hh}" role="img" aria-label="Temperature readings">${band}${ax}<path d="${line}" fill="none" stroke="#2b6cb0" stroke-width="2"/>${dots}
+      <text x="${L}" y="${Hh - 6}">${esc(H.fmtDateTime(pts[0].readAt))}</text><text x="${W - R}" y="${Hh - 6}" text-anchor="end">${esc(H.fmtDateTime(pts[pts.length - 1].readAt))}</text></svg>`;
+  }
+
+  async function open(id, from, to) {
+    let r;
+    try { r = await api.get(`/api/bb/equipment/one?id=${id}${from ? '&from=' + from : ''}${to ? '&to=' + to : ''}`); } catch (e) { ui.toast(e.message, 'error'); return; }
+    const x = r.equipment;
+    const body = document.createElement('div');
+    body.innerHTML = `<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:8px">
+        <span class="tag ${STS[x.status][1]}">${STS[x.status][0]}</span><span class="help">${esc(KINDS[x.kind])} · ${esc([x.make, x.serialNo ? 'S/N ' + x.serialNo : '', x.location].filter(Boolean).join(' · '))}</span>
+        <span style="flex:1"></span>
+        ${x.minTemp != null && x.status !== 'RETIRED' ? '<button type="button" class="btn btn-sm" id="d-log">Log temperature</button>' : ''}
+        ${canEvent ? '<button type="button" class="btn btn-sm" id="d-ev">Calibration / service</button>' : ''}
+        ${canMaster ? '<button type="button" class="btn btn-sm" id="d-ed">Edit</button>' : ''}</div>
+      ${x.minTemp != null ? `<div style="display:flex;gap:8px;align-items:center;margin-bottom:6px"><label class="help" for="d-f">From</label><input id="d-f" type="date" value="${esc(String(r.from).slice(0, 10))}" style="width:auto">
+          <label class="help" for="d-t">to</label><input id="d-t" type="date" value="${esc(String(r.to).slice(0, 10))}" style="width:auto"><button type="button" class="btn btn-sm" id="d-go">Show</button>
+          <button type="button" class="btn btn-sm" id="d-pr">Print chart</button></div>
+        <div id="d-chart">${chart(r.logs, x)}</div>
+        <table class="grid" style="margin-top:8px"><thead><tr><th>Read at</th><th>°C</th><th>Action taken</th><th>By</th></tr></thead><tbody>${r.logs.map((l) => `<tr${l.outOfRange ? ' style="background:rgba(197,48,48,.07)"' : ''}>
+          <td>${esc(H.fmtDateTime(l.readAt))}</td><td><b>${esc(l.tempC)}</b>${l.outOfRange ? ' <span class="tag danger">out</span>' : ''}</td><td>${esc(l.action || '')}</td><td>${esc(l.readBy)}</td></tr>`).join('') || '<tr><td colspan="4" class="help">No readings in these days.</td></tr>'}</tbody></table>` : ''}
+      <h3 style="margin:14px 0 6px">Calibration, maintenance and breakdowns</h3>
+      <table class="grid"><thead><tr><th>Date</th><th>What</th><th>Details</th><th>Done by</th><th>Next due</th></tr></thead><tbody>${r.events.map((v) => `<tr><td>${esc(H.fmtDate(v.eventDate))}</td>
+        <td><span class="tag ${v.kind === 'BREAKDOWN' ? 'danger' : v.kind === 'CALIBRATION' ? 'info' : 'muted'}">${EV[v.kind]}</span></td><td>${esc(v.note)}</td><td>${esc(v.doneBy || '')}<br><span class="help">entered by ${esc(v.createdBy)}</span></td>
+        <td>${esc(H.fmtDate(v.nextDue))}</td></tr>`).join('') || '<tr><td colspan="5" class="help">Nothing recorded yet.</td></tr>'}</tbody></table>`;
+    const dlg = ui.dialog({ title: x.name + ' · ' + x.code, body, wide: true, buttons: [{ label: 'Close', value: 'cancel' }] });
+    const reopen = () => { dlg.close && dlg.close('cancel'); open(id, $('#d-f', body) && $('#d-f', body).value, $('#d-t', body) && $('#d-t', body).value); };
+    const b = (s, f) => { const el = $(s, body); if (el) el.addEventListener('click', f); };
+    b('#d-log', () => logTemp(x, reopen));
+    b('#d-ev', () => eventForm(x, reopen));
+    b('#d-ed', () => { dlg.close && dlg.close('cancel'); edit(x); });
+    b('#d-go', reopen);
+    b('#d-pr', () => H.bb.printHtml('Temperature chart', '@page { size: A4 landscape; margin: 12mm; } table { border-collapse: collapse; width: 100%; font-size: 8.5pt; } td, th { border: 1px solid #999; padding: 2px 4px; text-align: left; } svg { width: 100%; height: 60mm; } svg text { font-size: 9px; }',
+      `${H.brand.printHeader({ sub: 'Blood Centre', right: '<b>TEMPERATURE RECORD</b>' })}<p><b>${esc(x.name)}</b> (${esc(x.code)}) · ${esc(KINDS[x.kind])} · ${esc(x.location || '')} · S/N ${esc(x.serialNo || '—')} · allowed ${esc(x.minTemp)} to ${esc(x.maxTemp)} °C ·
+        ${esc(H.fmtDate(r.from))} to ${esc(H.fmtDate(r.to))}</p>${chart(r.logs, x)}<table><thead><tr><th>Read at</th><th>°C</th><th>In range</th><th>Action taken</th><th>By</th></tr></thead><tbody>${r.logs.slice().reverse().map((l) => `<tr><td>${esc(H.fmtDateTime(l.readAt))}</td><td>${esc(l.tempC)}</td><td>${l.outOfRange ? 'NO' : 'Yes'}</td><td>${esc(l.action || '')}</td><td>${esc(l.readBy)}</td></tr>`).join('')}</tbody></table>
+        <p style="margin-top:10mm">Checked by (Medical Officer): ____________________</p>`));
+  }
+
+  function eventForm(x, after) {
+    const body = document.createElement('div');
+    body.innerHTML = `<div class="cf grid-auto"><div class="field"><label for="v-k">What <span class="req">*</span></label><select id="v-k">${Object.entries(EV).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></div>
+      <div class="field"><label for="v-d">Date</label><input id="v-d" type="date" value="${H.today()}"></div>
+      <div class="field"><label for="v-n">Next due</label><input id="v-n" type="date"></div>
+      <div class="field wide"><label for="v-by">Done by (engineer / agency)</label><input id="v-by" maxlength="100"></div>
+      <div class="field full"><label for="v-note">Details <span class="req">*</span></label><input id="v-note" maxlength="500" placeholder="Certificate no., readings found, parts replaced, fault"></div></div>
+      <p class="help">A breakdown marks the equipment out of order; “Repaired” puts it back in use. A calibration with a next due date updates the calibration due date.</p>`;
+    const dlg = ui.dialog({ title: x.name + ': calibration / service', body, wide: true, buttons: [{ label: 'Cancel', value: 'cancel' }, { label: 'Save', value: 'ok', primary: true }] });
+    dlg.beforeClose = async (v) => {
+      if (v !== 'ok') return true;
+      try {
+        await api.post('/api/bb/equipment/event?id=' + x.id, { kind: $('#v-k', body).value, eventDate: $('#v-d', body).value || null, nextDue: $('#v-n', body).value || null, doneBy: $('#v-by', body).value.trim() || null, note: $('#v-note', body).value.trim() || null });
+        ui.toast('Saved'); load(); if (after) after(); return true;
+      } catch (e) { ui.toast(e.message, 'error'); return false; }
+    };
+  }
+
+  function edit(e0) {
+    const x = e0 || { status: 'ACTIVE', kind: 'REFRIGERATOR', minTemp: 2, maxTemp: 6, logHours: 4 };
+    const body = document.createElement('div');
+    body.innerHTML = `<div class="cf grid-auto">
+      <div class="field"><label for="e-code">Code <span class="req">*</span></label><input id="e-code" maxlength="20" value="${esc(x.code || '')}" placeholder="BBR-01"></div>
+      <div class="field wide"><label for="e-name">Name <span class="req">*</span></label><input id="e-name" maxlength="100" value="${esc(x.name || '')}" placeholder="Blood bank refrigerator 1"></div>
+      <div class="field"><label for="e-kind">Kind <span class="req">*</span></label><select id="e-kind">${Object.entries(KINDS).map(([k, v]) => `<option value="${k}" ${x.kind === k ? 'selected' : ''}>${v}</option>`).join('')}</select></div>
+      <div class="field"><label for="e-min">Lowest °C</label><input id="e-min" type="number" step="0.1" value="${x.minTemp ?? ''}"></div>
+      <div class="field"><label for="e-max">Highest °C</label><input id="e-max" type="number" step="0.1" value="${x.maxTemp ?? ''}"></div>
+      <div class="field"><label for="e-h">Reading every (hours)</label><input id="e-h" type="number" min="1" max="24" value="${x.logHours ?? ''}" placeholder="blank: no log"></div>
+      <div class="field"><label for="e-st">Status</label><select id="e-st">${Object.entries(STS).map(([k, v]) => `<option value="${k}" ${x.status === k ? 'selected' : ''}>${v[0]}</option>`).join('')}</select></div>
+      <div class="field wide"><label for="e-loc">Location</label><input id="e-loc" maxlength="100" value="${esc(x.location || '')}" placeholder="Component room"></div>
+      <div class="field"><label for="e-make">Make / model</label><input id="e-make" maxlength="100" value="${esc(x.make || '')}"></div>
+      <div class="field"><label for="e-sn">Serial no.</label><input id="e-sn" maxlength="60" value="${esc(x.serialNo || '')}"></div>
+      <div class="field"><label for="e-cal">Last calibrated</label><input id="e-cal" type="date" value="${esc(String(x.calibratedOn || '').slice(0, 10))}"></div>
+      <div class="field"><label for="e-due">Calibration due</label><input id="e-due" type="date" value="${esc(String(x.calibrationDue || '').slice(0, 10))}"></div>
+      <div class="field full"><label for="e-note">Note</label><input id="e-note" maxlength="300" value="${esc(x.note || '')}" placeholder="AMC with …, alarm tested monthly"></div></div>`;
+    $('#e-kind', body).addEventListener('change', () => { const d = DEF[$('#e-kind', body).value]; if (!d) return; $('#e-min', body).value = d[0]; $('#e-max', body).value = d[1]; $('#e-h', body).value = d[2] ?? ''; });
+    const dlg = ui.dialog({ title: e0 ? 'Edit ' + e0.name : 'Add equipment', body, wide: true, buttons: [{ label: 'Cancel', value: 'cancel' }, { label: 'Save', value: 'ok', primary: true }] });
+    dlg.beforeClose = async (v) => {
+      if (v !== 'ok') return true;
+      const g = (s) => $(s, body).value.trim() || null;
+      const b = { code: g('#e-code'), name: g('#e-name'), kind: g('#e-kind'), minTemp: num(g('#e-min')), maxTemp: num(g('#e-max')), logHours: num(g('#e-h')), status: g('#e-st'), location: g('#e-loc'),
+        make: g('#e-make'), serialNo: g('#e-sn'), calibratedOn: g('#e-cal'), calibrationDue: g('#e-due'), note: g('#e-note') };
+      try { await (e0 ? api.put('/api/bb/equipment?id=' + e0.id, b) : api.post('/api/bb/equipment', b)); ui.toast('Saved'); load(); return true; } catch (e) { ui.toast(e.message, 'error'); return false; }
+    };
+  }
+
+  load();
+  H.tools.attach({ info: { what: 'The blood centre\'s refrigerators, freezers, platelet agitators and centrifuges: a temperature reading every few hours (out of range needs the action taken), calibration and service, breakdowns. The names appear as suggestions where a unit\'s storage place is written.', verify: 'Every reading is kept in the temperature register (Registers and reports).' } });
+})();
+</script>
+</body>
+</html>

@@ -607,6 +607,7 @@ public sealed class BbService
             var slow = (b.End - b.Start)!.Value.TotalMinutes > 12;
             var note = Clean(b.Note, 300);
             if (res == "STOPPED" && note is null) throw Invalid("note", "Write why the collection was stopped");
+            var fromStock = await BbSupportService.UseAsync(c, tx, facilityId, "BAG", null, lot, 1, d.BagNo, Today, by);   // the bag, when its lot is in the stock register
             await c.ExecuteAsync(@"UPDATE bb.Donation SET BagMake = @make, BagLot = @lot, BagExpiry = @exp, Anticoagulant = @ac, SegmentNo = @seg, Arm = @arm,
                     CollectionStart = @start, CollectionEnd = @end, CollectedMl = @ml, CollectionResult = @res, Phlebotomist = @by, CollectionNote = @note,
                     NoPlatelets = CASE WHEN @noPlt = 1 THEN 1 ELSE NoPlatelets END,
@@ -616,7 +617,7 @@ public sealed class BbService
                   WHERE DonationId = @id",
                 new { id, make, lot, exp = b.BagExpiry!.Value.ToDateTime(TimeOnly.MinValue), ac, seg = Clean(b.SegmentNo, 20), arm, start = b.Start, end = b.End,
                       ml = (short?)b.CollectedMl, res, by, note, noPlt = slow || res is "LOW" or "OVER" }, tx);
-            return new { res, ml = b.CollectedMl, slow };
+            return new { res, ml = b.CollectedMl, slow, fromStock };
         });
 
     /// <summary>Step 4. After the donation: observation, refreshment, certificate, and any adverse reaction in the donor (donor haemovigilance).</summary>
@@ -753,6 +754,7 @@ public sealed class BbService
                 var mine = runs.Where(r => r.Marker == m).OrderBy(r => r.Run).ToList();
                 if (mine.Count >= 3 || (mine.Count == 1 && mine[0].Result == "NR")) throw new OpdConflict($"{MarkerName[m]} is already concluded for this bag.");
                 var run = mine.Count + 1;
+                await BbSupportService.UseAsync(c, tx, facilityId, "KIT", m, lot, 1, d.BagNo, Today, by);   // one test from the kit lot, when it is in the stock register
                 await c.ExecuteAsync(@"INSERT bb.TtiTest (DonationId, Marker, Run, Method, KitName, KitLot, KitExpiry, OdValue, CutOff, Result, DoneBy)
                     VALUES (@id, @m, @run, @method, @kit, @lot, @exp, @od, @cut, @res, @by)",
                     new { id, m, run = (byte)run, method, kit, lot, exp = exp.ToDateTime(TimeOnly.MinValue), od = t.OdValue, cut = t.CutOff, res, by }, tx);

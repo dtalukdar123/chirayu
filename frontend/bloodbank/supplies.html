@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bags, kits and reagents · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/tools.js"></script>
+<script src="../assets/bb.js"></script>
+<style>
+  table.grid td, table.grid th { font-size: var(--fs-sm); } table.grid tr[data-id] { cursor: pointer; }
+  .cf { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 8px; } .cf .field { margin: 0; } .cf .wide { grid-column: span 2; } .cf .full { grid-column: 1 / -1; }
+  .lots { display: flex; flex-wrap: wrap; gap: 4px; }
+</style>
+</head>
+<body data-root="../" data-module="bloodbank" data-title="Bags, kits and reagents">
+<main id="page">
+  <div class="page-head">
+    <div><div class="crumbs"></div><h1 class="page-title">Bags, kits and reagents</h1></div>
+    <div class="page-actions"><a class="btn" href="reports.html?kind=SUPPLY">Stock register</a><button type="button" class="btn btn-primary" id="new">Add item</button></div>
+  </div>
+  <div class="page-body">
+    <section class="card">
+      <div style="display:flex;gap:8px;margin-bottom:8px;align-items:center;flex-wrap:wrap">
+        <select id="kind" style="width:auto"><option value="">All kinds</option><option value="BAG">Blood bags</option><option value="KIT">TTI kits</option><option value="REAGENT">Reagents</option><option value="OTHER">Other</option></select>
+        <label class="check"><input type="checkbox" id="low"> Only low or expiring</label>
+        <label class="check"><input type="checkbox" id="all"> Show items no longer used</label>
+        <span class="help" id="sum"></span>
+      </div>
+      <table class="grid"><thead><tr><th>Item</th><th>Kind</th><th>Usable stock</th><th>Re-order at</th><th>Lots in stock (expiry)</th><th></th></tr></thead><tbody id="rows"></tbody></table>
+      <p class="help">A blood bag is taken out of stock when a bag of that lot number is collected, and a TTI kit test when a test is run with that kit lot. An expired lot or one that failed its quality check cannot be used.</p>
+    </section>
+  </div>
+</main>
+<script>
+(function () {
+  const H = HMIS;
+  const { $, esc, api, ui } = H;
+  if (!H.shell.render()) return;
+  const canMaster = H.auth.can('bb.masters');
+  const canStock = canMaster || H.auth.can('bb.lab') || H.auth.can('bb.issue');
+  $('#new').hidden = !canMaster;
+  const KIND = { BAG: 'Blood bag', KIT: 'TTI kit', REAGENT: 'Reagent', OTHER: 'Other' };
+  const MARKERS = { HIV: 'HIV 1 & 2', HBSAG: 'HBsAg', HCV: 'HCV', SYPHILIS: 'Syphilis', MALARIA: 'Malaria' };
+  const BAGS = { SINGLE: 'Single', DOUBLE: 'Double', TRIPLE: 'Triple', QUAD: 'Quadruple (SAGM)' };
+  let list = [];
+  const soon = (d) => d && new Date(d) - Date.now() < 30 * 864e5;
+
+  async function load() {
+    try { list = await api.get('/api/bb/supplies?all=' + $('#all').checked); } catch (e) { ui.toast(e.message, 'error'); return; }
+    const k = $('#kind').value, low = $('#low').checked;
+    const rows = list.filter((s) => (!k || s.kind === k) && (!low || s.low || s.lots.some((l) => l.expired || l.expiringSoon)));
+    const nLow = list.filter((s) => s.low).length, nExp = list.reduce((n, s) => n + s.lots.filter((l) => l.expired).length, 0);
+    $('#sum').innerHTML = [nLow ? `<span class="tag warn">${nLow} low</span>` : '', nExp ? `<span class="tag danger">${nExp} expired lot${nExp > 1 ? 's' : ''} with stock</span>` : ''].join(' ');
+    $('#rows').innerHTML = rows.length ? rows.map((s) => `<tr data-id="${s.id}"><td><b>${esc(s.name)}</b>${s.make ? '<br><span class="help">' + esc(s.make) + '</span>' : ''}${s.active ? '' : ' <span class="tag muted">not used</span>'}</td>
+        <td>${esc(KIND[s.kind])}${s.marker ? ' · ' + esc(MARKERS[s.marker] || s.marker) : ''}${s.bagType ? ' · ' + esc(BAGS[s.bagType] || s.bagType) : ''}</td>
+        <td><b>${s.usableBalance}</b> ${esc(s.unitText)}${s.low ? ' <span class="tag warn">low</span>' : ''}${s.balance !== s.usableBalance ? `<br><span class="help">${s.balance - s.usableBalance} expired / failed QC</span>` : ''}</td>
+        <td>${s.reorderLevel}</td>
+        <td><div class="lots">${s.lots.map((l) => `<span class="tag ${l.expired || l.lotQc === 'FAILED' ? 'danger' : l.expiringSoon ? 'warn' : 'muted'}">${esc(l.lotNo)}: ${l.balance} · ${esc(H.fmtDate(l.expiry))}${l.lotQc === 'FAILED' ? ' · QC failed' : ''}</span>`).join('') || '<span class="help">none</span>'}</div></td>
+        <td>${canStock ? `<button type="button" class="btn btn-sm" data-rcv="${s.id}">Receive</button>` : ''}</td></tr>`).join('')
+      : `<tr><td colspan="6"><div class="empty" style="padding:16px"><strong>${list.length ? 'Nothing matches' : 'No items yet'}</strong>${list.length ? '' : 'Add the blood bags (single, double, triple, quadruple), TTI kits and grouping reagents you use, then receive stock lot by lot.'}</div></td></tr>`;
+  }
+  ['#kind', '#low', '#all'].forEach((s) => $(s).addEventListener('change', load));
+  $('#new').addEventListener('click', () => edit(null));
+  $('#rows').addEventListener('click', (e) => {
+    const r = e.target.closest('[data-rcv]'); if (r) { receive(list.find((s) => s.id === Number(r.dataset.rcv))); return; }
+    const tr = e.target.closest('tr[data-id]'); if (tr) open(Number(tr.dataset.id));
+  });
+
+  function receive(s, after) {
+    const body = document.createElement('div');
+    body.innerHTML = `<p class="help" style="margin-top:0">${esc(s.name)} · in ${esc(s.unitText)}</p><div class="cf grid-auto">
+      <div class="field"><label for="r-lot">Lot / batch no. <span class="req">*</span></label><input id="r-lot" maxlength="40" list="r-lots"><datalist id="r-lots">${s.lots.map((l) => `<option value="${esc(l.lotNo)}">`).join('')}</datalist></div>
+      <div class="field"><label for="r-exp">Expiry <span class="req">*</span></label><input id="r-exp" type="date"></div>
+      <div class="field"><label for="r-q">Quantity (${esc(s.unitText)}) <span class="req">*</span></label><input id="r-q" type="number" min="1"></div>
+      ${s.kind === 'BAG' ? '' : `<div class="field"><label for="r-qc">New-lot QC</label><select id="r-qc"><option value="">Not done yet</option><option value="PASSED">Passed</option><option value="FAILED">Failed</option></select></div>`}
+      <div class="field wide"><label for="r-sup">Supplier</label><input id="r-sup" maxlength="150"></div>
+      <div class="field"><label for="r-inv">Invoice / challan no.</label><input id="r-inv" maxlength="40"></div></div>`;
+    $('#r-lot', body).addEventListener('change', () => { const l = s.lots.find((x) => x.lotNo === $('#r-lot', body).value.trim()); if (l) $('#r-exp', body).value = String(l.expiry).slice(0, 10); });
+    const dlg = ui.dialog({ title: 'Receive stock', body, wide: true, buttons: [{ label: 'Cancel', value: 'cancel' }, { label: 'Receive', value: 'ok', primary: true }] });
+    dlg.beforeClose = async (v) => {
+      if (v !== 'ok') return true;
+      const g = (x) => ($(x, body) ? $(x, body).value.trim() || null : null);
+      try { await api.post('/api/bb/supplies/receive?id=' + s.id, { lotNo: g('#r-lot'), expiry: g('#r-exp'), qty: Number(g('#r-q')) || null, lotQc: g('#r-qc'), supplier: g('#r-sup'), invoiceNo: g('#r-inv') });
+        ui.toast('Stock received'); load(); if (after) after(); return true; } catch (e) { ui.toast(e.message, 'error'); return false; }
+    };
+  }
+
+  function move(s, l, after) {
+    const body = document.createElement('div');
+    body.innerHTML = `<p class="help" style="margin-top:0">${esc(s.name)} · lot ${esc(l.lotNo)} · ${l.balance} ${esc(s.unitText)} in stock</p><div class="cf grid-auto">
+      <div class="field"><label for="m-k">Entry</label><select id="m-k"><option value="USE">Used</option><option value="DISCARD">Discarded (expired, damaged, failed QC)</option><option value="ADJUST">Count correction (+/−)</option></select></div>
+      <div class="field"><label for="m-q">Quantity <span class="req">*</span></label><input id="m-q" type="number"></div>
+      <div class="field full"><label for="m-n">Reason / note</label><input id="m-n" maxlength="200"></div></div>`;
+    const dlg = ui.dialog({ title: 'Stock entry', body, wide: true, buttons: [{ label: 'Cancel', value: 'cancel' }, { label: 'Save', value: 'ok', primary: true }] });
+    dlg.beforeClose = async (v) => {
+      if (v !== 'ok') return true;
+      try { await api.post('/api/bb/lots/move?id=' + l.id, { kind: $('#m-k', body).value, qty: Number($('#m-q', body).value) || null, note: $('#m-n', body).value.trim() || null });
+        ui.toast('Saved'); load(); if (after) after(); return true; } catch (e) { ui.toast(e.message, 'error'); return false; }
+    };
+  }
+
+  async function open(id) {
+    let r; try { r = await api.get('/api/bb/supply?id=' + id); } catch (e) { ui.toast(e.message, 'error'); return; }
+    const s = r.supply;
+    const body = document.createElement('div');
+    const MV = { RECEIVE: ['Received', 'ok'], USE: ['Used', 'muted'], DISCARD: ['Discarded', 'danger'], ADJUST: ['Count correction', 'warn'] };
+    body.innerHTML = `<div style="display:flex;gap:8px;align-items:center;margin-bottom:8px;flex-wrap:wrap"><span class="help">${esc(KIND[s.kind])}${s.make ? ' · ' + esc(s.make) : ''} · usable <b>${s.usableBalance}</b> ${esc(s.unitText)} · re-order at ${s.reorderLevel}</span>
+        <span style="flex:1"></span>${canStock ? '<button type="button" class="btn btn-sm" id="s-rcv">Receive</button>' : ''}${canMaster ? '<button type="button" class="btn btn-sm" id="s-ed">Edit</button>' : ''}</div>
+      <table class="grid"><thead><tr><th>Lot</th><th>Expiry</th><th>Received</th><th>In stock</th><th>Supplier / invoice</th><th>QC</th><th></th></tr></thead><tbody>${s.lots.map((l) => `<tr>
+        <td><b>${esc(l.lotNo)}</b></td><td>${esc(H.fmtDate(l.expiry))}${l.expired ? ' <span class="tag danger">expired</span>' : l.expiringSoon ? ' <span class="tag warn">soon</span>' : ''}</td>
+        <td>${l.received}<br><span class="help">${esc(H.fmtDate(l.receivedAt))}</span></td><td><b>${l.balance}</b></td><td>${esc(l.supplier || '')}${l.invoiceNo ? '<br><span class="help">' + esc(l.invoiceNo) + '</span>' : ''}</td>
+        <td>${l.lotQc ? `<span class="tag ${l.lotQc === 'PASSED' ? 'ok' : 'danger'}">${l.lotQc === 'PASSED' ? 'Passed' : 'Failed'}</span>` : ''}</td>
+        <td>${canStock ? `<button type="button" class="btn btn-sm" data-lot="${l.id}">Entry</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="7" class="help">No stock received yet.</td></tr>'}</tbody></table>
+      <h3 style="margin:14px 0 6px">Recent entries</h3>
+      <table class="grid"><thead><tr><th>When</th><th>Lot</th><th>Entry</th><th>Qty</th><th>Ref. / note</th><th>By</th></tr></thead><tbody>${r.moves.map((m) => `<tr><td>${esc(H.fmtDateTime(m.at))}</td><td>${esc(m.lotNo)}</td>
+        <td><span class="tag ${MV[m.kind][1]}">${MV[m.kind][0]}</span></td><td>${m.qty > 0 ? '+' : ''}${m.qty}</td><td>${esc([m.ref, m.note].filter(Boolean).join(' · '))}</td><td>${esc(m.by)}</td></tr>`).join('') || '<tr><td colspan="6" class="help">None.</td></tr>'}</tbody></table>`;
+    const dlg = ui.dialog({ title: s.name, body, wide: true, buttons: [{ label: 'Close', value: 'cancel' }] });
+    const re = () => { dlg.close('cancel'); open(id); };
+    if ($('#s-rcv', body)) $('#s-rcv', body).addEventListener('click', () => receive(s, re));
+    if ($('#s-ed', body)) $('#s-ed', body).addEventListener('click', () => { dlg.close('cancel'); edit(s); });
+    body.addEventListener('click', (e) => { const b = e.target.closest('[data-lot]'); if (b) move(s, s.lots.find((l) => l.id === Number(b.dataset.lot)), re); });
+  }
+
+  function edit(s0) {
+    const x = s0 || { kind: 'BAG', unitText: 'bags', reorderLevel: 50, active: true, bagType: 'TRIPLE' };
+    const body = document.createElement('div');
+    body.innerHTML = `<div class="cf grid-auto">
+      <div class="field"><label for="i-k">Kind <span class="req">*</span></label><select id="i-k">${Object.entries(KIND).map(([k, v]) => `<option value="${k}" ${x.kind === k ? 'selected' : ''}>${v}</option>`).join('')}</select></div>
+      <div class="field wide"><label for="i-n">Name <span class="req">*</span></label><input id="i-n" maxlength="150" value="${esc(x.name || '')}" placeholder="Triple bag 350 mL CPDA-1 / HIV ELISA 4th gen / Anti-A monoclonal"></div>
+      <div class="field" id="i-btf"><label for="i-bt">Bag type</label><select id="i-bt">${Object.entries(BAGS).map(([k, v]) => `<option value="${k}" ${x.bagType === k ? 'selected' : ''}>${v}</option>`).join('')}</select></div>
+      <div class="field" id="i-mkf"><label for="i-mk">Test</label><select id="i-mk">${Object.entries(MARKERS).map(([k, v]) => `<option value="${k}" ${x.marker === k ? 'selected' : ''}>${v}</option>`).join('')}</select></div>
+      <div class="field"><label for="i-make">Make</label><input id="i-make" maxlength="100" value="${esc(x.make || '')}"></div>
+      <div class="field"><label for="i-u">Counted in</label><input id="i-u" maxlength="20" value="${esc(x.unitText || '')}" placeholder="bags, tests, vials"></div>
+      <div class="field"><label for="i-r">Re-order at</label><input id="i-r" type="number" min="0" value="${x.reorderLevel ?? 0}"></div>
+      <div class="field"><label class="check" style="margin-top:22px"><input type="checkbox" id="i-a" ${x.active ? 'checked' : ''}> In use</label></div></div>`;
+    const sync = () => { const k = $('#i-k', body).value; $('#i-btf', body).hidden = k !== 'BAG'; $('#i-mkf', body).hidden = k !== 'KIT';
+      if (!s0 && !$('#i-u', body).dataset.touched) $('#i-u', body).value = k === 'BAG' ? 'bags' : k === 'KIT' ? 'tests' : k === 'REAGENT' ? 'vials' : 'pieces'; };
+    $('#i-u', body).addEventListener('input', () => { $('#i-u', body).dataset.touched = '1'; });
+    $('#i-k', body).addEventListener('change', sync); sync();
+    const dlg = ui.dialog({ title: s0 ? 'Edit ' + s0.name : 'Add item', body, wide: true, buttons: [{ label: 'Cancel', value: 'cancel' }, { label: 'Save', value: 'ok', primary: true }] });
+    dlg.beforeClose = async (v) => {
+      if (v !== 'ok') return true;
+      const g = (s) => $(s, body).value.trim() || null;
+      const b = { kind: g('#i-k'), name: g('#i-n'), bagType: g('#i-bt'), marker: g('#i-mk'), make: g('#i-make'), unitText: g('#i-u'), reorderLevel: Number(g('#i-r')) || 0, active: $('#i-a', body).checked };
+      try { await (s0 ? api.put('/api/bb/supplies?id=' + s0.id, b) : api.post('/api/bb/supplies', b)); ui.toast('Saved'); load(); return true; } catch (e) { ui.toast(e.message, 'error'); return false; }
+    };
+  }
+
+  load();
+  H.tools.attach({ info: { what: 'Blood bags, TTI kits and reagents, kept lot by lot with expiry: stock received, used, discarded and corrected. Collection and TTI testing take stock out automatically when the lot number matches.', verify: 'Every entry is in the stock register (Registers and reports).' } });
+})();
+</script>
+</body>
+</html>

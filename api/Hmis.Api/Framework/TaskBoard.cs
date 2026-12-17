@@ -91,6 +91,10 @@ public sealed class TaskBoardService
         ["bb.expiring"] = new(new[] { "bb.lab", "bb.issue", "bb.view" }, "SELECT COUNT(*) FROM bb.Unit WHERE FacilityId = @f AND Status IN ('AVAILABLE', 'RESERVED', 'QUARANTINE') AND ExpiresAt < DATEADD(day, 3, @now)"),
         ["bb.donors"] = new(new[] { "bb.donor", "bb.view" }, "SELECT COUNT(*) FROM bb.Donation WHERE FacilityId = @f AND CollectionStart >= @dayStart"),
         ["bb.tomo"] = new(new[] { "bb.mo" }, "SELECT COUNT(*) FROM bb.Donation WHERE FacilityId = @f AND Status = 'SCREENING'"),
+        ["bb.tempdue"] = new(new[] { "bb.lab", "bb.issue", "bb.donor", "bb.mo" }, "SELECT COUNT(*) FROM bb.Equipment e WHERE e.FacilityId = @f AND e.Status = 'ACTIVE' AND e.LogHours IS NOT NULL AND NOT EXISTS (SELECT 1 FROM bb.TempLog l WHERE l.EquipmentId = e.EquipmentId AND l.ReadAt >= DATEADD(hour, -e.LogHours, @now))"),
+        ["bb.equipment"] = new(new[] { "bb.lab", "bb.masters", "bb.mo" }, "SELECT COUNT(*) FROM bb.Equipment WHERE FacilityId = @f AND (Status = 'DOWN' OR (Status = 'ACTIVE' AND CalibrationDue < CAST(DATEADD(hour, 12, @dayStart) AS date)))"),
+        ["bb.lowstock"] = new(new[] { "bb.lab", "bb.issue", "bb.masters" }, "SELECT COUNT(*) FROM bb.Supply s WHERE s.FacilityId = @f AND s.IsActive = 1 AND ISNULL((SELECT SUM(l.Balance) FROM bb.SupplyLot l WHERE l.SupplyId = s.SupplyId AND l.Expiry >= CAST(DATEADD(hour, 12, @dayStart) AS date) AND ISNULL(l.LotQc, '') <> 'FAILED'), 0) <= s.ReorderLevel"),
+        ["bb.callbacks"] = new(new[] { "bb.donor" }, "SELECT COUNT(*) FROM bb.Donor d CROSS APPLY (SELECT TOP (1) k.Outcome, k.CallbackOn FROM bb.DonorContact k WHERE k.DonorId = d.DonorId ORDER BY k.At DESC) k WHERE d.FacilityId = @f AND d.MayCall = 1 AND k.Outcome IN ('LATER', 'NOT_NOW') AND k.CallbackOn <= CAST(DATEADD(hour, 12, @dayStart) AS date)"),
         ["rad.verified"] = new(new[] { "rad.report", "rad.work", "rad.view" }, "SELECT COUNT(*) FROM rad.Study WHERE FacilityId = @f AND Status = 'VERIFIED' AND VerifiedAt >= @dayStart"),
         // Pharmacy and stores
         ["ph.low"] = new(Scm, BelowReorder("s.StoreType = 'PHARMACY'")),

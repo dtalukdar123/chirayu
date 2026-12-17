@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Registers and reports · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/tools.js"></script>
+<script src="../assets/bb.js"></script>
+<style>
+  table.grid td, table.grid th { font-size: var(--fs-sm); white-space: nowrap; } .wrap { overflow-x: auto; }
+  .bar { display: flex; gap: 8px; margin-bottom: 10px; align-items: center; flex-wrap: wrap; }
+  .tabs { display: flex; gap: 4px; margin-bottom: 10px; } .tabs button.on { background: var(--primary, #2b6cb0); color: #fff; }
+  .mr { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; }
+  .mr section { border: 1px solid var(--border, #d9dde3); border-radius: 8px; padding: 10px 12px; } .mr h3 { margin: 0 0 6px; font-size: 14px; }
+  .mr table { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); } .mr td { padding: 2px 0; border-bottom: 1px dotted var(--border, #e2e5e9); } .mr td.n { text-align: right; font-weight: 600; white-space: nowrap; padding-left: 8px; }
+  .kpis { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; } .kpi { border: 1px solid var(--border, #d9dde3); border-radius: 8px; padding: 8px 12px; min-width: 120px; }
+  .kpi b { display: block; font-size: 22px; } .kpi span { font-size: var(--fs-sm); color: var(--muted, #666); }
+</style>
+</head>
+<body data-root="../" data-module="bloodbank" data-title="Registers and reports">
+<main id="page">
+  <div class="page-head">
+    <div><div class="crumbs"></div><h1 class="page-title">Registers and reports</h1></div>
+    <div class="page-actions"><button type="button" class="btn" id="csv">Download (Excel)</button><button type="button" class="btn btn-primary" id="print">Print</button></div>
+  </div>
+  <div class="page-body">
+    <section class="card">
+      <div class="tabs"><button type="button" class="btn btn-sm on" data-tab="reg">Registers</button><button type="button" class="btn btn-sm" data-tab="month">Monthly report</button></div>
+      <div id="t-reg">
+        <div class="bar">
+          <select id="kind" style="width:auto"></select>
+          <label class="help" for="from">From</label><input id="from" type="date" style="width:auto">
+          <label class="help" for="to">to</label><input id="to" type="date" style="width:auto">
+          <button type="button" class="btn btn-sm" id="go">Show</button><span class="help" id="cnt"></span>
+        </div>
+        <div class="wrap"><table class="grid"><thead id="rh"></thead><tbody id="rb"></tbody></table></div>
+      </div>
+      <div id="t-month" hidden>
+        <div class="bar"><input id="month" type="month" style="width:auto"><button type="button" class="btn btn-sm" id="mgo">Show</button></div>
+        <div id="mr"></div>
+      </div>
+    </section>
+  </div>
+</main>
+<script>
+(function () {
+  const H = HMIS;
+  const { $, $$, esc, api, ui } = H;
+  if (!H.shell.render()) return;
+  const B = H.bb;
+  const KINDS = { DONOR: 'Donor register', COLLECTION: 'Blood collection register', TTI: 'TTI screening register', GROUPING: 'Blood grouping register (donors)',
+    COMPONENT: 'Component preparation register', CROSSMATCH: 'Cross-match register', ISSUE: 'Issue register', DISCARD: 'Discard register', REACTION: 'Transfusion reaction register',
+    CAMP: 'Blood donation camps', TEMP: 'Temperature log', SUPPLY: 'Bags, kits and reagents register' };
+  $('#kind').innerHTML = Object.entries(KINDS).map(([k, v]) => `<option value="${k}">${v}</option>`).join('');
+  const P = new URLSearchParams(location.search);
+  if (P.get('kind') && KINDS[P.get('kind')]) $('#kind').value = P.get('kind');
+  const today = H.today(); const d30 = new Date(Date.now() - 30 * 864e5); d30.setMinutes(d30.getMinutes() - d30.getTimezoneOffset());
+  $('#to').value = today; $('#from').value = P.get('from') || d30.toISOString().slice(0, 10);
+  $('#month').value = today.slice(0, 7);
+  let tab = P.get('tab') === 'month' ? 'month' : 'reg', reg = null, mon = null;
+
+  const cell = (v, c) => {
+    if (v == null || v === '') return '';
+    if (c[2] === 'dt') return H.fmtDateTime(v);
+    if (c[2] === 'd') return H.fmtDate(v);
+    if (c[2] === 'group') return B.groupName(v);
+    if (typeof v === 'boolean') return v ? 'Yes' : 'No';
+    return String(v);
+  };
+  async function loadReg() {
+    const qs = new URLSearchParams({ kind: $('#kind').value, from: $('#from').value, to: $('#to').value });
+    try { reg = await api.get('/api/bb/registers?' + qs); } catch (e) { ui.toast(e.message, 'error'); return; }
+    $('#rh').innerHTML = '<tr><th>#</th>' + reg.columns.map((c) => `<th>${esc(c[1])}</th>`).join('') + '</tr>';
+    $('#cnt').textContent = reg.rows.length + ' entr' + (reg.rows.length === 1 ? 'y' : 'ies');
+    $('#rb').innerHTML = reg.rows.length ? reg.rows.map((r, i) => `<tr><td>${i + 1}</td>${reg.columns.map((c) => `<td>${esc(cell(r[c[0]], c))}</td>`).join('')}</tr>`).join('')
+      : `<tr><td colspan="${reg.columns.length + 1}" class="help">Nothing in these dates.</td></tr>`;
+  }
+
+  const tbl = (rows, name, n, fmt) => (rows && rows.length ? `<table>${rows.map((r) => `<tr><td>${esc(fmt ? fmt(r[name]) : r[name])}</td><td class="n">${esc(r[n])}</td></tr>`).join('')}</table>` : '<p class="help">None.</p>');
+  const kv = (pairs) => `<table>${pairs.map(([k, v]) => `<tr><td>${esc(k)}</td><td class="n">${esc(v ?? 0)}</td></tr>`).join('')}</table>`;
+  async function loadMonth() {
+    const [y, m] = ($('#month').value || today.slice(0, 7)).split('-').map(Number);
+    try { mon = await api.get(`/api/bb/monthly?year=${y}&month=${m}`); } catch (e) { ui.toast(e.message, 'error'); return; }
+    $('#mr').innerHTML = monthHtml(mon);
+  }
+  function monthHtml(r) {
+    const d = r.donors || {}, t = r.tti || {}, q = r.requests || {}, e = r.equipment || {};
+    const collected = (r.byType || []).reduce((s, x) => s + x.n, 0);
+    const discarded = (r.discards || []).reduce((s, x) => s + x.n, 0);
+    const issued = (r.issued || []).reduce((s, x) => s + x.issued, 0);
+    const transfused = (r.issued || []).reduce((s, x) => s + x.transfused, 0);
+    const ct = q.redTransfused ? (q.redCrossMatched / q.redTransfused).toFixed(2) : '—';
+    const pct = (a, b) => (b ? (100 * a / b).toFixed(1) + '%' : '—');
+    const TYPE = { VOLUNTARY: 'Voluntary', REPLACEMENT: 'Replacement', CAMP: 'Camp', FAMILY: 'Family', AUTOLOGOUS: 'Autologous', APHERESIS: 'Apheresis' };
+    return `<div class="kpis">
+        <div class="kpi"><b>${collected}</b><span>units collected</span></div><div class="kpi"><b>${pct((r.byType || []).filter((x) => x.name !== 'REPLACEMENT').reduce((s, x) => s + x.n, 0), collected)}</b><span>voluntary</span></div>
+        <div class="kpi"><b>${issued}</b><span>units issued</span></div><div class="kpi"><b>${ct}</b><span>C/T ratio (red cells)</span></div>
+        <div class="kpi"><b>${discarded}</b><span>units discarded</span></div><div class="kpi"><b>${(r.reactions || []).reduce((s, x) => s + x.n, 0)}</b><span>transfusion reactions</span></div></div>
+      <div class="mr">
+        <section><h3>Donors</h3>${kv([['Screened', d.screened], ['Accepted', d.accepted], ['Deferred (temporary)', d.deferredTemp], ['Deferred (permanent)', d.deferredPerm], ['First-time donors', d.firstTime], ['Women', d.women], ['At camps', d.atCamps]])}</section>
+        <section><h3>Collections by donor type</h3>${tbl(r.byType, 'name', 'n', (v) => TYPE[v] || v)}</section>
+        <section><h3>Collections by bag and result</h3>${tbl(r.byResult, 'name', 'n')}</section>
+        <section><h3>Collections by blood group</h3>${tbl(r.byGroup, 'name', 'n', B.groupName)}</section>
+        <section><h3>TTI screening</h3>${kv([['Bags tested', t.tested], ['HIV 1 & 2 reactive', t.hiv], ['HBsAg reactive', t.hbsag], ['HCV reactive', t.hcv], ['Syphilis reactive', t.syphilis], ['Malaria reactive', t.malaria],
+          ['Sero-prevalence', pct((t.hiv || 0) + (t.hbsag || 0) + (t.hcv || 0) + (t.syphilis || 0) + (t.malaria || 0), t.tested)], ['Reactive donors informed', `${t.informed || 0} of ${t.toInform || 0}`]])}</section>
+        <section><h3>Components prepared</h3>${tbl(r.components, 'name', 'n')}</section>
+        <section><h3>Issued / transfused / returned</h3>${r.issued && r.issued.length ? `<table>${r.issued.map((x) => `<tr><td>${esc(x.name)}</td><td class="n">${x.issued} / ${x.transfused} / ${x.returned}</td></tr>`).join('')}</table>` : '<p class="help">None.</p>'}</section>
+        <section><h3>Requests</h3>${kv([['Requests received', q.requests], ['Emergency', q.emergency], ['In-patient', q.inpatient], ['Units cross-matched', q.crossMatched], ['Red cells cross-matched', q.redCrossMatched], ['Red cells transfused', q.redTransfused], ['C/T ratio', ct]])}</section>
+        <section><h3>Discards by reason</h3>${tbl(r.discards, 'name', 'n')}<p class="help">Discard rate ${pct(discarded, (r.components || []).reduce((s, x) => s + x.n, 0))} of components prepared.</p></section>
+        <section><h3>Transfusion reactions</h3>${tbl(r.reactions, 'name', 'n')}<p class="help">Reported to HvPI: ${(r.reactions || []).reduce((s, x) => s + x.hvpi, 0)} · rate ${pct((r.reactions || []).reduce((s, x) => s + x.n, 0), transfused)} of units transfused</p></section>
+        <section><h3>Donor reactions</h3>${tbl(r.donorReactions, 'name', 'n')}</section>
+        <section><h3>Camps</h3>${kv([['Camps held', r.camps && r.camps.camps], ['Units collected at camps', r.camps && r.camps.units]])}</section>
+        <section><h3>Quality control (units checked / passed / failed)</h3>${r.qc && r.qc.length ? `<table>${r.qc.map((x) => `<tr><td>${esc(x.name)}</td><td class="n">${x.units} / ${x.passed} / ${x.failed}</td></tr>`).join('')}</table>` : '<p class="help">None.</p>'}</section>
+        <section><h3>Equipment</h3>${kv([['Temperature readings', e.readings], ['Out of range', e.outOfRange], ['Breakdowns', e.breakdowns], ['Calibrations', e.calibrations]])}</section>
+        <section><h3>Bags and kits used</h3>${r.supplies && r.supplies.length ? `<table>${r.supplies.map((x) => `<tr><td>${esc(x.name)}</td><td class="n">${x.used}</td></tr>`).join('')}</table>` : '<p class="help">None from the stock register.</p>'}</section>
+        ${r.stock ? `<section><h3>Stock on the shelf now</h3>${r.stock.length ? `<table>${r.stock.map((x) => `<tr><td>${esc(x.name)} · ${esc(B.groupName(x.grp))}</td><td class="n">${x.n}</td></tr>`).join('')}</table>` : '<p class="help">None.</p>'}</section>` : ''}
+      </div>`;
+  }
+
+  function setTab(t) {
+    tab = t;
+    $$('.tabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === t));
+    $('#t-reg').hidden = t !== 'reg'; $('#t-month').hidden = t !== 'month';
+    if (t === 'reg' && !reg) loadReg(); if (t === 'month' && !mon) loadMonth();
+  }
+  $$('.tabs button').forEach((b) => b.addEventListener('click', () => setTab(b.dataset.tab)));
+  $('#go').addEventListener('click', loadReg); $('#kind').addEventListener('change', loadReg);
+  $('#mgo').addEventListener('click', loadMonth); $('#month').addEventListener('change', loadMonth);
+
+  $('#csv').addEventListener('click', () => {
+    if (tab === 'reg') {
+      if (!reg) return;
+      const c = H.tools.csv.cell;
+      const text = '\ufeff' + [['#'].concat(reg.columns.map((x) => x[1])).map(c).join(','), ...reg.rows.map((r, i) => [i + 1].concat(reg.columns.map((x) => cell(r[x[0]], x))).map(c).join(','))].join('\r\n') + '\r\n';
+      const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: 'text/csv;charset=utf-8' }));
+      a.download = `${reg.kind.toLowerCase()}-register-${$('#from').value}-to-${$('#to').value}.csv`; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+    } else ui.toast('Use Print for the monthly report (or save it as PDF from the print window).');
+  });
+  $('#print').addEventListener('click', () => {
+    if (tab === 'reg') {
+      if (!reg) return;
+      B.printHtml(reg.title, `@page { size: A4 landscape; margin: 10mm; } table { border-collapse: collapse; width: 100%; font-size: 7.5pt; } td, th { border: 1px solid #888; padding: 1.5px 3px; text-align: left; vertical-align: top; } th { background: #eee; }`,
+        `${H.brand.printHeader({ sub: 'Blood Centre', right: `<b>${esc(reg.title.toUpperCase())}</b><br>${esc(H.fmtDate($('#from').value))} to ${esc(H.fmtDate($('#to').value))}` })}
+         <table><thead><tr><th>#</th>${reg.columns.map((c) => `<th>${esc(c[1])}</th>`).join('')}</tr></thead><tbody>${reg.rows.map((r, i) => `<tr><td>${i + 1}</td>${reg.columns.map((c) => `<td>${esc(cell(r[c[0]], c))}</td>`).join('')}</tr>`).join('')}</tbody></table>
+         <p style="margin-top:8mm">Printed ${esc(H.fmtDateTime(new Date().toISOString()))} · ${reg.rows.length} entries &nbsp;&nbsp;&nbsp; Signature of the Medical Officer in charge: ____________________</p>`);
+    } else {
+      if (!mon) return;
+      B.printHtml('Monthly report', `@page { size: A4; margin: 12mm; } .kpis { display: flex; gap: 3mm; flex-wrap: wrap; margin-bottom: 3mm; } .kpi { border: 1px solid #888; padding: 1.5mm 3mm; } .kpi b { display: block; font-size: 13pt; }
+        .mr { columns: 2; column-gap: 6mm; } .mr section { break-inside: avoid; margin-bottom: 3mm; } h3 { font-size: 10pt; margin: 0 0 1mm; border-bottom: 1px solid #000; } table { width: 100%; border-collapse: collapse; font-size: 9pt; } td.n { text-align: right; font-weight: 700; } .help { font-size: 8pt; }`,
+        `${H.brand.printHeader({ sub: 'Blood Centre', right: `<b>MONTHLY REPORT</b><br>${esc(mon.monthName)}` })}${monthHtml(mon)}<p style="margin-top:8mm">Medical Officer in charge: ____________________</p>`);
+    }
+  });
+
+  setTab(tab);
+  H.tools.attach({ info: { what: 'The blood centre registers (donor, collection, TTI, grouping, components, cross-match, issue, discard, reactions, camps, temperature, stock) for any dates, to print or download for Excel, and the monthly report with collections, TTI, components, issues, discards, reactions, QC and equipment.', verify: 'Every figure is counted from the records on the other blood centre screens.' } });
+})();
+</script>
+</body>
+</html>

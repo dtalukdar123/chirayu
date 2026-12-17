@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Donor recall · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/tools.js"></script>
+<script src="../assets/bb.js"></script>
+<style>
+  table.grid td, table.grid th { font-size: var(--fs-sm); }
+  .cf { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 8px; } .cf .field { margin: 0; } .cf .wide { grid-column: span 2; } .cf .full { grid-column: 1 / -1; }
+  .bar { display: flex; gap: 8px; margin-bottom: 8px; align-items: center; flex-wrap: wrap; }
+</style>
+</head>
+<body data-root="../" data-module="bloodbank" data-title="Donor recall">
+<main id="page">
+  <div class="page-head">
+    <div><div class="crumbs"></div><h1 class="page-title">Donor recall</h1></div>
+    <div class="page-actions"><a class="btn" href="donors.html">Donor registration</a><button type="button" class="btn btn-primary" id="send" disabled>Send message to selected</button></div>
+  </div>
+  <div class="page-body">
+    <section class="card">
+      <div class="bar">
+        <select id="show" style="width:auto"><option value="DUE">Can donate now (to call)</option><option value="CALLBACK">Call-backs due</option><option value="SOON">Can donate in the next 2 weeks</option><option value="CONTACTED">Contacted in the last 30 days</option><option value="ALL">All regular donors</option></select>
+        <select id="grp" style="width:auto"><option value="">All groups</option></select>
+        <input id="q" type="search" placeholder="Name, mobile or donor no." style="width:220px">
+        <span class="help" id="sum"></span>
+      </div>
+      <table class="grid"><thead><tr><th><input type="checkbox" id="chkAll" aria-label="Select all"></th><th>Donor</th><th>Group</th><th>Mobile</th><th>Donations</th><th>Last donated</th><th>Can donate from</th><th>Last contact</th><th></th></tr></thead><tbody id="rows"></tbody></table>
+      <p class="help">Donors who said they do not want calls, and donors deferred permanently, are never listed. “Do not call” here takes the donor off the list. Messages use the templates <b>Blood donor recall</b> in Masters › Messaging.</p>
+    </section>
+  </div>
+</main>
+<script>
+(function () {
+  const H = HMIS;
+  const { $, $$, esc, api, ui } = H;
+  if (!H.shell.render()) return;
+  const B = H.bb;
+  const can = H.auth.can('bb.donor');
+  $('#send').hidden = !can;
+  $('#grp').innerHTML += B.GROUPS.map((g) => `<option value="${g}">${esc(B.groupName(g))}</option>`).join('');
+  const OUT = { WILL_COME: ['Will come', 'ok'], LATER: ['Call back later', 'info'], NOT_NOW: ['Not now', 'muted'], NO_ANSWER: ['No answer', 'warn'], WRONG_NUMBER: ['Wrong number', 'danger'],
+    DO_NOT_CALL: ['Do not call', 'danger'], SENT: ['Message sent', 'muted'] };
+  const METH = { CALL: 'Call', SMS: 'SMS', WHATSAPP: 'WhatsApp', EMAIL: 'E-mail', VISIT: 'Visit' };
+  const P = new URLSearchParams(location.search); if (P.get('show')) $('#show').value = P.get('show');
+  let list = [];
+  async function load() {
+    const qs = new URLSearchParams({ show: $('#show').value, group: $('#grp').value, q: $('#q').value.trim() });
+    try { list = await api.get('/api/bb/recall?' + qs); } catch (e) { ui.toast(e.message, 'error'); return; }
+    $('#sum').textContent = list.length + ' donor' + (list.length === 1 ? '' : 's');
+    $('#chkAll').checked = false;
+    $('#rows').innerHTML = list.length ? list.map((d) => `<tr data-id="${d.id}"><td>${can ? `<input type="checkbox" class="pick" value="${d.id}" ${d.mobile ? '' : 'disabled'} aria-label="Select ${esc(d.name)}">` : ''}</td>
+        <td><b>${esc(d.name)}</b><br><span class="help">${esc(d.donorNo)}${d.preferredContact ? ' · prefers ' + esc(d.preferredContact.toLowerCase()) : ''}</span></td>
+        <td>${B.groupTag(d.bloodGroup)}</td><td>${d.mobile ? `<a href="tel:${esc(d.mobile)}">${esc(d.mobile)}</a>` : '<span class="help">none</span>'}</td>
+        <td>${d.donations}</td><td>${esc(H.fmtDate(d.lastDonatedAt))}</td><td>${esc(H.fmtDate(d.nextEligible)) || 'now'}</td>
+        <td>${d.lastOutcome ? `<span class="tag ${OUT[d.lastOutcome][1]}">${OUT[d.lastOutcome][0]}</span><br><span class="help">${esc(H.fmtDate(d.lastContactAt))}${d.callbackOn ? ' · call back ' + esc(H.fmtDate(d.callbackOn)) : ''}</span>` : '<span class="help">never</span>'}</td>
+        <td>${can ? `<button type="button" class="btn btn-sm" data-call="${d.id}">Record call</button>` : ''} <button type="button" class="btn btn-sm btn-ghost" data-hist="${d.id}">History</button></td></tr>`).join('')
+      : '<tr><td colspan="9"><div class="empty" style="padding:16px"><strong>No donor to call</strong>Regular donors appear here once they can give again (90 days after a donation, 120 for women, and after any deferral).</div></td></tr>';
+    picked();
+  }
+  const picked = () => { const n = $$('.pick').filter((c) => c.checked).length; $('#send').disabled = !n; $('#send').textContent = n ? `Send message to ${n} selected` : 'Send message to selected'; };
+  $('#rows').addEventListener('change', (e) => { if (e.target.classList.contains('pick')) picked(); });
+  $('#chkAll').addEventListener('change', () => { $$('.pick').forEach((c) => { if (!c.disabled) c.checked = $('#chkAll').checked; }); picked(); });
+  ['#show', '#grp'].forEach((s) => $(s).addEventListener('change', load));
+  $('#q').addEventListener('input', H.debounce(load, 300));
+  $('#rows').addEventListener('click', (e) => {
+    const c = e.target.closest('[data-call]'); if (c) { call(list.find((d) => d.id === Number(c.dataset.call))); return; }
+    const h = e.target.closest('[data-hist]'); if (h) history(list.find((d) => d.id === Number(h.dataset.hist)));
+  });
+
+  function call(d) {
+    const body = document.createElement('div');
+    body.innerHTML = `<p style="margin-top:0"><b>${esc(d.name)}</b> · ${B.groupTag(d.bloodGroup)} · ${d.mobile ? `<a href="tel:${esc(d.mobile)}">${esc(d.mobile)}</a>` : 'no mobile'}</p>
+      <div class="cf grid-auto"><div class="field"><label for="c-m">How</label><select id="c-m">${Object.entries(METH).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></div>
+      <div class="field"><label for="c-o">Answer <span class="req">*</span></label><select id="c-o"><option value="">Choose</option>${Object.entries(OUT).filter(([k]) => k !== 'SENT').map(([k, v]) => `<option value="${k}">${v[0]}</option>`).join('')}</select></div>
+      <div class="field" id="c-cbf" hidden><label for="c-cb">Call back on</label><input id="c-cb" type="date" min="${H.today()}"></div>
+      <div class="field full"><label for="c-n">Note</label><input id="c-n" maxlength="300" placeholder="Coming on Saturday morning; will bring a friend"></div></div>`;
+    $('#c-o', body).addEventListener('change', () => { $('#c-cbf', body).hidden = !['LATER', 'NOT_NOW'].includes($('#c-o', body).value); });
+    const dlg = ui.dialog({ title: 'Record the call', body, wide: true, buttons: [{ label: 'Cancel', value: 'cancel' }, { label: 'Save', value: 'ok', primary: true }] });
+    dlg.beforeClose = async (v) => {
+      if (v !== 'ok') return true;
+      try { await api.post('/api/bb/recall/contacts?id=' + d.id, { method: $('#c-m', body).value, outcome: $('#c-o', body).value || null, callbackOn: $('#c-cb', body).value || null, note: $('#c-n', body).value.trim() || null });
+        ui.toast('Saved'); load(); return true; } catch (e) { ui.toast(e.message, 'error'); return false; }
+    };
+  }
+
+  async function history(d) {
+    let rows; try { rows = await api.get('/api/bb/recall/contacts?id=' + d.id); } catch (e) { ui.toast(e.message, 'error'); return; }
+    ui.dialog({ title: d.name + ': contacts', wide: true, body: `<table class="grid"><thead><tr><th>When</th><th>How</th><th>Answer</th><th>Call back</th><th>Note</th><th>By</th></tr></thead><tbody>${rows.map((r) => `<tr>
+      <td>${esc(H.fmtDateTime(r.at))}</td><td>${esc(METH[r.method] || r.method)}</td><td><span class="tag ${OUT[r.outcome][1]}">${OUT[r.outcome][0]}</span></td><td>${esc(H.fmtDate(r.callbackOn))}</td>
+      <td>${esc(r.note || '')}</td><td>${esc(r.by)}</td></tr>`).join('') || '<tr><td colspan="6" class="help">No contact yet.</td></tr>'}</tbody></table>` });
+  }
+
+  $('#send').addEventListener('click', () => {
+    const ids = $$('.pick').filter((c) => c.checked).map((c) => Number(c.value));
+    const body = document.createElement('div');
+    body.innerHTML = `<div class="cf grid-auto"><div class="field"><label for="s-ch">Send by</label><select id="s-ch"><option value="SMS">SMS</option><option value="WHATSAPP">WhatsApp</option></select></div>
+      <div class="field full"><label for="s-need">Extra line (optional)</label><input id="s-need" maxlength="120" placeholder="O negative blood is urgently needed"></div></div>
+      <p class="help">${ids.length} donor${ids.length > 1 ? 's' : ''}. The message is queued and sent by the messaging service; the same donor is not sent the same message twice in a day.</p>`;
+    const dlg = ui.dialog({ title: 'Send the recall message', body, wide: true, buttons: [{ label: 'Cancel', value: 'cancel' }, { label: 'Send', value: 'ok', primary: true }] });
+    dlg.beforeClose = async (v) => {
+      if (v !== 'ok') return true;
+      try {
+        const r = await api.post('/api/bb/recall/send', { donorIds: ids, channel: $('#s-ch', body).value, need: $('#s-need', body).value.trim() || null });
+        ui.toast(`${r.sent} message${r.sent === 1 ? '' : 's'} queued${r.skipped.length ? ' · not sent: ' + r.skipped.join(', ') : ''}`); load(); return true;
+      } catch (e) { ui.toast(e.message, 'error'); return false; }
+    };
+  });
+
+  load();
+  H.tools.attach({ info: { what: 'Regular donors who can give blood again: call them (and record the answer) or send the recall SMS / WhatsApp. Call-backs come back on their date.', verify: 'Every call and message is kept in the donor\'s contact history.' } });
+})();
+</script>
+</body>
+</html>

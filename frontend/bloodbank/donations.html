@@ -60,6 +60,7 @@
   let rows = [], cur = null, comps = [], kits = [];
   $('#day').value = H.today();
   const P = new URLSearchParams(location.search); if (P.get('show')) $('#show').value = P.get('show');
+  H.bb.equipmentList();
   const MARKERS = [['HIV', 'HIV 1 and 2', 'ELISA'], ['HBSAG', 'Hepatitis B (HBsAg)', 'ELISA'], ['HCV', 'Hepatitis C (anti-HCV)', 'ELISA'], ['SYPHILIS', 'Syphilis', 'RPR'], ['MALARIA', 'Malaria', 'RAPID']];
   const METHODS = [['ELISA', 'ELISA'], ['CLIA', 'CLIA'], ['RAPID', 'Rapid card'], ['NAT', 'NAT'], ['RPR', 'RPR'], ['TPHA', 'TPHA'], ['SMEAR', 'Smear']];
   const RX = ['0', 'W', '1+', '2+', '3+', '4+'];
@@ -180,7 +181,7 @@
       return `<label class="p ${blocked ? 'off' : ''}"><input type="checkbox" class="sp" value="${c.code}" ${!blocked && def.includes(c.code) ? 'checked' : ''} ${blocked ? 'disabled' : ''}>
         <span><b>${esc(c.name)}</b><br><span class="help">${esc(why)}</span></span>
         <span class="help">mL</span><input type="number" class="sv" data-c="${c.code}" min="5" max="600" value="${c.defaultMl || ''}" ${blocked ? 'disabled' : ''}>
-        <input class="loc" data-l="${c.code}" maxlength="100" placeholder="Kept in (e.g. ${c.kind === 'PLASMA' ? 'Freezer 1, rack 2' : c.kind === 'PLATELET' ? 'Agitator 1' : 'Refrigerator 1, shelf 2'})" ${blocked ? 'disabled' : ''}></label>`;
+        <input class="loc" data-l="${c.code}" list="bb-eq" maxlength="100" placeholder="Kept in (e.g. ${c.kind === 'PLASMA' ? 'Freezer 1, rack 2' : c.kind === 'PLATELET' ? 'Agitator 1' : 'Refrigerator 1, shelf 2'})" ${blocked ? 'disabled' : ''}></label>`;
     }).join('');
     return `<div class="dn-sec"><h3>3. Components <span class="help" style="font-weight:400">${h.toFixed(1)} hours since collection${d.groupedAt ? '' : ' · group the bag first'}</span></h3>
       <div class="parts">${cards}</div>
@@ -249,7 +250,7 @@
     $('#detail').onclick = (e) => {
       const mv = e.target.closest('[data-move]');
       if (mv) {
-        const bd = document.createElement('div'); bd.innerHTML = '<div class="field"><label for="mv">Kept in</label><input id="mv" maxlength="100" placeholder="Refrigerator 2, shelf 1"></div>';
+        const bd = document.createElement('div'); bd.innerHTML = '<div class="field"><label for="mv">Kept in</label><input id="mv" list="bb-eq" maxlength="100" placeholder="Refrigerator 2, shelf 1"></div>';
         const dlg = ui.dialog({ title: 'Move the unit', body: bd, buttons: [{ label: 'Cancel', value: 'cancel' }, { label: 'Save', value: 'ok', primary: true }] });
         dlg.beforeClose = async (v) => { if (v !== 'ok') return true; try { await api.post('/api/bb/units/move?id=' + mv.dataset.move, { text: $('#mv', bd).value }); open(d.id); return true; } catch (er) { ui.toast(er.message, 'error'); return false; } };
         return;
