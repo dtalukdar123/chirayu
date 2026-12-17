@@ -709,12 +709,12 @@ public sealed class BbService
             }
             else group = fwd + rh;
             await c.ExecuteAsync(@"UPDATE bb.Donation SET AntiA = @aA, AntiB = @aB, AntiAB = @aAB, AntiD = @aD, ACells = @cA, BCells = @cB, OCells = @cO, WeakD = @weakD,
-                    GroupMethod = @method, GroupNote = @note, AntibodyScreen = @ab, BloodGroup = @group, GroupedAt = SYSUTCDATETIME(), GroupedBy = @by, GroupResolvedBy = @resolvedBy,
+                    GroupMethod = @method, GroupNote = @note, AntibodyScreen = @abScreen, BloodGroup = @group, GroupedAt = SYSUTCDATETIME(), GroupedBy = @by, GroupResolvedBy = @resolvedBy,
                     Status = CASE WHEN Status = 'COLLECTED' AND TestedAt IS NOT NULL THEN 'TESTED' ELSE Status END
                   WHERE DonationId = @id;
                 UPDATE bb.Unit SET BloodGroup = @group WHERE DonationId = @id AND Status = 'QUARANTINE';
                 UPDATE bb.Donor SET BloodGroup = @group, UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @by WHERE DonorId = @donor",
-                new { id, aA, aB, aAB, aD, cA, cB, cO, weakD, method, note, ab, group, by, resolvedBy, donor = d.DonorId }, tx);
+                new { id, aA, aB, aAB, aD, cA, cB, cO, weakD, method, note, abScreen = ab, group, by, resolvedBy, donor = d.DonorId }, tx);
             return new { group, fwd, rev, rh, ab, discrepancy = problems.Count > 0 ? string.Join("; ", problems) : null };
         });
 
