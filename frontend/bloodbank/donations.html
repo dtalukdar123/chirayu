@@ -124,7 +124,7 @@
         <div class="field"><label for="g-ab">Antibody screen</label><select id="g-ab" ${editable ? '' : 'disabled'}>${opt([['NEG', 'Negative'], ['POS', 'Positive']], d.antibodyScreen, '—')}</select></div>
         <div class="field" style="flex:1;min-width:200px"><label for="g-note">Note</label><input id="g-note" maxlength="300" value="${esc(d.groupNote || '')}" ${editable ? '' : 'disabled'}></div></div>
       <div id="g-interp"></div>
-      ${editable ? `<div class="row" id="g-res" hidden>${canMo ? `<div class="field"><label for="g-rg">Group given by the medical officer</label><select id="g-rg">${opt(B.GROUPS, '', '—')}</select></div>` : '<p class="help">Repeat the test; if it still disagrees, the medical officer resolves it.</p>'}</div>
+      ${editable ? `<div class="row" id="g-res" hidden>${canMo ? `<div class="field"><label for="g-rg">Group given by the medical officer</label><select id="g-rg">${opt(B.GROUPS, d.groupResolvedBy ? d.bloodGroup : '', '—')}</select></div>` : '<p class="help">Repeat the test; if it still disagrees, the medical officer resolves it.</p>'}</div>
         <div class="row" style="justify-content:flex-end"><button type="button" class="btn ${d.groupedAt ? '' : 'btn-primary'}" id="g-save">${d.groupedAt ? 'Save again' : 'Save grouping'}</button></div>` : ''}</div>`;
   }
   function interp() {
