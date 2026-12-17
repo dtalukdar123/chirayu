@@ -479,10 +479,10 @@ eqs = call("GET", "/api/bb/equipment", token=tok)
 check("3 pieces of equipment", len(eqs) == 3, eqs)
 
 # ---------- bags, kits, reagents
-bag = call("POST", "/api/bb/supplies", {"kind": "BAG", "name": "Triple bag 350 mL CPDA-1", "make": "Terumo Penpol", "bagType": "TRIPLE", "reorderLevel": 5}, tok)
+bag = call("POST", "/api/bb/supplies", {"kind": "BAG", "name": "Triple bag 350 mL CPDA-1", "make": "Terumo Penpol", "bagType": "TRIPLE", "reorderLevel": 5}, tok)["supply"]
 call("POST", "/api/bb/supplies", {"kind": "KIT", "name": "no marker"}, tok, expect=400)
-kit = call("POST", "/api/bb/supplies", {"kind": "KIT", "name": "HIV ELISA 4th gen", "marker": "HIV", "reorderLevel": 2}, tok)
-rea = call("POST", "/api/bb/supplies", {"kind": "REAGENT", "name": "Anti-A monoclonal", "unitText": "vials", "reorderLevel": 1}, tok)
+kit = call("POST", "/api/bb/supplies", {"kind": "KIT", "name": "HIV ELISA 4th gen", "marker": "HIV", "reorderLevel": 2}, tok)["supply"]
+rea = call("POST", "/api/bb/supplies", {"kind": "REAGENT", "name": "Anti-A monoclonal", "unitText": "vials", "reorderLevel": 1}, tok)["supply"]
 call("POST", f"/api/bb/supplies/receive?id={bag['id']}", {"lotNo": "BL-CI", "expiry": D(-1), "qty": 2}, tok, expect=400)     # expired
 s = call("POST", f"/api/bb/supplies/receive?id={bag['id']}", {"lotNo": "BL-CI", "expiry": D(400), "qty": 2, "supplier": "Terumo", "invoiceNo": "INV-1"}, tok)
 check("bags received", s["supply"]["usableBalance"] == 2 and s["supply"]["low"], s["supply"])
