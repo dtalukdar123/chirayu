@@ -16,16 +16,19 @@
   .dn-cols { grid-template-columns: 380px minmax(0, 1fr); }
   .dn-head { display: flex; justify-content: space-between; gap: 12px; align-items: flex-start; padding: 10px 14px; border-bottom: 1px solid var(--line); }
   .dn-head .nm { font-size: 17px; font-weight: 700; } .dn-head .meta { color: var(--ink-2); font-size: var(--fs-sm); }
-  .dn-sec { margin: 12px 14px; } .dn-sec h3 { font-size: 14px; margin: 0 0 8px; }
-  .tti { display: grid; grid-template-columns: 160px auto; gap: 6px 14px; align-items: center; font-size: var(--fs-sm); max-width: 520px; }
-  .tti .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
-  .tti .seg label { padding: 4px 12px; cursor: pointer; } .tti .seg input { display: none; }
-  .tti .seg input:checked + span { font-weight: 700; } .tti .seg label:has(input:checked) { background: var(--brand-tint, #e7f3f1); }
-  .tti .seg label.r:has(input:checked) { background: var(--danger); color: #fff; }
-  .parts { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px; }
-  .parts .p { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; display: flex; gap: 8px; align-items: center; }
-  .parts .p input[type=number] { width: 80px; margin-left: auto; }
-  table.grid td, table.grid th { font-size: var(--fs-sm); }
+  .prog { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; } .prog .tag { font-size: 11.5px; }
+  .dn-sec { margin: 12px 14px; border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; }
+  .dn-sec h3 { font-size: 14px; margin: 0 0 8px; display: flex; gap: 8px; align-items: center; } .dn-sec h3 .sp { margin-left: auto; display: flex; gap: 6px; }
+  .gt { border-collapse: collapse; } .gt th, .gt td { padding: 4px 8px; text-align: center; font-size: var(--fs-sm); } .gt th { font-weight: 600; color: var(--ink-2); }
+  .gt td select { width: 64px; } .gt .sep { border-left: 2px solid var(--line); }
+  .interp { margin-top: 8px; padding: 8px 12px; border-radius: 8px; font-weight: 600; } .interp.ok { background: var(--ok-tint, #e8f6ee); } .interp.no { background: var(--danger-tint, #fdecec); color: var(--danger); }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: flex-end; margin-top: 8px; } .row .field { margin: 0; }
+  table.grid td, table.grid th { font-size: var(--fs-sm); vertical-align: middle; } table.tti td input, table.tti td select { width: 100%; min-width: 70px; }
+  .r-R { color: var(--danger); font-weight: 700; } .r-IND { color: var(--warn, #b7791f); font-weight: 700; }
+  .parts { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 8px; }
+  .parts .p { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; display: grid; grid-template-columns: auto 1fr; gap: 4px 8px; align-items: center; }
+  .parts .p.off { opacity: .55; } .parts .p input[type=number] { width: 80px; } .parts .p .loc { grid-column: 1 / -1; }
+  .flag { color: var(--danger); font-weight: 600; }
   @media (max-width: 1100px) { .dn-cols { grid-template-columns: 1fr; } }
 </style>
 </head>
@@ -33,16 +36,18 @@
 <main id="page">
   <div class="page-head">
     <div><div class="crumbs"></div><h1 class="page-title">Testing and components</h1></div>
-    <div class="page-actions"><a class="btn" href="donors.html">Donor registration</a><a class="btn" href="stock.html">Component stock</a></div>
+    <div class="page-actions"><a class="btn" href="donors.html">Donor registration</a><a class="btn" href="qc.html">Quality control</a><a class="btn" href="stock.html">Component stock</a></div>
   </div>
   <div class="page-body">
     <div class="cols dn-cols grow">
       <section class="card" style="display:flex;flex-direction:column;min-height:0">
-        <div style="display:flex;gap:6px;margin-bottom:6px"><select id="show" style="width:150px"><option value="OPEN">Bags to work on</option><option value="DAY">Screened on</option></select>
+        <div style="display:flex;gap:6px;margin-bottom:6px"><select id="show" style="width:190px">
+            <option value="OPEN">All work to do</option><option value="GROUP">To group</option><option value="TTI">To test (TTI)</option><option value="SEPARATE">To separate</option>
+            <option value="RELEASE">To release</option><option value="INFORM">Reactive donors to inform</option><option value="DAY">Collected on</option></select>
           <input id="day" type="date" hidden><input id="q" type="search" placeholder="Bag no., donor" style="flex:1"></div>
         <div class="doc-list-items col-scroll" id="list"></div>
       </section>
-      <section class="card col-scroll" style="padding:0" id="detail"><div class="empty" style="margin:40px auto"><strong>Choose a bag</strong>Test it (TTI and grouping) and make its components. Units stay in quarantine until the bag tests non-reactive.</div></section>
+      <section class="card col-scroll" style="padding:0" id="detail"><div class="empty" style="margin:40px auto"><strong>Choose a bag</strong>Group it (forward and reverse), run the TTI tests, make its components; the medical officer then releases the units into stock.</div></section>
     </div>
   </div>
 </main>
@@ -51,23 +56,35 @@
   const H = HMIS, B = H.bb;
   const { $, $$, esc, api, ui } = H;
   if (!H.shell.render()) return;
-  const canLab = H.auth.can('bb.lab');
-  let rows = [], cur = null, comps = [];
+  const canLab = H.auth.can('bb.lab'), canMo = H.auth.can('bb.mo');
+  let rows = [], cur = null, comps = [], kits = [];
   $('#day').value = H.today();
-  const TESTS = [['hiv', 'HIV 1 and 2'], ['hbsag', 'Hepatitis B (HBsAg)'], ['hcv', 'Hepatitis C (anti-HCV)'], ['syphilis', 'Syphilis'], ['malaria', 'Malaria']];
+  const P = new URLSearchParams(location.search); if (P.get('show')) $('#show').value = P.get('show');
+  const MARKERS = [['HIV', 'HIV 1 and 2', 'ELISA'], ['HBSAG', 'Hepatitis B (HBsAg)', 'ELISA'], ['HCV', 'Hepatitis C (anti-HCV)', 'ELISA'], ['SYPHILIS', 'Syphilis', 'RPR'], ['MALARIA', 'Malaria', 'RAPID']];
+  const METHODS = [['ELISA', 'ELISA'], ['CLIA', 'CLIA'], ['RAPID', 'Rapid card'], ['NAT', 'NAT'], ['RPR', 'RPR'], ['TPHA', 'TPHA'], ['SMEAR', 'Smear']];
+  const RX = ['0', 'W', '1+', '2+', '3+', '4+'];
   const PARTS = { SINGLE: ['WB'], DOUBLE: ['PRBC', 'FFP'], TRIPLE: ['PRBC', 'FFP', 'PC'], QUAD: ['PRBC', 'FFP', 'PC', 'CRYO'] };
+  const opt = (list, v, blank) => (blank != null ? `<option value="">${blank}</option>` : '') + list.map(([c, n]) => `<option value="${esc(c)}" ${v === c ? 'selected' : ''}>${esc(n)}</option>`).join('');
+  const resName = (r) => ({ NR: 'Non-reactive', R: 'Reactive', IND: 'Equivocal' }[r] || r);
+  const hoursSince = (d) => (Date.now() - new Date(d.collectionEnd || d.collectionStart || d.screenedAt).getTime()) / 3600000;
 
   async function load(quiet) {
     const q = new URLSearchParams({ show: $('#show').value, date: $('#day').value || H.today() });
     if ($('#q').value.trim()) q.set('q', $('#q').value.trim());
-    try { rows = (await api.get('/api/bb/donations?' + q)).filter((d) => d.accepted); draw(); } catch (e) { if (!quiet) ui.toast(e.message, 'error'); }
+    try { rows = (await api.get('/api/bb/donations?' + q)).filter((d) => d.bagNo); draw(); } catch (e) { if (!quiet) ui.toast(e.message, 'error'); }
   }
+  const steps = (d) => [
+    d.groupedAt ? '<span class="tag ok">Grouped</span>' : '<span class="tag warn">To group</span>',
+    d.testedAt ? '<span class="tag ok">TTI done</span>' : d.status === 'DISCARDED' ? '' : '<span class="tag warn">TTI</span>',
+    d.units.length ? '<span class="tag ok">Components</span>' : d.status === 'DISCARDED' ? '' : '<span class="tag warn">To separate</span>',
+    d.units.some((u) => u.status === 'QUARANTINE') ? '<span class="tag info">To release</span>' : d.releasedAt ? '<span class="tag ok">Released</span>' : '',
+    d.notifyStatus === 'PENDING' ? '<span class="tag danger">Inform donor</span>' : ''].join('');
   function draw() {
     $('#list').innerHTML = rows.length ? rows.map((d) => `<button type="button" class="doc-item ${cur && cur.id === d.id ? 'active' : ''}" data-id="${d.id}">
-        <span class="n" style="display:flex;justify-content:space-between"><b>${esc(d.bagNo)}</b>${B.groupTag(d.bloodGroup || d.donorGroup)}</span>
-        <span class="m">${esc(d.donorName)} · ${esc(H.fmtDateTime(d.screenedAt))} · ${esc((d.bagType || '').toLowerCase())} ${esc(d.volumeMl)} mL</span>
-        <span class="tags" style="display:flex;gap:4px;flex-wrap:wrap;margin-top:3px">${B.statusTag('donation', d.status)}${d.testedAt ? '' : d.status !== 'DISCARDED' ? '<span class="tag warn">not tested</span>' : ''}${d.units.length ? `<span class="tag muted">${d.units.length} unit${d.units.length > 1 ? 's' : ''}</span>` : ''}</span></button>`).join('')
-      : '<div class="empty" style="padding:16px"><strong>Nothing here</strong>Bags collected at donor registration come here.</div>';
+        <span class="n" style="display:flex;justify-content:space-between"><b>${esc(d.bagNo)}</b>${d.bloodGroup ? B.groupTag(d.bloodGroup) : ''}</span>
+        <span class="m">${esc(d.donorName)} · ${esc(H.fmtDateTime(d.collectionStart || d.screenedAt))} · ${esc((d.bagType || '').toLowerCase())} ${esc(d.volumeMl)} mL</span>
+        <span style="display:flex;gap:4px;flex-wrap:wrap;margin-top:3px">${d.status === 'DISCARDED' ? B.statusTag('donation', 'DISCARDED') : ''}${steps(d)}</span></button>`).join('')
+      : '<div class="empty" style="padding:16px"><strong>Nothing here</strong>Bags come here after collection.</div>';
   }
   $('#show').addEventListener('change', () => { $('#day').hidden = $('#show').value !== 'DAY'; load(); });
   $('#day').addEventListener('change', () => load());
@@ -75,71 +92,180 @@
   $('#list').addEventListener('click', (e) => { const b = e.target.closest('[data-id]'); if (b) open(Number(b.dataset.id)); });
 
   async function open(id) { try { cur = await api.get('/api/bb/donation?id=' + id); drawDetail(); draw(); } catch (e) { ui.toast(e.message, 'error'); } }
-  const replace = (d) => { const i = rows.findIndex((x) => x.id === d.id); if (i >= 0) rows[i] = d; cur = d; drawDetail(); draw(); };
+  async function post(path, body, msg) {
+    try { const d = await api.post(path, body); const i = rows.findIndex((x) => x.id === d.id); if (i >= 0) rows[i] = d; cur = d; drawDetail(); draw(); if (msg) ui.toast(msg); return d; }
+    catch (e) { ui.toast(e.message, 'error'); return null; }
+  }
 
   function drawDetail() {
-    const d = cur, tested = !!d.testedAt, open_ = !['DISCARDED', 'DEFERRED'].includes(d.status);
-    const res = (v) => (v === 'R' ? '<b style="color:var(--danger)">Reactive</b>' : v === 'NR' ? 'Non-reactive' : '—');
-    const testForm = !tested && open_ && canLab ? `<div class="dn-sec"><h3>TTI tests and grouping</h3><div class="tti">
-        <span>Blood group (bag)</span><select id="t-grp" style="max-width:160px"><option value="">—</option>${B.GROUPS.map(([c, n]) => `<option value="${c}" ${(d.donorGroup === c) ? 'selected' : ''}>${n}</option>`).join('')}</select>
-        ${TESTS.map(([k, n]) => `<span>${esc(n)}</span><span class="seg"><label><input type="radio" name="t-${k}" value="NR" checked><span>Non-reactive</span></label><label class="r"><input type="radio" name="t-${k}" value="R"><span>Reactive</span></label></span>`).join('')}
-        <span>Irregular antibodies</span><span class="seg"><label><input type="radio" name="t-ab" value="NEG" checked><span>Negative</span></label><label class="r"><input type="radio" name="t-ab" value="POS"><span>Positive</span></label></span>
-      </div><div style="margin-top:10px"><button type="button" class="btn btn-primary" id="t-save">Save results</button>
-        <span class="help" style="margin-left:8px">A reactive result discards the bag and its units and defers the donor permanently.</span></div></div>`
-      : tested ? `<div class="dn-sec"><h3>TTI tests and grouping</h3><table class="grid" style="max-width:560px"><tbody>
-          <tr><td>Blood group</td><td>${B.groupTag(d.bloodGroup)}</td></tr>${TESTS.map(([k, n]) => `<tr><td>${esc(n)}</td><td>${res(d[k])}</td></tr>`).join('')}
-          <tr><td>Irregular antibodies</td><td>${d.antibodyScreen === 'POS' ? '<b>Positive</b>' : 'Negative'}</td></tr></tbody></table>
-          <p class="help">Tested ${esc(H.fmtDateTime(d.testedAt))} by ${esc(d.testedBy || '')}</p></div>` : '';
-    const parts = PARTS[d.bagType] || ['PRBC'];
-    const sepForm = ['COLLECTED', 'TESTED'].includes(d.status) && canLab ? `<div class="dn-sec"><h3>Components from this ${esc((d.bagType || '').toLowerCase())} bag</h3>
-        <div class="parts">${comps.filter((c) => c.active).map((c) => `<label class="p"><input type="checkbox" class="sp" value="${c.code}" ${parts.includes(c.code) ? 'checked' : ''}> <span>${esc(c.name)}<br><span class="help">${esc(c.shelfLifeDays)} days · ${esc(c.storage || '')}</span></span>
-          <input type="number" class="sv" data-c="${c.code}" min="5" max="600" value="${c.defaultMl || ''}" aria-label="${esc(c.name)} volume (mL)"></label>`).join('')}</div>
-        <div style="margin-top:10px"><button type="button" class="btn btn-primary" id="s-save">Make components</button>
-          ${tested ? '' : '<span class="help" style="margin-left:8px">The units stay in quarantine until the bag is tested non-reactive.</span>'}</div></div>` : '';
-    const units = d.units.length ? `<div class="dn-sec"><h3>Units</h3><table class="grid"><thead><tr><th>Unit no.</th><th>Component</th><th>Group</th><th>Volume</th><th>Expires</th><th>Status</th></tr></thead><tbody>
-        ${d.units.map((u) => `<tr><td><b>${esc(u.unitNo)}</b></td><td>${esc(u.componentName)}</td><td>${B.groupTag(u.bloodGroup)}</td><td>${u.volumeMl ? esc(u.volumeMl) + ' mL' : ''}</td><td>${esc(H.fmtDate(u.expiresAt))}</td><td>${B.statusTag('unit', u.status)}${u.requestNo ? ' ' + esc(u.requestNo) : ''}</td></tr>`).join('')}</tbody></table>
-        <div style="margin-top:8px"><button type="button" class="btn" id="u-print">Print bag labels</button></div></div>` : '';
-    $('#detail').innerHTML = `<div class="dn-head"><div><div class="nm">Bag ${esc(d.bagNo)} ${B.groupTag(d.bloodGroup || d.donorGroup)} ${B.statusTag('donation', d.status)}</div>
-        <div class="meta">${esc(d.donorName)} (${esc(d.donorNo)}) · ${esc(B.ageSex(d))} · ${esc({ VOLUNTARY: 'voluntary', REPLACEMENT: 'replacement', CAMP: 'camp' }[d.donationType])}${d.forUhid ? ' for ' + esc(d.forPatientName) + ' (' + esc(d.forUhid) + ')' : ''}
-        · collected ${esc(H.fmtDateTime(d.screenedAt))} · ${esc((d.bagType || '').toLowerCase())} bag, ${esc(d.volumeMl)} mL</div>
-        ${d.discardReason ? `<div class="meta" style="color:var(--danger);font-weight:600">Discarded: ${esc(d.discardReason)}</div>` : ''}</div>
-        ${canLab && open_ ? '<button type="button" class="btn btn-ghost" id="discard">Discard bag…</button>' : ''}</div>
-      ${testForm}${sepForm}${units}`;
+    const d = cur, live = d.status !== 'DISCARDED', h = hoursSince(d);
+    $('#detail').innerHTML = `<div class="dn-head"><div><div class="nm">Bag ${esc(d.bagNo)} ${d.bloodGroup ? B.groupTag(d.bloodGroup) : ''} ${B.statusTag('donation', d.status)}</div>
+        <div class="meta">${esc(d.donorName)} (${esc(d.donorNo)}) · ${esc(B.ageSex(d))} · ${esc((d.bagType || '').toLowerCase())} bag ${esc(d.volumeMl)} mL, collected ${esc(d.collectedMl || '')} mL
+          · ${esc(H.fmtDateTime(d.collectionStart || d.screenedAt))} (${h < 48 ? h.toFixed(1) + ' h ago' : Math.floor(h / 24) + ' days ago'})</div>
+        ${d.noPlatelets ? '<div class="meta flag">No platelets from this bag</div>' : ''}${['LOW', 'OVER'].includes(d.collectionResult) ? `<div class="meta flag">${d.collectionResult === 'LOW' ? 'Under' : 'Over'}-collected: red cells only</div>` : ''}
+        ${d.discardReason ? `<div class="meta flag">Discarded: ${esc(d.discardReason)}</div>` : ''}<div class="prog">${steps(d)}</div></div>
+        ${canLab && live && !d.releasedAt ? '<button type="button" class="btn btn-ghost" id="discard">Discard bag…</button>' : ''}</div>
+      ${secGroup(d)}${secTti(d)}${secParts(d)}${secUnits(d)}${secNotify(d)}`;
     wire();
+  }
+
+  /* ---------------- grouping */
+  function secGroup(d) {
+    const sel = (k, v) => `<select data-g="${k}" ${canLab && !d.releasedAt && d.status !== 'DISCARDED' ? '' : 'disabled'}><option value=""></option>${RX.map((r) => `<option ${v === r ? 'selected' : ''}>${r}</option>`).join('')}</select>`;
+    const editable = canLab && d.status !== 'DISCARDED' && !d.releasedAt;
+    return `<div class="dn-sec"><h3>1. ABO and Rh grouping ${d.groupedAt ? B.groupTag(d.bloodGroup) : ''}<span class="help" style="font-weight:400">${d.groupedAt ? 'by ' + esc(d.groupedBy) + ', ' + esc(H.fmtDateTime(d.groupedAt)) + (d.groupResolvedBy ? ' · discrepancy resolved by Dr ' + esc(d.groupResolvedBy) : '') : ''}</span></h3>
+      <table class="gt"><thead><tr><th colspan="4">Forward (cell) grouping</th><th class="sep" colspan="3">Reverse (serum) grouping</th></tr>
+        <tr><th>Anti-A</th><th>Anti-B</th><th>Anti-AB</th><th>Anti-D</th><th class="sep">A cells</th><th>B cells</th><th>O cells</th></tr></thead>
+        <tbody><tr><td>${sel('antiA', d.antiA)}</td><td>${sel('antiB', d.antiB)}</td><td>${sel('antiAB', d.antiAB)}</td><td>${sel('antiD', d.antiD)}</td>
+          <td class="sep">${sel('aCells', d.aCells)}</td><td>${sel('bCells', d.bCells)}</td><td>${sel('oCells', d.oCells)}</td></tr></tbody></table>
+      <div class="row">
+        <div class="field" id="wd-f"><label for="g-wd">Weak D (D-negative bags)</label><select id="g-wd" ${editable ? '' : 'disabled'}>${opt([['NEG', 'Negative'], ['POS', 'Positive']], d.weakD, '—')}</select></div>
+        <div class="field"><label for="g-m">Method</label><select id="g-m" ${editable ? '' : 'disabled'}>${opt([['TUBE', 'Tube'], ['GEL', 'Gel card'], ['MICROPLATE', 'Microplate']], d.groupMethod || 'TUBE')}</select></div>
+        <div class="field"><label for="g-ab">Antibody screen</label><select id="g-ab" ${editable ? '' : 'disabled'}>${opt([['NEG', 'Negative'], ['POS', 'Positive']], d.antibodyScreen, '—')}</select></div>
+        <div class="field" style="flex:1;min-width:200px"><label for="g-note">Note</label><input id="g-note" maxlength="300" value="${esc(d.groupNote || '')}" ${editable ? '' : 'disabled'}></div></div>
+      <div id="g-interp"></div>
+      ${editable ? `<div class="row" id="g-res" hidden>${canMo ? `<div class="field"><label for="g-rg">Group given by the medical officer</label><select id="g-rg">${opt(B.GROUPS, d.groupResolvedBy ? d.bloodGroup : '', '—')}</select></div>` : '<p class="help">Repeat the test; if it still disagrees, the medical officer resolves it.</p>'}</div>
+        <div class="row" style="justify-content:flex-end"><button type="button" class="btn ${d.groupedAt ? '' : 'btn-primary'}" id="g-save">${d.groupedAt ? 'Save again' : 'Save grouping'}</button></div>` : ''}</div>`;
+  }
+  function interp() {
+    const g = (k) => ($(`[data-g="${k}"]`) || {}).value || '';
+    const pos = (v) => v && v !== '0';
+    const all = ['antiA', 'antiB', 'antiD', 'aCells', 'bCells', 'oCells'].every((k) => g(k));
+    $('#wd-f').hidden = !(g('antiD') === '0');
+    if (!all) { $('#g-interp').innerHTML = ''; if ($('#g-res')) $('#g-res').hidden = true; return; }
+    const fwd = pos(g('antiA')) ? (pos(g('antiB')) ? 'AB' : 'A') : pos(g('antiB')) ? 'B' : 'O';
+    const rev = !pos(g('aCells')) && !pos(g('bCells')) ? 'AB' : !pos(g('aCells')) ? 'A' : !pos(g('bCells')) ? 'B' : 'O';
+    const probs = [];
+    if (fwd !== rev) probs.push(`forward ${fwd}, reverse ${rev}`);
+    if (pos(g('oCells'))) probs.push('O cells react');
+    if (g('antiAB') && pos(g('antiAB')) !== (fwd !== 'O')) probs.push('anti-AB does not match');
+    if (['antiA', 'antiB', 'antiD', 'aCells', 'bCells'].some((k) => g(k) === 'W')) probs.push('weak reaction');
+    const rh = pos(g('antiD')) || $('#g-wd').value === 'POS' ? '+' : g('antiD') === '0' && !$('#g-wd').value ? '?' : '−';
+    $('#g-interp').innerHTML = probs.length ? `<div class="interp no">Discrepancy: ${esc(probs.join('; '))}</div>` : `<div class="interp ok">Group ${fwd} ${rh === '?' ? '(do the weak D test)' : 'Rh ' + rh} · forward and reverse agree</div>`;
+    if ($('#g-res')) $('#g-res').hidden = !probs.length;
+  }
+
+  /* ---------------- TTI */
+  function secTti(d) {
+    const done = !!d.testedAt, editable = canLab && !done && d.status !== 'DISCARDED';
+    const kit = (m) => kits.find((k) => k.marker === m) || {};
+    const rowsFor = MARKERS.map(([m, name, defMethod]) => {
+      const runs = d.tti.filter((t) => t.marker === m);
+      const need = runs.length === 0 ? 1 : runs[0].result !== 'NR' && runs.length < 3 ? 3 - runs.length : 0;
+      const final = d[{ HIV: 'hiv', HBSAG: 'hbsag', HCV: 'hcv', SYPHILIS: 'syphilis', MALARIA: 'malaria' }[m]];
+      const old = runs.map((t) => `<tr><td>${t.run === 1 ? '<b>' + esc(name) + '</b>' : ''}</td><td>${t.run === 1 ? 'Initial' : 'Repeat ' + (t.run - 1)}</td><td>${esc(t.method)}</td><td>${esc(t.kitName)}</td><td>${esc(t.kitLot)}</td>
+          <td>${esc(H.fmtDate(t.kitExpiry))}</td><td>${t.odValue != null ? esc(t.odValue) + (t.cutOff != null ? ' / ' + esc(t.cutOff) : '') : ''}</td><td class="r-${t.result}">${esc(resName(t.result))}</td></tr>`).join('');
+      const k = kit(m);
+      const fresh = editable ? Array.from({ length: need }, (_, i) => `<tr data-m="${m}"><td>${runs.length === 0 && i === 0 ? '<b>' + esc(name) + '</b>' : ''}</td><td>${runs.length + i === 0 ? 'Initial' : '<span class="r-IND">Repeat ' + (runs.length + i) + '</span>'}</td>
+          <td><select data-k="method">${opt(METHODS, k.method || defMethod)}</select></td><td><input data-k="kitName" maxlength="100" value="${esc(k.kitName || '')}"></td>
+          <td><input data-k="kitLot" maxlength="40" value="${esc(k.kitLot || '')}"></td><td><input data-k="kitExpiry" type="date" value="${esc(String(k.kitExpiry || '').slice(0, 10))}"></td>
+          <td style="white-space:nowrap"><input data-k="odValue" type="number" step="0.001" style="width:70px" placeholder="OD"> / <input data-k="cutOff" type="number" step="0.001" style="width:70px" placeholder="cut-off"></td>
+          <td><select data-k="result">${opt([['NR', 'Non-reactive'], ['R', 'Reactive'], ['IND', 'Equivocal']], '', '—')}</select></td></tr>`).join('') : '';
+      const fin = final ? `<tr><td></td><td colspan="6" class="help">Final</td><td class="r-${final}">${esc(resName(final))}</td></tr>` : '';
+      return old + fresh + fin;
+    }).join('');
+    return `<div class="dn-sec"><h3>2. TTI screening ${done ? '<span class="tag ok">complete</span>' : ''}<span class="help" style="font-weight:400">An initially reactive or equivocal result is repeated in duplicate; reactive on repeat discards the bag.</span></h3>
+      <div style="overflow:auto"><table class="grid tti"><thead><tr><th>Marker</th><th>Run</th><th>Method</th><th>Kit</th><th>Lot</th><th>Expiry</th><th>OD / cut-off</th><th>Result</th></tr></thead><tbody>${rowsFor}</tbody></table></div>
+      ${editable ? '<div class="row" style="justify-content:flex-end"><button type="button" class="btn btn-primary" id="t-save">Save results</button></div>' : ''}</div>`;
+  }
+
+  /* ---------------- components */
+  function secParts(d) {
+    if (!['COLLECTED', 'TESTED'].includes(d.status) || !canLab) return '';
+    const h = hoursSince(d), def = PARTS[d.bagType] || ['PRBC'];
+    const redOnly = ['LOW', 'OVER'].includes(d.collectionResult);
+    const cards = comps.filter((c) => c.active).map((c) => {
+      const late = c.maxHours && h > c.maxHours, blocked = late || (redOnly && !['PRBC', 'WB'].includes(c.code)) || (d.noPlatelets && c.code === 'PC');
+      const why = late ? `only within ${c.maxHours} h of collection` : blocked ? 'not from this bag' : `${c.shelfLifeDays} days · ${c.storage || ''}${c.maxHours ? ' · within ' + c.maxHours + ' h' : ''}`;
+      return `<label class="p ${blocked ? 'off' : ''}"><input type="checkbox" class="sp" value="${c.code}" ${!blocked && def.includes(c.code) ? 'checked' : ''} ${blocked ? 'disabled' : ''}>
+        <span><b>${esc(c.name)}</b><br><span class="help">${esc(why)}</span></span>
+        <span class="help">mL</span><input type="number" class="sv" data-c="${c.code}" min="5" max="600" value="${c.defaultMl || ''}" ${blocked ? 'disabled' : ''}>
+        <input class="loc" data-l="${c.code}" maxlength="100" placeholder="Kept in (e.g. ${c.kind === 'PLASMA' ? 'Freezer 1, rack 2' : c.kind === 'PLATELET' ? 'Agitator 1' : 'Refrigerator 1, shelf 2'})" ${blocked ? 'disabled' : ''}></label>`;
+    }).join('');
+    return `<div class="dn-sec"><h3>3. Components <span class="help" style="font-weight:400">${h.toFixed(1)} hours since collection${d.groupedAt ? '' : ' · group the bag first'}</span></h3>
+      <div class="parts">${cards}</div>
+      <div class="row" style="justify-content:flex-end"><button type="button" class="btn btn-primary" id="s-save" ${d.groupedAt ? '' : 'disabled'}>Make components</button></div></div>`;
+  }
+  function secUnits(d) {
+    if (!d.units.length) return '';
+    const q = d.units.filter((u) => u.status === 'QUARANTINE');
+    const ready = d.groupedAt && d.testedAt && d.status !== 'DISCARDED';
+    return `<div class="dn-sec"><h3>4. Units and release <span class="sp"><button type="button" class="btn btn-sm" id="u-print">Print labels</button>
+        ${q.length && canMo ? `<button type="button" class="btn btn-sm btn-primary" id="u-rel" ${ready ? '' : 'disabled'} title="${ready ? '' : 'Group and test the bag first'}">Release to stock</button>` : ''}</span></h3>
+      <table class="grid"><thead><tr><th>Unit no.</th><th>Component</th><th>Group</th><th>Volume</th><th>Expires</th><th>Kept in</th><th>Status</th><th></th></tr></thead><tbody>
+      ${d.units.map((u) => `<tr><td><b>${esc(u.unitNo)}</b></td><td>${esc(u.componentName)}</td><td>${B.groupTag(u.bloodGroup)}</td><td>${u.volumeMl ? esc(u.volumeMl) + ' mL' : ''}</td><td>${esc(H.fmtDate(u.expiresAt))}</td>
+        <td>${esc(u.location || '')}</td><td>${B.statusTag('unit', u.status)}${u.discardReason ? ' <span class="help">' + esc(u.discardReason) + '</span>' : ''}${u.releasedAt ? '<br><span class="help">released ' + esc(H.fmtDateTime(u.releasedAt)) + '</span>' : ''}</td>
+        <td style="white-space:nowrap">${['QUARANTINE', 'AVAILABLE', 'RESERVED'].includes(u.status) ? `<button type="button" class="btn btn-sm btn-ghost" data-move="${u.id}">Move…</button>` : ''}
+          ${canLab && ['QUARANTINE', 'AVAILABLE'].includes(u.status) ? `<button type="button" class="btn btn-sm btn-ghost" data-qc="${u.id}">QC${u.qcCount ? ' (' + u.qcCount + ')' : ''}…</button>` : ''}</td></tr>`).join('')}</tbody></table>
+      ${q.length && !canMo ? '<p class="help">Units stay in quarantine until the blood centre medical officer releases them.</p>' : ''}
+      ${d.antibodyScreen === 'POS' && q.length ? '<p class="flag">Antibody screen positive: only red cells will be released; plasma and platelets are discarded.</p>' : ''}</div>`;
+  }
+  function secNotify(d) {
+    if (!d.notifyStatus) return '';
+    const st = { PENDING: ['To inform', 'danger'], INFORMED: ['Informed', 'ok'], REFERRED: ['Referred', 'ok'], UNREACHABLE: ['Could not reach', 'warn'] }[d.notifyStatus];
+    return `<div class="dn-sec" style="border-color:var(--danger)"><h3>Donor notification <span class="tag ${st[1]}">${st[0]}</span></h3>
+      <p style="margin:0 0 6px">${esc(d.discardReason || '')}. Call the donor in person (never by message), counsel, and refer: HIV to the ICTC, hepatitis to a physician, syphilis and malaria for treatment. The donor is deferred permanently.</p>
+      ${d.notifiedAt ? `<p class="help">${esc(H.fmtDateTime(d.notifiedAt))} by ${esc(d.notifiedBy)}: ${esc((d.notifyMethod || '').toLowerCase())}${d.referredTo ? ', referred to ' + esc(d.referredTo) : ''}${d.notifyNote ? ' · ' + esc(d.notifyNote) : ''}</p>` : ''}
+      ${canMo ? `<div class="row"><div class="field"><label for="n-st">Outcome</label><select id="n-st">${opt([['INFORMED', 'Informed and counselled'], ['REFERRED', 'Informed and referred'], ['UNREACHABLE', 'Could not be reached']], d.notifyStatus === 'PENDING' ? 'REFERRED' : d.notifyStatus)}</select></div>
+        <div class="field"><label for="n-m">How</label><select id="n-m">${opt([['CALL', 'Called in / phone'], ['VISIT', 'Home visit'], ['LETTER', 'Letter']], d.notifyMethod || 'CALL')}</select></div>
+        <div class="field"><label for="n-to">Referred to</label><input id="n-to" maxlength="150" value="${esc(d.referredTo || '')}" placeholder="e.g. ICTC, SMS Hospital"></div>
+        <div class="field" style="flex:1;min-width:180px"><label for="n-note">Note</label><input id="n-note" maxlength="300"></div>
+        <button type="button" class="btn btn-primary" id="n-save">Save</button></div>` : ''}</div>`;
   }
 
   function wire() {
     const d = cur, on = (s, f) => { const el = $(s); if (el) el.addEventListener('click', f); };
+    if ($('[data-g]')) { $$('[data-g], #g-wd').forEach((s) => s.addEventListener('change', interp)); interp(); }
+    on('#g-save', () => {
+      const g = (k) => $(`[data-g="${k}"]`).value || null;
+      post('/api/bb/donations/group?id=' + d.id, { antiA: g('antiA'), antiB: g('antiB'), antiAB: g('antiAB'), antiD: g('antiD'), aCells: g('aCells'), bCells: g('bCells'), oCells: g('oCells'),
+        weakD: $('#g-wd').value || null, method: $('#g-m').value, antibodyScreen: $('#g-ab').value || null, note: $('#g-note').value || null, resolveGroup: $('#g-rg') ? $('#g-rg').value || null : null }, 'Grouping saved');
+    });
     on('#t-save', async () => {
-      const v = (n) => (document.querySelector(`input[name="t-${n}"]:checked`) || {}).value;
-      const body = { bloodGroup: $('#t-grp').value || null, antibodyScreen: v('ab') }; TESTS.forEach(([k]) => { body[k] = v(k); });
-      if (!body.bloodGroup) { ui.toast('Choose the blood group found', 'error'); return; }
-      const reactive = TESTS.filter(([k]) => body[k] === 'R').map(([, n]) => n);
-      if (reactive.length && !(await ui.confirm('Reactive result', `${reactive.join(', ')} reactive: the bag and its units will be discarded and the donor deferred permanently. The medical officer should inform and refer the donor.`, 'Save and discard', true))) return;
-      try { replace(await api.post('/api/bb/donations/test?id=' + d.id, body)); ui.toast(reactive.length ? 'Bag discarded: reactive' : 'Results saved'); } catch (e) { ui.toast(e.message, 'error'); }
+      const tests = $$('tr[data-m]').map((tr) => { const v = (k) => tr.querySelector(`[data-k="${k}"]`).value; return { marker: tr.dataset.m, method: v('method'), kitName: v('kitName'), kitLot: v('kitLot'), kitExpiry: v('kitExpiry') || null,
+        odValue: v('odValue') === '' ? null : Number(v('odValue')), cutOff: v('cutOff') === '' ? null : Number(v('cutOff')), result: v('result') }; }).filter((t) => t.result);
+      if (!tests.length) { ui.toast('Choose a result for at least one marker', 'error'); return; }
+      const n = await post('/api/bb/donations/tti?id=' + d.id, { tests }, 'Results saved');
+      if (n) { kits = await api.get('/api/bb/kits').catch(() => kits); if (n.status === 'DISCARDED') ui.toast(n.discardReason + ': bag discarded, donor to be informed', 'error'); }
     });
     on('#s-save', async () => {
-      const parts = $$('.sp').filter((c) => c.checked).map((c) => ({ code: c.value, volumeMl: Number($(`.sv[data-c="${c.value}"]`).value) || null }));
-      try { const n = await api.post('/api/bb/donations/separate?id=' + d.id, { parts }); replace(n); ui.toast(n.units.length + ' unit(s) made'); if (await ui.confirm('Bag labels', 'Print the labels for the new units now?', 'Print labels')) B.printUnitLabels(n.units); }
-      catch (e) { ui.toast(e.message, 'error'); }
+      const parts = $$('.sp').filter((c) => c.checked).map((c) => ({ code: c.value, volumeMl: Number($(`.sv[data-c="${c.value}"]`).value) || null, location: $(`[data-l="${c.value}"]`).value || null }));
+      const n = await post('/api/bb/donations/separate?id=' + d.id, { parts }, 'Components made: in quarantine until release');
+      if (n && await ui.confirm('Bag labels', 'Print the labels for the new units now?', 'Print labels')) B.printUnitLabels(n.units);
     });
     on('#u-print', () => B.printUnitLabels(d.units.filter((u) => u.status !== 'DISCARDED')));
+    on('#u-rel', async () => {
+      if (!(await ui.confirm('Release to stock', `Release the units of bag ${d.bagNo}? Grouped ${B.groupName(d.bloodGroup)}, all TTI non-reactive${d.antibodyScreen === 'POS' ? '; antibody screen positive: only red cells' : ''}.`, 'Release'))) return;
+      const n = await post('/api/bb/donations/release?id=' + d.id, {}, 'Released to stock');
+      if (n && await ui.confirm('Labels', 'Print the final labels for the released units?', 'Print labels')) B.printUnitLabels(n.units.filter((u) => u.status === 'AVAILABLE'));
+    });
+    on('#n-save', () => post('/api/bb/donations/notify?id=' + d.id, { status: $('#n-st').value, method: $('#n-m').value, referredTo: $('#n-to').value || null, note: $('#n-note').value || null }, 'Saved'));
     on('#discard', () => {
       const bd = document.createElement('div');
-      bd.innerHTML = '<div class="field"><label for="ds-r">Why is the bag discarded?</label><input id="ds-r" maxlength="200" placeholder="e.g. Under-collected (less than 300 mL), clotted, leaking"></div>';
+      bd.innerHTML = '<div class="field"><label for="ds-r">Why is the bag discarded?</label><input id="ds-r" maxlength="200" list="ds-l"><datalist id="ds-l"><option>Clotted</option><option>Leaking</option><option>Haemolysed</option><option>Lipaemic</option><option>Label or record mismatch</option></datalist></div>';
       const dlg = ui.dialog({ title: 'Discard bag ' + d.bagNo, body: bd, buttons: [{ label: 'Cancel', value: 'cancel' }, { label: 'Discard', value: 'ok', danger: true }] });
-      dlg.beforeClose = async (v) => { if (v !== 'ok') return true; try { replace(await api.post('/api/bb/donations/discard?id=' + d.id, { text: $('#ds-r', bd).value })); ui.toast('Bag discarded'); return true; } catch (e) { ui.toast(e.message, 'error'); return false; } };
+      dlg.beforeClose = async (v) => (v !== 'ok' ? true : !!(await post('/api/bb/donations/discard?id=' + d.id, { text: $('#ds-r', bd).value }, 'Bag discarded')));
     });
+    $('#detail').onclick = (e) => {
+      const mv = e.target.closest('[data-move]');
+      if (mv) {
+        const bd = document.createElement('div'); bd.innerHTML = '<div class="field"><label for="mv">Kept in</label><input id="mv" maxlength="100" placeholder="Refrigerator 2, shelf 1"></div>';
+        const dlg = ui.dialog({ title: 'Move the unit', body: bd, buttons: [{ label: 'Cancel', value: 'cancel' }, { label: 'Save', value: 'ok', primary: true }] });
+        dlg.beforeClose = async (v) => { if (v !== 'ok') return true; try { await api.post('/api/bb/units/move?id=' + mv.dataset.move, { text: $('#mv', bd).value }); open(d.id); return true; } catch (er) { ui.toast(er.message, 'error'); return false; } };
+        return;
+      }
+      const qc = e.target.closest('[data-qc]'); if (qc) B.qcDialog(d.units.find((u) => u.id === Number(qc.dataset.qc)), () => open(d.id));
+    };
   }
 
   (async () => {
-    try { comps = await api.get('/api/bb/components'); } catch { comps = []; }
+    try { [comps, kits] = await Promise.all([api.get('/api/bb/components'), api.get('/api/bb/kits').catch(() => [])]); } catch { comps = []; }
     await load();
-    const id = Number(new URLSearchParams(location.search).get('id')); if (id) open(id);
+    const id = Number(P.get('id')); if (id) open(id);
   })();
   H.tools.attach({
     history: () => (cur ? { entity: 'BbDonation', key: String(cur.id), title: cur.bagNo } : null),
-    info: { what: 'Each collected bag is tested for HIV, hepatitis B and C, syphilis and malaria, and grouped; then its components are made (PRBC, FFP, platelets, cryo) according to the bag. Units made before the tests stay in quarantine; they go into stock when the bag tests non-reactive. A reactive bag is discarded with its units.', verify: 'Test results, components made and discards are kept in History.' }
+    info: { what: 'Each collected bag: (1) ABO and Rh grouping, forward and reverse, with weak D for D-negative bags and the antibody screen; (2) TTI screening with method, kit and lot, repeating any reactive result in duplicate; (3) components, within their time limits, with where each is kept; (4) the medical officer releases the units into stock. A reactive bag is discarded and its donor is listed to be informed and referred.', verify: 'Every reaction, test run, component and release is kept in History.' }
   });
 })();
 </script>

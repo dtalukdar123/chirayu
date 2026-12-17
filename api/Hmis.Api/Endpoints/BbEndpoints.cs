@@ -11,7 +11,8 @@ namespace Hmis.Api.Endpoints;
 ///   GET  /api/bb/donors?q=&group=, GET /api/bb/donor?id=, POST/PUT /api/bb/donors[?id=]   (bb.donor)
 ///   GET  /api/bb/donations?date=&show=OPEN|DAY&q=, GET /api/bb/donation?id=
 ///   POST /api/bb/donations                     screening: accepted (bag no.) or deferred (bb.donor)
-///   POST /api/bb/donations/test?id=            TTI and grouping (bb.lab)
+///   POST /api/bb/donations/group?id=, /tti?id= (bb.lab), /notify?id=, /release?id= (bb.mo); GET /api/bb/kits
+///   GET  /api/bb/qc/specs, GET /api/bb/qc?year=&month=, GET/POST /api/bb/units/qc?id=, POST /api/bb/units/move?id=
 ///   POST /api/bb/donations/separate?id=        components (bb.lab)
 ///   POST /api/bb/donations/discard?id=         (bb.lab)
 ///   GET  /api/bb/stock, GET /api/bb/units?status=&group=&component=&q=
@@ -68,7 +69,16 @@ public static class BbEndpoints
         g.MapGet("/camps", (string? show, BbService s, HttpContext h) => Run(h, async (f, _) => await s.CampsAsync(f, show))).RequireAuthorization(Permissions.BbAny);
         g.MapPost("/camps", (BbCampEdit b, BbService s, HttpContext h) => Run(h, async (f, by) => await s.SaveCampAsync(null, b, f, by))).RequireAuthorization(Permissions.BbDonor);
         g.MapPut("/camps", (int id, BbCampEdit b, BbService s, HttpContext h) => Run(h, async (f, by) => await s.SaveCampAsync(id, b, f, by))).RequireAuthorization(Permissions.BbDonor);
-        g.MapPost("/donations/test", (long id, BbDonationTest b, BbService s, HttpContext h) => Run(h, async (f, by) => await s.TestAsync(id, b, f, by))).RequireAuthorization(Permissions.BbLab);
+        g.MapPost("/donations/group", (long id, BbGrouping b, BbService s, HttpContext h) => Run(h, async (f, by) => await s.GroupAsync(id, b, Can(h, Permissions.BbMo), f, by))).RequireAuthorization(Permissions.BbLab);
+        g.MapPost("/donations/tti", (long id, BbTti b, BbService s, HttpContext h) => Run(h, async (f, by) => await s.TtiAsync(id, b, f, by))).RequireAuthorization(Permissions.BbLab);
+        g.MapPost("/donations/notify", (long id, BbNotify b, BbService s, HttpContext h) => Run(h, async (f, by) => await s.NotifyAsync(id, b, f, by))).RequireAuthorization(Permissions.BbMo);
+        g.MapPost("/donations/release", (long id, BbService s, HttpContext h) => Run(h, async (f, by) => await s.ReleaseBagAsync(id, f, by))).RequireAuthorization(Permissions.BbMo);
+        g.MapGet("/kits", (BbService s, HttpContext h) => Run(h, async (_, _) => await s.KitsAsync())).RequireAuthorization(Permissions.BbAny);
+        g.MapGet("/qc/specs", (BbService s, HttpContext h) => Run(h, async (_, _) => await s.QcSpecsAsync())).RequireAuthorization(Permissions.BbAny);
+        g.MapGet("/qc", (int year, int month, BbService s, HttpContext h) => Run(h, async (f, _) => await s.QcMonthAsync(f, year, month))).RequireAuthorization(Permissions.BbAny);
+        g.MapGet("/units/qc", (long id, BbService s, HttpContext h) => Run(h, async (_, _) => await s.UnitQcAsync(id))).RequireAuthorization(Permissions.BbAny);
+        g.MapPost("/units/qc", (long id, BbQcInput b, BbService s, HttpContext h) => Run(h, async (f, by) => await s.SaveQcAsync(id, b, f, by))).RequireAuthorization(Permissions.BbLab);
+        g.MapPost("/units/move", (long id, BbText b, BbService s, HttpContext h) => Run(h, async (f, by) => await s.MoveUnitAsync(id, b, f, by))).RequireAuthorization(Permissions.BbAny);
         g.MapPost("/donations/separate", (long id, BbSeparate b, BbService s, HttpContext h) => Run(h, async (f, by) => await s.SeparateAsync(id, b, f, by))).RequireAuthorization(Permissions.BbLab);
         g.MapPost("/donations/discard", (long id, BbText b, BbService s, HttpContext h) => Run(h, async (f, by) => await s.DiscardDonationAsync(id, b, f, by))).RequireAuthorization(Permissions.BbLab);
 

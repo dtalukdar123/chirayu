@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Component quality control · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/tools.js"></script>
+<script src="../assets/bb.js"></script>
+<style>
+  .sum { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 10px; margin-bottom: 10px; }
+  .sum .c { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; } .sum .c b { font-size: 22px; display: block; } .sum .c span { color: var(--ink-3); font-size: var(--fs-sm); }
+  .sum .c.low b { color: var(--danger); }
+  table.grid td, table.grid th { font-size: var(--fs-sm); }
+</style>
+</head>
+<body data-root="../" data-module="bloodbank" data-title="Component quality control">
+<main id="page">
+  <div class="page-head">
+    <div><div class="crumbs"></div><h1 class="page-title">Component quality control</h1></div>
+    <div class="page-actions"><a class="btn" href="donations.html">Testing and components</a></div>
+  </div>
+  <div class="page-body">
+    <section class="card">
+      <div style="display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap;margin-bottom:10px">
+        <div class="field" style="margin:0"><label for="m">Month</label><input id="m" type="month"></div>
+        <div class="field" style="margin:0"><label for="u">QC on a unit</label><input id="u" placeholder="Unit no., e.g. B2612170001-PRBC" style="width:280px"></div>
+        <button type="button" class="btn btn-primary" id="go">Enter QC…</button></div>
+      <p class="help" style="margin-top:0">Check at least 1 % of the units made each month (or 4 units, whichever is more) for each component. A count below that turns red.</p>
+      <div class="sum" id="sum"></div>
+      <table class="grid"><thead><tr><th>Date</th><th>Unit</th><th>Component</th><th>Parameter</th><th>Value</th><th>Result</th><th>Note</th><th>By</th></tr></thead><tbody id="rows"></tbody></table>
+    </section>
+  </div>
+</main>
+<script>
+(function () {
+  const H = HMIS;
+  const { $, esc, api, ui } = H;
+  if (!H.shell.render()) return;
+  $('#go').hidden = !H.auth.can('bb.lab'); $('#u').hidden = !H.auth.can('bb.lab');
+  $('#m').value = H.today().slice(0, 7);
+  let comps = [], specs = [];
+  const label = (c, p) => (specs.find((s) => s.componentCode === c && s.parameter === p) || { label: p }).label;
+  async function load() {
+    const [y, m] = $('#m').value.split('-').map(Number);
+    try {
+      const r = await api.get(`/api/bb/qc?year=${y}&month=${m}`);
+      $('#sum').innerHTML = comps.filter((c) => c.active).map((c) => {
+        const s = r.summary.find((x) => x.componentCode === c.code) || { made: 0, checkedUnits: 0, passedUnits: 0 };
+        const need = s.made ? Math.max(4, Math.ceil(s.made / 100)) : 0, low = s.made && s.checkedUnits < Math.min(need, s.made);
+        return `<div class="c ${low ? 'low' : ''}"><span>${esc(c.name)}</span><b>${s.checkedUnits} / ${s.made}</b><span>checked / made${s.checkedUnits ? ` · ${s.passedUnits} passed (${Math.round(100 * s.passedUnits / s.checkedUnits)} %)` : ''}${low ? ` · need ${Math.min(need, s.made)}` : ''}</span></div>`;
+      }).join('');
+      $('#rows').innerHTML = r.tests.length ? r.tests.map((q) => `<tr><td>${esc(H.fmtDateTime(q.doneAt))}</td><td><b>${esc(q.unitNo)}</b></td><td>${esc(q.componentCode)}</td><td>${esc(label(q.componentCode, q.parameter))}</td>
+          <td>${esc(q.value)}</td><td>${q.pass ? '<span class="tag ok">Pass</span>' : '<span class="tag danger">Fail</span>'}</td><td>${esc(q.note || '')}</td><td>${esc(q.doneBy)}</td></tr>`).join('')
+        : '<tr><td colspan="8"><div class="empty" style="padding:16px"><strong>No QC this month</strong>Find a unit above and enter its QC values.</div></td></tr>';
+    } catch (e) { ui.toast(e.message, 'error'); }
+  }
+  $('#m').addEventListener('change', load);
+  $('#go').addEventListener('click', async () => {
+    const no = $('#u').value.trim(); if (!no) { ui.toast('Write the unit number', 'error'); return; }
+    try {
+      const list = await api.get('/api/bb/units?status=ALL&q=' + encodeURIComponent(no));
+      const u = list.find((x) => x.unitNo.toUpperCase() === no.toUpperCase()) || list[0];
+      if (!u) { ui.toast('No unit ' + no, 'error'); return; }
+      H.bb.qcDialog(u, load);
+    } catch (e) { ui.toast(e.message, 'error'); }
+  });
+  (async () => { try { [comps, specs] = await Promise.all([api.get('/api/bb/components'), api.get('/api/bb/qc/specs')]); } catch { comps = []; } load(); })();
+  H.tools.attach({ info: { what: 'Quality control of blood components: volume, haematocrit, platelet count, pH, factor VIII, fibrinogen and sterility, against the limits for each component, with the monthly count of units checked.', verify: 'QC results are kept in History.' } });
+})();
+</script>
+</body>
+</html>

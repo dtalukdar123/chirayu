@@ -28,7 +28,7 @@
     </section>
     <section class="card" id="p-c">
       <p class="help" style="margin-top:0">Shelf life sets each unit's expiry from the collection time. The <b>bill service</b> is what a unit costs when it is billed at the counter or ordered on the ward: a service of the <b>Blood centre</b> group (Billing masters › Services) whose code is set here sends the request to the blood centre, and its quantity is the number of units.</p>
-      <table class="grid"><thead><tr><th>Code</th><th>Component</th><th>Shelf life (days)</th><th>Storage</th><th>Default mL</th><th>Bill service code</th><th>Price</th><th>Active</th><th></th></tr></thead><tbody id="rows"></tbody></table>
+      <table class="grid"><thead><tr><th>Code</th><th>Component</th><th>Shelf life (days)</th><th>Make within (hours)</th><th>Storage</th><th>Default mL</th><th>Bill service code</th><th>Price</th><th>Active</th><th></th></tr></thead><tbody id="rows"></tbody></table>
     </section>
   </div>
 </main>
@@ -42,6 +42,7 @@
   const draw = () => {
     $('#rows').innerHTML = comps.map((c) => `<tr data-c="${c.code}"><td><b>${esc(c.code)}</b><br><span class="help">${esc({ RED: 'red cells', WHOLE: 'whole blood', PLASMA: 'plasma', PLATELET: 'platelets' }[c.kind])}</span></td>
       <td><input data-k="name" maxlength="100" value="${esc(c.name)}" ${dis}></td><td class="n"><input data-k="shelfLifeDays" type="number" min="1" max="3650" value="${c.shelfLifeDays}" ${dis}></td>
+      <td class="n"><input data-k="maxHours" type="number" min="1" max="72" value="${c.maxHours ?? ''}" placeholder="any" ${dis}></td>
       <td><input data-k="storage" maxlength="100" value="${esc(c.storage || '')}" ${dis}></td><td class="n"><input data-k="defaultMl" type="number" min="5" max="600" value="${c.defaultMl ?? ''}" ${dis}></td>
       <td class="n"><input data-k="serviceCode" maxlength="30" value="${esc(c.serviceCode || '')}" ${dis}><br><span class="help">${esc(c.serviceName || (c.serviceCode ? 'no such service' : 'not billed'))}</span></td>
       <td>${c.price != null ? '₹' + esc(Number(c.price).toLocaleString('en-IN')) : ''}</td><td class="c"><input type="checkbox" data-k="active" ${c.active ? 'checked' : ''} ${dis} aria-label="Active"></td>
@@ -53,7 +54,7 @@
     const tr = b.closest('tr'), v = (k) => tr.querySelector(`[data-k="${k}"]`);
     try {
       const s = await api.put('/api/bb/components?code=' + tr.dataset.c, { name: v('name').value, shelfLifeDays: Number(v('shelfLifeDays').value), storage: v('storage').value,
-        defaultMl: v('defaultMl').value ? Number(v('defaultMl').value) : null, serviceCode: v('serviceCode').value || null, active: v('active').checked });
+        defaultMl: v('defaultMl').value ? Number(v('defaultMl').value) : null, serviceCode: v('serviceCode').value || null, active: v('active').checked, maxHours: v('maxHours').value ? Number(v('maxHours').value) : null });
       comps[comps.findIndex((c) => c.code === s.code)] = s; draw(); ui.toast('Saved ' + s.name);
     } catch (er) { ui.toast(er.message, 'error'); }
   });
