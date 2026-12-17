@@ -178,7 +178,7 @@ public sealed class BbService
           FROM bb.Donor d";
 
     /// <summary>Whole blood every 90 days (120 for women), and not before a deferral ends.</summary>
-    private static T Eligible<T>(T d) where T : BbDonorDto
+    private static BbDonorDto Eligible(BbDonorDto d)
     {
         DateTime? next = d.LastDonatedAt?.AddDays(d.Gender == "F" ? 120 : 90);
         if (d.DeferredUntil is { } until && (next is null || until > next)) next = until;
