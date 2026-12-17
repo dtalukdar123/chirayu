@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Blood donation camps · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/tools.js"></script>
+<script src="../assets/bb.js"></script>
+<style>
+  table.grid td, table.grid th { font-size: var(--fs-sm); } table.grid tr[data-id] { cursor: pointer; }
+  .cf { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 8px; } .cf .field { margin: 0; } .cf .wide { grid-column: span 2; } .cf .full { grid-column: 1 / -1; }
+  .prog { height: 6px; border-radius: 3px; background: var(--surface-2, #eef0f2); overflow: hidden; min-width: 80px; } .prog i { display: block; height: 100%; background: var(--ok, #2f855a); }
+</style>
+</head>
+<body data-root="../" data-module="bloodbank" data-title="Blood donation camps">
+<main id="page">
+  <div class="page-head">
+    <div><div class="crumbs"></div><h1 class="page-title">Blood donation camps</h1></div>
+    <div class="page-actions"><a class="btn" href="donors.html">Donor registration</a><button type="button" class="btn btn-primary" id="new">Plan a camp</button></div>
+  </div>
+  <div class="page-body">
+    <section class="card">
+      <div style="display:flex;gap:8px;margin-bottom:8px"><select id="show" style="width:auto"><option value="UPCOMING">Upcoming and today</option><option value="ALL">All camps</option></select></div>
+      <table class="grid"><thead><tr><th>Camp</th><th>Date</th><th>Venue</th><th>Organiser</th><th>Team</th><th>Donors</th><th>Collected / target</th><th>Status</th></tr></thead><tbody id="rows"></tbody></table>
+    </section>
+  </div>
+</main>
+<script>
+(function () {
+  const H = HMIS;
+  const { $, esc, api, ui } = H;
+  if (!H.shell.render()) return;
+  const can = H.auth.can('bb.donor');
+  $('#new').hidden = !can;
+  let camps = [];
+  const ST = { PLANNED: ['Planned', 'info'], HELD: ['Held', 'ok'], CANCELLED: ['Cancelled', 'muted'] };
+  const t5 = (t) => (t ? String(t).slice(0, 5) : '');
+  async function load() {
+    try { camps = await api.get('/api/bb/camps?show=' + $('#show').value); } catch (e) { ui.toast(e.message, 'error'); return; }
+    $('#rows').innerHTML = camps.length ? camps.map((c) => `<tr data-id="${c.id}"><td><b>${esc(c.name)}</b><br><span class="help">${esc(c.campNo)}</span></td>
+        <td>${esc(H.fmtDate(c.campDate))}${c.startTime ? '<br><span class="help">' + esc(t5(c.startTime)) + '–' + esc(t5(c.endTime)) + '</span>' : ''}</td>
+        <td>${esc(c.venue)}${c.city ? ', ' + esc(c.city) : ''}</td><td>${esc(c.organiser || '')}${c.organiserContact ? '<br><span class="help">' + esc(c.organiserContact) + '</span>' : ''}</td>
+        <td>${c.medicalOfficer ? 'Dr ' + esc(c.medicalOfficer) : ''}${c.team ? '<br><span class="help">' + esc(c.team) + '</span>' : ''}</td>
+        <td>${c.registered} registered<br><span class="help">${c.deferred} deferred</span></td>
+        <td><b>${c.collected}</b>${c.targetUnits ? ' / ' + c.targetUnits + `<div class="prog"><i style="width:${Math.min(100, Math.round(100 * c.collected / c.targetUnits))}%"></i></div>` : ''}</td>
+        <td><span class="tag ${ST[c.status][1]}">${ST[c.status][0]}</span></td></tr>`).join('')
+      : '<tr><td colspan="8"><div class="empty" style="padding:16px"><strong>No camp</strong>Plan one: the donors registered at it are counted here.</div></td></tr>';
+  }
+  $('#show').addEventListener('change', load);
+  $('#rows').addEventListener('click', (e) => { const tr = e.target.closest('tr[data-id]'); if (tr && can) form(camps.find((c) => c.id === Number(tr.dataset.id))); });
+  $('#new').addEventListener('click', () => form(null));
+  function form(c) {
+    const x = c || { status: 'PLANNED', campDate: H.today() };
+    const body = document.createElement('div');
+    body.innerHTML = `<div class="cf">
+      <div class="field wide"><label for="f-name">Camp name <span class="req">*</span></label><input id="f-name" maxlength="150" value="${esc(x.name || '')}" placeholder="e.g. JECRC University NSS camp"></div>
+      <div class="field"><label for="f-date">Date <span class="req">*</span></label><input id="f-date" type="date" value="${esc(String(x.campDate || '').slice(0, 10))}"></div>
+      <div class="field"><label for="f-st">Status</label><select id="f-st">${Object.entries(ST).map(([k, v]) => `<option value="${k}" ${x.status === k ? 'selected' : ''}>${v[0]}</option>`).join('')}</select></div>
+      <div class="field"><label for="f-from">From</label><input id="f-from" type="time" value="${esc(t5(x.startTime))}"></div>
+      <div class="field"><label for="f-to">To</label><input id="f-to" type="time" value="${esc(t5(x.endTime))}"></div>
+      <div class="field full"><label for="f-venue">Venue <span class="req">*</span></label><input id="f-venue" maxlength="300" value="${esc(x.venue || '')}"></div>
+      <div class="field"><label for="f-city">City</label><input id="f-city" maxlength="80" value="${esc(x.city || '')}"></div>
+      <div class="field"><label for="f-target">Target (units)</label><input id="f-target" type="number" min="0" max="5000" value="${x.targetUnits ?? ''}"></div>
+      <div class="field wide"><label for="f-org">Organiser</label><input id="f-org" maxlength="150" value="${esc(x.organiser || '')}" placeholder="Organisation, NGO, college"></div>
+      <div class="field wide"><label for="f-orgc">Organiser contact</label><input id="f-orgc" maxlength="100" value="${esc(x.organiserContact || '')}" placeholder="Name, mobile"></div>
+      <div class="field wide"><label for="f-mo">Medical officer</label><input id="f-mo" maxlength="100" value="${esc(x.medicalOfficer || '')}"></div>
+      <div class="field full"><label for="f-team">Team</label><input id="f-team" maxlength="500" value="${esc(x.team || '')}" placeholder="Technicians, nurses, counsellor, driver"></div>
+      <div class="field full"><label for="f-note">Note (equipment, transport, cold chain)</label><input id="f-note" maxlength="500" value="${esc(x.note || '')}"></div></div>
+      <p class="help">An outdoor camp needs the State Drugs Controller's intimation and must follow the camp guidelines. Donors are registered at the camp on Donor registration by choosing it under “Where”.</p>`;
+    const dlg = ui.dialog({ title: c ? 'Camp ' + c.campNo : 'Plan a camp', body, wide: true, buttons: [{ label: 'Cancel', value: 'cancel' }, { label: 'Save', value: 'ok', primary: true }] });
+    dlg.beforeClose = async (v) => {
+      if (v !== 'ok') return true;
+      const g = (id) => $(id, body).value.trim() || null;
+      const b = { name: g('#f-name'), campDate: g('#f-date'), status: g('#f-st'), startTime: g('#f-from'), endTime: g('#f-to'), venue: g('#f-venue'), city: g('#f-city'),
+        targetUnits: g('#f-target') ? Number(g('#f-target')) : null, organiser: g('#f-org'), organiserContact: g('#f-orgc'), medicalOfficer: g('#f-mo'), team: g('#f-team'), note: g('#f-note') };
+      try { await (c ? api.put('/api/bb/camps?id=' + c.id, b) : api.post('/api/bb/camps', b)); ui.toast('Camp saved'); load(); return true; } catch (e) { ui.toast(e.message, 'error'); return false; }
+    };
+  }
+  load();
+  H.tools.attach({ info: { what: 'Plan blood donation camps (venue, organiser, team, target) and see how many donors registered, were deferred and gave blood at each.', verify: 'Changes are kept in History.' } });
+})();
+</script>
+</body>
+</html>

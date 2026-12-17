@@ -55,7 +55,19 @@ public static class BbEndpoints
 
         g.MapGet("/donations", (DateOnly? date, string? show, string? q, BbService s, HttpContext h) => Run(h, async (f, _) => await s.DonationsAsync(f, date, show, q))).RequireAuthorization(Permissions.BbAny);
         g.MapGet("/donation", (long id, BbService s, HttpContext h) => Run(h, async (f, _) => await s.DonationAsync(id, f))).RequireAuthorization(Permissions.BbAny);
-        g.MapPost("/donations", (BbDonationInput b, BbService s, HttpContext h) => Run(h, async (f, by) => await s.ScreenAsync(b, f, by))).RequireAuthorization(Permissions.BbDonor);
+        g.MapPost("/donations", (BbVisitStart b, BbService s, HttpContext h) => Run(h, async (f, by) => await s.StartVisitAsync(b, f, by))).RequireAuthorization(Permissions.BbDonor);
+        g.MapPost("/donations/exam", (long id, BbExam b, BbService s, HttpContext h) => Run(h, async (f, by) => await s.ExamAsync(id, b, f, by))).RequireAuthorization(Permissions.BbMo);
+        g.MapPost("/donations/collect", (long id, BbCollect b, BbService s, HttpContext h) => Run(h, async (f, by) => await s.CollectAsync(id, b, f, by))).RequireAuthorization(Permissions.BbDonor);
+        g.MapPost("/donations/aftercare", (long id, BbAftercare b, BbService s, HttpContext h) => Run(h, async (f, by) => await s.AftercareAsync(id, b, f, by))).RequireAuthorization(Permissions.BbDonor);
+        g.MapGet("/donation/signature", (long id, BbService s, HttpContext h) => Run(h, async (f, _) => await s.SignatureAsync(id, f))).RequireAuthorization(Permissions.BbAny);
+
+        g.MapGet("/questions", (bool? all, BbService s, HttpContext h) => Run(h, async (_, _) => await s.QuestionsAsync(all == true))).RequireAuthorization(Permissions.BbAny);
+        g.MapPost("/questions", (string code, BbQuestionEdit b, BbService s, HttpContext h) => Run(h, async (_, by) => await s.SaveQuestionAsync(code, b, by, true))).RequireAuthorization(Permissions.BbMasters);
+        g.MapPut("/questions", (string code, BbQuestionEdit b, BbService s, HttpContext h) => Run(h, async (_, by) => await s.SaveQuestionAsync(code, b, by, false))).RequireAuthorization(Permissions.BbMasters);
+
+        g.MapGet("/camps", (string? show, BbService s, HttpContext h) => Run(h, async (f, _) => await s.CampsAsync(f, show))).RequireAuthorization(Permissions.BbAny);
+        g.MapPost("/camps", (BbCampEdit b, BbService s, HttpContext h) => Run(h, async (f, by) => await s.SaveCampAsync(null, b, f, by))).RequireAuthorization(Permissions.BbDonor);
+        g.MapPut("/camps", (int id, BbCampEdit b, BbService s, HttpContext h) => Run(h, async (f, by) => await s.SaveCampAsync(id, b, f, by))).RequireAuthorization(Permissions.BbDonor);
         g.MapPost("/donations/test", (long id, BbDonationTest b, BbService s, HttpContext h) => Run(h, async (f, by) => await s.TestAsync(id, b, f, by))).RequireAuthorization(Permissions.BbLab);
         g.MapPost("/donations/separate", (long id, BbSeparate b, BbService s, HttpContext h) => Run(h, async (f, by) => await s.SeparateAsync(id, b, f, by))).RequireAuthorization(Permissions.BbLab);
         g.MapPost("/donations/discard", (long id, BbText b, BbService s, HttpContext h) => Run(h, async (f, by) => await s.DiscardDonationAsync(id, b, f, by))).RequireAuthorization(Permissions.BbLab);

@@ -85,7 +85,8 @@ public sealed class TaskBoardService
         ["bb.totest"] = new(new[] { "bb.lab" }, "SELECT COUNT(*) FROM bb.Donation WHERE FacilityId = @f AND Status IN ('COLLECTED', 'SEPARATED') AND TestedAt IS NULL"),
         ["bb.toseparate"] = new(new[] { "bb.lab" }, "SELECT COUNT(*) FROM bb.Donation WHERE FacilityId = @f AND Status IN ('COLLECTED', 'TESTED')"),
         ["bb.expiring"] = new(new[] { "bb.lab", "bb.issue", "bb.view" }, "SELECT COUNT(*) FROM bb.Unit WHERE FacilityId = @f AND Status IN ('AVAILABLE', 'RESERVED', 'QUARANTINE') AND ExpiresAt < DATEADD(day, 3, @now)"),
-        ["bb.donors"] = new(new[] { "bb.donor", "bb.view" }, "SELECT COUNT(*) FROM bb.Donation WHERE FacilityId = @f AND Accepted = 1 AND ScreenedAt >= @dayStart"),
+        ["bb.donors"] = new(new[] { "bb.donor", "bb.view" }, "SELECT COUNT(*) FROM bb.Donation WHERE FacilityId = @f AND CollectionStart >= @dayStart"),
+        ["bb.tomo"] = new(new[] { "bb.mo" }, "SELECT COUNT(*) FROM bb.Donation WHERE FacilityId = @f AND Status = 'SCREENING'"),
         ["rad.verified"] = new(new[] { "rad.report", "rad.work", "rad.view" }, "SELECT COUNT(*) FROM rad.Study WHERE FacilityId = @f AND Status = 'VERIFIED' AND VerifiedAt >= @dayStart"),
         // Pharmacy and stores
         ["ph.low"] = new(Scm, BelowReorder("s.StoreType = 'PHARMACY'")),

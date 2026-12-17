@@ -171,18 +171,28 @@ public sealed class BbService
     // ================================================================== donors
 
     private const string DonorSql = @"SELECT d.DonorId AS Id, d.DonorNo, d.Name, d.GenderCode AS Gender, d.Dob, d.Mobile, d.BloodGroup, d.Address, d.IdProof,
-               d.DeferredUntil, d.DeferReason, d.IsActive AS Active,
-               (SELECT COUNT(*) FROM bb.Donation x WHERE x.DonorId = d.DonorId AND x.Accepted = 1) AS Donations,
-               (SELECT MAX(ScreenedAt) FROM bb.Donation x WHERE x.DonorId = d.DonorId AND x.Accepted = 1) AS LastDonatedAt
+               d.DeferredUntil, d.DeferReason, d.IsActive AS Active, d.RelationType, d.RelationName, d.MaritalStatus, d.Occupation, d.Email, d.City, d.District,
+               d.StateCode, d.Pincode, d.IdType, d.IdLast4, d.DonorType, d.MayCall, d.PreferredContact, d.Organisation, d.Notes,
+               (SELECT COUNT(*) FROM bb.Donation x WHERE x.DonorId = d.DonorId AND x.CollectionStart IS NOT NULL) AS Donations,
+               (SELECT MAX(ISNULL(CollectionStart, ScreenedAt)) FROM bb.Donation x WHERE x.DonorId = d.DonorId AND x.CollectionStart IS NOT NULL) AS LastDonatedAt
           FROM bb.Donor d";
+
+    /// <summary>Whole blood every 90 days (120 for women), and not before a deferral ends.</summary>
+    private static BbDonorDto Eligible(BbDonorDto d)
+    {
+        DateTime? next = d.LastDonatedAt?.AddDays(d.Gender == "F" ? 120 : 90);
+        if (d.DeferredUntil is { } until && (next is null || until > next)) next = until;
+        d.NextEligible = next;
+        return d;
+    }
 
     public async Task<IEnumerable<BbDonorDto>> DonorsAsync(int facilityId, string? q, string? group)
     {
         await using var c = await _db.OpenAsync();
         var t = Clean(q, 60);
-        return await c.QueryAsync<BbDonorDto>("SELECT TOP (200) * FROM (" + DonorSql + @" WHERE d.FacilityId = @facilityId
+        return (await c.QueryAsync<BbDonorDto>("SELECT TOP (200) * FROM (" + DonorSql + @" WHERE d.FacilityId = @facilityId
                AND (@t IS NULL OR d.DonorNo = @t OR d.Mobile = @t OR d.Name LIKE '%' + @t + '%') AND (@g IS NULL OR d.BloodGroup = @g)) z
-             ORDER BY ISNULL(LastDonatedAt, '19000101') DESC, Name", new { facilityId, t, g = Clean(group, 5) });
+             ORDER BY ISNULL(LastDonatedAt, '19000101') DESC, Name", new { facilityId, t, g = Clean(group, 5) })).Select(x => Eligible(x));
     }
 
     public async Task<object> DonorAsync(int id, int facilityId)
@@ -190,24 +200,60 @@ public sealed class BbService
         await using var c = await _db.OpenAsync();
         var d = await c.QuerySingleOrDefaultAsync<BbDonorDto>(DonorSql + " WHERE d.DonorId = @id AND d.FacilityId = @facilityId", new { id, facilityId }) ?? throw new NotFound("Donor not found");
         var list = await c.QueryAsync<BbDonationDto>(DonationSql + " WHERE n.DonorId = @id ORDER BY n.ScreenedAt DESC", new { id });
-        return new { donor = d, donations = list };
+        return new { donor = Eligible(d), donations = list };
     }
+
+    private static readonly string[] DonorTypes = { "VOLUNTARY", "REPLACEMENT", "FAMILY", "AUTOLOGOUS", "APHERESIS" };
 
     public async Task<BbDonorDto> SaveDonorAsync(int? id, BbDonorEdit b, int facilityId, string by)
     {
-        var name = Clean(b.Name, 150) ?? throw Invalid("name", "Write the donor's name");
-        var gender = Clean(b.Gender, 20) ?? throw Invalid("gender", "Choose the gender");
-        var dob = b.Dob ?? throw Invalid("dob", "Write the date of birth");
-        var age = Today.Year - dob.Year - (Today < dob.AddYears(Today.Year - dob.Year) ? 1 : 0);
-        if (age is < 18 or > 65) throw Invalid("dob", "A donor must be 18 to 65 years old");
+        var errs = new Dictionary<string, string[]>();
+        void bad(string f, string m) => errs[f] = new[] { m };
+        var name = Clean(b.Name, 150); if (name is null) bad("name", "Write the donor's name");
+        var gender = Clean(b.Gender, 20); if (gender is null) bad("gender", "Choose the gender");
+        var rel = Clean(b.RelationType, 3)?.ToUpperInvariant();
+        if (rel is not (null or "SO" or "DO" or "WO")) bad("relationType", "Son of, daughter of or wife of");
+        var relName = Clean(b.RelationName, 150); if (relName is null) bad("relationName", "Write the father's or husband's name");
+        int age = 0;
+        if (b.Dob is not { } dob) bad("dob", "Write the date of birth");
+        else
+        {
+            age = Today.Year - dob.Year - (Today < dob.AddYears(Today.Year - dob.Year) ? 1 : 0);
+            if (age is < 18 or > 65) bad("dob", "A donor must be 18 to 65 years old");
+        }
         var mobile = Clean(b.Mobile, 15);
-        if (mobile is not null && !System.Text.RegularExpressions.Regex.IsMatch(mobile, @"^[6-9]\d{9}$")) throw Invalid("mobile", "Mobile: 10 digits");
-        var group = Group(b.BloodGroup, "bloodGroup");
+        if (mobile is null) bad("mobile", "Write the mobile number: the donor is called if a test needs repeating");
+        else if (!System.Text.RegularExpressions.Regex.IsMatch(mobile, @"^[6-9]\d{9}$")) bad("mobile", "Mobile: 10 digits");
+        var email = Clean(b.Email, 150);
+        if (email is not null && !System.Text.RegularExpressions.Regex.IsMatch(email, @"^[^@\s]+@[^@\s]+\.[^@\s]+$")) bad("email", "Check the e-mail");
+        var address = Clean(b.Address, 300); if (address is null) bad("address", "Write the address");
+        var city = Clean(b.City, 80); if (city is null) bad("city", "Write the city, town or village");
+        var pin = Clean(b.Pincode, 6);
+        if (pin is not null && !System.Text.RegularExpressions.Regex.IsMatch(pin, @"^[1-9]\d{5}$")) bad("pincode", "PIN code: 6 digits");
+        var idType = Clean(b.IdType, 20)?.ToUpperInvariant();
+        var idNo = Clean(b.IdNumber, 30)?.Replace(" ", "");
+        if (idType is not null && idNo is null && id is null) bad("idNumber", "Write the ID number (only the last 4 characters are kept)");
+        var type = (Clean(b.DonorType, 12) ?? "VOLUNTARY").ToUpperInvariant();
+        if (!DonorTypes.Contains(type)) bad("donorType", "Choose the donor type");
+        var contact = Clean(b.PreferredContact, 10)?.ToUpperInvariant();
+        if (contact is not (null or "CALL" or "SMS" or "WHATSAPP" or "EMAIL")) bad("preferredContact", "Call, SMS, WhatsApp or e-mail");
+        string? group = null;
+        try { group = Group(b.BloodGroup, "bloodGroup"); } catch (ValidationFailed v) { foreach (var kv in v.Errors) errs[kv.Key] = kv.Value; }
+        if (errs.Count > 0) throw new ValidationFailed(errs);
         await using var c = await _db.OpenAsync();
-        if (mobile is not null && await c.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM bb.Donor WHERE FacilityId = @facilityId AND Mobile = @mobile AND Name = @name AND (@id IS NULL OR DonorId <> @id)",
+        if (await c.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM bb.Donor WHERE FacilityId = @facilityId AND Mobile = @mobile AND Name = @name AND (@id IS NULL OR DonorId <> @id)",
                 new { facilityId, mobile, name, id }) > 0)
             throw new OpdConflict($"{name} with mobile {mobile} is already registered as a donor. Search for the donor instead.");
-        var p = new { id, facilityId, name, gender, dob = dob.ToDateTime(TimeOnly.MinValue), mobile, group, address = Clean(b.Address, 300), idp = Clean(b.IdProof, 60), by };
+        var p = new
+        {
+            id, facilityId, name, gender, dob = b.Dob!.Value.ToDateTime(TimeOnly.MinValue), mobile, group, address, idp = Clean(b.IdProof, 60), by,
+            rel, relName, marital = Clean(b.MaritalStatus, 20), occ = Clean(b.Occupation, 20), email, city, district = Clean(b.District, 80),
+            state = Clean(b.StateCode, 10), pin, idType, last4 = idNo is null ? null : idNo[^Math.Min(4, idNo.Length)..].ToUpperInvariant(),
+            type, mayCall = b.MayCall ?? true, contact, org = Clean(b.Organisation, 150), notes = Clean(b.Notes, 500)
+        };
+        const string sets = @"RelationType = @rel, RelationName = @relName, MaritalStatus = @marital, Occupation = @occ, Email = @email, City = @city, District = @district,
+                StateCode = @state, Pincode = @pin, IdType = @idType, IdLast4 = ISNULL(@last4, IdLast4), DonorType = @type, MayCall = @mayCall, PreferredContact = @contact,
+                Organisation = @org, Notes = @notes";
         if (id is null)
         {
             await using var tx = (SqlTransaction)await c.BeginTransactionAsync();
@@ -215,7 +261,8 @@ public sealed class BbService
             id = await c.ExecuteScalarAsync<int>(@"INSERT bb.Donor (FacilityId, DonorNo, Name, GenderCode, Dob, Mobile, BloodGroup, Address, IdProof, CreatedBy)
                 OUTPUT INSERTED.DonorId VALUES (@facilityId, @no, @name, @gender, @dob, @mobile, @group, @address, @idp, @by)",
                 new { p.facilityId, no, p.name, p.gender, p.dob, p.mobile, p.group, p.address, p.idp, p.by }, tx);
-            await Audit(c, tx, "BbDonor", id.ToString()!, "C", new { no, name }, by);
+            await c.ExecuteAsync("UPDATE bb.Donor SET " + sets + " WHERE DonorId = @newId", new { newId = id, p.rel, p.relName, p.marital, p.occ, p.email, p.city, p.district, p.state, p.pin, p.idType, p.last4, p.type, p.mayCall, p.contact, p.org, p.notes }, tx);
+            await Audit(c, tx, "BbDonor", id.ToString()!, "C", new { no, name, type }, by);
             await tx.CommitAsync();
         }
         else
@@ -223,21 +270,114 @@ public sealed class BbService
             // the group found by testing a donation wins over what was written at registration
             if (await c.ExecuteAsync(@"UPDATE bb.Donor SET Name = @name, GenderCode = @gender, Dob = @dob, Mobile = @mobile,
                     BloodGroup = CASE WHEN EXISTS (SELECT 1 FROM bb.Donation x WHERE x.DonorId = @id AND x.BloodGroup IS NOT NULL) THEN BloodGroup ELSE @group END,
-                    Address = @address, IdProof = @idp, UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @by WHERE DonorId = @id AND FacilityId = @facilityId", p) == 0)
+                    Address = @address, IdProof = @idp, " + sets + ", UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @by WHERE DonorId = @id AND FacilityId = @facilityId", p) == 0)
                 throw new NotFound("Donor not found");
-            await Audit(c, null, "BbDonor", id.ToString()!, "U", new { name, mobile, group }, by);
+            await Audit(c, null, "BbDonor", id.ToString()!, "U", new { name, mobile, group, type }, by);
         }
-        return await c.QuerySingleAsync<BbDonorDto>(DonorSql + " WHERE d.DonorId = @id", new { id });
+        return Eligible(await c.QuerySingleAsync<BbDonorDto>(DonorSql + " WHERE d.DonorId = @id", new { id }));
+    }
+
+    // ================================================================== questionnaire
+
+    public async Task<IEnumerable<BbQuestionDto>> QuestionsAsync(bool all)
+    {
+        await using var c = await _db.OpenAsync();
+        return await c.QueryAsync<BbQuestionDto>(@"SELECT Code, Category, Text, TextHi, AppliesTo, DeferType, DeferDays, AskWhen, SortOrder, IsActive AS Active
+              FROM bb.Question WHERE @all = 1 OR IsActive = 1 ORDER BY SortOrder", new { all });
+    }
+
+    public async Task<BbQuestionDto> SaveQuestionAsync(string code, BbQuestionEdit b, string by, bool create)
+    {
+        code = (Clean(code, 20) ?? throw Invalid("code", "Give the question a short code")).ToUpperInvariant();
+        var text = Clean(b.Text, 300) ?? throw Invalid("text", "Write the question");
+        var cat = (Clean(b.Category, 12) ?? "ILLNESS").ToUpperInvariant();
+        if (cat is not ("TODAY" or "ILLNESS" or "PROCEDURE" or "MEDICINE" or "RISK" or "WOMEN")) throw Invalid("category", "Choose the section");
+        var dt = (Clean(b.DeferType, 12) ?? "TEMP").ToUpperInvariant();
+        if (dt is not ("TEMP" or "PERM" or "NO_PLATELETS" or "NOTE")) throw Invalid("deferType", "Choose what a yes means");
+        var days = b.DeferDays ?? 0;
+        if (days is < 0 or > 3650) throw Invalid("deferDays", "0 to 3650 days");
+        var forWho = (Clean(b.AppliesTo, 1) ?? "A").ToUpperInvariant();
+        if (forWho is not ("A" or "F")) throw Invalid("appliesTo", "Everyone or women");
+        await using var c = await _db.OpenAsync();
+        var p = new { code, cat, text, hi = Clean(b.TextHi, 300), forWho, dt, days, when = b.AskWhen ?? false, sort = b.SortOrder ?? 999, active = b.Active ?? true, by };
+        if (create)
+        {
+            if (await c.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM bb.Question WHERE Code = @code", new { code }) > 0) throw Invalid("code", "This code is used already");
+            await c.ExecuteAsync(@"INSERT bb.Question (Code, Category, Text, TextHi, AppliesTo, DeferType, DeferDays, AskWhen, SortOrder, IsActive, UpdatedAt, UpdatedBy)
+                VALUES (@code, @cat, @text, @hi, @forWho, @dt, @days, @when, @sort, @active, SYSUTCDATETIME(), @by)", p);
+        }
+        else if (await c.ExecuteAsync(@"UPDATE bb.Question SET Category = @cat, Text = @text, TextHi = @hi, AppliesTo = @forWho, DeferType = @dt, DeferDays = @days,
+                AskWhen = @when, SortOrder = @sort, IsActive = @active, UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @by WHERE Code = @code", p) == 0)
+            throw new NotFound("Question not found");
+        await Audit(c, null, "BbQuestion", code, create ? "C" : "U", new { text, dt, days }, by);
+        return (await QuestionsAsync(true)).First(q => q.Code == code);
+    }
+
+    // ================================================================== camps
+
+    private const string CampSql = @"SELECT c.CampId AS Id, c.CampNo, c.Name, c.Organiser, c.OrganiserContact, c.Venue, c.City, c.CampDate, c.StartTime, c.EndTime, c.TargetUnits,
+               c.MedicalOfficer, c.Team, c.Status, c.Note,
+               (SELECT COUNT(*) FROM bb.Donation x WHERE x.CampId = c.CampId) AS Registered,
+               (SELECT COUNT(*) FROM bb.Donation x WHERE x.CampId = c.CampId AND x.Status = 'DEFERRED') AS Deferred,
+               (SELECT COUNT(*) FROM bb.Donation x WHERE x.CampId = c.CampId AND x.CollectionStart IS NOT NULL) AS Collected
+          FROM bb.Camp c";
+
+    public async Task<IEnumerable<BbCampDto>> CampsAsync(int facilityId, string? show)
+    {
+        await using var c = await _db.OpenAsync();
+        var upcoming = (Clean(show, 10) ?? "ALL").ToUpperInvariant() == "UPCOMING";
+        return await c.QueryAsync<BbCampDto>(CampSql + @" WHERE c.FacilityId = @facilityId AND (@upcoming = 0 OR (c.Status = 'PLANNED' AND c.CampDate >= @today) OR (c.Status <> 'CANCELLED' AND c.CampDate = @today))
+             ORDER BY c.CampDate DESC", new { facilityId, upcoming, today = Today.ToDateTime(TimeOnly.MinValue) });
+    }
+
+    public async Task<BbCampDto> SaveCampAsync(int? id, BbCampEdit b, int facilityId, string by)
+    {
+        var name = Clean(b.Name, 150) ?? throw Invalid("name", "Give the camp a name");
+        var venue = Clean(b.Venue, 300) ?? throw Invalid("venue", "Write where the camp is held");
+        var date = b.CampDate ?? throw Invalid("campDate", "Choose the date");
+        TimeSpan? time(string? s, string f) => Clean(s, 8) is { } x ? (TimeSpan.TryParse(x, out var t) ? t : throw Invalid(f, "Time as HH:MM")) : null;
+        var start = time(b.StartTime, "startTime"); var end = time(b.EndTime, "endTime");
+        if (start is not null && end is not null && end <= start) throw Invalid("endTime", "The camp must end after it starts");
+        var status = (Clean(b.Status, 10) ?? "PLANNED").ToUpperInvariant();
+        if (status is not ("PLANNED" or "HELD" or "CANCELLED")) throw Invalid("status", "Planned, held or cancelled");
+        if (b.TargetUnits is < 0 or > 5000) throw Invalid("targetUnits", "Target 0 to 5000 units");
+        await using var c = await _db.OpenAsync();
+        var p = new { id, facilityId, name, org = Clean(b.Organiser, 150), orgc = Clean(b.OrganiserContact, 100), venue, city = Clean(b.City, 80), date = date.ToDateTime(TimeOnly.MinValue),
+                      start, end, target = b.TargetUnits, mo = Clean(b.MedicalOfficer, 100), team = Clean(b.Team, 500), status, note = Clean(b.Note, 500), by };
+        if (id is null)
+        {
+            await using var tx = (SqlTransaction)await c.BeginTransactionAsync();
+            var no = await NextNo(c, tx, facilityId, "BBCAMP", "C", 2);
+            id = await c.ExecuteScalarAsync<int>(@"INSERT bb.Camp (FacilityId, CampNo, Name, Organiser, OrganiserContact, Venue, City, CampDate, StartTime, EndTime, TargetUnits, MedicalOfficer, Team, Status, Note, CreatedBy)
+                OUTPUT INSERTED.CampId VALUES (@facilityId, @no, @name, @org, @orgc, @venue, @city, @date, @start, @end, @target, @mo, @team, @status, @note, @by)",
+                new { p.facilityId, no, p.name, p.org, p.orgc, p.venue, p.city, p.date, p.start, p.end, p.target, p.mo, p.team, p.status, p.note, p.by }, tx);
+            await Audit(c, tx, "BbCamp", id.ToString()!, "C", new { no, name, date }, by);
+            await tx.CommitAsync();
+        }
+        else
+        {
+            if (await c.ExecuteAsync(@"UPDATE bb.Camp SET Name = @name, Organiser = @org, OrganiserContact = @orgc, Venue = @venue, City = @city, CampDate = @date, StartTime = @start,
+                    EndTime = @end, TargetUnits = @target, MedicalOfficer = @mo, Team = @team, Status = @status, Note = @note, UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @by
+                  WHERE CampId = @id AND FacilityId = @facilityId", p) == 0) throw new NotFound("Camp not found");
+            await Audit(c, null, "BbCamp", id.ToString()!, "U", new { name, date, status }, by);
+        }
+        return await c.QuerySingleAsync<BbCampDto>(CampSql + " WHERE c.CampId = @id", new { id });
     }
 
     // ================================================================== donations
 
     private const string DonationSql = @"SELECT n.DonationId AS Id, n.BagNo, n.DonorId, d.DonorNo, d.Name AS DonorName, d.GenderCode AS Gender, d.Dob, n.DonationType,
-               p.Uhid AS ForUhid, CONCAT_WS(' ', p.FirstName, p.MiddleName, p.LastName) AS ForPatientName, n.CampName,
+               p.Uhid AS ForUhid, CONCAT_WS(' ', p.FirstName, p.MiddleName, p.LastName) AS ForPatientName, ISNULL(cp.Name, n.CampName) AS CampName, n.CampId, cp.CampNo,
                n.WeightKg, n.HbGdl, CAST(n.BpSys AS int) AS BpSys, CAST(n.BpDia AS int) AS BpDia, CAST(n.Pulse AS int) AS Pulse, n.TempC, n.Accepted, n.DeferReason,
                n.BagType, CAST(n.VolumeMl AS int) AS VolumeMl, n.Status, n.ScreenedAt, n.ScreenedBy, n.BloodGroup, d.BloodGroup AS DonorGroup,
-               n.Hiv, n.Hbsag, n.Hcv, n.Syphilis, n.Malaria, n.AntibodyScreen, n.TestedAt, n.TestedBy, n.SeparatedAt, n.DiscardReason
-          FROM bb.Donation n JOIN bb.Donor d ON d.DonorId = n.DonorId LEFT JOIN pat.Patient p ON p.PatientId = n.ForPatientId";
+               n.Hiv, n.Hbsag, n.Hcv, n.Syphilis, n.Malaria, n.AntibodyScreen, n.TestedAt, n.TestedBy, n.SeparatedAt, n.DiscardReason,
+               n.Answers, n.MedicineNote, n.ConsentAt, n.ConsentLanguage, n.ConsentWitness, CAST(CASE WHEN n.Signature IS NULL THEN 0 ELSE 1 END AS bit) AS Signed,
+               n.HbMethod, CAST(n.HeightCm AS int) AS HeightCm, n.GeneralOk, n.ArmOk, n.ExamNote, n.ExaminedAt, n.ExaminedBy, n.DeferType, n.DeferUntil, n.NoPlatelets,
+               n.BagMake, n.BagLot, n.BagExpiry, n.Anticoagulant, n.SegmentNo, n.Arm, n.CollectionStart, n.CollectionEnd, CAST(n.CollectedMl AS int) AS CollectedMl,
+               n.CollectionResult, n.Phlebotomist, n.CollectionNote, n.ReactionType, n.ReactionSeverity, n.ReactionAt, n.ReactionCare,
+               CAST(n.ObservedMinutes AS int) AS ObservedMinutes, n.Refreshment, n.CertificateGiven, n.AftercareAt
+          FROM bb.Donation n JOIN bb.Donor d ON d.DonorId = n.DonorId LEFT JOIN pat.Patient p ON p.PatientId = n.ForPatientId
+          LEFT JOIN bb.Camp cp ON cp.CampId = n.CampId";
 
     private const string UnitSql = @"SELECT u.UnitId AS Id, u.UnitNo, u.DonationId, n.BagNo, u.ComponentCode, t.Name AS ComponentName, t.Kind, u.BloodGroup, CAST(u.VolumeMl AS int) AS VolumeMl,
                u.CollectedAt, u.ExpiresAt, CAST(CASE WHEN u.ExpiresAt < SYSUTCDATETIME() THEN 1 ELSE 0 END AS bit) AS Expired, u.Source, u.SourceNote, u.Status,
@@ -245,17 +385,21 @@ public sealed class BbService
           FROM bb.Unit u JOIN bb.ComponentType t ON t.Code = u.ComponentCode LEFT JOIN bb.Donation n ON n.DonationId = u.DonationId
           LEFT JOIN bb.Request r ON r.RequestId = u.RequestId LEFT JOIN pat.Patient p ON p.PatientId = r.PatientId";
 
-    /// <summary>Donations: open = collected bags still to test or to separate; otherwise those screened on the day.</summary>
+    /// <summary>Donations. OPEN: collected bags still to test or to separate. QUEUE: today's donors still in the donor area
+    /// (to examine, to bleed, in after-care). DAY: all on a day.</summary>
     public async Task<IEnumerable<BbDonationDto>> DonationsAsync(int facilityId, DateOnly? date, string? show, string? q)
     {
         await using var c = await _db.OpenAsync();
         var t = Clean(q, 60);
         var list = (await c.QueryAsync<BbDonationDto>(DonationSql + @"
              WHERE n.FacilityId = @facilityId
-               AND (@t IS NOT NULL OR (@show = 'OPEN' AND n.Status IN ('COLLECTED', 'TESTED', 'SEPARATED') AND (n.TestedAt IS NULL OR n.SeparatedAt IS NULL))
-                    OR (@show <> 'OPEN' AND CAST(DATEADD(MINUTE, @off, n.ScreenedAt) AS date) = @day))
+               AND (@t IS NOT NULL
+                    OR (@show = 'OPEN' AND n.Status IN ('COLLECTED', 'TESTED', 'SEPARATED') AND (n.TestedAt IS NULL OR n.SeparatedAt IS NULL))
+                    OR (@show = 'QUEUE' AND CAST(DATEADD(MINUTE, @off, n.ScreenedAt) AS date) = @today
+                        AND (n.Status IN ('SCREENING', 'FIT') OR (n.CollectionStart IS NOT NULL AND n.AftercareAt IS NULL)))
+                    OR (@show = 'DAY' AND CAST(DATEADD(MINUTE, @off, n.ScreenedAt) AS date) = @day))
                AND (@t IS NULL OR n.BagNo = @t OR d.DonorNo = @t OR d.Mobile = @t OR d.Name LIKE '%' + @t + '%')
-             ORDER BY n.ScreenedAt DESC", new { facilityId, t, show = (Clean(show, 10) ?? "OPEN").ToUpperInvariant(), day = date ?? Today, off = _off })).ToList();
+             ORDER BY n.ScreenedAt DESC", new { facilityId, t, show = (Clean(show, 10) ?? "OPEN").ToUpperInvariant(), day = date ?? Today, today = Today, off = _off })).ToList();
         if (list.Count > 0)
         {
             var units = (await c.QueryAsync<BbUnitDto>(UnitSql + " WHERE u.DonationId IN @ids", new { ids = list.Select(x => x.Id).ToArray() })).ToLookup(u => u.DonationId);
@@ -278,71 +422,211 @@ public sealed class BbService
         return await Donation(c, null, id, facilityId);
     }
 
+    public async Task<object> SignatureAsync(long id, int facilityId)
+    {
+        await using var c = await _db.OpenAsync();
+        return new { signature = await c.ExecuteScalarAsync<string?>("SELECT Signature FROM bb.Donation WHERE DonationId = @id AND FacilityId = @facilityId", new { id, facilityId }) };
+    }
+
     /// <summary>
-    /// Screening a donor. Accepted: the checks of the Drugs and Cosmetics Rules are applied (18–65 years, weight ≥ 45 kg
-    /// (≥ 55 kg for a 450 mL bag), Hb ≥ 12.5 g/dL, pulse 60–100, BP 100–140 / 60–90, temperature ≤ 37.5 °C, 90 days since the
-    /// last donation for men and 120 for women) and the bag gets its number. Deferred: the reason, and for how many days.
+    /// Step 1. The donor answers the questionnaire and gives informed consent, signed on screen.
+    /// A "yes" to a deferring question defers the donor at once (temporary from the date given, or permanent);
+    /// otherwise the donor waits for the medical officer (SCREENING).
     /// </summary>
-    public async Task<BbDonationDto> ScreenAsync(BbDonationInput b, int facilityId, string by)
+    public async Task<BbDonationDto> StartVisitAsync(BbVisitStart b, int facilityId, string by)
     {
         var type = (Clean(b.DonationType, 12) ?? "VOLUNTARY").ToUpperInvariant();
-        if (type is not ("VOLUNTARY" or "REPLACEMENT" or "CAMP")) throw Invalid("donationType", "Voluntary, replacement or camp");
+        if (!DonorTypes.Contains(type)) throw Invalid("donationType", "Choose the type of donation");
+        if (b.ConsentRead != true || b.ConsentTests != true || b.ConsentResults != true || b.ConsentTruthful != true)
+            throw Invalid("consent", "The donor must agree to every point of the consent");
+        var sig = Clean(b.Signature, 200_000);
+        if (sig is null || !sig.StartsWith("data:image/png;base64,", StringComparison.Ordinal)) throw Invalid("signature", "The donor must sign on the screen");
         await using var c = await _db.OpenAsync();
         await using var tx = (SqlTransaction)await c.BeginTransactionAsync(IsolationLevel.Serializable);
-        var d = await c.QuerySingleOrDefaultAsync<BbDonorDto>(DonorSql + " WHERE d.DonorId = @id AND d.FacilityId = @facilityId", new { id = b.DonorId, facilityId }, tx)
-            ?? throw Invalid("donorId", "Choose the donor");
+        var d = Eligible(await c.QuerySingleOrDefaultAsync<BbDonorDto>(DonorSql + " WHERE d.DonorId = @id AND d.FacilityId = @facilityId", new { id = b.DonorId, facilityId }, tx)
+            ?? throw Invalid("donorId", "Choose the donor"));
+        if (await c.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM bb.Donation WHERE DonorId = @id AND Status IN ('SCREENING', 'FIT')", new { id = d.Id }, tx) > 0)
+            throw new OpdConflict($"{d.Name} already has a donation in progress. Continue it instead.");
+        if (d.NextEligible is { } next && next.Date > Today.ToDateTime(TimeOnly.MinValue))
+            throw new OpdConflict(d.DeferredUntil is { } u && u >= next
+                ? $"{d.Name} is deferred until {(u.Year == 9999 ? "further notice" : u.ToString("dd-MM-yyyy"))}: {d.DeferReason}."
+                : $"{d.Name} last gave blood on {d.LastDonatedAt:dd-MM-yyyy}; the next donation can be from {next:dd-MM-yyyy}.");
+        var age = d.Dob is { } dob ? (int)((Today.ToDateTime(TimeOnly.MinValue) - dob).TotalDays / 365.25) : 0;
+        if (age is < 18 or > 65) throw new OpdConflict($"{d.Name} is {age}: donors must be 18 to 65.");
+        if (d.Donations == 0 && age > 60) throw new OpdConflict("A first-time donor must not be over 60.");
         long? forPatient = null;
-        if (type == "REPLACEMENT")
+        if (type == "REPLACEMENT" || type == "FAMILY" || type == "AUTOLOGOUS")
         {
-            var u = Clean(b.ForUhid, 30) ?? throw Invalid("forUhid", "Write the UHID of the patient this replacement is for");
-            forPatient = await c.ExecuteScalarAsync<long?>("SELECT PatientId FROM pat.Patient WHERE Uhid = @u", new { u = u.ToUpperInvariant() }, tx)
+            var uh = Clean(b.ForUhid, 30) ?? throw Invalid("forUhid", "Write the UHID of the patient this donation is for");
+            forPatient = await c.ExecuteScalarAsync<long?>("SELECT PatientId FROM pat.Patient WHERE Uhid = @u", new { u = uh.ToUpperInvariant() }, tx)
                 ?? throw Invalid("forUhid", "No patient with this UHID");
         }
-        string? reason = null, bag = null; int? vol = null; string status;
-        if (b.Accepted)
+        if (b.CampId is { } campId && await c.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM bb.Camp WHERE CampId = @campId AND FacilityId = @facilityId AND Status <> 'CANCELLED'", new { campId, facilityId }, tx) == 0)
+            throw Invalid("campId", "Choose a camp that is not cancelled");
+
+        // the questionnaire: every active question for this donor must be answered
+        var qs = (await c.QueryAsync<BbQuestionDto>("SELECT Code, Category, Text, AppliesTo, DeferType, DeferDays, AskWhen FROM bb.Question WHERE IsActive = 1", transaction: tx))
+            .Where(q => q.AppliesTo == "A" || (q.AppliesTo == "F" && d.Gender == "F")).ToList();
+        var ans = (b.Answers ?? new()).Where(a => a.Code is not null).GroupBy(a => a.Code!.ToUpperInvariant()).ToDictionary(g => g.Key, g => g.First());
+        var missing = qs.Where(q => !ans.ContainsKey(q.Code)).Select(q => q.Text).ToList();
+        if (missing.Count > 0) throw Invalid("answers", $"Answer every question ({missing.Count} not answered): {missing[0]}");
+        DateOnly? until = null; bool perm = false, noPlt = false; var reasons = new List<string>();
+        foreach (var q in qs)
         {
-            if (d.DeferredUntil is { } until && DateOnly.FromDateTime(until) > Today)
-                throw new OpdConflict($"{d.Name} is deferred until {until:dd-MM-yyyy} ({d.DeferReason}).");
-            var errs = new Dictionary<string, string[]>();
-            void need(bool ok, string f, string m) { if (!ok) errs[f] = new[] { m }; }
-            var age = d.Dob is { } dob ? (int)((Today.ToDateTime(TimeOnly.MinValue) - dob).TotalDays / 365.25) : 0;
-            need(age is >= 18 and <= 65, "dob", "Age must be 18 to 65 years");
-            vol = b.VolumeMl ?? 350;
-            need(vol is 350 or 450, "volumeMl", "Bag of 350 or 450 mL");
-            need(b.WeightKg is { } w && w >= (vol == 450 ? 55 : 45), "weightKg", vol == 450 ? "Weight at least 55 kg for a 450 mL bag" : "Weight at least 45 kg");
-            need(b.HbGdl is >= 12.5m and <= 20m, "hbGdl", "Haemoglobin at least 12.5 g/dL");
-            need(b.Pulse is >= 60 and <= 100, "pulse", "Pulse 60 to 100 a minute");
-            need(b.BpSys is >= 100 and <= 140 && b.BpDia is >= 60 and <= 90, "bpSys", "Blood pressure 100–140 / 60–90 mmHg");
-            need(b.TempC is >= 35m and <= 37.5m, "tempC", "Temperature not above 37.5 °C");
-            var gap = d.Gender == "F" ? 120 : 90;
-            need(d.LastDonatedAt is null || (DateTime.UtcNow - d.LastDonatedAt.Value).TotalDays >= gap, "donorId",
-                $"Last donation was on {d.LastDonatedAt:dd-MM-yyyy}; the gap must be {gap} days");
-            var bagType = (Clean(b.BagType, 10) ?? "TRIPLE").ToUpperInvariant();
-            need(bagType is "SINGLE" or "DOUBLE" or "TRIPLE" or "QUAD", "bagType", "Choose the bag");
-            if (errs.Count > 0) throw new ValidationFailed(errs);
-            bag = await NextNo(c, tx, facilityId, "BBBAG", "B", 4);
-            status = "COLLECTED";
-            b = b with { BagType = bagType };
+            var a = ans[q.Code];
+            if (!a.Yes) continue;
+            if (a.When is { } w && w > Today) throw Invalid("answers", $"The date for “{q.Text}” is in the future");
+            switch (q.DeferType)
+            {
+                case "PERM": perm = true; reasons.Add(q.Text); break;
+                case "NO_PLATELETS": noPlt = true; break;
+                case "TEMP":
+                    var end = q.DeferDays == 0 ? Today : (a.When ?? Today).AddDays(q.DeferDays);
+                    if (q.DeferDays == 0 || end > Today) { reasons.Add(q.Text); if (until is null || end > until) until = end; }
+                    break;
+            }
         }
-        else
-        {
-            reason = Clean(b.DeferReason, 200) ?? throw Invalid("deferReason", "Write why the donor is deferred");
-            var days = b.DeferDays ?? 0;
-            if (days is < 0 or > 36500) throw Invalid("deferDays", "Deferral: 0 to 36500 days");
-            if (days > 0)
-                await c.ExecuteAsync("UPDATE bb.Donor SET DeferredUntil = @until, DeferReason = @reason, UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @by WHERE DonorId = @id",
-                    new { id = d.Id, until = Today.AddDays(days).ToDateTime(TimeOnly.MinValue), reason, by }, tx);
-            status = "DEFERRED";
-        }
-        var id = await c.ExecuteScalarAsync<long>(@"INSERT bb.Donation (FacilityId, DonorId, BagNo, DonationType, ForPatientId, CampName, WeightKg, HbGdl, BpSys, BpDia, Pulse, TempC,
-                Accepted, DeferReason, BagType, VolumeMl, Status, ScreenedBy)
-            OUTPUT INSERTED.DonationId VALUES (@facilityId, @donor, @bag, @type, @forPatient, @camp, @w, @hb, @sys, @dia, @pulse, @temp, @acc, @reason, @bagType, @vol, @status, @by)",
-            new { facilityId, donor = d.Id, bag, type, forPatient, camp = Clean(b.CampName, 150), w = b.WeightKg, hb = b.HbGdl, sys = (short?)b.BpSys, dia = (short?)b.BpDia,
-                  pulse = (short?)b.Pulse, temp = b.TempC, acc = b.Accepted, reason, bagType = b.Accepted ? b.BagType : null, vol = (short?)vol, status, by }, tx);
-        await Audit(c, tx, "BbDonation", id.ToString(), "C", new { d.DonorNo, bag, accepted = b.Accepted, reason }, by);
+        var deferred = perm || until is not null;
+        var reason = deferred ? Trunc(string.Join("; ", reasons), 200) : null;
+        var status = deferred ? "DEFERRED" : "SCREENING";
+        var answersJson = JsonSerializer.Serialize(qs.Select(q => new { code = q.Code, yes = ans[q.Code].Yes, when = ans[q.Code].When }), Json);
+        var id = await c.ExecuteScalarAsync<long>(@"INSERT bb.Donation (FacilityId, DonorId, DonationType, ForPatientId, CampId, Accepted, DeferReason, Status, ScreenedBy,
+                Answers, MedicineNote, ConsentAt, ConsentLanguage, ConsentWitness, Signature, DeferType, DeferUntil, NoPlatelets)
+            OUTPUT INSERTED.DonationId VALUES (@facilityId, @donor, @type, @forPatient, @camp, 0, @reason, @status, @by,
+                @answersJson, @med, SYSUTCDATETIME(), @lang, @witness, @sig, @dtype, @until, @noPlt)",
+            new { facilityId, donor = d.Id, type, forPatient, camp = b.CampId, reason, status, by, answersJson, med = Clean(b.MedicineNote, 300),
+                  lang = Clean(b.ConsentLanguage, 10) ?? "en", witness = Clean(b.ConsentWitness, 50) ?? by, sig,
+                  dtype = perm ? "PERM" : until is not null ? "TEMP" : null, until = perm ? new DateTime(9999, 12, 31) : until?.ToDateTime(TimeOnly.MinValue), noPlt }, tx);
+        if (deferred) await DeferDonor(c, tx, d.Id, perm ? new DateOnly(9999, 12, 31) : until!.Value, reason!, by);
+        await Audit(c, tx, "BbDonation", id.ToString(), "C", new { d.DonorNo, type, deferred = reason }, by);
         await tx.CommitAsync();
         return await Donation(c, null, id, facilityId);
     }
+
+    private static string Trunc(string s, int max) => s.Length <= max ? s : s[..(max - 1)] + "…";
+
+    private Task DeferDonor(SqlConnection c, IDbTransaction tx, int donorId, DateOnly until, string reason, string by) =>
+        until <= Today ? Task.CompletedTask
+            : c.ExecuteAsync(@"UPDATE bb.Donor SET DeferredUntil = @u, DeferReason = @reason, UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @by
+                  WHERE DonorId = @donorId AND (DeferredUntil IS NULL OR DeferredUntil < @u)",
+                new { donorId, u = until.ToDateTime(TimeOnly.MinValue), reason = Trunc(reason, 200), by }, tx);
+
+    /// <summary>
+    /// Step 2. The medical officer's examination. FIT needs every limit met: weight ≥ 45 kg (≥ 55 kg for 450 mL), Hb ≥ 12.5 g/dL,
+    /// pulse 60–100 and regular, BP 100–140 / 60–90, temperature ≤ 37.5 °C, general condition and the arm fine. FIT gives the bag number.
+    /// DEFER records the reason and the period (or permanent).
+    /// </summary>
+    public Task<BbDonationDto> ExamAsync(long id, BbExam b, int facilityId, string by) =>
+        DonationStep(id, facilityId, by, "Examined", async (c, tx, d) =>
+        {
+            if (d.Status != "SCREENING") throw new OpdConflict($"This donation is {d.Status.ToLowerInvariant()}; it is not waiting for the medical officer.");
+            var decision = (Clean(b.Decision, 6) ?? "").ToUpperInvariant();
+            if (decision is not ("FIT" or "DEFER")) throw Invalid("decision", "Fit or defer");
+            var method = Clean(b.HbMethod, 12)?.ToUpperInvariant();
+            if (method is not (null or "CUSO4" or "HEMOCUE" or "ANALYSER")) throw Invalid("hbMethod", "Choose how Hb was measured");
+            if (b.HeightCm is < 100 or > 230) throw Invalid("heightCm", "Height 100 to 230 cm");
+            string? bag = null, bagType = null, reason = null, dtype = null; int? vol = null; DateOnly? until = null;
+            if (decision == "FIT")
+            {
+                var errs = new Dictionary<string, string[]>();
+                void need(bool ok, string f, string m) { if (!ok) errs[f] = new[] { m }; }
+                vol = b.VolumeMl ?? 350;
+                need(vol is 350 or 450, "volumeMl", "Bag of 350 or 450 mL");
+                need(b.WeightKg is { } w && w >= (vol == 450 ? 55 : 45) && w <= 250, "weightKg", vol == 450 ? "Weight at least 55 kg for a 450 mL bag" : "Weight at least 45 kg");
+                need(b.HbGdl is >= 12.5m and <= 20m, "hbGdl", "Haemoglobin at least 12.5 g/dL");
+                need(method is not null, "hbMethod", "Choose how Hb was measured");
+                need(b.Pulse is >= 60 and <= 100, "pulse", "Pulse 60 to 100 a minute, regular");
+                need(b.BpSys is >= 100 and <= 140 && b.BpDia is >= 60 and <= 90, "bpSys", "Blood pressure 100–140 / 60–90 mmHg");
+                need(b.TempC is >= 35m and <= 37.5m, "tempC", "Temperature not above 37.5 °C");
+                need(b.GeneralOk == true, "generalOk", "General condition must be fine");
+                need(b.ArmOk == true, "armOk", "The veins and the skin at the site must be fine");
+                bagType = (Clean(b.BagType, 10) ?? "TRIPLE").ToUpperInvariant();
+                need(bagType is "SINGLE" or "DOUBLE" or "TRIPLE" or "QUAD", "bagType", "Choose the bag");
+                if (errs.Count > 0) throw new ValidationFailed(errs);
+                bag = await NextNo(c, tx, facilityId, "BBBAG", "B", 4);
+            }
+            else
+            {
+                reason = Clean(b.DeferReason, 200) ?? throw Invalid("deferReason", "Write why the donor is deferred");
+                var days = b.DeferDays ?? 0;
+                if (days is < 0 or > 3650) throw Invalid("deferDays", "Deferral: 0 to 3650 days");
+                dtype = b.Permanent == true ? "PERM" : "TEMP";
+                until = b.Permanent == true ? new DateOnly(9999, 12, 31) : Today.AddDays(days);
+                await DeferDonor(c, tx, d.DonorId, until.Value, reason, by);
+            }
+            await c.ExecuteAsync(@"UPDATE bb.Donation SET WeightKg = @w, HeightCm = @h, HbGdl = @hb, HbMethod = @method, BpSys = @sys, BpDia = @dia, Pulse = @pulse, TempC = @temp,
+                    GeneralOk = @gen, ArmOk = @arm, ExamNote = @note, ExaminedAt = SYSUTCDATETIME(), ExaminedBy = @by,
+                    Status = @status, Accepted = @acc, BagNo = @bag, BagType = @bagType, VolumeMl = @vol, DeferReason = @reason, DeferType = @dtype, DeferUntil = @until
+                  WHERE DonationId = @id",
+                new { id, w = b.WeightKg, h = (short?)b.HeightCm, hb = b.HbGdl, method, sys = (short?)b.BpSys, dia = (short?)b.BpDia, pulse = (short?)b.Pulse, temp = b.TempC,
+                      gen = b.GeneralOk, arm = b.ArmOk, note = Clean(b.Note, 300), by, status = decision == "FIT" ? "FIT" : "DEFERRED", acc = decision == "FIT", bag, bagType,
+                      vol = (short?)vol, reason, dtype, until = until?.ToDateTime(TimeOnly.MinValue) }, tx);
+            return new { decision, bag, reason };
+        });
+
+    /// <summary>
+    /// Step 3. Phlebotomy. Volume within ±10 % of the bag (315–385 / 405–495 mL) is complete; less is LOW (red cells only),
+    /// more is OVER (red cells only); STOPPED (donor reaction, vein lost) keeps the record and discards the bag.
+    /// Bleeding over 12 minutes: no platelets or plasma from the bag.
+    /// </summary>
+    public Task<BbDonationDto> CollectAsync(long id, BbCollect b, int facilityId, string by) =>
+        DonationStep(id, facilityId, by, "Collected", async (c, tx, d) =>
+        {
+            if (d.Status != "FIT") throw new OpdConflict($"This donation is {d.Status.ToLowerInvariant()}; it is not ready for collection.");
+            var errs = new Dictionary<string, string[]>();
+            void need(bool ok, string f, string m) { if (!ok) errs[f] = new[] { m }; }
+            var make = Clean(b.BagMake, 60); need(make is not null, "bagMake", "Write the bag make");
+            var lot = Clean(b.BagLot, 30); need(lot is not null, "bagLot", "Write the bag lot number");
+            need(b.BagExpiry is { } ex && ex > Today, "bagExpiry", "The bag must be within its expiry date");
+            var ac = Clean(b.Anticoagulant, 12)?.ToUpperInvariant(); need(ac is "CPDA1" or "CPD_SAGM", "anticoagulant", "CPDA-1 or CPD with SAGM");
+            var arm = Clean(b.Arm, 1)?.ToUpperInvariant(); need(arm is "L" or "R", "arm", "Left or right arm");
+            var res = (Clean(b.Result, 10) ?? "COMPLETE").ToUpperInvariant(); need(res is "COMPLETE" or "LOW" or "OVER" or "STOPPED", "result", "Choose how the collection went");
+            need(b.Start is not null, "start", "Write when the needle went in");
+            need(b.End is not null && b.Start is not null && b.End > b.Start && (b.End - b.Start)!.Value.TotalMinutes <= 60, "end", "End time must be after the start (within an hour)");
+            need(b.Start is null || b.Start <= DateTime.UtcNow.AddMinutes(5), "start", "The start time is in the future");
+            need(b.CollectedMl is >= 0 and <= 600, "collectedMl", "Volume collected (mL), 0 to 600");
+            if (errs.Count > 0) throw new ValidationFailed(errs);
+            var vol = d.VolumeMl ?? 350;
+            int lo = vol == 450 ? 405 : 315, hi = vol == 450 ? 495 : 385;
+            if (res == "COMPLETE" && (b.CollectedMl < lo || b.CollectedMl > hi))
+                throw Invalid("collectedMl", $"{b.CollectedMl} mL is outside {lo}–{hi} mL for a {vol} mL bag: choose low or over-collected");
+            var slow = (b.End - b.Start)!.Value.TotalMinutes > 12;
+            var note = Clean(b.Note, 300);
+            if (res == "STOPPED" && note is null) throw Invalid("note", "Write why the collection was stopped");
+            await c.ExecuteAsync(@"UPDATE bb.Donation SET BagMake = @make, BagLot = @lot, BagExpiry = @exp, Anticoagulant = @ac, SegmentNo = @seg, Arm = @arm,
+                    CollectionStart = @start, CollectionEnd = @end, CollectedMl = @ml, CollectionResult = @res, Phlebotomist = @by, CollectionNote = @note,
+                    NoPlatelets = CASE WHEN @noPlt = 1 THEN 1 ELSE NoPlatelets END,
+                    Status = CASE WHEN @res = 'STOPPED' THEN 'DISCARDED' ELSE 'COLLECTED' END,
+                    DiscardReason = CASE WHEN @res = 'STOPPED' THEN N'Collection stopped: ' + @note END,
+                    DiscardedAt = CASE WHEN @res = 'STOPPED' THEN SYSUTCDATETIME() END, DiscardedBy = CASE WHEN @res = 'STOPPED' THEN @by END
+                  WHERE DonationId = @id",
+                new { id, make, lot, exp = b.BagExpiry!.Value.ToDateTime(TimeOnly.MinValue), ac, seg = Clean(b.SegmentNo, 20), arm, start = b.Start, end = b.End,
+                      ml = (short?)b.CollectedMl, res, by, note, noPlt = slow || res is "LOW" or "OVER" }, tx);
+            return new { res, ml = b.CollectedMl, slow };
+        });
+
+    /// <summary>Step 4. After the donation: observation, refreshment, certificate, and any adverse reaction in the donor (donor haemovigilance).</summary>
+    public Task<BbDonationDto> AftercareAsync(long id, BbAftercare b, int facilityId, string by) =>
+        DonationStep(id, facilityId, by, "After-care", async (c, tx, d) =>
+        {
+            if (d.CollectionStart is null) throw new OpdConflict("Collection has not started for this donation.");
+            var type = Clean(b.ReactionType, 20)?.ToUpperInvariant();
+            if (type is not (null or "VASOVAGAL" or "HAEMATOMA" or "NERVE" or "ARTERY" or "ALLERGY" or "OTHER")) throw Invalid("reactionType", "Choose the kind of reaction");
+            string? sev = null, when = null, care = null;
+            if (type is not null)
+            {
+                sev = Clean(b.ReactionSeverity, 10)?.ToUpperInvariant();
+                if (sev is not ("MILD" or "MODERATE" or "SEVERE")) throw Invalid("reactionSeverity", "Mild, moderate or severe");
+                when = Clean(b.ReactionAt, 10)?.ToUpperInvariant();
+                if (when is not ("DURING" or "AFTER" or "LATER")) throw Invalid("reactionAt", "During, just after or later");
+                care = Clean(b.ReactionCare, 300) ?? throw Invalid("reactionCare", "Write what was done for the donor");
+            }
+            if (b.ObservedMinutes is < 0 or > 240) throw Invalid("observedMinutes", "Observation 0 to 240 minutes");
+            await c.ExecuteAsync(@"UPDATE bb.Donation SET ObservedMinutes = @obs, Refreshment = @ref, CertificateGiven = @cert,
+                    ReactionType = @type, ReactionSeverity = @sev, ReactionAt = @when, ReactionCare = @care, AftercareAt = SYSUTCDATETIME(), AftercareBy = @by WHERE DonationId = @id",
+                new { id, obs = (short?)b.ObservedMinutes, @ref = b.Refreshment, cert = b.CertificateGiven, type, sev, when, care, by }, tx);
+            return new { type, sev };
+        });
 
     private async Task<BbDonationDto> DonationStep(long id, int facilityId, string by, string action, Func<SqlConnection, SqlTransaction, BbDonationDto, Task<object>> work)
     {
@@ -361,7 +645,7 @@ public sealed class BbService
     public Task<BbDonationDto> TestAsync(long id, BbDonationTest b, int facilityId, string by) =>
         DonationStep(id, facilityId, by, "Tested", async (c, tx, d) =>
         {
-            if (d.Status is "DEFERRED" or "DISCARDED" || d.TestedAt is not null) throw new OpdConflict($"Bag {d.BagNo} is {(d.TestedAt is null ? d.Status.ToLowerInvariant() : "already tested")}.");
+            if (d.Status is "DEFERRED" or "DISCARDED" or "SCREENING" or "FIT" || d.TestedAt is not null) throw new OpdConflict($"Bag {d.BagNo} is {(d.TestedAt is null ? d.Status.ToLowerInvariant() : "already tested")}.");
             var g = Group(b.BloodGroup, "bloodGroup") ?? throw Invalid("bloodGroup", "Write the blood group found");
             string tti(string? v, string f) => (Clean(v, 2)?.ToUpperInvariant()) switch { "NR" => "NR", "R" => "R", _ => throw Invalid(f, "Reactive or non-reactive") };
             var r = new { hiv = tti(b.Hiv, "hiv"), hbsag = tti(b.Hbsag, "hbsag"), hcv = tti(b.Hcv, "hcv"), syphilis = tti(b.Syphilis, "syphilis"), malaria = tti(b.Malaria, "malaria") };
@@ -396,6 +680,10 @@ public sealed class BbService
             if (parts.Count > max) throw Invalid("parts", $"A {d.BagType!.ToLowerInvariant()} bag gives at most {max} component{(max > 1 ? "s" : "")}");
             if (parts.Any(p => p.Code == "WB") && parts.Count > 1) throw Invalid("parts", "Whole blood is the whole bag; it cannot be made with other components");
             if (d.BagType == "SINGLE" && parts[0].Code != "WB") throw Invalid("parts", "A single bag gives whole blood only");
+            if (d.CollectionResult is "LOW" or "OVER" && parts.Any(p => p.Code is not ("PRBC" or "WB")))
+                throw Invalid("parts", $"This bag was {(d.CollectionResult == "LOW" ? "under" : "over")}-collected ({d.CollectedMl} mL): red cells only");
+            if (d.NoPlatelets && parts.Any(p => p.Code == "PC"))
+                throw Invalid("parts", "No platelets from this bag (aspirin / painkillers, or bleeding took over 12 minutes)");
             var types = (await c.QueryAsync<BbComponentDto>(ComponentSql + " WHERE t.IsActive = 1", new { facilityId }, tx)).ToDictionary(x => x.Code);
             var group = d.BloodGroup ?? d.DonorGroup ?? throw Invalid("parts", "Group the bag (or the donor) before making components");
             var ok = d.TestedAt is not null;
@@ -406,7 +694,7 @@ public sealed class BbService
                 if (ml is < 5 or > 600) throw Invalid("parts", $"{t.Name}: volume 5 to 600 mL");
                 await c.ExecuteAsync(@"INSERT bb.Unit (FacilityId, UnitNo, DonationId, ComponentCode, BloodGroup, VolumeMl, CollectedAt, ExpiresAt, Status, CreatedBy)
                     VALUES (@facilityId, @no, @id, @code, @group, @ml, @at, @exp, @status, @by)",
-                    new { facilityId, no = d.BagNo + "-" + p.Code, id, code = p.Code, group, ml = (short?)ml, at = d.ScreenedAt, exp = d.ScreenedAt.AddDays(t.ShelfLifeDays), status = ok ? "AVAILABLE" : "QUARANTINE", by }, tx);
+                    new { facilityId, no = d.BagNo + "-" + p.Code, id, code = p.Code, group, ml = (short?)ml, at = d.CollectionStart ?? d.ScreenedAt, exp = (d.CollectionStart ?? d.ScreenedAt).AddDays(t.ShelfLifeDays), status = ok ? "AVAILABLE" : "QUARANTINE", by }, tx);
             }
             await c.ExecuteAsync("UPDATE bb.Donation SET Status = 'SEPARATED', SeparatedAt = SYSUTCDATETIME(), SeparatedBy = @by WHERE DonationId = @id", new { id, by }, tx);
             return new { parts = parts.Select(p => p.Code) };

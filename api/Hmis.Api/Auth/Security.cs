@@ -73,6 +73,7 @@ public static class Permissions
     // Blood centre (change 068)
     public const string BbView = "bb.view";
     public const string BbDonor = "bb.donor";
+    public const string BbMo = "bb.mo";
     public const string BbLab = "bb.lab";
     public const string BbIssue = "bb.issue";
     public const string BbMasters = "bb.masters";
@@ -82,7 +83,7 @@ public static class Permissions
           BillCreate, BillCancel, BillDiscountApprove, MastersBilling, FxFormsDesign, FxMenuDesign, FxReportsDesign, FxReportsSql, FxDataListsDesign, FxPrintsDesign, FxDashboardsDesign, FxMessagesManage,
           EmrView, EmrWrite, EmrMasters, LabCollect, LabResult, LabVerify, LabMasters, ScmMasters, ScmStockView, ScmOpening, IpdMasters, IpdAdmit,
           AssetsView, AssetsManage, MntWork, MntManage, ErDesk, ErClinical, ErManage, NurChart, NurView, NurManage, AbdmManage, IpBill, PhmIpIssue,
-          OpdView, BillView, IpBillView, IpdView, LabView, ErView, MntView, MastersView, RadView, RadWork, RadReport, RadMasters, BbView, BbDonor, BbLab, BbIssue, BbMasters };
+          OpdView, BillView, IpBillView, IpdView, LabView, ErView, MntView, MastersView, RadView, RadWork, RadReport, RadMasters, BbView, BbDonor, BbMo, BbLab, BbIssue, BbMasters };
 
     /// <summary>Policy: any radiology permission.</summary>
     public const string RadAny = "rad.any";
