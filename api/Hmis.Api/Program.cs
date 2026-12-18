@@ -68,6 +68,8 @@ builder.Services.AddScoped<Hmis.Api.Assets.AssetService>();
 builder.Services.AddScoped<Hmis.Api.Assets.MaintService>();
 if (backgroundJobs) builder.Services.AddHostedService<Hmis.Api.Assets.MaintWorker>();
 builder.Services.AddScoped<EmrService>();
+builder.Services.AddScoped<Hmis.Api.Emr.ScribeService>();
+builder.Services.AddHttpClient("ai");
 builder.Services.AddScoped<LabService>();
 builder.Services.AddScoped<Hmis.Api.Radiology.RadService>();
 builder.Services.AddScoped<Hmis.Api.BloodBank.BbService>();

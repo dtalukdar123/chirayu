@@ -87,6 +87,7 @@ DROP TABLE IF EXISTS bill.Package;
 IF OBJECT_ID('ipd.FK_IpdAdmission_Tariff') IS NOT NULL ALTER TABLE ipd.Admission DROP CONSTRAINT FK_IpdAdmission_Tariff;
 DROP TABLE IF EXISTS ipd.Deposit;             -- change 030
 DROP TABLE IF EXISTS ipd.AdmissionBed;
+DROP TABLE IF EXISTS emr.ScribeSession;   -- change 074
 DROP TABLE IF EXISTS emr.AdmissionAdvice;
 IF OBJECT_ID('bill.FK_BillBill_Admission') IS NOT NULL ALTER TABLE bill.Bill DROP CONSTRAINT FK_BillBill_Admission;   -- change 040
 IF OBJECT_ID('bill.FK_Bill_MovedToAdmission') IS NOT NULL ALTER TABLE bill.Bill DROP CONSTRAINT FK_Bill_MovedToAdmission;   -- change 052
