@@ -98,7 +98,7 @@ public sealed class ScribeService
         if (text.Length > 40000) text = text[..40000];
         var lang = Regex.IsMatch(b.Language ?? "", @"^[a-z]{2}-[A-Z]{2}$") ? b.Language! : "en-IN";
         await using var c = await _db.OpenAsync();
-        var v = await c.QuerySingleOrDefaultAsync<(string? Gender, DateTime? Dob, string Department)>(@"SELECT p.GenderCode, p.Dob, d.Name
+        var v = await c.QuerySingleOrDefaultAsync<(string? Gender, DateTime? Dob, string Department)>(@"SELECT p.GenderCode, p.DateOfBirth, d.Name
               FROM opd.Visit v JOIN pat.Patient p ON p.PatientId = v.PatientId JOIN core.Department d ON d.DepartmentId = v.DepartmentId
              WHERE v.VisitId = @visitId AND v.FacilityId = @facilityId", new { visitId, facilityId });
         if (v.Department is null) throw new NotFound("Visit not found");
