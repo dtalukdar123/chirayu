@@ -848,13 +848,52 @@
       share = await api.get('/api/abdm/shares/one?id=' + shareId);
       if (share.uhid || share.matchUhid) { ui.toast(`Token ${share.tokenNo} is already registered as ${share.uhid || share.matchUhid}`, 'error'); return; }
       const parts = String(share.name || '').trim().split(/\s+/);
-      const p = { firstName: parts[0] || '', lastName: parts.length > 1 ? parts[parts.length - 1] : '', middleName: parts.length > 2 ? parts.slice(1, -1).join(' ') : '',
+      const own = !!share.firstName;   // the ABHA profile gave the name in parts
+      const p = { firstName: own ? share.firstName : parts[0] || '', lastName: own ? share.lastName || '' : parts.length > 1 ? parts[parts.length - 1] : '',
+        middleName: own ? share.middleName || '' : parts.length > 2 ? parts.slice(1, -1).join(' ') : '', email: share.email,
         gender: share.gender, dob: share.dateOfBirth ? share.dateOfBirth.slice(0, 10) : null, yearOfBirth: share.yearOfBirth, mobile: share.mobile,
         abhaNumber: share.abhaNumber, abhaAddress: share.abhaAddress, address: share.address, pin: share.pin, district: share.district, state: share.state };
       await fillFromAbha(p, false);
+      if (share.locality && !$('#locality').value) $('#locality').value = share.locality;
+      if (share.details) { try { await fillFromDetails(JSON.parse(share.details)); } catch (ex) { /* shown without the patient's details */ } }
       $('#title').textContent = `Register patient · token ${share.tokenNo}`;
       if (share.abhaNumber) abhaBadge('✓ Shared from the ABHA app');
     } catch (e) { ui.toast('Could not load the shared profile: ' + e.message, 'error'); }
+  }
+  /** What the patient filled in on their phone after Scan and Share (change 073). */
+  async function fillFromDetails(d) {
+    const set = (name, v) => { const el = form.querySelector(`[name="${name}"]`); if (el && v != null && v !== '' && !String(el.value || '').trim()) el.value = v; };
+    set('fatherName', d.fatherName); set('motherName', d.motherName); set('spouseName', d.spouseName);
+    set('maritalStatus', d.maritalStatus); set('bloodGroup', d.bloodGroup); set('email', d.email); set('altPhone', d.altPhone);
+    set('preferredLanguage', d.preferredLanguage); set('occupation', d.occupation); set('education', d.education); set('religion', d.religion); set('referralSource', d.referralSource);
+    // the patient's own address replaces the one from ABHA
+    const put = (name, v) => { const el = form.querySelector(`[name="${name}"]`); if (el && v) el.value = v; };
+    put('address.line1', d.line1); put('address.locality', d.locality); put('address.pin', d.pin); put('address.district', d.district);
+    put('address.city', d.city || d.district);
+    if (d.stateCode && $(`#state option[value="${d.stateCode}"]`)) { $('#state').value = d.stateCode; }
+    const wa = form.querySelector('[name="commWhatsapp"]'); if (wa && d.whatsappOk != null) wa.checked = !!d.whatsappOk;
+    if (d.emergencyName) {
+      let row = [...$$('#kin-rows .row-item')].find((x) => !$('.kin-name', x).value.trim());
+      if (!row) row = addKinRow();
+      $('.kin-name', row).value = d.emergencyName; $('.kin-rel', row).value = d.emergencyRelation || ''; $('.kin-phone', row).value = d.emergencyPhone || '';
+      $('.kin-emergency', row).checked = true;
+    }
+    if (d.payerType && d.payerType !== 'CASH') {
+      await ensurePayerType(d.payerType);
+      const r = form.querySelector(`input[name="payer.type"][value="${d.payerType}"]`);
+      if (r) { r.checked = true; await onPayerType(); }
+      set('payer.policyNumber', d.policyNumber); set('payer.memberId', d.memberId); set('payer.employeeCode', d.employeeCode);
+    }
+    const cond = (d.conditions || []).map((c) => ({ DIABETES: 'Diabetes', HYPERTENSION: 'High BP', HEART: 'Heart disease', ASTHMA: 'Asthma/COPD', THYROID: 'Thyroid', KIDNEY: 'Kidney disease',
+      LIVER: 'Liver disease', STROKE: 'Stroke', EPILEPSY: 'Epilepsy', TB: 'TB', CANCER: 'Cancer', BLEEDING: 'Bleeding disorder', PREGNANT: 'Pregnant' })[c] || c)
+      .concat(d.otherConditions ? [d.otherConditions] : []);
+    const note = [d.visitReason ? 'Visit for: ' + d.visitReason : '', d.department ? 'Dept: ' + d.department : '',
+      d.payerType && d.payerType !== 'CASH' && d.payerName ? 'Payer: ' + d.payerName : '',
+      d.noAllergies ? 'No known allergies' : d.allergies ? 'Allergies: ' + d.allergies : '', cond.length ? 'Illnesses: ' + cond.join(', ') : '',
+      d.medicines ? 'Medicines: ' + d.medicines : ''].filter(Boolean).join('; ');
+    if (note) set('remarks', note.slice(0, 500));
+    dirty = true; refresh();
+    ui.toast('Filled from the patient\'s own details. Check them with the patient.');
   }
   $('#mobile').addEventListener('input', (e) => { e.target.value = e.target.value.replace(/\D/g, ''); });
   $('#altPhone').addEventListener('input', (e) => { e.target.value = e.target.value.replace(/\D/g, ''); });

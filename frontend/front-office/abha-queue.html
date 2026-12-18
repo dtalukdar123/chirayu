@@ -24,6 +24,8 @@
   .sq-tag { display: inline-block; font-size: 11px; font-weight: 700; padding: 1px 8px; border-radius: 999px; background: var(--surface-2); border: 1px solid var(--line); color: var(--ink-2); margin-right: 4px; }
   .sq-tag.warn { background: var(--warn-tint); border-color: var(--warn-line); color: var(--warn-ink); } .sq-tag.ok { background: var(--ok-tint); border-color: var(--ok-line); color: var(--ok-ink); }
   .sq-tag.bad { background: var(--danger-tint); border-color: var(--danger-line); color: var(--danger-ink); }
+  .sq-det { margin-top: 6px; padding: 6px 8px; border-radius: 8px; background: var(--surface-2); font-size: 12.5px; color: var(--ink-2); display: grid; gap: 2px; }
+  .sq-det b { color: var(--ink); font-weight: 600; } .sq-det .al { color: var(--danger-ink); font-weight: 700; }
 </style>
 </head>
 <body data-root="../" data-module="front-office" data-title="ABHA Scan and Share">
@@ -74,17 +76,37 @@
     });
   }).catch(() => {});
   const ST = { WAITING: 'Waiting', REGISTERED: 'Registered', DONE: 'Attended', DISMISSED: 'Dismissed' };
+  const COND = { DIABETES: 'Diabetes', HYPERTENSION: 'High BP', HEART: 'Heart disease', ASTHMA: 'Asthma/COPD', THYROID: 'Thyroid', KIDNEY: 'Kidney disease', LIVER: 'Liver disease',
+    STROKE: 'Stroke', EPILEPSY: 'Epilepsy', TB: 'TB', CANCER: 'Cancer', BLEEDING: 'Bleeding disorder', PREGNANT: 'Pregnant' };
+  const det = (r) => { try { return r.details ? JSON.parse(r.details) : null; } catch { return null; } };
+  const link = (r) => new URL('../abha-details.html', location.href).href.split('?')[0] + '?k=' + encodeURIComponent(r.detailsKey);
+  function detHtml(d) {
+    const ln = (k, v) => (v ? `<div>${k}: <b>${esc(v)}</b></div>` : '');
+    const al = d.noAllergies ? 'No known allergies' : d.allergies;
+    const cond = (d.conditions || []).map((c) => COND[c] || c).concat(d.otherConditions ? [d.otherConditions] : []).join(', ');
+    return `<div class="sq-det">
+      ${d.allergies ? `<div class="al">⚠ Allergies: ${esc(d.allergies)}</div>` : ln('Allergies', al)}
+      ${ln('Illnesses', cond)}${ln('Medicines', d.medicines)}
+      ${ln('Visit for', [d.visitReason, d.department].filter(Boolean).join(' · '))}
+      ${ln('Pays', d.payerType && d.payerType !== 'CASH' ? [d.payerName, d.policyNumber || d.memberId].filter(Boolean).join(' · ') : '')}
+      ${ln('Emergency', d.emergencyName ? `${d.emergencyName} (${H.lookupName('RELATION', d.emergencyRelation) || d.emergencyRelation}) ${d.emergencyPhone || ''}` : '')}
+      ${ln('Address', [d.line1, d.locality, d.city || d.district, d.pin].filter(Boolean).join(', '))}</div>`;
+  }
   const age = (r) => r.dateOfBirth ? (H.ageFrom(r.dateOfBirth.slice(0, 10)) || {}).text : r.yearOfBirth ? (new Date().getFullYear() - r.yearOfBirth) + ' y' : '';
   function card(r) {
     const uhid = r.uhid || r.matchUhid;
     const tags = [`<span class="sq-tag ${r.status === 'WAITING' ? 'warn' : r.status === 'DONE' ? 'ok' : ''}">${esc(ST[r.status] || r.status)}</span>`];
     if (r.matchUhid && !r.uhid) tags.push(`<span class="sq-tag ok" title="${esc(r.matchName || '')}">Registered before: ${esc(r.matchUhid)}</span>`);
+    const d = det(r);
+    if (d) tags.push(`<span class="sq-tag ok" title="Filled in by the patient on their phone">✓ Details filled ${esc(H.fmtDateTime(r.detailsAt).slice(-5))}</span>`);
+    else if (r.status === 'WAITING') tags.push(`<span class="sq-tag" title="${r.detailsSentAt ? 'Link sent ' + esc(H.fmtDateTime(r.detailsSentAt)) : 'Link not sent yet'}">Details not filled yet</span>`);
     if (r.ackStatus === 'FAILED') tags.push(`<span class="sq-tag bad" title="${esc(r.ackError || '')}">Token not sent to the phone</span>`);
     const acts = [];
     if (r.status === 'WAITING' || r.status === 'REGISTERED') {
       if (!uhid) acts.push(`<a class="btn btn-primary btn-sm" href="patient-registration.html?share=${r.id}">Register</a>`);
       if (r.matchUhid && !r.uhid) acts.push(`<button type="button" class="btn btn-primary btn-sm" data-link="${r.id}">Use ${esc(r.matchUhid)}</button>`);
       if (r.uhid) acts.push(`<a class="btn btn-sm" href="patient-registration.html?uhid=${encodeURIComponent(r.uhid)}">Open patient</a>`, `<a class="btn btn-sm" href="appointments.html?uhid=${encodeURIComponent(r.uhid)}">Book visit</a>`);
+      if (r.detailsKey) acts.push(`<button type="button" class="btn btn-sm" data-det="${r.id}" title="QR code or SMS link for the patient to fill in their details">Details link</button>`);
       acts.push(`<button type="button" class="btn btn-sm" data-st="DONE" data-id="${r.id}">Attended</button>`);
       if (r.status === 'WAITING') acts.push(`<button type="button" class="btn btn-ghost btn-sm" data-st="DISMISSED" data-id="${r.id}">Dismiss</button>`);
     } else acts.push(`<button type="button" class="btn btn-ghost btn-sm" data-st="WAITING" data-id="${r.id}">Back to waiting</button>`);
@@ -94,6 +116,7 @@
         <div class="sq-meta">${esc([r.gender ? H.lookupName('GENDER', r.gender) || r.gender : '', age(r), r.mobile ? '******' + r.mobile.slice(-4) : ''].filter(Boolean).join(' · '))}</div>
         <div class="sq-meta">${esc(r.abhaAddress || '')}${r.abhaNumber ? ' · ' + esc(H.fmtAbha(r.abhaNumber)) : ''}</div>
         <div class="sq-meta">${esc(r.counterName || r.counterCode || 'Counter not set')}${r.handledBy ? ' · ' + esc(r.handledBy) : ''}</div>
+        ${d ? detHtml(d) : ''}
         <div style="margin-top:6px">${tags.join('')}</div>
         <div class="sq-acts">${acts.join('')}</div></div></div>`;
   }
@@ -113,12 +136,31 @@
     } catch (e) { $('#list').innerHTML = `<div class="alert alert-danger">${esc(e.message)}</div>`; }
   }
   $('#list').addEventListener('click', async (e) => {
+    const dl = e.target.closest('[data-det]');
+    if (dl) { detailsLink(rows.find((x) => x.id === Number(dl.dataset.det))); return; }
     const l = e.target.closest('[data-link]'), s = e.target.closest('[data-st]');
     try {
       if (l) { const r = rows.find((x) => x.id === Number(l.dataset.link)); await api.post('/api/abdm/shares/link?id=' + r.id, { uhid: r.matchUhid }); ui.toast('Token ' + r.tokenNo + ' is ' + r.matchUhid); load(); }
       if (s) { await api.post('/api/abdm/shares/status?id=' + s.dataset.id, { status: s.dataset.st }); load(); }
     } catch (ex) { ui.toast(ex.message, 'error'); }
   });
+  /** The patient's details form: a QR code to scan at the counter, or the link by SMS. */
+  function detailsLink(r) {
+    const url = link(r);
+    const body = `<p class="help" style="margin:0 0 10px">Token <b>${r.tokenNo}</b> · ${esc(r.name || '')}. The patient scans this with their phone camera and fills in address, family, emergency contact, allergies, illnesses, reason for the visit and who pays. It appears here, and the registration form is filled from it.</p>
+      <div id="dq" style="display:grid;place-items:center;background:#fff;border-radius:12px;padding:10px"></div>
+      <p class="help" style="margin:8px 0 0">${r.detailsSentAt ? 'Link sent to the mobile ' + esc(H.fmtDateTime(r.detailsSentAt)) + '.' : 'The link has not been sent to the mobile yet.'}</p>
+      ${r.mobile ? `<button type="button" class="btn btn-sm" id="dsend" style="margin-top:8px">Send the link by SMS to ******${esc(r.mobile.slice(-4))}</button>` : ''}`;
+    const dlg = ui.dialog({ title: 'Patient details link', body });
+    if (typeof qrcode === 'function') { const qr = qrcode(0, 'M'); qr.addData(url); qr.make(); $('#dq', dlg).innerHTML = qr.createSvgTag({ cellSize: 6, margin: 3, scalable: false }); }
+    else $('#dq', dlg).innerHTML = `<a href="${esc(url)}" target="_blank" rel="noopener">${esc(url)}</a>`;
+    const b = $('#dsend', dlg);
+    if (b) b.addEventListener('click', async () => {
+      b.disabled = true;
+      try { await api.post('/api/abdm/shares/send-details?id=' + r.id, {}); ui.toast('Link sent'); load(); dlg.close(); }
+      catch (ex) { ui.toast(ex.message, 'error'); b.disabled = false; }
+    });
+  }
   $('#flt').addEventListener('change', draw);
   $('#day').addEventListener('change', () => { last = 0; load(); });
   $('#refresh').addEventListener('click', load);
