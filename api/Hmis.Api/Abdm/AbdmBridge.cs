@@ -787,7 +787,7 @@ public sealed class AbdmShareService
         if (name.Length is < 2 or > 80) throw new AbdmError("Enter the name as on ABHA", 400, "name");
         var gender = (r.Gender ?? "").Trim().ToUpperInvariant();
         if (gender is not ("M" or "F" or "O")) throw new AbdmError("Choose the gender", 400, "gender");
-        var year = r.YearOfBirth ?? 0;
+        var year = r.DateOfBirth?.Year ?? r.YearOfBirth ?? 0;
         if (year < 1900 || year > DateTime.UtcNow.Year) throw new AbdmError("Enter the year of birth", 400, "yearOfBirth");
         var mobile = new string((r.Mobile ?? "").Where(char.IsDigit).ToArray());
         if (mobile.Length != 10) throw new AbdmError("Enter the 10-digit mobile number", 400, "mobile");
