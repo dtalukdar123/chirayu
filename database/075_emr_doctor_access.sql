@@ -24,7 +24,7 @@ BEGIN
         UserId        int           NOT NULL CONSTRAINT FK_EmrDoctorAccessItem_Access REFERENCES emr.DoctorAccess (UserId) ON DELETE CASCADE,
         DepartmentId  int           NULL CONSTRAINT FK_EmrDoctorAccessItem_Dept REFERENCES core.Department (DepartmentId),
         DoctorId      int           NULL CONSTRAINT FK_EmrDoctorAccessItem_Doctor REFERENCES opd.Doctor (DoctorId),
-        CONSTRAINT CK_EmrDoctorAccessItem CHECK ((DepartmentId IS NULL) <> (DoctorId IS NULL))
+        CONSTRAINT CK_EmrDoctorAccessItem CHECK ((DepartmentId IS NULL AND DoctorId IS NOT NULL) OR (DepartmentId IS NOT NULL AND DoctorId IS NULL))
     );
     CREATE INDEX IX_EmrDoctorAccessItem_User ON emr.DoctorAccessItem (UserId);
 END
