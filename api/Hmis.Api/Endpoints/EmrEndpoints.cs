@@ -21,6 +21,9 @@ namespace Hmis.Api.Endpoints;
 ///   GET  /api/emr/substitutes                          medicines to consider instead of one stopped by an allergy
 ///   GET  /api/emr/templates   POST   PUT ?id=   DELETE ?id=
 ///   GET  /api/emr/certificates?uhid=&visitId=   POST /api/emr/certificates   PUT /api/emr/certificates/cancel?id=
+///   GET  /api/emr/scribe/status                        which AI service the scribe uses (change 074)
+///   GET  /api/emr/scribe?visitId=                      the visit's recorded conversations and suggestions
+///   POST /api/emr/scribe?visitId= { transcript, language, consent, consentNote }   suggestions for the note
 /// </summary>
 public static class EmrEndpoints
 {
@@ -49,6 +52,14 @@ public static class EmrEndpoints
         g.MapGet("/worklist", (DateOnly? date, int? doctorId, EmrService svc, HttpContext http) =>
             Run(http, async (fac, by) => Results.Ok(await svc.WorklistAsync(fac, date, doctorId, by))))
             .RequireAuthorization(Permissions.EmrAny);
+
+        g.MapGet("/scribe/status", (ScribeService s, HttpContext http) => Run(http, (_, _) => Task.FromResult(Results.Ok(s.Status()))))
+            .RequireAuthorization(Permissions.EmrAny);
+        g.MapGet("/scribe", (long visitId, ScribeService s, HttpContext http) => Run(http, async (fac, _) => Results.Ok(await s.SessionsAsync(visitId, fac))))
+            .RequireAuthorization(Permissions.EmrAny);
+        g.MapPost("/scribe", (long visitId, ScribeRequest body, ScribeService s, HttpContext http) =>
+            Run(http, async (fac, by) => Results.Ok(await s.FillAsync(visitId, body, fac, by))))
+            .RequireAuthorization(Permissions.EmrWrite);
 
         g.MapGet("/encounter", (long visitId, EmrService svc, HttpContext http) =>
             Run(http, async (fac, _) => Results.Ok(await svc.EncounterAsync(visitId, fac))))

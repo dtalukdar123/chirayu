@@ -22,6 +22,7 @@
 <script src="../assets/lab.js"></script>
 <script src="../assets/rad.js"></script>
 <script src="../assets/er.js"></script>
+<script src="../assets/scribe.js"></script>
 <style>
   .cs-wrap { display: flex; flex-direction: column; gap: 8px; min-height: 0; flex: 1; }
   /* patient banner */
@@ -145,6 +146,27 @@
   .ref-add .field { grid-column: auto; margin: 0; }
   .foot { display: flex; gap: 8px; align-items: center; padding: 8px 12px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); }
   .foot .status { margin-right: auto; color: var(--ink-2); font-size: var(--fs-sm); }
+  /* voice and AI scribe (change 074) */
+  .mic { border: 1px solid var(--line); background: var(--surface); border-radius: 999px; width: 26px; height: 22px; padding: 0; cursor: pointer; font-size: 12px; line-height: 1; color: var(--ink-2); }
+  .mic:hover { border-color: var(--accent, #2a78d6); color: var(--ink); } .mic.mic-off { opacity: .45; }
+  .mic.mic-on { background: #d93025; border-color: #d93025; color: #fff; animation: micp 1.2s infinite; }
+  @keyframes micp { 50% { box-shadow: 0 0 0 5px rgba(217,48,37,.18); } }
+  .locked .mic { display: none; }
+  .scribe { position: fixed; right: 16px; bottom: 72px; width: min(440px, calc(100vw - 32px)); z-index: 60; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; box-shadow: 0 18px 40px -14px rgba(0,0,0,.35); }
+  .scribe.rec { border-color: #d93025; }
+  .scribe .sc-h { display: flex; align-items: center; gap: 6px; } .scribe .sp { flex: 1; }
+  .scribe .sc-prov { font-size: var(--fs-xs); padding: 1px 8px; border-radius: 999px; background: var(--surface-2); border: 1px solid var(--line); color: var(--ink-2); }
+  .scribe .sc-prov.practice { background: var(--warn-tint); border-color: var(--warn-line); color: var(--warn-ink); }
+  .scribe .sc-consent { display: flex; gap: 8px; align-items: flex-start; font-size: var(--fs-sm); } .scribe .sc-consent input { margin-top: 3px; }
+  .scribe .sc-bar { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+  .scribe .sc-live { font-size: var(--fs-sm); color: #d93025; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .scribe textarea { min-height: 150px; max-height: 40vh; font-size: var(--fs-sm); }
+  .sc-list h4 { margin: 10px 0 4px; font-size: var(--fs-sm); color: var(--ink-2); text-transform: uppercase; letter-spacing: .04em; }
+  .sc-row { display: grid; grid-template-columns: 20px 150px 1fr; gap: 6px; padding: 4px 0; border-bottom: 1px dotted var(--line); align-items: start; font-size: var(--fs-sm); }
+  .sc-row .sc-l { color: var(--ink-2); } .sc-row .g { color: var(--ink-3); font-size: var(--fs-xs); }
+  .sc-warn { background: var(--warn-tint); border: 1px solid var(--warn-line); color: var(--warn-ink); border-radius: 8px; padding: 6px 10px; font-size: var(--fs-sm); margin-bottom: 6px; }
+  .sc-tr { margin-top: 10px; font-size: var(--fs-sm); } .sc-tr p { margin: 3px 0; }
+  .sc-past { border-bottom: 1px solid var(--line); padding: 8px 0; } .sc-past pre { white-space: pre-wrap; font: inherit; font-size: var(--fs-sm); max-height: 200px; overflow: auto; background: var(--surface-2); padding: 6px 8px; border-radius: 6px; }
   .locked textarea, .locked .grid input, .locked .grid select, .locked .vitals input { background: var(--surface-2); }
   @media (max-width: 1100px) { .cs-body, .cs-body.viewing { grid-template-columns: 1fr; } .cs-view { height: 75vh; } .cs-side { max-height: 260px; } .two { grid-template-columns: 1fr; } }
 </style>
@@ -154,6 +176,8 @@
   <div class="page-head">
     <div><div class="crumbs"></div><h1 class="page-title">Consultation</h1></div>
     <div class="page-actions">
+      <span id="sp-lang"></span>
+      <button class="btn" type="button" id="btn-scribe" title="Listen to the conversation with the patient and fill the note with AI">🎙 AI scribe</button>
       <a class="btn" href="worklist.html">Worklist</a>
       <button class="btn" type="button" id="btn-next" title="Open the next waiting patient">Next patient →</button>
     </div>
@@ -572,6 +596,66 @@
     emptyText: 'No test or procedure matches. It must be in the service master.', width: 420
   });
   bindGrid('#or-rows', () => orders, drawOrders, null, (o) => o.status !== 'BILLED');
+
+  /* ================================================================ voice dictation and the AI scribe (change 074) */
+  $('#sp-lang').innerHTML = H.scribe.supported ? H.scribe.langSelect('sp-l') : '';
+  if ($('#sp-l')) $('#sp-l').addEventListener('change', () => H.scribe.setLang($('#sp-l').value));
+  TEXT.forEach((k) => {
+    const ta = $('#t-' + k), head = ta.closest('.sec').querySelector('header');
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'mic'; b.textContent = '🎙'; b.setAttribute('aria-label', 'Speak into ' + head.querySelector('h2').textContent);
+    head.appendChild(b); H.scribe.dictate(ta, b, touch);
+  });
+  const scribe = canWrite ? H.scribe.panel({ visitId, locked, onApply: applyScribe }) : null;
+  $('#btn-scribe').hidden = !scribe;
+  $('#btn-scribe').addEventListener('click', () => { if (locked()) { ui.toast('The note is finished. Use Amend to change it.'); return; } scribe.toggle(); });
+  /** Puts the suggestions the doctor ticked into the note. Returns what could not be added. */
+  async function applyScribe(s, chosen) {
+    const left = [], has = (p) => chosen.includes(p);
+    VIT.forEach((k) => { if (has('v:' + k) && s.vitals[k] != null) $('#v-' + k).value = s.vitals[k]; });
+    drawBmi(); drawReadout();
+    ['complaints', 'history', 'examination', 'impression', 'advice', 'clinicalNotes'].forEach((k) => {
+      if (!has('t:' + k) || !s[k]) return;
+      const el = $('#t-' + k), add = s[k].trim(), cur = el.value.trim();
+      if (cur.includes(add)) return;
+      const v = cur ? cur + '\n' + add : add;
+      el.value = el.maxLength > 0 ? v.slice(0, el.maxLength) : v;
+    });
+    for (const [i, d] of (s.diagnoses || []).entries()) {
+      if (!has('d:' + i)) continue;
+      let pick = null;
+      if (d.icd10) { try { pick = (await api.get('/api/emr/icd?q=' + encodeURIComponent(d.icd10))).find((x) => x.code === d.icd10) || null; } catch { /* offline */ } }
+      if (pick ? dx.some((x) => x.icdCode === pick.code) : dx.some((x) => (x.description || '').toLowerCase() === d.name.toLowerCase())) continue;
+      dx.push(pick ? { icdCode: pick.code, description: pick.description, kind: 'PROVISIONAL', remarks: pick.description.toLowerCase() === d.name.toLowerCase() ? '' : d.name.slice(0, 200) }
+                   : { icdCode: null, description: d.name.slice(0, 250), kind: 'PROVISIONAL' });
+    }
+    const instr = lk('MED_INSTR'), routes = lk('MED_ROUTE');
+    const near = (list, t) => { const q = String(t || '').toLowerCase().trim(); if (!q) return ''; const x = list.find((y) => y.code.toLowerCase() === q || y.name.toLowerCase() === q) || list.find((y) => y.name.toLowerCase().includes(q) || q.includes(y.name.toLowerCase())); return x ? x.code : ''; };
+    for (const [i, m] of (s.medicines || []).entries()) {
+      if (!has('m:' + i)) continue;
+      let d = null;
+      try { const found = await E.findDrugs(m.name); d = (found || []).find((x) => x.name.toLowerCase() === m.name.toLowerCase()) || (found || [])[0] || null; if (d) d = await E.resolveDrug(d); } catch { /* offline */ }
+      const med = { drugId: d ? d.id || null : null, drugName: d ? d.name : m.name, generic: d ? d.generic || null : null, form: d ? d.form || null : null,
+        dose: m.dose || (d && d.defaultDose) || '', frequency: (freqs.find((f) => f.code.toLowerCase() === String(m.frequency || '').toLowerCase()) || {}).code || (d && d.defaultFrequency) || '',
+        route: near(routes, m.route) || (d && d.defaultRoute) || '', days: m.days || (d && d.defaultDays) || null, instruction: near(instr, m.instruction) || (d && d.defaultInstruction) || '',
+        remarks: [m.frequency && !freqs.some((f) => f.code.toLowerCase() === String(m.frequency).toLowerCase()) ? m.frequency : '', m.instruction && !near(instr, m.instruction) ? m.instruction : ''].filter(Boolean).join('; ').slice(0, 200) };
+      if (med.drugId && rx.some((x) => x.drugId === med.drugId)) continue;
+      autoQty(med);
+      const al = allergyHits(med).find((h) => h.level === 'ALLERGY');
+      if (al) { left.push(`${med.drugName} (patient allergic: ${al.name})`); continue; }
+      rx.push(med);
+    }
+    for (const [i, t] of (s.investigations || []).entries()) {
+      if (!has('o:' + i)) continue;
+      let sv = null;
+      try { const list = await api.get('/api/emr/orderables?q=' + encodeURIComponent(t)); sv = list.find((x) => x.name.toLowerCase() === t.toLowerCase() || x.code.toLowerCase() === t.toLowerCase()) || list[0] || null; } catch { /* offline */ }
+      if (!sv) { left.push(`${t} (not in the service list)`); continue; }
+      if (orders.some((o) => o.serviceId === sv.id && o.status !== 'CANCELLED')) continue;
+      orders.push({ orderId: null, serviceId: sv.id, serviceCode: sv.code, serviceName: sv.name, groupCode: sv.groupCode, groupName: sv.groupName, qty: 1, priority: 'ROUTINE', remarks: '', status: 'ORDERED' });
+    }
+    if (has('f') && s.followUpDays) setFu(s.followUpDays);
+    drawDx(); drawRx(); drawOrders(); touch();
+    return left;
+  }
 
   /* ================================================================ referrals */
   function fillRefDocs() {
