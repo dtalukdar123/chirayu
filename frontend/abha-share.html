@@ -74,17 +74,25 @@
       <form id="f" novalidate>
         <label for="name">Full name (as on ABHA)</label><input id="name" autocomplete="name" maxlength="80" required><div class="err" data-e="name"></div>
         <label>Gender</label><div class="seg">${[['M', 'Male'], ['F', 'Female'], ['O', 'Other']].map(([v, t]) => `<label><input type="radio" name="g" value="${v}"><span>${t}</span></label>`).join('')}</div><div class="err" data-e="gender"></div>
-        <div class="row"><div><label for="yob">Year of birth</label><input id="yob" inputmode="numeric" maxlength="4" placeholder="1990"><div class="err" data-e="yearOfBirth"></div></div>
+        <div class="row"><div><label for="dob">Date of birth</label><input id="dob" type="date"><div class="err" data-e="dateOfBirth"></div><div class="err" data-e="yearOfBirth"></div></div>
           <div><label for="mob">Mobile</label><input id="mob" inputmode="numeric" maxlength="10" placeholder="10 digits"><div class="err" data-e="mobile"></div></div></div>
-        <label for="addr">ABHA address <span style="font-weight:400">(optional)</span></label><input id="addr" autocapitalize="off" maxlength="60" placeholder="name.1990@sbx"><div class="err" data-e="abhaAddress"></div>
+        <label for="email">E-mail <span style="font-weight:400">(optional)</span></label><input id="email" type="email" maxlength="120"><div class="err" data-e="email"></div>
+        <label for="line">Address</label><input id="line" maxlength="150" placeholder="House no., street, area"><div class="err" data-e="address"></div>
+        <div class="row"><div><label for="dist">District</label><input id="dist" maxlength="80" placeholder="Jaipur"></div>
+          <div><label for="pin">PIN code</label><input id="pin" inputmode="numeric" maxlength="6"><div class="err" data-e="pin"></div></div></div>
+        <label for="state">State</label><input id="state" maxlength="80" value="Rajasthan">
+        <div class="row"><div><label for="abhano">ABHA number <span style="font-weight:400">(optional)</span></label><input id="abhano" inputmode="numeric" maxlength="17" placeholder="14 digits"><div class="err" data-e="abhaNumber"></div></div>
+          <div><label for="addr">ABHA address <span style="font-weight:400">(optional)</span></label><input id="addr" autocapitalize="off" maxlength="60" placeholder="name.1990@sbx"><div class="err" data-e="abhaAddress"></div></div></div>
         <button type="submit" id="go">Share profile</button>
       </form>`;
     $('#f').addEventListener('submit', async (e) => {
       e.preventDefault();
       document.querySelectorAll('.err').forEach((x) => { x.textContent = ''; });
       const g = document.querySelector('input[name=g]:checked');
-      const body = { counter: counter || null, name: $('#name').value.trim(), gender: g ? g.value : '', yearOfBirth: Number($('#yob').value) || null,
-        mobile: $('#mob').value.trim(), abhaAddress: $('#addr').value.trim() || null };
+      const dob = $('#dob').value || null;
+      const body = { counter: counter || null, name: $('#name').value.trim(), gender: g ? g.value : '', dateOfBirth: dob, yearOfBirth: dob ? Number(dob.slice(0, 4)) : null,
+        mobile: $('#mob').value.trim(), email: $('#email').value.trim() || null, address: $('#line').value.trim() || null, district: $('#dist').value.trim() || null,
+        state: $('#state').value.trim() || null, pin: $('#pin').value.trim() || null, abhaNumber: $('#abhano').value.replace(/\D/g, '') || null, abhaAddress: $('#addr').value.trim() || null };
       $('#go').disabled = true; $('#go').textContent = 'Sharing…';
       try {
         const r = await fetch(api, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
@@ -106,7 +114,9 @@
     $('#sub').textContent = 'Profile shared';
     $('#card').innerHTML = `${head(info, c)}<div class="tok"><div class="lbl">Your token</div><div class="no">${esc(j.token)}</div>
       <span class="ok">✓ Shared as ${esc(j.name)}</span>
-      <p>Show this number at ${esc(j.counter || 'the registration counter')} when it is called. The staff already have your details, so registration takes a moment.${j.minutes ? ` Valid for about ${esc(j.minutes)} minutes.` : ''}</p></div>
+      <p>Show this number at ${esc(j.counter || 'the registration counter')} when it is called. The staff already have your ABHA details.${j.minutes ? ` Valid for about ${esc(j.minutes)} minutes.` : ''}</p></div>
+      ${j.detailsKey ? `<a href="abha-details.html?k=${encodeURIComponent(j.detailsKey)}" style="text-decoration:none"><button type="button">Add your other details (2 minutes)</button></a>
+        <p style="font-size:12px;color:var(--ink2);text-align:center;margin:6px 0 0">Address, emergency contact, allergies, reason for the visit… With real ABHA this link comes by SMS.</p>` : ''}
       <button type="button" class="link" id="again">Share another profile</button>`;
     $('#again').addEventListener('click', () => { sessionStorage.removeItem('abhaTest'); $('#sub').textContent = 'with the hospital counter, to skip the registration queue'; form(info, c); });
   }

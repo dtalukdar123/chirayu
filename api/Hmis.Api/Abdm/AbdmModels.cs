@@ -44,6 +44,9 @@ public sealed class AbdmOptions
     /// <summary>How long a Scan and Share token stays valid (seconds), and how soon the same ABHA scanning again gets the same token (minutes).</summary>
     public int ShareTokenSeconds { get; set; } = 1800;
     public int ShareRepeatMinutes { get; set; } = 30;
+    /// <summary>The hospital's public web address (e.g. https://hmis.jmchrc.in), for the details link sent to a patient after Scan and Share.
+    /// Empty: the address of BridgeUrl is used.</summary>
+    public string? PublicSiteUrl { get; set; }
 
     public bool IsSimulator => !string.Equals(Mode, "Sandbox", StringComparison.OrdinalIgnoreCase)
                             && !string.Equals(Mode, "Production", StringComparison.OrdinalIgnoreCase);
