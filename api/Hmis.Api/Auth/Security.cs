@@ -33,6 +33,7 @@ public static class Permissions
     public const string FxDataListsDesign = "fx.datalists.design";
     public const string EmrView = "emr.view";
     public const string EmrWrite = "emr.write";
+    public const string EmrAllDoctors = "emr.alldoctors";
     public const string EmrMasters = "emr.masters";
     public const string LabCollect = "lab.collect";
     public const string LabResult = "lab.result";
@@ -83,7 +84,7 @@ public static class Permissions
           BillCreate, BillCancel, BillDiscountApprove, MastersBilling, FxFormsDesign, FxMenuDesign, FxReportsDesign, FxReportsSql, FxDataListsDesign, FxPrintsDesign, FxDashboardsDesign, FxMessagesManage,
           EmrView, EmrWrite, EmrMasters, LabCollect, LabResult, LabVerify, LabMasters, ScmMasters, ScmStockView, ScmOpening, IpdMasters, IpdAdmit,
           AssetsView, AssetsManage, MntWork, MntManage, ErDesk, ErClinical, ErManage, NurChart, NurView, NurManage, AbdmManage, IpBill, PhmIpIssue,
-          OpdView, BillView, IpBillView, IpdView, LabView, ErView, MntView, MastersView, RadView, RadWork, RadReport, RadMasters, BbView, BbDonor, BbMo, BbLab, BbIssue, BbMasters };
+          OpdView, BillView, IpBillView, IpdView, LabView, ErView, MntView, MastersView, RadView, RadWork, RadReport, RadMasters, BbView, BbDonor, BbMo, BbLab, BbIssue, BbMasters, EmrAllDoctors };
 
     /// <summary>Policy: any radiology permission.</summary>
     public const string RadAny = "rad.any";

@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Doctor workbench access · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<style>
+  .da-bar { display: flex; gap: 8px; align-items: center; margin-bottom: 10px; flex-wrap: wrap; }
+  td .sub { display: block; color: var(--ink-3); font-size: var(--fs-sm); }
+  .da-opt { display: flex; gap: 10px; align-items: flex-start; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; margin-bottom: 6px; cursor: pointer; }
+  .da-opt input { margin-top: 3px; } .da-opt b { display: block; } .da-opt span { color: var(--ink-2); font-size: var(--fs-sm); }
+  .da-pick { border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; max-height: 42vh; overflow: auto; }
+  .da-dep { margin-bottom: 8px; } .da-dep > label { font-weight: 700; }
+  .da-docs { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 2px 10px; padding: 2px 0 0 22px; }
+  .da-docs label, .da-dep > label { display: flex; gap: 6px; align-items: center; font-size: var(--fs-sm); }
+</style>
+</head>
+<body data-root="../" data-module="admin" data-title="Doctor workbench access">
+<main id="page">
+  <div class="page-head"><div><div class="crumbs"></div><h1 class="page-title">Doctor workbench access</h1></div></div>
+  <div class="page-body">
+    <p style="margin:0 0 14px;color:var(--ink-2);max-width:90ch">Whose OPD patients each login may see in the Doctor Workbench.
+      A doctor always sees their own patients and patients referred to them or their department. A head of department can be given every doctor of their department;
+      anyone can be given other departments or chosen doctors, or all doctors. Administrators, and roles with the permission <b>“Doctor workbench: see every doctor's patients”</b>, see all doctors.
+      A login that is not a doctor sees all doctors until it is limited here.</p>
+    <div class="da-bar">
+      <input type="search" id="q" placeholder="Find a user, doctor or department" style="width:280px">
+      <label class="check"><input type="checkbox" id="only-doc" checked> Only doctors</label>
+    </div>
+    <div class="table-wrap"><table class="data">
+      <thead><tr><th>User</th><th>Doctor</th><th>May see</th><th style="width:90px"></th></tr></thead>
+      <tbody id="rows"></tbody></table></div>
+  </div>
+</main>
+<script>
+(function () {
+  const H = HMIS;
+  const { $, $$, esc, api, ui } = H;
+  if (!H.shell.render()) return;
+  let data = { users: [], departments: [], doctors: [] };
+  const depName = (id) => (data.departments.find((d) => d.id === id) || {}).name || '?';
+  const docName = (id) => (data.doctors.find((d) => d.id === id) || {}).name || '?';
+  function summary(u) {
+    if (u.allByRole) return '<b>All doctors</b><span class="sub">by role (administrator / see every doctor)</span>';
+    if (!u.configured) return u.doctorId ? 'Own patients only <span class="sub">default</span>' : '<b>All doctors</b><span class="sub">default for a login that is not a doctor</span>';
+    if (u.allDoctors) return '<b>All doctors</b>';
+    const parts = [];
+    if (u.doctorId) parts.push('Own patients');
+    if (u.ownDepartment && u.doctorId) parts.push(`all of ${esc(u.doctorDepartment)} (head of department)`);
+    if (u.departmentIds.length) parts.push(u.departmentIds.map((d) => esc(depName(d))).join(', '));
+    if (u.doctorIds.length) parts.push(u.doctorIds.map((d) => 'Dr ' + esc(docName(d))).join(', '));
+    return parts.join(' + ') || '<span class="sub">No doctor</span>';
+  }
+  async function load() { try { data = await api.get('/api/emr/access'); draw(); } catch (e) { ui.toast(e.message, 'error'); } }
+  function draw() {
+    const q = $('#q').value.trim().toLowerCase(), only = $('#only-doc').checked;
+    const list = data.users.filter((u) => (!only || u.doctorId) && (!q || [u.username, u.displayName, u.doctorName, u.doctorDepartment, u.roles].join(' ').toLowerCase().includes(q)));
+    $('#rows').innerHTML = list.map((u) => `<tr><td><b>${esc(u.displayName)}</b><span class="sub">${esc(u.username)}${u.roles ? ' · ' + esc(u.roles) : ''}</span></td>
+      <td>${u.doctorId ? `Dr ${esc(u.doctorName)}<span class="sub">${esc(u.doctorDepartment)}</span>` : '<span class="sub">Not a doctor</span>'}</td>
+      <td>${summary(u)}</td><td>${u.allByRole ? '' : `<button type="button" class="btn btn-sm" data-u="${u.userId}">Change</button>`}</td></tr>`).join('')
+      || '<tr><td colspan="4"><div class="empty" style="padding:14px">No user matches.</div></td></tr>';
+  }
+  $('#q').addEventListener('input', draw); $('#only-doc').addEventListener('change', draw);
+  $('#rows').addEventListener('click', (e) => { const b = e.target.closest('[data-u]'); if (b) edit(data.users.find((u) => u.userId === Number(b.dataset.u))); });
+
+  function edit(u) {
+    const mode = !u.configured ? 'DEFAULT' : u.allDoctors ? 'ALL' : 'CHOSEN';
+    const body = document.createElement('div');
+    const deps = data.departments;
+    body.innerHTML = `<p class="help" style="margin-top:0">${esc(u.displayName)}${u.doctorId ? ` · Dr ${esc(u.doctorName)}, ${esc(u.doctorDepartment)}` : ' · not a doctor'}</p>
+      <label class="da-opt"><input type="radio" name="m" value="DEFAULT" ${mode === 'DEFAULT' ? 'checked' : ''}><div><b>Default</b><span>${u.doctorId ? 'Own patients only (and patients referred to them).' : 'All doctors (a login that is not a doctor).'}</span></div></label>
+      <label class="da-opt"><input type="radio" name="m" value="CHOSEN" ${mode === 'CHOSEN' ? 'checked' : ''}><div><b>${u.doctorId ? 'Own patients and also…' : 'Only these…'}</b><span>Choose below.</span></div></label>
+      <label class="da-opt"><input type="radio" name="m" value="ALL" ${mode === 'ALL' ? 'checked' : ''}><div><b>All doctors</b><span>Every doctor's OPD patients.</span></div></label>
+      <div id="chosen" style="margin-top:8px">
+        ${u.doctorId ? `<div style="margin-bottom:8px"><label class="check"><input type="checkbox" id="own" ${u.ownDepartment ? 'checked' : ''}> <b>Head of department:</b>&nbsp;every doctor of ${esc(u.doctorDepartment)}</label></div>` : ''}
+        <input type="search" id="fq" placeholder="Find a doctor or department" style="margin-bottom:6px">
+        <div class="da-pick">${deps.map((d) => `<div class="da-dep" data-dn="${esc(d.name.toLowerCase())}">
+          <label><input type="checkbox" class="dep" value="${d.id}" ${u.departmentIds.includes(d.id) ? 'checked' : ''}> ${esc(d.name)} <span class="help">(whole department)</span></label>
+          <div class="da-docs">${data.doctors.filter((x) => x.departmentId === d.id && x.id !== u.doctorId).map((x) => `<label data-n="${esc(x.name.toLowerCase())}"><input type="checkbox" class="doc" value="${x.id}" ${u.doctorIds.includes(x.id) ? 'checked' : ''}> Dr ${esc(x.name)}</label>`).join('')}</div></div>`).join('')}</div>
+      </div>`;
+    const sync = () => {
+      const m = $('input[name=m]:checked', body).value;
+      $('#chosen', body).hidden = m !== 'CHOSEN';
+      $$('.da-dep', body).forEach((g) => { const on = $('.dep', g).checked; $$('.doc', g).forEach((c) => { c.disabled = on; }); });
+    };
+    body.addEventListener('change', sync); sync();
+    $('#fq', body).addEventListener('input', () => {
+      const q = $('#fq', body).value.trim().toLowerCase();
+      $$('.da-dep', body).forEach((g) => {
+        let any = !q || g.dataset.dn.includes(q);
+        $$('.da-docs label', g).forEach((l) => { const hit = !q || g.dataset.dn.includes(q) || l.dataset.n.includes(q); l.hidden = !hit; any = any || hit; });
+        g.hidden = !any;
+      });
+    });
+    const dlg = ui.dialog({ title: 'Whose patients ' + u.displayName + ' may see', body, wide: true, buttons: [{ label: 'Cancel', value: 'cancel' }, { label: 'Save', value: 'ok', primary: true }] });
+    dlg.beforeClose = async (v) => {
+      if (v !== 'ok') return true;
+      const m = $('input[name=m]:checked', body).value;
+      const depIds = $$('.dep:checked', body).map((c) => Number(c.value));
+      const b = { useDefault: m === 'DEFAULT', allDoctors: m === 'ALL', ownDepartment: !!($('#own', body) && $('#own', body).checked),
+        departmentIds: depIds, doctorIds: $$('.da-dep', body).filter((g) => !$('.dep', g).checked).flatMap((g) => $$('.doc:checked', g).map((c) => Number(c.value))) };
+      if (m === 'CHOSEN' && !b.ownDepartment && !b.departmentIds.length && !b.doctorIds.length) { ui.toast(u.doctorId ? 'Choose a department or doctor, or pick Default.' : 'Choose at least one department or doctor.', 'error'); return false; }
+      try { data = await api.put('/api/emr/access?userId=' + u.userId, b); draw(); ui.toast('Saved. It applies the next time the workbench is opened.'); return true; }
+      catch (e) { ui.toast(e.message, 'error'); return false; }
+    };
+  }
+  load();
+})();
+</script>
+</body>
+</html>

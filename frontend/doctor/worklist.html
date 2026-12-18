@@ -20,6 +20,13 @@
   .wl-top { display: grid; grid-template-columns: 150px 280px minmax(180px, 1fr) auto auto; gap: var(--gap-x); align-items: end; }
   .wl-top .field { grid-column: auto; margin: 0; }
   .wl-me { font-size: var(--fs-sm); color: var(--ink-2); }
+  .dp-list { display: grid; gap: 12px; max-height: 60vh; overflow: auto; }
+  .dp-dep h4 { margin: 0 0 6px; font-size: var(--fs-sm); color: var(--ink-2); text-transform: uppercase; letter-spacing: .04em; }
+  .dp-docs { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 6px; }
+  .dp-doc { text-align: left; border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; background: var(--surface); cursor: pointer; font: inherit; display: grid; gap: 2px; }
+  .dp-doc:hover, .dp-doc:focus { border-color: var(--accent, #2a78d6); outline: none; box-shadow: 0 0 0 3px rgba(42,120,214,.15); }
+  .dp-doc.me { border-color: var(--ok-line); background: var(--ok-tint); }
+  .dp-doc b { font-size: var(--fs-md, 14px); } .dp-doc span { font-size: var(--fs-xs); color: var(--ink-2); }
   .wl-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
   .wl-bar .updated { margin-left: auto; color: var(--ink-3); font-size: var(--fs-xs); }
   .tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--line); }
@@ -52,7 +59,7 @@
     <div class="card">
       <div class="wl-top">
         <div class="field"><label for="f-date">Date</label><input id="f-date" type="date"></div>
-        <div class="field"><label for="f-doc">Doctor</label><select id="f-doc"></select><span class="help wl-me" id="me-help"></span></div>
+        <div class="field" id="doc-f"><label for="f-doc">Doctor</label><div style="display:flex;gap:6px"><select id="f-doc"></select><button class="btn" type="button" id="pick-doc" title="Choose the doctor whose patients to see">Choose…</button></div><span class="help wl-me" id="me-help"></span></div>
         <div class="field"><label for="f-q">Find in the list</label><input id="f-q" type="search" placeholder="Token, name, UHID or mobile" autocomplete="off"></div>
         <div class="field"><button class="btn" type="button" id="refresh">Refresh</button></div>
         <div class="field"><a class="btn btn-ghost" href="../front-office/patient-search.html">Find any patient</a></div>
@@ -109,7 +116,9 @@
     if (!wl || !wl.doctorId) {
       $('#head').innerHTML = ''; $('#rows').innerHTML = '';
       $('#empty').hidden = false;
-      $('#empty').innerHTML = '<strong>Choose the doctor</strong>Your login is not linked to a doctor. Pick a doctor above, or ask IT to link your login in Doctors and OPD schedules.';
+      $('#empty').innerHTML = docs.length ? '<strong>Choose the doctor</strong>Your login is not linked to a doctor. <button type="button" class="btn btn-sm" id="pick2">Choose the doctor</button> whose patients to see.'
+        : '<strong>No doctor to choose</strong>Your login is not linked to a doctor and has no doctors to see. Ask the administrator (Masters › Doctor workbench access).';
+      if ($('#pick2')) $('#pick2').addEventListener('click', () => chooseDoctor());
       return;
     }
     if (tab === 'ref') return drawRefs(refs);
@@ -184,23 +193,64 @@
   });
   $('#t-opd').addEventListener('click', () => { tab = 'opd'; draw(); });
   $('#t-ref').addEventListener('click', () => { tab = 'ref'; draw(); });
-  $('#f-date').addEventListener('change', () => load());
-  $('#f-doc').addEventListener('change', () => { prefs.doc = $('#f-doc').value; store.set('hmis.worklist.prefs', prefs); load(); });
+  $('#f-date').addEventListener('change', async () => { await loadScope(); load(); });
+  // the doctor chosen is remembered for this sign-in only, so a new sign-in asks again
+  const SK = 'hmis.worklist.doctor';
+  const remember = (v) => { try { sessionStorage.setItem(SK, v || ''); } catch { /* private mode */ } };
+  const remembered = () => { try { return sessionStorage.getItem(SK) || ''; } catch { return ''; } };
+  $('#f-doc').addEventListener('change', () => { remember($('#f-doc').value); load(); });
+  $('#pick-doc').addEventListener('click', () => chooseDoctor());
+
+  /** The doctors this login may see (change 075), by department, with the day's numbers. */
+  let scope = { all: false, me: null, doctors: [] };
+  async function loadScope() {
+    try { scope = await api.get('/api/emr/doctors?date=' + ($('#f-date').value || H.today())); } catch (e) { ui.toast(e.message, 'error'); }
+    docs = scope.doctors || [];
+    const others = docs.filter((x) => !scope.me || x.id !== scope.me.id);
+    const cur = $('#f-doc').value;
+    ui.fillSelect($('#f-doc'), others.map((x) => ({ id: x.id, name: 'Dr ' + x.name + ' · ' + (x.departmentName || '') })), { placeholder: scope.me ? 'My patients' : 'Choose the doctor', valueKey: 'id' });
+    if (cur && others.some((x) => String(x.id) === cur)) $('#f-doc').value = cur;
+    // a doctor who may see only their own patients has nothing to choose
+    $('#doc-f').hidden = !!scope.me && others.length === 0;
+    $('#me-help').textContent = scope.me ? `Signed in as Dr ${scope.me.name}, ${scope.me.departmentName}${others.length ? ` · you may also see ${scope.all ? 'every doctor' : others.length + ' other doctor' + (others.length > 1 ? 's' : '')}` : ''}`
+      : scope.all ? 'You may see every doctor\'s patients' : `You may see ${docs.length} doctor${docs.length === 1 ? '' : 's'}`;
+  }
+  function chooseDoctor(first) {
+    if (!docs.length) { ui.toast('There is no other doctor you may see.'); return; }
+    const body = document.createElement('div');
+    const deps = [...new Set(docs.map((x) => x.departmentName))];
+    const card = (x) => `<button type="button" class="dp-doc ${scope.me && x.id === scope.me.id ? 'me' : ''}" data-doc="${scope.me && x.id === scope.me.id ? '' : x.id}" data-n="${esc((x.name + ' ' + x.departmentName).toLowerCase())}">
+        <b>Dr ${esc(x.name)}${scope.me && x.id === scope.me.id ? ' (you)' : ''}</b><span>${x.total ? `${x.waiting} waiting · ${x.done} done · ${x.total} today` : 'No patients today'}</span></button>`;
+    body.innerHTML = `<input type="search" id="dp-q" placeholder="Find a doctor or department" style="margin-bottom:10px" autofocus>
+      <div class="dp-list">${deps.map((d) => `<div class="dp-dep"><h4>${esc(d)}</h4><div class="dp-docs">${docs.filter((x) => x.departmentName === d).map(card).join('')}</div></div>`).join('')}</div>`;
+    const dlg = ui.dialog({ title: first ? 'Whose patients do you want to see?' : 'Choose the doctor', body, wide: true, buttons: [{ label: 'Cancel', value: 'cancel' }] });
+    $('#dp-q', body).addEventListener('input', () => {
+      const q = $('#dp-q', body).value.trim().toLowerCase();
+      $$('.dp-doc', body).forEach((b) => { b.hidden = !!q && !b.dataset.n.includes(q); });
+      $$('.dp-dep', body).forEach((g) => { g.hidden = !$$('.dp-doc', g).some((b) => !b.hidden); });
+    });
+    body.addEventListener('click', (e) => {
+      const b = e.target.closest('.dp-doc'); if (!b) return;
+      $('#f-doc').value = b.dataset.doc; remember(b.dataset.doc);
+      dlg.close('ok'); load();
+    });
+  }
   $('#f-q').addEventListener('input', draw);
   $('#refresh').addEventListener('click', () => load());
 
   (async () => {
     if (!H.auth.can('emr.view') && !canWrite) { ui.toast('Your role cannot open the doctor workbench', 'error'); return; }
     $('#f-date').value = H.today();
-    let me = null;
-    try {
-      await O.loadLookups();
-      [docs, me] = await Promise.all([O.doctors(), api.get('/api/emr/me').then((r) => r.doctor)]);
-    } catch (e) { ui.toast(e.message, 'error'); }
-    ui.fillSelect($('#f-doc'), docs.map((x) => ({ id: x.id, name: 'Dr ' + x.name + ' · ' + (x.departmentName || '') })), { placeholder: me ? 'My patients' : 'Choose the doctor', valueKey: 'id' });
-    $('#me-help').textContent = me ? `Signed in as Dr ${me.name}, ${me.departmentName}` : 'Your login is not linked to a doctor';
-    if (!me && prefs.doc) $('#f-doc').value = prefs.doc;
+    try { await O.loadLookups(); } catch (e) { ui.toast(e.message, 'error'); }
+    await loadScope();
+    const me = scope.me;
+    const qd = new URLSearchParams(location.search).get('doctorId');
+    if (qd && docs.some((x) => String(x.id) === qd)) $('#f-doc').value = qd;
+    else if (remembered() && docs.some((x) => String(x.id) === remembered())) $('#f-doc').value = remembered();
+    else if (!me && docs.length === 1) $('#f-doc').value = docs[0].id;
     await load();
+    // not a doctor and nothing chosen yet: ask whose patients to see
+    if (!me && !$('#f-doc').value && docs.length > 1) chooseDoctor(true);
     timer = setInterval(() => { if (isToday() && !document.hidden && !document.querySelector('dialog[open]')) load(true); }, 20000);
   })();
   H.tools && H.tools.attach && H.tools.attach({

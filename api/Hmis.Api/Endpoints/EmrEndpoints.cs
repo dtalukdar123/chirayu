@@ -21,6 +21,8 @@ namespace Hmis.Api.Endpoints;
 ///   GET  /api/emr/substitutes                          medicines to consider instead of one stopped by an allergy
 ///   GET  /api/emr/templates   POST   PUT ?id=   DELETE ?id=
 ///   GET  /api/emr/certificates?uhid=&visitId=   POST /api/emr/certificates   PUT /api/emr/certificates/cancel?id=
+///   GET  /api/emr/doctors?date=                       the doctors this login may choose (change 075)
+///   GET  /api/emr/access   PUT /api/emr/access?userId=  whose patients each login may see (admin)
 ///   GET  /api/emr/scribe/status                        which AI service the scribe uses (change 074)
 ///   GET  /api/emr/scribe?visitId=                      the visit's recorded conversations and suggestions
 ///   POST /api/emr/scribe?visitId= { transcript, language, consent, consentNote }   suggestions for the note
@@ -42,6 +44,8 @@ public static class EmrEndpoints
     }
 
     private static bool Can(HttpContext http, string perm) => http.User.HasClaim("role", "ADMIN") || http.User.HasClaim("perm", perm);
+    /// <summary>Sees every doctor's patients: administrator or emr.alldoctors (change 075).</summary>
+    private static bool AllDocs(HttpContext http) => Can(http, "emr.alldoctors");
 
     public static void MapEmrEndpoints(this IEndpointRouteBuilder app)
     {
@@ -50,28 +54,38 @@ public static class EmrEndpoints
         g.MapGet("/me", (EmrService svc, HttpContext http) => Run(http, async (_, by) => Results.Ok(new { doctor = await svc.MeAsync(by) })))
             .RequireAuthorization(Permissions.EmrAny);
         g.MapGet("/worklist", (DateOnly? date, int? doctorId, EmrService svc, HttpContext http) =>
-            Run(http, async (fac, by) => Results.Ok(await svc.WorklistAsync(fac, date, doctorId, by))))
+            Run(http, async (fac, by) => Results.Ok(await svc.WorklistAsync(fac, date, doctorId, by, AllDocs(http)))))
             .RequireAuthorization(Permissions.EmrAny);
 
         g.MapGet("/scribe/status", (ScribeService s, HttpContext http) => Run(http, (_, _) => Task.FromResult(Results.Ok(s.Status()))))
             .RequireAuthorization(Permissions.EmrAny);
-        g.MapGet("/scribe", (long visitId, ScribeService s, HttpContext http) => Run(http, async (fac, _) => Results.Ok(await s.SessionsAsync(visitId, fac))))
+        g.MapGet("/scribe", (long visitId, ScribeService s, EmrService svc, HttpContext http) =>
+            Run(http, async (fac, by) => { await svc.EnsureVisitAsync(visitId, fac, by, AllDocs(http)); return Results.Ok(await s.SessionsAsync(visitId, fac)); }))
             .RequireAuthorization(Permissions.EmrAny);
-        g.MapPost("/scribe", (long visitId, ScribeRequest body, ScribeService s, HttpContext http) =>
-            Run(http, async (fac, by) => Results.Ok(await s.FillAsync(visitId, body, fac, by))))
+        g.MapPost("/scribe", (long visitId, ScribeRequest body, ScribeService s, EmrService svc, HttpContext http) =>
+            Run(http, async (fac, by) => { await svc.EnsureVisitAsync(visitId, fac, by, AllDocs(http)); return Results.Ok(await s.FillAsync(visitId, body, fac, by)); }))
             .RequireAuthorization(Permissions.EmrWrite);
 
+        // change 075: whose patients this login may see
+        g.MapGet("/doctors", (DateOnly? date, DoctorAccessService s, HttpContext http) =>
+            Run(http, async (fac, by) => Results.Ok(await s.DoctorsAsync(fac, date ?? DateOnly.FromDateTime(DateTime.UtcNow.AddMinutes(330)), by, AllDocs(http)))))
+            .RequireAuthorization(Permissions.EmrAny);
+        g.MapGet("/access", (DoctorAccessService s, HttpContext http) => Run(http, async (fac, _) => Results.Ok(await s.UsersAsync(fac))))
+            .RequireAuthorization(Permissions.AdminUsers);
+        g.MapPut("/access", (int userId, AccessEdit body, DoctorAccessService s, HttpContext http) => Run(http, async (fac, by) => Results.Ok(await s.SaveAsync(userId, body, fac, by))))
+            .RequireAuthorization(Permissions.AdminUsers);
+
         g.MapGet("/encounter", (long visitId, EmrService svc, HttpContext http) =>
-            Run(http, async (fac, _) => Results.Ok(await svc.EncounterAsync(visitId, fac))))
+            Run(http, async (fac, by) => { await svc.EnsureVisitAsync(visitId, fac, by, AllDocs(http)); return Results.Ok(await svc.EncounterAsync(visitId, fac)); }))
             .RequireAuthorization(Permissions.EmrAny);
         g.MapPut("/encounter", (long visitId, EncounterEdit body, EmrService svc, HttpContext http) =>
-            Run(http, async (fac, by) => Results.Ok(await svc.SaveEncounterAsync(visitId, body, false, fac, by))))
+            Run(http, async (fac, by) => { await svc.EnsureVisitAsync(visitId, fac, by, AllDocs(http)); return Results.Ok(await svc.SaveEncounterAsync(visitId, body, false, fac, by)); }))
             .RequireAuthorization(Permissions.EmrWrite);
         g.MapPost("/encounter/finish", (long visitId, EncounterEdit body, EmrService svc, HttpContext http) =>
-            Run(http, async (fac, by) => Results.Ok(await svc.SaveEncounterAsync(visitId, body, true, fac, by))))
+            Run(http, async (fac, by) => { await svc.EnsureVisitAsync(visitId, fac, by, AllDocs(http)); return Results.Ok(await svc.SaveEncounterAsync(visitId, body, true, fac, by)); }))
             .RequireAuthorization(Permissions.EmrWrite);
         g.MapPost("/encounter/amend", (long visitId, AmendRequest body, EmrService svc, HttpContext http) =>
-            Run(http, async (fac, by) => Results.Ok(await svc.AmendAsync(visitId, body.Reason, fac, by))))
+            Run(http, async (fac, by) => { await svc.EnsureVisitAsync(visitId, fac, by, AllDocs(http)); return Results.Ok(await svc.AmendAsync(visitId, body.Reason, fac, by)); }))
             .RequireAuthorization(Permissions.EmrWrite);
 
         g.MapGet("/history", (string? uhid, long? exceptVisitId, int? limit, EmrService svc, HttpContext http) =>

@@ -79,12 +79,14 @@ public sealed class EmrService
           LEFT JOIN opd.Doctor td ON td.DoctorId = r.ToDoctorId";
 
     /// <summary>The day's OPD visits for a doctor (the signed-in doctor unless another is chosen), and open referrals to that doctor.</summary>
-    public async Task<Worklist> WorklistAsync(int facilityId, DateOnly? date, int? doctorId, string username)
+    public async Task<Worklist> WorklistAsync(int facilityId, DateOnly? date, int? doctorId, string username, bool allDoctors = true)
     {
         await using var c = await _db.OpenAsync();
         var me = await MeAsync(c, null, username);
         var day = date ?? Today;
         var docId = doctorId ?? me?.Id;
+        if (docId is { } want && !allDoctors && !(await DoctorAccessService.ScopeAsync(c, username, false)).Allows(want))
+            throw new OpdConflict("You may not see this doctor's patients. Ask the administrator to give you access (Masters › Doctor workbench access).");
         var w = new Worklist { Date = day, Me = me, DoctorId = docId };
         if (docId is null) return w;
         var rows = await c.QueryAsync<WorklistRow>(@"
@@ -191,6 +193,14 @@ public sealed class EmrService
                AND (r.ToDoctorId = @doc OR (r.ToDoctorId IS NULL AND r.ToDepartmentId = @dep))
              ORDER BY r.CreatedAt DESC", new { pid = h.PatientId, visitId, eid = h.EncounterId, doc = h.DoctorId, dep = h.DepartmentId }, tx)).ToList();
         return e;
+    }
+
+    /// <summary>Refuses a visit of a doctor whose patients this login may not see (change 075).</summary>
+    public async Task EnsureVisitAsync(long visitId, int facilityId, string username, bool allDoctors)
+    {
+        if (allDoctors) return;
+        await using var c = await _db.OpenAsync();
+        await DoctorAccessService.EnsureVisitAsync(c, visitId, facilityId, username, false);
     }
 
     public async Task<EncounterDto> EncounterAsync(long visitId, int facilityId)
