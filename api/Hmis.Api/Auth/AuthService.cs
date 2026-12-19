@@ -52,7 +52,7 @@ public sealed class AuthService
             await c.ExecuteAsync("INSERT sec.LoginAudit (Username, Succeeded, Reason, ClientIp) VALUES (@username, @ok, @reason, @ip)",
                 new { username, ok, reason, ip });
 
-        if (u is null || !u.IsActive || u.PasswordHash is null || u.PasswordSalt is null || u.PasswordIterations is null)
+        if (u is null || u.PasswordHash is null || u.PasswordSalt is null || u.PasswordIterations is null)
         {
             await Audit(false, u is null ? "unknown user" : !u.IsActive ? "inactive" : "no password");
             return (null, "User name or password is wrong", 401);
@@ -70,8 +70,14 @@ public sealed class AuthService
             await c.ExecuteAsync(@"UPDATE sec.AppUser SET FailedLoginCount = FailedLoginCount + 1,
                     LockedUntil = CASE WHEN FailedLoginCount + 1 >= @max THEN DATEADD(MINUTE, @lockMins, SYSUTCDATETIME()) ELSE LockedUntil END
                 WHERE UserId = @id", new { id = u.UserId, max, lockMins });
-            await Audit(false, "wrong password");
+            await Audit(false, u.IsActive ? "wrong password" : "inactive, wrong password");
             return (null, "User name or password is wrong", 401);
+        }
+        // Only someone who knows the password is told the account is switched off (a stranger cannot learn which user names exist).
+        if (!u.IsActive)
+        {
+            await Audit(false, "inactive");
+            return (null, "Your account is switched off. Ask IT (the HMIS administrator) to switch it on.", 403);
         }
 
         // A location chosen on the sign-in page: only one the user is given (it becomes their default).
