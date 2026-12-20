@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>User log · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/tools.js"></script>
+<style>
+  .ul-bar { display: flex; gap: 8px; align-items: flex-end; flex-wrap: wrap; margin-bottom: 10px; }
+  .ul-bar .field { margin: 0; grid-column: auto; }
+  .tabs { display: flex; gap: 4px; margin-bottom: 10px; } .tabs button.on { background: var(--primary, #0b5d63); color: #fff; border-color: transparent; }
+  table.data td { font-size: var(--fs-sm); vertical-align: top; } td .sub { display: block; color: var(--ink-3); font-size: var(--fs-xs); }
+  tr.bad td { background: var(--danger-tint); } tr[data-ch] { cursor: pointer; }
+  .kv { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); } .kv td, .kv th { border-bottom: 1px solid var(--line); padding: 4px 6px; text-align: left; vertical-align: top; word-break: break-word; }
+  .kv .old { color: var(--danger-ink); text-decoration: line-through; } .kv .new { color: var(--ok-ink); font-weight: 600; }
+  .lnk { color: var(--accent, #0b5d63); cursor: pointer; text-decoration: underline; background: none; border: 0; padding: 0; font: inherit; }
+</style>
+</head>
+<body data-root="../" data-module="admin" data-title="User log">
+<main id="page">
+  <div class="page-head">
+    <div><div class="crumbs"></div><h1 class="page-title">User log</h1></div>
+    <div class="page-actions"><button class="btn" type="button" id="csv">Download (Excel)</button></div>
+  </div>
+  <div class="page-body">
+    <div class="ul-bar">
+      <div class="field"><label for="user">User</label><input id="user" list="users" placeholder="All users" style="width:220px" autocomplete="off"><datalist id="users"></datalist></div>
+      <div class="field"><label for="from">From</label><input id="from" type="date"></div>
+      <div class="field"><label for="to">To</label><input id="to" type="date"></div>
+      <div class="field" id="f-failed"><label class="check" style="margin-bottom:8px"><input type="checkbox" id="failed"> Failed sign-ins only</label></div>
+      <div class="field" id="f-what" hidden><label for="what">Record</label><input id="what" placeholder="e.g. Patient, UHID, BbUnit" style="width:200px"></div>
+      <button class="btn btn-primary" type="button" id="go">Show</button>
+      <span class="help" id="cnt"></span>
+    </div>
+    <div class="tabs"><button class="btn btn-sm on" type="button" data-t="sum">Summary by user</button><button class="btn btn-sm" type="button" data-t="ev">Sign-ins and sign-outs</button><button class="btn btn-sm" type="button" data-t="ch">Changes made</button></div>
+    <div class="table-wrap"><table class="data"><thead id="th"></thead><tbody id="tb"></tbody></table></div>
+    <p class="help" id="note"></p>
+  </div>
+</main>
+<script>
+(function () {
+  const H = HMIS;
+  const { $, $$, esc, api, ui } = H;
+  if (!H.shell.render()) return;
+  const P = new URLSearchParams(location.search);
+  const iso = (d) => { const x = new Date(d); x.setMinutes(x.getMinutes() - x.getTimezoneOffset()); return x.toISOString().slice(0, 10); };
+  $('#to').value = H.today(); $('#from').value = iso(Date.now() - 6 * 864e5);
+  if (P.get('user')) $('#user').value = P.get('user');
+  let tab = P.get('user') ? 'ev' : 'sum', rows = [];
+  const EV = { SIGN_IN: 'Signed in', SIGN_OUT: 'Signed out', TIMED_OUT: 'Timed out', PASSWORD: 'Changed password', UNIT: 'Switched unit' };
+  const REASON = { 'unknown user': 'User name does not exist', 'wrong password': 'Wrong password', inactive: 'Account switched off', 'inactive, wrong password': 'Account switched off, wrong password',
+    locked: 'Account locked (too many wrong passwords)', 'no password': 'No password set', 'location not given': 'Not given that location' };
+  const ACT = { C: 'Created', U: 'Changed', D: 'Removed' };
+  function device(ua) {
+    if (!ua) return '';
+    const b = /Edg\//.test(ua) ? 'Edge' : /OPR\//.test(ua) ? 'Opera' : /Chrome\//.test(ua) ? 'Chrome' : /Firefox\//.test(ua) ? 'Firefox' : /Safari\//.test(ua) ? 'Safari' : /python|curl|okhttp|PostmanRuntime/i.test(ua) ? 'Program' : 'Browser';
+    const o = /Windows/.test(ua) ? 'Windows' : /Android/.test(ua) ? 'Android' : /iPhone|iPad/.test(ua) ? 'iPhone/iPad' : /Mac OS X/.test(ua) ? 'Mac' : /Linux/.test(ua) ? 'Linux' : '';
+    return b + (o ? ' on ' + o : '');
+  }
+  const entity = (s) => String(s || '').replace(/^(Bb|Fx|Emr|Abdm|Scm|Opd|Er|Rad)(?=[A-Z])/, (m) => ({ Bb: 'Blood centre ', Fx: '', Emr: 'EMR ', Abdm: 'ABDM ', Scm: 'Stores ', Opd: 'OPD ', Er: 'Emergency ', Rad: 'Radiology ' })[m]).replace(/([a-z])([A-Z])/g, '$1 $2');
+  const who = (r) => `<b>${esc(r.displayName || r.username)}</b><span class="sub">${esc(r.username)}</span>`;
+
+  api.get('/api/users?all=1').then((list) => { $('#users').innerHTML = (list || []).map((u) => `<option value="${esc(u.username)}">${esc(u.displayName)}</option>`).join(''); }).catch(() => {});
+
+  async function load() {
+    const qs = new URLSearchParams({ from: $('#from').value, to: $('#to').value, user: $('#user').value.trim() });
+    try {
+      if (tab === 'sum') rows = await api.get('/api/users/log/summary?' + qs);
+      else if (tab === 'ev') { qs.set('failed', $('#failed').checked); rows = await api.get('/api/users/log/events?' + qs); }
+      else { qs.set('what', $('#what').value.trim()); rows = await api.get('/api/users/log/changes?' + qs); }
+    } catch (e) { ui.toast(e.message, 'error'); return; }
+    draw();
+  }
+  function draw() {
+    $('#cnt').textContent = rows.length + (rows.length >= 5000 ? '+ (first 5000; narrow the dates)' : '') + (tab === 'sum' ? ' users' : ' entries');
+    $('#f-failed').hidden = tab !== 'ev'; $('#f-what').hidden = tab !== 'ch';
+    $('#note').textContent = tab === 'ch' ? 'Changes are listed where the HMIS keeps a change record (masters, users and roles, patient details, clinical notes, blood centre, stores and others). Click a row to see what changed.'
+      : tab === 'ev' ? 'Every sign-in attempt, with the reason when it failed; sign-outs, password changes and unit switches. Times are in this computer\u2019s time.' : 'Click a user to see their sign-ins or changes.';
+    if (tab === 'sum') {
+      $('#th').innerHTML = '<tr><th>User</th><th>Sign-ins</th><th>Failed</th><th>Changes made</th><th>Last sign-in</th><th>Last failed</th><th>Last active</th></tr>';
+      $('#tb').innerHTML = rows.map((r) => `<tr><td>${who(r)}${r.active === false ? '<span class="sub" style="color:var(--danger-ink)">account switched off</span>' : r.active == null ? '<span class="sub">no such user</span>' : ''}</td>
+        <td><button class="lnk" data-go="ev" data-u="${esc(r.username)}">${r.signIns}</button></td>
+        <td>${r.failed ? `<button class="lnk" data-go="ev" data-f="1" data-u="${esc(r.username)}" style="color:var(--danger-ink)">${r.failed}</button>` : '0'}</td>
+        <td>${r.changes ? `<button class="lnk" data-go="ch" data-u="${esc(r.username)}">${r.changes}</button>` : '0'}</td>
+        <td>${esc(H.fmtDateTime(r.lastSignIn))}${r.lastIp ? `<span class="sub">${esc(r.lastIp)}</span>` : ''}</td><td>${esc(H.fmtDateTime(r.lastFailed))}</td><td>${esc(H.fmtDateTime(r.lastActivity))}</td></tr>`).join('')
+        || '<tr><td colspan="7"><div class="empty" style="padding:14px">No activity in these dates.</div></td></tr>';
+    } else if (tab === 'ev') {
+      $('#th').innerHTML = '<tr><th>When</th><th>User</th><th>What</th><th>Unit / location</th><th>From (IP)</th><th>Browser</th></tr>';
+      $('#tb').innerHTML = rows.map((r) => `<tr class="${r.succeeded ? '' : 'bad'}"><td>${esc(H.fmtDateTime(r.at))}</td><td>${who(r)}</td>
+        <td>${r.succeeded ? esc(EV[r.event] || r.event) : `<b style="color:var(--danger-ink)">Sign-in failed</b><span class="sub">${esc(REASON[r.reason] || r.reason || '')}</span>`}</td>
+        <td>${esc(r.facility || '')}</td><td>${esc(r.clientIp || '')}</td><td title="${esc(r.userAgent || '')}">${esc(device(r.userAgent))}</td></tr>`).join('')
+        || '<tr><td colspan="6"><div class="empty" style="padding:14px">Nothing in these dates.</div></td></tr>';
+    } else {
+      $('#th').innerHTML = '<tr><th>When</th><th>User</th><th>Did</th><th>Record</th><th>Reason</th></tr>';
+      $('#tb').innerHTML = rows.map((r, i) => `<tr data-ch="${i}"><td>${esc(H.fmtDateTime(r.at))}</td><td>${who(r)}</td><td>${esc(ACT[r.action] || r.action)}</td>
+        <td>${esc(entity(r.entity))}<span class="sub">${esc(r.key)}</span></td><td>${esc(r.reason || '')}</td></tr>`).join('')
+        || '<tr><td colspan="5"><div class="empty" style="padding:14px">No change recorded in these dates.</div></td></tr>';
+    }
+  }
+  function setTab(t) { tab = t; $$('.tabs button').forEach((b) => b.classList.toggle('on', b.dataset.t === t)); rows = []; draw(); load(); }
+  $$('.tabs button').forEach((b) => b.addEventListener('click', () => setTab(b.dataset.t)));
+  $('#go').addEventListener('click', load);
+  ['#from', '#to', '#failed'].forEach((s) => $(s).addEventListener('change', load));
+  $('#user').addEventListener('change', load);
+  $('#what').addEventListener('keydown', (e) => { if (e.key === 'Enter') load(); });
+  $('#tb').addEventListener('click', (e) => {
+    const g = e.target.closest('[data-go]');
+    if (g) { $('#user').value = g.dataset.u; $('#failed').checked = !!g.dataset.f; setTab(g.dataset.go); return; }
+    const tr = e.target.closest('tr[data-ch]'); if (tr) detail(rows[Number(tr.dataset.ch)]);
+  });
+
+  function detail(r) {
+    const parse = (s) => { try { return s ? JSON.parse(s) : null; } catch { return null; } };
+    const o = parse(r.oldValues), n = parse(r.newValues);
+    const show = (v) => (v == null ? '' : typeof v === 'object' ? JSON.stringify(v) : String(v));
+    const keys = [...new Set([...Object.keys(o && typeof o === 'object' ? o : {}), ...Object.keys(n && typeof n === 'object' ? n : {})])]
+      .filter((k) => !/password|hash|salt|token|apikey/i.test(k));
+    const changed = keys.filter((k) => !o || show(o[k]) !== show(n && n[k]));
+    const body = `<p style="margin-top:0"><b>${esc(r.displayName || r.username)}</b> · ${esc(ACT[r.action] || r.action)} ${esc(entity(r.entity))} <b>${esc(r.key)}</b> · ${esc(H.fmtDateTime(r.at))}${r.clientIp ? ' · ' + esc(r.clientIp) : ''}</p>
+      ${r.reason ? `<p>Reason: ${esc(r.reason)}</p>` : ''}
+      ${keys.length ? `<table class="kv"><thead><tr><th>Field</th>${o ? '<th>Before</th>' : ''}<th>${o ? 'After' : 'Value'}</th></tr></thead><tbody>${(changed.length ? changed : keys).map((k) => `<tr><td>${esc(k)}</td>
+        ${o ? `<td class="old">${esc(show(o[k]))}</td>` : ''}<td class="${o ? 'new' : ''}">${esc(show(n && n[k]))}</td></tr>`).join('')}</tbody></table>
+        ${o && changed.length < keys.length ? `<p class="help">${keys.length - changed.length} other field(s) unchanged.</p>` : ''}` : '<p class="help">No details were recorded for this change.</p>'}`;
+    ui.dialog({ title: 'What changed', body, wide: true });
+  }
+
+  $('#csv').addEventListener('click', () => {
+    if (!rows.length) { ui.toast('Nothing to download.'); return; }
+    const c = H.tools.csv.cell;
+    let head, lines;
+    if (tab === 'sum') { head = ['User name', 'Name', 'Sign-ins', 'Failed', 'Changes made', 'Last sign-in', 'Last IP', 'Last failed', 'Last active'];
+      lines = rows.map((r) => [r.username, r.displayName, r.signIns, r.failed, r.changes, H.fmtDateTime(r.lastSignIn), r.lastIp, H.fmtDateTime(r.lastFailed), H.fmtDateTime(r.lastActivity)]); }
+    else if (tab === 'ev') { head = ['When', 'User name', 'Name', 'What', 'Failed because', 'Unit', 'IP', 'Browser'];
+      lines = rows.map((r) => [H.fmtDateTime(r.at), r.username, r.displayName, r.succeeded ? EV[r.event] || r.event : 'Sign-in failed', r.succeeded ? '' : REASON[r.reason] || r.reason, r.facility, r.clientIp, device(r.userAgent)]); }
+    else { head = ['When', 'User name', 'Name', 'Did', 'Record', 'Key', 'Reason'];
+      lines = rows.map((r) => [H.fmtDateTime(r.at), r.username, r.displayName, ACT[r.action] || r.action, entity(r.entity), r.key, r.reason]); }
+    const text = '\ufeff' + [head, ...lines].map((l) => l.map(c).join(',')).join('\r\n') + '\r\n';
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: 'text/csv;charset=utf-8' }));
+    a.download = `user-log-${tab}-${$('#from').value}-to-${$('#to').value}.csv`; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+  });
+
+  setTab(tab);
+})();
+</script>
+</body>
+</html>

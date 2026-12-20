@@ -70,6 +70,7 @@ if (backgroundJobs) builder.Services.AddHostedService<Hmis.Api.Assets.MaintWorke
 builder.Services.AddScoped<EmrService>();
 builder.Services.AddScoped<Hmis.Api.Emr.ScribeService>();
 builder.Services.AddScoped<Hmis.Api.Emr.DoctorAccessService>();
+builder.Services.AddScoped<Hmis.Api.Staff.UserLogService>();
 builder.Services.AddHttpClient("ai");
 builder.Services.AddScoped<LabService>();
 builder.Services.AddScoped<Hmis.Api.Radiology.RadService>();

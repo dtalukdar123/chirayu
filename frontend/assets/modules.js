@@ -333,7 +333,7 @@
       groups: [
         { name: 'Organisation', screens: [s('Organisation, logo and units', 'admin/organisation.html'), s('Departments', 'admin/departments.html'), s('Designations', 'admin/lookups.html?type=DESIGNATION')] },
         { name: 'People', screens: [s('Employees', 'admin/employees.html'), s('Doctors and OPD schedules', 'admin/doctors.html'), s('Doctor qualifications', 'admin/lookups.html?type=DOC_QUAL')] },
-        { name: 'Access', screens: [s('Users', 'admin/users.html'), s('Roles and permissions', 'admin/roles.html'), s('Doctor workbench access', 'admin/doctor-access.html')] },
+        { name: 'Access', screens: [s('Users', 'admin/users.html'), s('Roles and permissions', 'admin/roles.html'), s('Doctor workbench access', 'admin/doctor-access.html'), s('User log', 'admin/user-log.html')] },
         { name: 'Integrations', screens: [s('ABDM set-up', 'admin/abdm.html')] },
         { name: 'Lists', screens: [s('Lists and codes', 'admin/lookups.html'), s('Locations: states, districts, cities', 'admin/locations.html')] },
         { name: 'Clinical', screens: [s('Drug list', 'admin/drugs.html'), s('Medicine forms, routes and instructions', 'admin/lookups.html?type=MED_INSTR')] },
@@ -428,6 +428,7 @@
     'admin/employees.html': a(['masters.view'], ['masters.employees'], ['masters.employees']),
     'admin/users.html': a(null, ['admin.users'], ['admin.users']),
     'admin/doctor-access.html': a(null, ['admin.users'], ['admin.users']),
+    'admin/user-log.html': a(['admin.users']),
     'admin/roles.html': a(null, ['admin.users'], ['admin.users']),
     'admin/abdm.html': a(null, null, ['abdm.manage']),
     'admin/lookups.html': a(['masters.view'], ['masters.lookups'], ['masters.lookups']),
