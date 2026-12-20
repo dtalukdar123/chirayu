@@ -44,7 +44,7 @@ with sync_playwright() as p:
     def pages():
         go("admin/user-log.html", "01-summary", 2500)
         go("admin/user-log.html?user=loguser", "02-events", 2500)
-        pg.click(".tabs button[data-t='ch']"); pg.wait_for_timeout(1500); shot(pg, "03-changes")
+        go("admin/user-log.html?user=admin", "02b-admin", 2000); pg.click(".tabs button[data-t='ch']"); pg.wait_for_timeout(1500); shot(pg, "03-changes")
         pg.click("tr[data-ch] >> nth=0"); pg.wait_for_timeout(500); shot(pg, "04-change-detail")
 
     step("pages", pages)
