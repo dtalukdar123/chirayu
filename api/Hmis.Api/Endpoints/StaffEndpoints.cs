@@ -70,6 +70,13 @@ public static class StaffEndpoints
             Run(http, async (_, by) => { await svc.DeleteRoleAsync(id, by); return Results.NoContent(); }));
 
         var users = app.MapGroup("/api/users").RequireAuthorization(Permissions.AdminUsers);
+        // change 076: the user log
+        users.MapGet("/log/summary", (DateOnly? from, DateOnly? to, string? user, UserLogService s, HttpContext http) =>
+            Run(http, async (_, _) => Results.Ok(await s.SummaryAsync(from, to, user))));
+        users.MapGet("/log/events", (DateOnly? from, DateOnly? to, string? user, bool? failed, UserLogService s, HttpContext http) =>
+            Run(http, async (_, _) => Results.Ok(await s.EventsAsync(from, to, user, failed == true))));
+        users.MapGet("/log/changes", (DateOnly? from, DateOnly? to, string? user, string? what, UserLogService s, HttpContext http) =>
+            Run(http, async (_, _) => Results.Ok(await s.ChangesAsync(from, to, user, what))));
         users.MapGet("", (string? q, string? all, StaffService svc, HttpContext http) =>
             Run(http, async (_, _) => Results.Ok(await svc.UsersAsync(q, all is "1" or "true"))));
         users.MapGet("/one", (int id, StaffService svc, HttpContext http) =>

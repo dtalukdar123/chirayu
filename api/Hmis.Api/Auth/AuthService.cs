@@ -38,7 +38,7 @@ public sealed class AuthService
     }
 
     /// <summary>Returns the session on success, or an error message suitable for the user.</summary>
-    public async Task<(LoginResponse? Ok, string? Error, int Status)> LoginAsync(LoginRequest req, string? ip)
+    public async Task<(LoginResponse? Ok, string? Error, int Status)> LoginAsync(LoginRequest req, string? ip, string? agent = null)
     {
         var username = (req.Username ?? "").Trim();
         if (username.Length == 0 || string.IsNullOrEmpty(req.Password)) return (null, "Enter your user name and password", 400);
@@ -48,9 +48,10 @@ public sealed class AuthService
             "SELECT UserId, Username, DisplayName, PasswordHash, PasswordSalt, PasswordIterations, MustChangePassword, FailedLoginCount, LockedUntil, DefaultFacilityId, IsActive FROM sec.AppUser WHERE Username = @username",
             new { username });
 
+        int? fac = req.FacilityId is > 0 ? req.FacilityId : null;
         async Task Audit(bool ok, string? reason) =>
-            await c.ExecuteAsync("INSERT sec.LoginAudit (Username, Succeeded, Reason, ClientIp) VALUES (@username, @ok, @reason, @ip)",
-                new { username, ok, reason, ip });
+            await c.ExecuteAsync("INSERT sec.LoginAudit (Username, Succeeded, Reason, ClientIp, Event, FacilityId, UserAgent) VALUES (@username, @ok, @reason, @ip, 'SIGN_IN', @fac, @agent)",
+                new { username = username.Length > 50 ? username[..50] : username, ok, reason, ip, fac, agent = Agent(agent) });
 
         if (u is null || u.PasswordHash is null || u.PasswordSalt is null || u.PasswordIterations is null)
         {
@@ -95,8 +96,10 @@ public sealed class AuthService
             await c.ExecuteAsync("UPDATE sec.AppUser SET DefaultFacilityId = @want WHERE UserId = @id", new { id = u.UserId, want });
         }
         await c.ExecuteAsync("UPDATE sec.AppUser SET FailedLoginCount = 0, LockedUntil = NULL, LastLoginAt = SYSUTCDATETIME() WHERE UserId = @id", new { id = u.UserId });
+        var session = await IssueAsync(c, u.UserId);
+        fac = session.User.FacilityId;
         await Audit(true, null);
-        return (await IssueAsync(c, u.UserId), null, 200);
+        return (session, null, 200);
     }
 
     private async Task<LoginResponse> IssueAsync(System.Data.IDbConnection c, int userId)
@@ -136,6 +139,16 @@ public sealed class AuthService
     }
 
     /// <summary>Re-issues the token for another unit the user is given; it also becomes the unit they land in next time.</summary>
+    internal static string? Agent(string? a) => string.IsNullOrWhiteSpace(a) ? null : a.Length > 300 ? a[..300] : a;
+
+    /// <summary>A sign-out, unit switch or password change in the user log (change 076).</summary>
+    public async Task LogEventAsync(string username, string ev, int? facilityId, string? ip, string? agent, string? reason = null)
+    {
+        await using var c = await _db.OpenAsync();
+        await c.ExecuteAsync("INSERT sec.LoginAudit (Username, Succeeded, Reason, ClientIp, Event, FacilityId, UserAgent) VALUES (@username, 1, @reason, @ip, @ev, @facilityId, @agent)",
+            new { username, reason, ip, ev, facilityId, agent = Agent(agent) });
+    }
+
     public async Task<(LoginResponse? Ok, string? Error, int Status)> SwitchUnitAsync(string username, int facilityId)
     {
         await using var c = await _db.OpenAsync();

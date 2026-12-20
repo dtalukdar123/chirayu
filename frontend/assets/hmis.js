@@ -504,6 +504,11 @@
       return s;
     },
     signOut(expired) {
+      // the user log (change 076): a sign-out is recorded; an expired sign-in has no valid token to send
+      const s0 = auth.session();
+      if (!expired && s0 && s0.token && !config.offline) {
+        try { fetch(config.apiBase.replace(/\/$/, '') + '/api/auth/logout', { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + s0.token }, body: '{}' }).catch(() => {}); } catch { /* best effort */ }
+      }
       sessionStorage.removeItem('hmis.session');
       sessionStorage.removeItem('hmis.units');
       if (channel && !expired) channel.postMessage({ type: 'signout' });

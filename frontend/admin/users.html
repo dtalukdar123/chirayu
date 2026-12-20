@@ -103,6 +103,7 @@
           <span class="status" id="status"></span>
           <button class="btn" type="button" id="btn-unlock" hidden>Unlock</button>
           <button class="btn" type="button" id="btn-reset" hidden>Reset password</button>
+          <a class="btn" id="btn-log" hidden href="user-log.html">User log</a>
           <button class="btn" type="button" id="btn-discard">Discard changes</button>
           <button class="btn btn-primary" type="submit" id="btn-save">Create login</button>
         </div>
@@ -205,6 +206,7 @@
     $('#form-sub').textContent = u ? u.username : 'A temporary password is made when you save. The user changes it at first sign-in.';
     $('#btn-save').textContent = u ? 'Save changes' : 'Create login';
     $('#btn-reset').hidden = !u; $('#btn-unlock').hidden = !(u && u.locked);
+    $('#btn-log').hidden = !u; if (u) $('#btn-log').href = 'user-log.html?user=' + encodeURIComponent(u.username);
     $('#state').innerHTML = u ? [
       `<span>Last sign-in: <strong>${u.lastLoginAt ? esc(H.fmtDateTime(u.lastLoginAt)) : 'never'}</strong></span>`,
       u.mustChangePassword ? '<span class="tag warn">Must set a new password at next sign-in</span>' : '',
