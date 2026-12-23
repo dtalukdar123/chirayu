@@ -30,9 +30,9 @@
     .mrf-stp .n { font-size:var(--fs-xs); color:var(--ink-2) } .mrf-stp b { display:block; margin:1px 0 3px }
     .mrf-stp.PENDING { border-color:#e0a800; background:#fffaf0 } .mrf-stp.APPROVED { border-color:#9fd4b0 } .mrf-stp.REJECTED, .mrf-stp.RETURNED { border-color:#e9a39a }
     .mrf-stp .who { color:var(--ink-2); font-size:var(--fs-xs); margin-top:3px }
-    .mrf-route .st { display:flex; gap:8px; padding:6px 0; border-bottom:1px dotted var(--line); font-size:var(--fs-sm) }
+    .mrf-route .mrf-rs { display:flex; gap:8px; padding:6px 0; border-bottom:1px dotted var(--line); font-size:var(--fs-sm) }
     .mrf-route .dot { width:22px; height:22px; border-radius:50%; background:var(--primary); color:#fff; display:grid; place-items:center; font-size:var(--fs-xs); flex:none }
-    .mrf-route .no { color:#a12a1f }
+    .mrf-route .mrf-no { color:#a12a1f }
   `;
   if (!document.getElementById('mrf-css')) { const s = document.createElement('style'); s.id = 'mrf-css'; s.textContent = CSS; document.head.appendChild(s); }
 
@@ -74,11 +74,11 @@
   /** The approval route preview while the form is filled in. */
   function routeHtml(route) {
     if (!route) return '<p class="help">Choose the type, department, level and medical position to see who will approve.</p>';
-    if (!route.items || !route.items.length) return `<p class="help mrf-route"><span class="no">${esc(route.note || 'No approval route found.')}</span></p>`;
+    if (!route.items || !route.items.length) return `<p class="help mrf-route"><span class="mrf-no">${esc(route.note || 'No approval route found.')}</span></p>`;
     const steps = {};
     route.items.forEach((i) => { (steps[i.step] = steps[i.step] || []).push(i); });
-    return `<div class="mrf-route"><p class="help" style="margin:0 0 4px">${esc(route.rule)}</p>${Object.keys(steps).map((k) => `<div class="st"><div class="dot">${k}</div><div>
-      ${steps[k].length > 1 ? '<div class="help" style="margin:0">all of these</div>' : ''}${steps[k].map((i) => `<div><b>${esc(i.name)}</b><br>${i.approvers.length ? esc(i.approvers.join(', ')) : '<span class="no">no approver set yet</span>'}</div>`).join('')}</div></div>`).join('')}</div>`;
+    return `<div class="mrf-route"><p class="help" style="margin:0 0 4px">${esc(route.rule)}</p>${Object.keys(steps).map((k) => `<div class="mrf-rs"><div class="dot">${k}</div><div>
+      ${steps[k].length > 1 ? '<div class="help" style="margin:0">all of these</div>' : ''}${steps[k].map((i) => `<div><b>${esc(i.name)}</b><br>${i.approvers.length ? esc(i.approvers.join(', ')) : '<span class="mrf-no">no approver set yet</span>'}</div>`).join('')}</div></div>`).join('')}</div>`;
   }
 
   /** Fields for a designed layout (Studio › Report layout designer, document HR_MRF). */
