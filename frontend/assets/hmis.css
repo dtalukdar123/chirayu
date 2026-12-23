@@ -1187,7 +1187,7 @@ html[data-theme="dark"] .brand-mark.brand-app { background: none; }
 .bp-grid.fixed > .mt { flex: none; width: var(--tw, 290px); height: var(--th, 182px); }
 
 /* Module page: screens in one column per process step, side by side (change 085) */
-.bp-groups { flex: 1; min-height: 0; overflow: auto; display: grid; grid-template-columns: repeat(auto-fit, minmax(178px, 1fr)); gap: 10px; align-content: start; align-items: stretch; padding: 2px 2px 8px; }
+.bp-groups { flex: 1; min-height: 0; overflow: auto; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(148px, 1fr); gap: 8px; align-content: start; align-items: stretch; padding: 2px 2px 8px; }
 .bp-grp { min-width: 0; display: flex; flex-direction: column; background: color-mix(in srgb, var(--sc) 5%, var(--surface)); border: 1px solid color-mix(in srgb, var(--sc) 22%, var(--line));
   border-top: 3px solid var(--sc); border-radius: 12px; padding: 8px 8px 10px; }
 .bp-grp > h3 { margin: 0 2px 8px; display: flex; align-items: center; gap: 7px; font-size: 12.5px; font-weight: 700; line-height: 1.2; color: var(--ink); font-family: var(--font-display, inherit); min-height: 30px; }
