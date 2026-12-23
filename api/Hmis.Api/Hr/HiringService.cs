@@ -707,13 +707,15 @@ public sealed partial class HiringService
             photo is null ? null : $"data:{photo.Value.Type};base64,{Convert.ToBase64String(photo.Value.Data)}"), who.FacilityId, who.Username);
         await using var c2 = await _db.OpenAsync();
         await using var tx = (SqlTransaction)await c2.BeginTransactionAsync();
+        try
+        {
         var n = await c2.ExecuteAsync("UPDATE hr.Application SET Stage = 'JOINED', StageAt = SYSUTCDATETIME(), JoinedOn = @on, EmployeeId = @emp, UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @u WHERE ApplicationId = @id AND Stage = 'ACCEPTED'",
             new { on = b.JoinedOn.Value.ToDateTime(TimeOnly.MinValue), emp = emp.Id, u = who.Username, id }, tx);
         if (n == 0) throw new OpdConflict("Someone else changed this candidate just now. Open it again.");
         await LogAsync(c2, tx, id, who.Username, $"Joined: employee {emp.Code}", $"{b.JoinedOn:dd-MM-yyyy}");
         // the requisition and the opening fill up
         await c2.ExecuteAsync(@"
-            UPDATE r SET Filled = Filled + 1, Status = CASE WHEN Filled + 1 >= Positions THEN 'FILLED' ELSE Status END
+            UPDATE r SET r.Filled = r.Filled + 1, r.Status = CASE WHEN r.Filled + 1 >= r.Positions THEN 'FILLED' ELSE r.Status END
               FROM hr.Requisition r JOIN hr.Opening o ON o.RequisitionId = r.RequisitionId WHERE o.OpeningId = @o;
             UPDATE hr.Opening SET Status = 'CLOSED', IsPublished = 0, UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @u
              WHERE OpeningId = @o AND (SELECT COUNT(*) FROM hr.Application WHERE OpeningId = @o AND Stage = 'JOINED') >= Positions",
@@ -721,5 +723,14 @@ public sealed partial class HiringService
         var res = await LoadAsync(c2, tx, id, who.FacilityId);
         await tx.CommitAsync();
         return res;
+        }
+        catch
+        {
+            // the employee record was made first (by the employee screen's own rules): take it away again, so a retry makes only one
+            await tx.RollbackAsync();
+            await using var c3 = await _db.OpenAsync();
+            await c3.ExecuteAsync("DELETE hr.Employee WHERE EmployeeId = @id AND NOT EXISTS (SELECT 1 FROM hr.Application WHERE EmployeeId = @id)", new { id = emp.Id });
+            throw;
+        }
     }
 }
