@@ -113,6 +113,8 @@
   const state = () => JSON.stringify(tpl);
   H.shell.isDirty = () => !!tpl && state() !== saved;
   const doc = () => P.DOCS[tpl.docType];
+  // print templates cover these documents; the others (stickers, wristband, letters) are designed in Report layout designer
+  const TEMPLATE_DOCS = () => Object.entries(P.DOCS).filter(([k]) => ['PATIENT_CARD', 'OP_BILL', 'ADMISSION_SLIP', 'IP_DEPOSIT', 'PRESCRIPTION', 'LAB_REPORT'].includes(k));
   const fieldOpts = (blank) => (blank ? `<option value="">${esc(blank)}</option>` : '') +
     `<optgroup label="${esc(doc().name)}">${doc().fields.filter((f) => f[2] !== 'image').map(([k, l]) => `<option value="${k}">${esc(l)}</option>`).join('')}</optgroup>` +
     `<optgroup label="Hospital and printing">${P.COMMON_FIELDS.map(([k, l]) => `<option value="${k}">${esc(l)}</option>`).join('')}</optgroup>`;
@@ -124,7 +126,7 @@
     drawList();
   }
   function drawList() {
-    $('#list').innerHTML = Object.entries(P.DOCS).map(([k, d]) => {
+    $('#list').innerHTML = TEMPLATE_DOCS().map(([k, d]) => {
       const mine = list.filter((t) => t.docType === k);
       return `<div class="grp">${esc(d.name)}</div>` + (mine.length ? mine.map((t) => `<button type="button" role="option" class="doc-item ${tpl && tpl.id === t.id ? 'active' : ''} ${t.active === false ? 'inactive' : ''}" data-id="${t.id}">
           <span class="n"><span>${esc(t.name)}</span>${t.isDefault ? '<span class="tag ok">Default</span>' : ''}</span>
@@ -161,7 +163,7 @@
     if (H.shell.isDirty() && !(await ui.confirm('Unsaved changes', 'Leave this template without saving?', 'Leave without saving'))) return;
     const body = document.createElement('div');
     body.innerHTML = `<div class="fields" style="display:grid;grid-template-columns:repeat(12,1fr);gap:12px">
-      <div class="field w12"><label for="n-doc">Document</label><select id="n-doc">${Object.entries(P.DOCS).map(([k, d]) => `<option value="${k}">${esc(d.name)}</option>`).join('')}</select></div>
+      <div class="field w12"><label for="n-doc">Document</label><select id="n-doc">${TEMPLATE_DOCS().map(([k, d]) => `<option value="${k}">${esc(d.name)}</option>`).join('')}</select></div>
       <div class="field w12"><label for="n-name">Name<span class="req">*</span></label><input id="n-name" type="text" maxlength="100" placeholder="e.g. OP bill – A5 with QR"><span class="err">Enter a name</span></div>
       <div class="field w12"><span class="label">Start from</span><div class="checks"><label class="check"><input type="radio" name="n-from" value="std" checked> The standard layout</label><label class="check"><input type="radio" name="n-from" value="blank"> A blank page with the letterhead</label></div></div></div>`;
     const d = ui.dialog({ title: 'New print template', body, buttons: [{ label: 'Cancel', value: 'cancel' }, { label: 'Create', value: 'ok', primary: true }] });

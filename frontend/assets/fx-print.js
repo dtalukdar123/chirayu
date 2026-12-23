@@ -213,6 +213,26 @@
     sample: sampleAdmission, loadHint: 'IP number', load: loadAdmission
   };
 
+  /* ---------------- letter of intent to a selected candidate (HRMS, change 081): data = the application from /api/hr/hiring/application */
+  DOCS.HR_LOI = {
+    name: 'Letter of intent (HR)', page: { size: 'A4' },
+    fields: [['loiNo', 'LOI number'], ['loiDate', 'LOI date'], ['name', 'Candidate name'], ['appNo', 'Application number'], ['mobile', 'Mobile'], ['city', 'City'],
+      ['designation', 'Designation'], ['department', 'Department'], ['opening', 'Job opening'], ['ctc', 'CTC a year'], ['ctcMonthly', 'CTC a month'], ['ctcWords', 'CTC in words'],
+      ['joiningDate', 'Joining date'], ['reportsTo', 'Reports to'], ['terms', 'Terms'], ['link', 'Candidate page link']],
+    tables: {},
+    view: (a) => ({ f: Object.assign({}, H.hiring ? H.hiring.loiData(a) : {}), t: {} }),
+    sample: () => ({ row: { name: 'Sunita Sharma', appNo: 'APP/2026-27/0012', mobile: '9829012345', city: 'Jaipur', department: 'Nursing', openingTitle: 'Staff Nurse', offerJoiningDate: '2027-01-15' },
+      loiNo: 'LOI/2026-27/0004', loiAt: new Date().toISOString(), offerCtc: 360000, offerDesignationCode: 'STAFF_NURSE', offerDepartmentId: null, reportsToName: 'Nursing Superintendent',
+      offerNote: 'Probation of six months. Duty as per the roster.', portalKey: '0'.repeat(32) }),
+    loadHint: 'Application number',
+    async load(ref) {
+      const rows = await H.api.get('/api/hr/hiring/applications?q=' + encodeURIComponent(ref));
+      const hit = rows.find((x) => x.appNo === ref) || rows[0];
+      if (!hit) throw new Error('No application ' + ref);
+      return H.api.get('/api/hr/hiring/application?id=' + hit.id);
+    }
+  };
+
   /* ---------------- IP deposit receipt: data = { admission, deposit } */
   DOCS.IP_DEPOSIT = {
     name: 'IP deposit receipt', page: { size: 'A5', landscape: true },

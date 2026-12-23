@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Job openings · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<link rel="stylesheet" href="../assets/asset.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/hr-hiring.js"></script>
+</head>
+<body data-root="../" data-module="hrms" data-title="Job openings">
+<main id="page">
+  <div class="page-head"><div><div class="crumbs"></div><h1 class="page-title">Job openings</h1></div>
+    <div class="page-actions"><a class="btn" href="../careers.html" target="_blank" rel="noopener">Open the careers page</a></div></div>
+  <div class="page-body">
+    <div class="am-bar">
+      <div class="seg" id="f-st">
+        <label><input type="radio" name="f-st" value="OPEN" checked><span>Open</span></label>
+        <label><input type="radio" name="f-st" value="HOLD"><span>On hold</span></label>
+        <label><input type="radio" name="f-st" value="CLOSED"><span>Closed</span></label>
+        <label><input type="radio" name="f-st" value=""><span>All</span></label>
+      </div>
+      <span class="spacer"></span>
+      <button class="btn btn-primary" type="button" id="new" hidden>New opening</button>
+    </div>
+    <div class="table-wrap">
+      <table class="data">
+        <thead><tr><th style="width:110px">Opening</th><th>Job</th><th style="width:70px">Posts</th><th style="width:220px">Candidates</th><th style="width:150px">On the careers page</th><th style="width:100px">Status</th><th style="width:200px"></th></tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+      <div class="empty" id="empty" hidden><strong>No openings</strong>Make a job opening from an approved requisition, or directly.</div>
+    </div>
+    <p class="help" style="margin-top:8px">Published openings show on the careers page, where people apply with their CV. The opening closes by itself once all its posts have joined.</p>
+  </div>
+</main>
+<script>
+(async function () {
+  const H = HMIS;
+  const { $, esc, api, ui } = H;
+  if (!H.shell.render()) return;
+  const R = H.hiring;
+  $('#new').hidden = !R.isHr();
+  let rows = [], refs;
+  try { refs = await R.loadRefs(); } catch (e) { ui.toast(e.message, 'error'); refs = { deps: [] }; }
+  const L = () => window.HMIS_LOOKUPS.lookups;
+
+  async function load() {
+    try { rows = await api.get('/api/hr/hiring/openings?status=' + $('input[name="f-st"]:checked').value); } catch (e) { ui.toast(e.message, 'error'); rows = []; }
+    $('#rows').innerHTML = rows.map((o) => `<tr>
+      <td><strong>${esc(o.code)}</strong>${o.reqNo ? `<span class="sub">${esc(o.reqNo)}</span>` : ''}</td>
+      <td>${esc(o.title)}<span class="sub">${esc(o.department)} · ${esc(o.designation || o.designationCode)}${o.location ? ' · ' + esc(o.location) : ''}</span>${o.closesOn ? `<span class="sub">Applications close ${esc(H.fmtDate(o.closesOn))}</span>` : ''}</td>
+      <td>${o.joined ? `${o.joined} of ${o.positions}` : o.positions}</td>
+      <td><a href="candidates.html?opening=${o.id}">${o.applications} applied</a><span class="sub">${o.inProcess} in process · ${o.joined} joined</span></td>
+      <td>${o.published ? '<span class="hr-tag hr-green">Published</span>' : '<span class="hr-tag hr-gray">Not published</span>'}</td>
+      <td>${R.tag({ OPEN: ['Open', 'green'], HOLD: ['On hold', 'amber'], CLOSED: ['Closed', 'gray'] }, o.status)}</td>
+      <td><div style="display:flex;gap:4px;flex-wrap:wrap">${R.isHr() ? `<button class="btn btn-sm" data-edit="${o.id}">Change</button><button class="btn btn-sm" data-add="${o.id}">Add a candidate</button>` : ''}</div></td></tr>`).join('');
+    $('#empty').hidden = rows.length > 0;
+  }
+
+  async function edit(o, req) {
+    let reqs = [];
+    try { reqs = (await api.get('/api/hr/hiring/requisitions?status=APPROVED')); } catch (e) { reqs = []; }
+    const src = o || (req ? { requisitionId: req.id, title: req.designation, departmentId: req.departmentId, designationCode: req.designationCode, staffCategoryCode: req.staffCategoryCode,
+      employmentTypeCode: req.employmentTypeCode, positions: req.positions - req.filled, requirements: [req.qualification, req.experience ? 'Experience: ' + req.experience : ''].filter(Boolean).join('\n'),
+      salaryText: req.salaryFrom || req.salaryTo ? `${R.money(req.salaryFrom)}–${R.money(req.salaryTo)} a year` : '', status: 'OPEN', published: true } : { status: 'OPEN', positions: 1, published: true });
+    const f = document.createElement('div');
+    f.innerHTML = `<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px">
+      <div class="field" style="grid-column:1/-1"><label for="o-req">From requisition</label><select id="o-req">${R.opts(reqs.map((r) => ({ id: r.id, name: `${r.reqNo} · ${r.positions} × ${r.designation || r.designationCode}, ${r.department}` })), src.requisitionId, 'id', 'name', 'None: an opening without a requisition')}</select></div>
+      <div class="field" style="grid-column:span 2"><label for="o-title">Job title (shown to candidates)</label><input id="o-title" maxlength="150" value="${esc(src.title || '')}"></div>
+      <div class="field"><label for="o-pos">Posts</label><input id="o-pos" type="number" min="1" max="500" value="${src.positions || 1}"></div>
+      <div class="field"><label for="o-dep">Department</label><select id="o-dep">${R.opts(refs.deps, src.departmentId, 'id')}</select></div>
+      <div class="field"><label for="o-des">Designation</label><select id="o-des">${R.opts(L().DESIGNATION || [], src.designationCode)}</select></div>
+      <div class="field"><label for="o-type">Employment type</label><select id="o-type">${R.opts(L().EMP_TYPE || [], src.employmentTypeCode)}</select></div>
+      <div class="field"><label for="o-cat">Staff category</label><select id="o-cat">${R.opts(L().STAFF_CAT || [], src.staffCategoryCode)}</select></div>
+      <div class="field"><label for="o-loc">Location</label><input id="o-loc" maxlength="120" value="${esc(src.location || '')}" placeholder="e.g. Jaipur"></div>
+      <div class="field"><label for="o-sal">Salary (shown to candidates, optional)</label><input id="o-sal" maxlength="120" value="${esc(src.salaryText || '')}"></div>
+      <div class="field" style="grid-column:1/-1"><label for="o-desc">About the job</label><textarea id="o-desc" rows="4" maxlength="4000">${esc(src.description || '')}</textarea></div>
+      <div class="field" style="grid-column:1/-1"><label for="o-reqs">What we look for</label><textarea id="o-reqs" rows="3" maxlength="2000">${esc(src.requirements || '')}</textarea></div>
+      <div class="field"><label for="o-close">Applications close on</label><input id="o-close" type="date" value="${src.closesOn || ''}"></div>
+      <div class="field"><label for="o-st">Status</label><select id="o-st"><option value="OPEN">Open</option><option value="HOLD" ${src.status === 'HOLD' ? 'selected' : ''}>On hold</option><option value="CLOSED" ${src.status === 'CLOSED' ? 'selected' : ''}>Closed</option></select></div>
+      <div class="field"><label class="check" style="margin-top:24px"><input type="checkbox" id="o-pub" ${src.published ? 'checked' : ''}> Show on the careers page</label></div></div>`;
+    $('#o-req', f).addEventListener('change', () => {
+      const r = reqs.find((x) => x.id === Number($('#o-req', f).value)); if (!r) return;
+      $('#o-dep', f).value = r.departmentId; $('#o-des', f).value = r.designationCode; $('#o-type', f).value = r.employmentTypeCode || ''; $('#o-cat', f).value = r.staffCategoryCode || '';
+      $('#o-pos', f).value = r.positions - r.filled; if (!$('#o-title', f).value) $('#o-title', f).value = r.designation || '';
+    });
+    const d = ui.dialog({ title: o ? `Change ${o.code}` : 'New job opening', body: f, wide: true, buttons: [{ label: 'Cancel', value: 'cancel' }, { label: 'Save', value: 'ok', primary: true }] });
+    d.beforeClose = async (v) => {
+      if (v !== 'ok') return true;
+      const n = (id) => ($(id, f).value === '' ? null : Number($(id, f).value));
+      const body = { requisitionId: n('#o-req'), title: $('#o-title', f).value.trim(), positions: n('#o-pos'), departmentId: n('#o-dep'), designationCode: $('#o-des', f).value || null,
+        employmentTypeCode: $('#o-type', f).value || null, staffCategoryCode: $('#o-cat', f).value || null, location: $('#o-loc', f).value.trim() || null, salaryText: $('#o-sal', f).value.trim() || null,
+        description: $('#o-desc', f).value.trim() || null, requirements: $('#o-reqs', f).value.trim() || null, closesOn: $('#o-close', f).value || null, status: $('#o-st', f).value, published: $('#o-pub', f).checked };
+      try {
+        const x = o ? await api.put('/api/hr/hiring/openings?id=' + o.id, body) : await api.post('/api/hr/hiring/openings', body);
+        ui.toast(o ? 'Saved' : `Opening ${x.code} made`); load(); return true;
+      } catch (e) { ui.toast(e.message, 'error'); return false; }
+    };
+  }
+  $('#rows').addEventListener('click', (e) => {
+    const b = e.target.closest('button'); if (!b) return;
+    if (b.dataset.edit) edit(rows.find((x) => x.id === Number(b.dataset.edit)));
+    if (b.dataset.add) R.addCandidate(rows, Number(b.dataset.add), load);
+  });
+  $('#new').addEventListener('click', () => edit(null));
+  $('#f-st').addEventListener('change', load);
+  await load();
+  const reqId = Number(new URLSearchParams(location.search).get('req'));
+  if (reqId && R.isHr()) {
+    try { const all = await api.get('/api/hr/hiring/requisitions?status=APPROVED'); const r = all.find((x) => x.id === reqId); if (r) edit(null, r); } catch (e) { ui.toast(e.message, 'error'); }
+  }
+})();
+</script>
+</body>
+</html>
