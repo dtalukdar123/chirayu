@@ -36,7 +36,7 @@
   .ld-canvas { overflow: auto; background: #e9edf0; position: relative; }
   .ld-paper { margin: 16px auto 40px; background: #fff; box-shadow: 0 2px 10px rgba(0,0,0,.18); position: relative; }
   .ld-band { position: relative; border-top: 1px dashed #9fb3c0; }
-  .ld-band .bl { position: absolute; right: 100%; top: 0; width: 100px; margin-right: 6px; font-size: 10px; color: #4b5d68; text-align: right; line-height: 1.2; cursor: pointer; padding-top: 2px; }
+  .ld-band .bl { position: absolute; right: 100%; top: 0; width: 100px; margin-right: 6px; font-size: 10px; color: #4b5d68; text-align: right; line-height: 1.2; cursor: pointer; padding-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .ld-band .bl:hover, .ld-band.sel .bl { color: var(--primary); font-weight: 700; }
   .ld-band .bh { position: absolute; left: 0; right: 0; bottom: -3px; height: 6px; cursor: ns-resize; z-index: 5; }
   .ld-band .bh:hover { background: rgba(11,93,99,.25); }
@@ -103,7 +103,7 @@
   let saved = '';        // to know about unsaved changes
   let sel = [];          // selected items: { band: path, id }
   let selBand = null;    // selected band path
-  let zoom = Number(localStorage.getItem('hmis.ld.zoom') || 0), grid = localStorage.getItem('hmis.ld.grid') !== '0', snap = 1;
+  let zoom = Number(localStorage.getItem('hmis.ld.zoom2') || 0), grid = localStorage.getItem('hmis.ld.grid') !== '0', snap = 1;
   const undo = [], redo = [];
   const L = () => doc.definition.layout;
   const D = () => doc.definition.dataset;
@@ -128,6 +128,7 @@
     out.push({ path: 'pageFooter', name: 'Page footer', band: B.pageFooter });
     return out;
   }
+  const short = (b) => b.path.startsWith('group') ? (b.path.startsWith('groupHeader') ? 'Group ' : 'Group ') + (Number(b.path.split('.')[1]) + 1) + (b.path.startsWith('groupHeader') ? ' header' : ' footer') : b.name.replace(' (each row)', '');
   const bandAt = (path) => { const [k, i] = path.split('.'); return i == null ? L().bands[k] : L().bands[k][Number(i)]; };
   const label = (k) => { const c = cols().find((x) => x.key === k); return c ? c.label : k || '?'; };
   function syncGroups() {
@@ -271,7 +272,7 @@
         <div class="ld-props" id="props"></div>
       </div>`;
     $('#nm').addEventListener('input', () => { doc.name = $('#nm').value; });
-    $('#b-list').addEventListener('click', () => { $('.ld').classList.toggle('compact'); zoom = Number(localStorage.getItem('hmis.ld.zoom') || 0); draw(); });
+    $('#b-list').addEventListener('click', () => { $('.ld').classList.toggle('compact'); zoom = Number(localStorage.getItem('hmis.ld.zoom2') || 0); draw(); });
     $('#b-data').addEventListener('click', dataDialog);
     $('#b-groups').addEventListener('click', groupsDialog);
     $('#b-page').addEventListener('click', pageDialog);
@@ -284,7 +285,7 @@
     $('#b-more').addEventListener('click', more);
     tools(); draw();
   }
-  function setZoom(z) { zoom = Math.min(3, Math.max(0.6, Math.round(z * 10) / 10)); localStorage.setItem('hmis.ld.zoom', zoom); draw(); }
+  function setZoom(z) { zoom = Math.min(3, Math.max(0.6, Math.round(z * 10) / 10)); localStorage.setItem('hmis.ld.zoom2', zoom); draw(); }
 
   function tools() {
     const T = [['text', 'T', 'Text'], ['expr', 'ƒ', 'Formula'], ['image', '▣', 'Picture'], ['logo', '✿', 'Hospital logo'], ['line', '—', 'Line'], ['box', '□', 'Box'],
@@ -359,9 +360,9 @@
   function draw() {
     if (!doc) return;
     const [pw, ph] = LY.paper(L().page), pg = L().page;
-    if (!zoom) { const cw = $('#canvas').clientWidth - 150; zoom = Math.max(0.6, Math.min(2.4, Math.floor(cw / (pw * 96 / 25.4) * 10) / 10)) || 1; }
+    if (!zoom) { const cw = $('#canvas').clientWidth - 150; zoom = Math.max(0.8, Math.min(2, Math.floor(cw / (pw * 96 / 25.4) * 10) / 10)) || 1; }
     const ml = Number(pg.ml) || 0, mt = Number(pg.mt) || 0, W = pw - ml - (Number(pg.mr) || 0);
-    $('#zl').textContent = Math.round(zoom / 1.4 * 100) + '%';
+    $('#zl').textContent = Math.round(zoom * 100) + '%';
     const c = $('#canvas');
     const keep = [c.scrollLeft, c.scrollTop];
     c.className = 'ld-canvas' + (grid ? ' grid-on' : '');
@@ -369,7 +370,7 @@
     const htmlBands = bl.map((b) => {
       const h = Math.max(0, Number(b.band.h) || 0);
       return `<div class="ld-band${selBand === b.path ? ' sel' : ''}${h === 0 ? ' hidden-band' : ''}" data-path="${b.path}" style="height:${Math.max(h, 1.5) * mmpx()}px">
-        <div class="bl" data-bl="${b.path}">${esc(b.name)}<br><span style="color:#89a">${h} mm${b.band.visible ? ' · shown if' : ''}</span></div>
+        <div class="bl" data-bl="${b.path}" title="${esc(b.name)} · ${h} mm${b.band.visible ? ' · shown only when ' + esc(b.band.visible) : ''}">${esc(short(b))}${b.band.visible ? ' ◐' : ''}</div>
         <div class="ar" data-area="${b.path}" style="${grid ? `background-size:${mmpx() * 5}px ${mmpx() * 5}px` : ''}">${(b.band.items || []).map((it) => itemEl(it, b.path)).join('')}</div>
         <div class="bh" data-bh="${b.path}" title="Drag to change the height"></div></div>`;
     }).join('');
