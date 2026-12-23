@@ -587,7 +587,7 @@ public sealed class FrontMoneyService
         await using var c = await _db.OpenAsync();
         var e = await c.QuerySingleOrDefaultAsync(EstSql + " WHERE e.EstimateId = @id AND (@all = 1 OR e.FacilityId = @fac)", new { id, fac = who.FacilityId, all = who.Admin ? 1 : 0 })
             ?? throw new NotFound("Estimate not found");
-        var lines = await c.QueryAsync("SELECT [LineNo] AS lineNo, Section AS section, ServiceId AS serviceId, Name AS name, Qty AS qty, Rate AS rate, Amount AS amount FROM bill.EstimateLine WHERE EstimateId = @id ORDER BY [LineNo]", new { id });
+        var lines = await c.QueryAsync("SELECT [LineNo] AS [lineNo], Section AS section, ServiceId AS serviceId, Name AS name, Qty AS qty, Rate AS rate, Amount AS amount FROM bill.EstimateLine WHERE EstimateId = @id ORDER BY [LineNo]", new { id });
         return new { estimate = e, lines };
     }
 
