@@ -71,6 +71,7 @@ builder.Services.AddScoped<EmrService>();
 builder.Services.AddScoped<Hmis.Api.Emr.ScribeService>();
 builder.Services.AddScoped<Hmis.Api.Emr.DoctorAccessService>();
 builder.Services.AddScoped<Hmis.Api.Staff.UserLogService>();
+builder.Services.AddScoped<Hmis.Api.Framework.LayoutService>();
 builder.Services.AddHttpClient("ai");
 builder.Services.AddScoped<LabService>();
 builder.Services.AddScoped<Hmis.Api.Radiology.RadService>();
@@ -169,7 +170,7 @@ builder.Services.AddAuthorization(o =>
     o.AddPolicy(Permissions.FxDesignAny, policy => policy.RequireAssertion(ctx =>
         ctx.User.HasClaim("role", "ADMIN") || ctx.User.HasClaim("perm", Permissions.FxFormsDesign) || ctx.User.HasClaim("perm", Permissions.FxMenuDesign) ||
         ctx.User.HasClaim("perm", Permissions.FxReportsDesign) || ctx.User.HasClaim("perm", Permissions.FxDataListsDesign) ||
-        ctx.User.HasClaim("perm", Permissions.FxPrintsDesign) || ctx.User.HasClaim("perm", Permissions.FxDashboardsDesign)));
+        ctx.User.HasClaim("perm", Permissions.FxPrintsDesign) || ctx.User.HasClaim("perm", Permissions.FxDashboardsDesign) || ctx.User.HasClaim("perm", Permissions.FxLayoutsDesign)));
     o.AddPolicy(Permissions.ErAny, policy => policy.RequireAssertion(ctx =>
         ctx.User.HasClaim("role", "ADMIN") || ctx.User.HasClaim(cl => cl.Type == "perm" && cl.Value.StartsWith("er.", StringComparison.Ordinal))));
     o.AddPolicy(Permissions.NurAny, policy => policy.RequireAssertion(ctx =>

@@ -70,6 +70,24 @@ public static class ReportEndpoints
         app.MapPost("/api/fx/report-sources/values", (ValuesInput body, ReportService svc, HttpContext http) => Run(http, async who => Results.Ok(await svc.DesignValuesAsync(body, who))))
             .RequireAuthorization(Permissions.FxReportsDesign);
 
+        // change 077: report layouts (page designer)
+        var l = app.MapGroup("/api/fx/layouts").RequireAuthorization();
+        l.MapGet("/library", (LayoutService s, HttpContext http) => Run(http, async who => Results.Ok(await s.LibraryAsync(who))));
+        l.MapGet("/run-info", (string? code, LayoutService s, HttpContext http) => Run(http, async who => Results.Ok(await s.RunInfoAsync(code, who))));
+        l.MapPost("/run", (string? code, ReportRunInput body, LayoutService s, HttpContext http) => Run(http, async who => Results.Ok(await s.RunAsync(code, body, who))));
+        l.MapGet("/values", (string? code, string? key, string? q, DateOnly? from, DateOnly? to, LayoutService s, HttpContext http) =>
+            Run(http, async who => Results.Ok(await s.RunValuesAsync(code, key, q, from, to, who))));
+        l.MapGet("", (string? all, LayoutService s, HttpContext http) => Run(http, async _ => Results.Ok(await s.ListAsync(all is "1" or "true")))).RequireAuthorization(Permissions.FxLayoutsDesign);
+        l.MapGet("/one", (int id, LayoutService s, HttpContext http) => Run(http, async _ => Results.Ok(await s.OneAsync(id)))).RequireAuthorization(Permissions.FxLayoutsDesign);
+        l.MapPost("", (LayoutSave body, LayoutService s, HttpContext http) => Run(http, async who => Results.Ok(await s.SaveAsync(null, body, who)))).RequireAuthorization(Permissions.FxLayoutsDesign);
+        l.MapPut("", (int id, LayoutSave body, LayoutService s, HttpContext http) => Run(http, async who => Results.Ok(await s.SaveAsync(id, body, who)))).RequireAuthorization(Permissions.FxLayoutsDesign);
+        l.MapPost("/copy", (int id, LayoutService s, HttpContext http) => Run(http, async who => Results.Ok(await s.CopyAsync(id, who)))).RequireAuthorization(Permissions.FxLayoutsDesign);
+        l.MapGet("/versions", (int id, LayoutService s, HttpContext http) => Run(http, async _ => Results.Ok(await s.VersionsAsync(id)))).RequireAuthorization(Permissions.FxLayoutsDesign);
+        l.MapGet("/version", (int id, int v, LayoutService s, HttpContext http) => Run(http, async _ => Results.Ok(await s.VersionAsync(id, v)))).RequireAuthorization(Permissions.FxLayoutsDesign);
+        l.MapPost("/preview", (LayoutPreviewInput body, LayoutService s, HttpContext http) => Run(http, async who => Results.Ok(await s.PreviewAsync(body, who)))).RequireAuthorization(Permissions.FxLayoutsDesign);
+        l.MapGet("/sources", (ReportService svc, HttpContext http) => Run(http, async who => Results.Ok(await svc.SourcesAsync(who)))).RequireAuthorization(Permissions.FxLayoutsDesign);
+        l.MapPost("/source-values", (ValuesInput body, ReportService svc, HttpContext http) => Run(http, async who => Results.Ok(await svc.DesignValuesAsync(body, who)))).RequireAuthorization(Permissions.FxLayoutsDesign);
+
         var q = app.MapGroup("/api/fx/report-queries").RequireAuthorization(Permissions.FxReportsSql);
         q.MapGet("", (ReportService svc, HttpContext http) => Run(http, async _ => Results.Ok(await svc.QueriesAsync())));
         q.MapGet("/one", (int id, ReportService svc, HttpContext http) => Run(http, async _ => Results.Ok(await svc.QueryAsync(id))));

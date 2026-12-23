@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Designed reports · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/tools.js"></script>
+<script src="../assets/fx-report.js"></script>
+<script src="../assets/fx-print.js"></script>
+<script src="../assets/fx-layout.js"></script>
+<style>
+  .lr-opts { display: flex; gap: 18px; flex-wrap: wrap; align-items: flex-start; }
+  .lr-opts h3 { margin: 0 0 6px; font-size: var(--fs-sm); color: var(--ink-2); }
+  .lr-qs { display: flex; gap: 10px; flex-wrap: wrap; } .lr-qs .field { min-width: 200px; margin: 0; }
+  .lr-presets { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 4px; } .lr-presets .btn.on { background: var(--primary); color: #fff; }
+  .lr-between { display: flex; gap: 4px; align-items: center; }
+  .lr-view { background: #8a949a; padding: 14px; overflow: auto; flex: 1; min-height: 300px; border-radius: 0 0 var(--r-lg, 10px) var(--r-lg, 10px); }
+  .lr-view .lp { margin: 0 auto 14px; box-shadow: 0 2px 10px rgba(0,0,0,.35); transform-origin: top center; }
+  .lr-head { display: flex; gap: 8px; align-items: center; padding: 8px 12px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+  .lib { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; }
+  .lib a { display: block; border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; text-decoration: none; color: inherit; background: var(--surface); }
+  .lib a:hover { border-color: var(--primary); } .lib b { display: block; } .lib span { font-size: var(--fs-sm); color: var(--ink-2); }
+</style>
+<style id="lcss"></style>
+</head>
+<body data-root="../" data-module="reports" data-title="Designed reports">
+<main id="page">
+  <div class="page-head"><div><div class="crumbs"></div><h1 class="page-title" id="title">Designed reports</h1></div>
+    <div class="page-actions" id="acts"></div></div>
+  <div class="page-body" id="body" style="display:flex;flex-direction:column;gap:10px"></div>
+</main>
+<script>
+(async function () {
+  const H = HMIS;
+  const { $, $$, esc, api, ui } = H;
+  if (!H.shell.render()) return;
+  const LY = H.layout, R = H.report;
+  $('#lcss').textContent = LY.CSS;
+  const url = new URLSearchParams(location.search);
+  const code = (url.get('code') || '').trim();
+  const body = $('#body');
+  const CATS = { PATIENT: 'Patient documents', MIS: 'Lists and MIS', LABEL: 'Labels and stickers', LETTER: 'Letters and forms' };
+  if (H.auth.can('fx.layouts.design')) $('#acts').innerHTML = `<a class="btn" href="layout-designer.html${code ? '' : ''}">Design reports</a>`;
+
+  if (!code) {
+    let lib = [];
+    try { lib = await api.get('/api/fx/layouts/library'); } catch (e) { ui.toast(e.message, 'error'); }
+    body.innerHTML = `<section class="card">${Object.keys(CATS).filter((c) => lib.some((x) => x.category === c)).map((c) => `<h3 style="margin:4px 0 8px">${CATS[c]}</h3>
+      <div class="lib" style="margin-bottom:14px">${lib.filter((x) => x.category === c).map((x) => `<a href="layout.html?code=${encodeURIComponent(x.code)}"><b>${esc(x.name)}</b><span>${esc(x.description || x.code)}</span></a>`).join('')}</div>`).join('')
+      || '<div class="empty" style="padding:20px"><strong>No designed report yet</strong>Reports are made in Studio › Report layout designer.</div>'}</section>`;
+    return;
+  }
+
+  let info;
+  try { info = await api.get('/api/fx/layouts/run-info?code=' + encodeURIComponent(code)); }
+  catch (e) { body.innerHTML = `<div class="card"><div class="empty"><strong>This report is not available</strong>${esc(e.message)}</div></div>`; return; }
+  $('#title').textContent = info.name;
+  document.title = info.name + ' · ' + H.config.hospitalShort;
+  if (H.auth.can('fx.layouts.design')) $('#acts').innerHTML = `<a class="btn" href="layout.html">All designed reports</a>`;
+  body.innerHTML = `
+    <section class="card">
+      ${info.description ? `<p style="margin:0 0 10px;color:var(--ink-2)">${esc(info.description)}</p>` : ''}
+      <div class="lr-opts">
+        <div ${info.dateKey ? '' : 'hidden'}><h3>Dates</h3><div style="display:flex;gap:6px;align-items:center"><input id="d-from" type="date" aria-label="From"><span>to</span><input id="d-to" type="date" aria-label="To"></div>
+          <div class="lr-presets" id="presets"></div></div>
+        <div ${info.params.length ? '' : 'hidden'}><h3>Choose</h3><div class="lr-qs" id="qs"></div></div>
+        <div style="align-self:flex-end"><button class="btn btn-primary" type="button" id="go">Show the report</button></div>
+      </div>
+    </section>
+    <section class="card" style="padding:0;display:flex;flex-direction:column;flex:1;min-height:0">
+      <div class="lr-head"><span id="res-head">Choose the options and press Show the report.</span><span style="flex:1"></span>
+        <label class="help" for="zm">Size</label><select id="zm" style="width:auto"><option value="0.6">60%</option><option value="0.8">80%</option><option value="1" selected>100%</option><option value="1.25">125%</option><option value="fit">Fit width</option></select>
+        <button class="btn btn-sm" type="button" id="xl" disabled>Download data (Excel)</button>
+        <button class="btn btn-sm btn-primary" type="button" id="pr" disabled>Print or save as PDF</button></div>
+      <div class="lr-view" id="view"></div>
+    </section>`;
+
+  // dates
+  const iso = (d) => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+  const PRESETS = [
+    ['today', 'Today', () => { const t = new Date(); return [t, t]; }], ['yesterday', 'Yesterday', () => { const t = new Date(); t.setDate(t.getDate() - 1); return [t, t]; }],
+    ['last7', 'Last 7 days', () => { const t = new Date(), f = new Date(); f.setDate(f.getDate() - 6); return [f, t]; }],
+    ['mtd', 'This month', () => { const t = new Date(); return [new Date(t.getFullYear(), t.getMonth(), 1), t]; }],
+    ['lastMonth', 'Last month', () => { const t = new Date(); return [new Date(t.getFullYear(), t.getMonth() - 1, 1), new Date(t.getFullYear(), t.getMonth(), 0)]; }],
+    ['last3m', 'Last 3 months', () => { const t = new Date(); return [new Date(t.getFullYear(), t.getMonth() - 2, 1), t]; }],
+    ['ytd', 'This financial year', () => { const t = new Date(); const y = t.getMonth() >= 3 ? t.getFullYear() : t.getFullYear() - 1; return [new Date(y, 3, 1), t]; }]
+  ];
+  const setRange = (k) => { const p = PRESETS.find((x) => x[0] === k) || PRESETS[0]; const [f, t] = p[2](); $('#d-from').value = iso(f); $('#d-to').value = iso(t); $$('#presets .btn').forEach((b) => b.classList.toggle('on', b.dataset.p === p[0])); };
+  $('#presets').innerHTML = PRESETS.map(([k, l]) => `<button type="button" class="btn btn-sm" data-p="${k}">${l}</button>`).join('');
+  $('#presets').addEventListener('click', (e) => { const b = e.target.closest('[data-p]'); if (b) setRange(b.dataset.p); });
+  setRange(url.get('range') || info.defaultRange || 'today');
+  if (/^\d{4}-\d{2}-\d{2}$/.test(url.get('from') || '')) $('#d-from').value = url.get('from');
+  if (/^\d{4}-\d{2}-\d{2}$/.test(url.get('to') || '')) $('#d-to').value = url.get('to');
+  if (url.get('from') || url.get('to')) $$('#presets .btn').forEach((b) => b.classList.remove('on'));
+  ['#d-from', '#d-to'].forEach((s) => $(s).addEventListener('input', () => $$('#presets .btn').forEach((b) => b.classList.remove('on'))));
+
+  // questions (the same way as Studio reports)
+  let lookups = null;
+  const fixedChoices = async (q) => {
+    if (q.options) return q.options;
+    if (q.pick && q.pick.startsWith('lookup:')) { lookups = lookups || await api.get('/api/fx/lookups').catch(() => ({})); return (lookups[q.pick.slice(7)] || []).map((x) => x.name); }
+    if (q.pick) return api.get('/api/fx/pick/values?kind=' + q.pick).catch(() => []);
+    return null;
+  };
+  const dataValues = (q) => async (t) => {
+    const qs = new URLSearchParams({ code, key: q.key }); if (t) qs.set('q', t);
+    if (info.dateKey && $('#d-from').value) { qs.set('from', $('#d-from').value); qs.set('to', $('#d-to').value || $('#d-from').value); }
+    return api.get('/api/fx/layouts/values?' + qs);
+  };
+  const answers = {};
+  const passed = (key) => url.getAll(key).flatMap((v) => (v.includes('~') ? [v] : v.split('|'))).filter((v) => v !== '');
+  for (const q of info.params) {
+    const wrap = document.createElement('div'); wrap.className = 'field';
+    wrap.innerHTML = `<label for="q-${esc(q.key)}">${esc(q.label)}${q.required ? ' <span class="req">*</span>' : ''}</label><div class="q-host"></div>`;
+    $('#qs').appendChild(wrap);
+    const host = $('.q-host', wrap), given = passed(q.key);
+    const kind = q.type === 'date' || q.type === 'datetime' ? 'date' : q.type === 'number' || q.type === 'money' ? 'number' : 'text';
+    if (q.op === 'between') {
+      const [lo, hi] = (given[0] || '').split('~');
+      host.innerHTML = `<div class="lr-between"><input id="q-${esc(q.key)}" type="${kind}" placeholder="From" value="${esc(lo || '')}"><span>–</span><input type="${kind}" placeholder="To" value="${esc(hi || '')}" aria-label="${esc(q.label)} to"></div>`;
+      const ins = $$('input', host); const put = () => { answers[q.key] = ins[0].value || ins[1].value ? [ins[0].value, ins[1].value] : []; };
+      ins.forEach((x) => x.addEventListener('input', put)); put(); continue;
+    }
+    if (q.op === 'contains' || (q.op === 'value' && kind !== 'text') || (q.op === 'value' && !q.pick)) {
+      host.innerHTML = `<input id="q-${esc(q.key)}" type="${q.op === 'value' ? kind : 'text'}" autocomplete="off" value="${esc(given[0] || '')}">`;
+      const put = (v) => { answers[q.key] = q.op === 'value' ? v.trim() : v.trim() ? [v.trim()] : []; };
+      $('input', host).addEventListener('input', (e) => put(e.target.value)); put(given[0] || ''); continue;
+    }
+    const fixed = q.list ? null : await fixedChoices(q);
+    const values = q.list ? async (t) => (await api.get(`/api/fx/datalists/items?code=${encodeURIComponent(q.list)}&limit=1000${t ? '&q=' + encodeURIComponent(t) : ''}`)).map((x) => x.name)
+      : fixed ? async (t) => fixed.filter((c) => !t || c.toLowerCase().includes(t.toLowerCase())) : q.op === 'value' ? async () => [] : dataValues(q);
+    answers[q.key] = q.op === 'value' ? given[0] || '' : given;
+    R.picker(host, { id: 'q-' + q.key, label: q.label, single: q.op === 'value', required: q.required, values, initial: given, allowTyped: false, onChange: (v) => { answers[q.key] = q.op === 'value' ? (Array.isArray(v) ? v[0] || '' : v) : v; } });
+  }
+
+  // running and showing
+  let last = null, out = null;
+  async function run() {
+    $('#go').disabled = true; $('#res-head').textContent = 'Running…';
+    try {
+      const r = await api.post('/api/fx/layouts/run?code=' + encodeURIComponent(code), { from: info.dateKey ? $('#d-from').value || null : null, to: info.dateKey ? $('#d-to').value || null : null, params: answers });
+      last = r;
+      const params = Object.assign({}, answers, info.dateKey ? { from: $('#d-from').value, to: $('#d-to').value } : {});
+      out = LY.render(r.layout || LY.blank(), r.data, { params });
+      $('#view').innerHTML = out.pages.join('');
+      $('#res-head').textContent = `${out.count} page${out.count === 1 ? '' : 's'} · ${out.rows} row${out.rows === 1 ? '' : 's'}${r.data.truncated ? ' · only the first 10,000 rows: narrow the choices' : ''} · ${r.data.ms} ms`;
+      $('#pr').disabled = false; $('#xl').disabled = false;
+      zoomIt();
+      if (url.get('print') === '1') { url.delete('print'); LY.print(info.name, out); }
+    } catch (e) { $('#res-head').innerHTML = `<span style="color:var(--danger)">${esc(e.message)}</span>`; ui.toast(e.message, 'error'); }
+    finally { $('#go').disabled = false; }
+  }
+  function zoomIt() {
+    if (!out) return;
+    const v = $('#zm').value, view = $('#view');
+    const z = v === 'fit' ? Math.min(2, (view.clientWidth - 40) / (out.width * 96 / 25.4)) : Number(v);
+    $$('.lp', view).forEach((p) => { p.style.zoom = z; });
+  }
+  $('#zm').addEventListener('change', zoomIt);
+  $('#go').addEventListener('click', run);
+  $('#pr').addEventListener('click', () => out && LY.print(info.name, out));
+  $('#xl').addEventListener('click', () => last && LY.csv(info.name, last.data));
+  document.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !document.querySelector('dialog[open]') && document.activeElement.tagName !== 'TEXTAREA') { e.preventDefault(); run(); } });
+  if (url.get('run') === '1' || (!info.params.length && !info.dateKey)) run();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,931 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Report layout designer · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/fx-print.js"></script>
+<script src="../assets/fx-layout.js"></script>
+<style>
+  .ld { flex: 1; display: grid; grid-template-columns: 230px minmax(0, 1fr); gap: 10px; min-height: 0; }
+  .ld.compact { grid-template-columns: minmax(0, 1fr); } .ld.compact .ld-list { display: none; }
+  .ld-list { display: flex; flex-direction: column; min-height: 0; padding: 8px; }
+  .ld-list ul { list-style: none; margin: 6px 0 0; padding: 0; overflow: auto; flex: 1; }
+  .ld-list li button { width: 100%; text-align: left; border: 0; background: none; padding: 6px 8px; border-radius: 8px; cursor: pointer; font: inherit; display: grid; gap: 1px; }
+  .ld-list li button:hover { background: var(--surface-2); } .ld-list li button.on { background: var(--primary-tint, #e6f3f2); }
+  .ld-list li b { font-size: var(--fs-sm); } .ld-list li span { font-size: var(--fs-xs); color: var(--ink-3); }
+  .ld-cat { font-size: var(--fs-xs); text-transform: uppercase; letter-spacing: .05em; color: var(--ink-3); padding: 8px 8px 2px; }
+  .ld-main { display: flex; flex-direction: column; min-height: 0; padding: 0; overflow: hidden; }
+  .ld-bar { display: flex; gap: 6px; align-items: center; padding: 6px 10px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+  .ld-bar input.nm { font-weight: 700; font-size: var(--fs-lg); border: 1px solid transparent; background: none; width: 260px; padding: 2px 6px; border-radius: 6px; }
+  .ld-bar input.nm:hover, .ld-bar input.nm:focus { border-color: var(--line-strong); background: var(--surface); }
+  .ld-bar .sp { flex: 1; } .ld-bar .sep { width: 1px; height: 22px; background: var(--line); margin: 0 2px; }
+  .ld-work { flex: 1; display: grid; grid-template-columns: 190px minmax(0, 1fr) 290px; min-height: 0; }
+  .ld-tools { border-right: 1px solid var(--line); overflow: auto; padding: 8px; }
+  .ld-tools h4, .ld-props h4 { margin: 10px 0 4px; font-size: var(--fs-xs); text-transform: uppercase; letter-spacing: .05em; color: var(--ink-3); }
+  .ld-tools h4:first-child, .ld-props h4:first-child { margin-top: 0; }
+  .tool { display: flex; align-items: center; gap: 6px; width: 100%; border: 1px solid var(--line); background: var(--surface); border-radius: 7px; padding: 4px 8px; margin-bottom: 3px; cursor: grab; font: inherit; font-size: var(--fs-sm); text-align: left; }
+  .tool:hover { border-color: var(--primary); } .tool .g { width: 18px; text-align: center; color: var(--ink-3); }
+  .fld { cursor: grab; font-size: var(--fs-sm); padding: 3px 6px; border-radius: 6px; display: flex; gap: 6px; align-items: center; user-select: none; }
+  .fld:hover { background: var(--surface-2); } .fld input { margin: 0; } .fld small { color: var(--ink-3); margin-left: auto; font-size: 10px; }
+  .ld-canvas { overflow: auto; background: #e9edf0; position: relative; }
+  .ld-paper { margin: 16px auto 40px; background: #fff; box-shadow: 0 2px 10px rgba(0,0,0,.18); position: relative; }
+  .ld-band { position: relative; border-top: 1px dashed #9fb3c0; }
+  .ld-band .bl { position: absolute; right: 100%; top: 0; width: 100px; margin-right: 6px; font-size: 10px; color: #4b5d68; text-align: right; line-height: 1.2; cursor: pointer; padding-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ld-band .bl:hover, .ld-band.sel .bl { color: var(--primary); font-weight: 700; }
+  .ld-band .bh { position: absolute; left: 0; right: 0; bottom: -3px; height: 6px; cursor: ns-resize; z-index: 5; }
+  .ld-band .bh:hover { background: rgba(11,93,99,.25); }
+  .ld-band .ar { position: absolute; inset: 0; }
+  .ld-band.sel { background: rgba(11,93,99,.04); }
+  .ld-band.hidden-band { background: repeating-linear-gradient(45deg, #fafafa, #fafafa 6px, #f0f0f0 6px, #f0f0f0 12px); }
+  .ld-margin { position: absolute; border: 1px dotted #c9d4da; pointer-events: none; }
+  .it { position: absolute; box-sizing: border-box; cursor: move; overflow: hidden; line-height: 1.2; }
+  .it.tx { display: flex; flex-direction: column; white-space: pre-wrap; word-break: break-word; }
+  .it.k-field { background: rgba(43,108,176,.07); color: #1f4e85; } .it.k-expr { background: rgba(128,90,213,.08); color: #553c9a; }
+  .it.k-text:empty::after { content: 'Text'; color: #aaa; }
+  .it .rz { position: absolute; width: 8px; height: 8px; right: -1px; bottom: -1px; background: var(--primary, #0b5d63); cursor: nwse-resize; display: none; }
+  .it.sel { outline: 1.5px solid var(--primary, #0b5d63); outline-offset: 0; z-index: 3; } .it.sel .rz { display: block; }
+  .it.ph { border: 1px dashed #bbb; color: #999; font-size: 8pt; display: flex; align-items: center; justify-content: center; }
+  .it.ln { overflow: visible; }
+  .grid-on .ld-band .ar { background-image: radial-gradient(#cfd8de 0.6px, transparent 0.6px); }
+  .ld-props { border-left: 1px solid var(--line); overflow: auto; padding: 8px 10px; }
+  .ld-props .f { display: grid; gap: 3px; margin-bottom: 7px; } .ld-props label.l { font-size: var(--fs-xs); color: var(--ink-2); font-weight: 600; }
+  .ld-props input[type=text], .ld-props input[type=number], .ld-props select, .ld-props textarea { width: 100%; font-size: var(--fs-sm); }
+  .ld-props textarea { min-height: 60px; font-family: ui-monospace, Consolas, monospace; font-size: 12px; }
+  .ld-props .r2 { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; } .ld-props .r4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
+  .ld-props .tg { display: flex; gap: 3px; flex-wrap: wrap; } .ld-props .tg button { min-width: 28px; height: 26px; padding: 0 6px; border: 1px solid var(--line-strong); background: var(--surface); border-radius: 5px; cursor: pointer; font: inherit; font-size: 12px; }
+  .ld-props .tg button.on { background: var(--primary, #0b5d63); color: #fff; border-color: transparent; }
+  .ld-props .chk { display: flex; gap: 6px; align-items: center; font-size: var(--fs-sm); margin-bottom: 4px; }
+  .ld-props .msg { font-size: var(--fs-xs); margin-top: 2px; } .ld-props .msg.bad { color: var(--danger-ink); } .ld-props .msg.ok { color: var(--ok-ink); }
+  .ld-props .help { font-size: var(--fs-xs); }
+  .fnlist { font-size: 11px; max-height: 180px; overflow: auto; border: 1px solid var(--line); border-radius: 6px; padding: 4px 6px; }
+  .fnlist div { padding: 2px 0; border-bottom: 1px dotted var(--line); cursor: pointer; } .fnlist code { color: #553c9a; }
+  .zoom { display: flex; align-items: center; gap: 4px; font-size: var(--fs-sm); }
+  .pv-wrap { background: #888; padding: 12px; max-height: 72vh; overflow: auto; border-radius: 8px; }
+  .pv-wrap .lp { margin: 0 auto 12px; box-shadow: 0 2px 8px rgba(0,0,0,.35); }
+  .dl-t { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); } .dl-t td, .dl-t th { padding: 3px 4px; text-align: left; } .dl-t th { color: var(--ink-2); font-size: var(--fs-xs); }
+  .dl-t select, .dl-t input { width: 100%; }
+  .empty-ld { margin: auto; text-align: center; color: var(--ink-2); max-width: 520px; padding: 40px; }
+</style>
+<style id="lcss"></style>
+</head>
+<body class="fill-page" data-root="../" data-module="studio" data-title="Report layout designer">
+<main id="page">
+  <div class="page-head"><div><div class="crumbs"></div><h1 class="page-title">Report layout designer</h1></div>
+    <div class="page-actions"><a class="btn" href="layout.html">Run designed reports</a></div></div>
+  <div class="page-body"><div class="ld">
+    <section class="card ld-list" aria-label="Designed reports">
+      <button type="button" class="btn btn-primary" id="new">New report</button>
+      <input type="search" id="lq" placeholder="Find" style="margin-top:6px">
+      <ul id="list"></ul>
+      <label class="check" style="font-size:var(--fs-xs);margin-top:4px"><input type="checkbox" id="lall"> Show switched-off reports</label>
+    </section>
+    <section class="card ld-main" id="main"><div class="empty-ld"><h2>Design your own reports</h2><p>Pick a report on the left or press <b>New report</b>. Choose its data, then place headings, fields, formulas, totals, pictures, barcodes and lines on the page, in bands like Crystal Reports: page header and footer, group headers and footers, the detail line, and the report header and footer.</p></div></section>
+  </div></div>
+</main>
+<script>
+(function () {
+  const H = HMIS;
+  const { $, $$, esc, api, ui } = H;
+  if (!H.shell.render()) return;
+  const LY = H.layout;
+  $('#lcss').textContent = LY.CSS;
+  const CATS = { PATIENT: 'Patient documents', MIS: 'Lists and MIS', LABEL: 'Labels and stickers', LETTER: 'Letters and forms' };
+  const OPS = { eq: 'is', ne: 'is not', in: 'is one of', contains: 'contains', startsWith: 'starts with', gt: '>', ge: '≥', lt: '<', le: '≤', empty: 'is empty', notEmpty: 'is not empty' };
+  const RANGES = { today: 'Today', yesterday: 'Yesterday', last7: 'Last 7 days', mtd: 'This month', lastMonth: 'Last month', last3m: 'Last 3 months', ytd: 'This financial year' };
+  let list = [], sources = [], roles = [];
+  let doc = null;        // { id, code, name, description, category, roles, active, version, definition: { dataset, layout } }
+  let saved = '';        // to know about unsaved changes
+  let sel = [];          // selected items: { band: path, id }
+  let selBand = null;    // selected band path
+  let zoom = Number(localStorage.getItem('hmis.ld.zoom2') || 0), grid = localStorage.getItem('hmis.ld.grid') !== '0', snap = 1;
+  const undo = [], redo = [];
+  const L = () => doc.definition.layout;
+  const D = () => doc.definition.dataset;
+  const src = () => sources.find((s) => s.key === D().source);
+  const cols = () => (src() ? src().columns : []);
+  const state = () => JSON.stringify(doc);
+  H.shell.isDirty = () => !!doc && state() !== saved;
+  const uid = () => 'i' + Math.random().toString(36).slice(2, 9);
+  const mmpx = () => (96 / 25.4) * zoom;
+  const round = (v) => Math.round(v * 2) / 2;
+
+  /* ------------------------------------------------------------ bands */
+  /** Every band in page order: [{ path, name, band }] */
+  function bands() {
+    const B = L().bands, g = L().groups || [], out = [];
+    out.push({ path: 'reportHeader', name: 'Report header', band: B.reportHeader });
+    out.push({ path: 'pageHeader', name: 'Page header', band: B.pageHeader });
+    g.forEach((x, i) => out.push({ path: 'groupHeader.' + i, name: `Group ${i + 1} header: ${label(x.key)}`, band: B.groupHeader[i] }));
+    out.push({ path: 'detail', name: 'Detail (each row)', band: B.detail });
+    for (let i = g.length - 1; i >= 0; i--) out.push({ path: 'groupFooter.' + i, name: `Group ${i + 1} footer: ${label(g[i].key)}`, band: B.groupFooter[i] });
+    out.push({ path: 'reportFooter', name: 'Report footer', band: B.reportFooter });
+    out.push({ path: 'pageFooter', name: 'Page footer', band: B.pageFooter });
+    return out;
+  }
+  const short = (b) => b.path.startsWith('group') ? (b.path.startsWith('groupHeader') ? 'Group ' : 'Group ') + (Number(b.path.split('.')[1]) + 1) + (b.path.startsWith('groupHeader') ? ' header' : ' footer') : b.name.replace(' (each row)', '');
+  const bandAt = (path) => { const [k, i] = path.split('.'); return i == null ? L().bands[k] : L().bands[k][Number(i)]; };
+  const label = (k) => { const c = cols().find((x) => x.key === k); return c ? c.label : k || '?'; };
+  function syncGroups() {
+    const g = L().groups || [], B = L().bands;
+    B.groupHeader = B.groupHeader || []; B.groupFooter = B.groupFooter || [];
+    while (B.groupHeader.length < g.length) B.groupHeader.push({ h: 8, items: [], repeat: true });
+    while (B.groupFooter.length < g.length) B.groupFooter.push({ h: 8, items: [] });
+    B.groupHeader.length = g.length; B.groupFooter.length = g.length;
+  }
+
+  /* ------------------------------------------------------------ list */
+  async function loadList() {
+    try { list = await api.get('/api/fx/layouts?all=' + $('#lall').checked); } catch (e) { ui.toast(e.message, 'error'); list = []; }
+    drawList();
+  }
+  function drawList() {
+    const q = $('#lq').value.trim().toLowerCase();
+    const items = list.filter((x) => !q || (x.name + ' ' + x.code + ' ' + (x.description || '')).toLowerCase().includes(q));
+    const byCat = Object.keys(CATS).map((c) => [c, items.filter((x) => x.category === c)]).filter((x) => x[1].length);
+    $('#list').innerHTML = byCat.map(([c, xs]) => `<li class="ld-cat">${esc(CATS[c])}</li>` + xs.map((x) => `<li><button type="button" data-id="${x.id}" class="${doc && doc.id === x.id ? 'on' : ''}">
+      <b>${esc(x.name)}</b><span>${esc(x.code)} · v${x.version}${x.active ? '' : ' · switched off'}</span></button></li>`).join('')).join('')
+      || '<li class="help" style="padding:8px">No designed report yet.</li>';
+  }
+  $('#lq').addEventListener('input', drawList);
+  $('#lall').addEventListener('change', loadList);
+  $('#list').addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-id]'); if (!b) return;
+    if (H.shell.isDirty() && !(await ui.confirm('Unsaved changes', 'Leave this report without saving?', 'Leave'))) return;
+    open(Number(b.dataset.id));
+  });
+  $('#new').addEventListener('click', async () => {
+    if (H.shell.isDirty() && !(await ui.confirm('Unsaved changes', 'Leave this report without saving?', 'Leave'))) return;
+    newReport();
+  });
+
+  async function open(id) {
+    try { const r = await api.get('/api/fx/layouts/one?id=' + id); load(r); } catch (e) { ui.toast(e.message, 'error'); }
+  }
+  function normalise(def) {
+    def.dataset = def.dataset || { source: '', columns: [], filters: [], params: [], sort: [] };
+    ['columns', 'filters', 'params', 'sort'].forEach((k) => { def.dataset[k] = def.dataset[k] || []; });
+    const b = LY.blank();
+    def.layout = Object.assign(b, def.layout || {});
+    def.layout.bands = Object.assign(LY.blank().bands, def.layout.bands || {});
+    def.layout.page = Object.assign(LY.blank().page, def.layout.page || {});
+    def.layout.font = Object.assign(LY.blank().font, def.layout.font || {});
+    def.layout.groups = def.layout.groups || []; def.layout.sort = def.layout.sort || [];
+    return def;
+  }
+  function load(r) {
+    doc = { id: r.id || null, code: r.code || '', name: r.name || '', description: r.description || '', category: r.category || 'MIS', roles: r.roles || [], active: r.active !== false, version: r.version || 0,
+      definition: normalise(r.definition || {}) };
+    syncGroups();
+    saved = r.id ? state() : '';
+    sel = []; selBand = null; undo.length = 0; redo.length = 0;
+    $('.ld').classList.add('compact');
+    shell(); drawList();
+  }
+  function newReport() {
+    const body = document.createElement('div');
+    body.innerHTML = `<div class="grid-auto" style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+      <div class="field"><label for="n-name">Name</label><input id="n-name" maxlength="100" placeholder="e.g. Daily collection register"></div>
+      <div class="field"><label for="n-cat">Kind</label><select id="n-cat">${Object.entries(CATS).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></div>
+      <div class="field" style="grid-column:1/-1"><label for="n-src">Data</label><select id="n-src"><option value="">Choose…</option>${srcOptions('')}</select>
+        <span class="help">A built-in data view, a designed form's records, or a SQL query from Studio › SQL queries.</span></div>
+      <div class="field"><label for="n-page">Paper</label><select id="n-page">${Object.entries(LY.PAGE_NAMES).filter(([k]) => k !== 'Custom').map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></div>
+      <div class="field"><label for="n-or">Orientation</label><select id="n-or"><option value="portrait">Portrait</option><option value="landscape">Landscape</option></select></div>
+      <div class="field" style="grid-column:1/-1"><label class="check"><input type="checkbox" id="n-quick" checked> Start with a list: the hospital heading, column headings and one line for each row, with page numbers</label></div></div>`;
+    const dlg = ui.dialog({ title: 'New report', body, wide: true, buttons: [{ label: 'Cancel', value: 'cancel' }, { label: 'Create', value: 'ok', primary: true }] });
+    $('#n-cat', body).addEventListener('change', () => { const c = $('#n-cat', body).value; $('#n-page', body).value = c === 'LABEL' ? 'Label100x50' : 'A4'; $('#n-quick', body).checked = c === 'MIS'; });
+    dlg.beforeClose = (v) => {
+      if (v !== 'ok') return true;
+      const name = $('#n-name', body).value.trim(), s = sources.find((x) => x.key === $('#n-src', body).value);
+      if (name.length < 3) { ui.toast('Enter a name (3 characters or more).', 'error'); return false; }
+      if (!s) { ui.toast('Choose the data.', 'error'); return false; }
+      const lay = LY.blank();
+      lay.page.size = $('#n-page', body).value; lay.page.orient = $('#n-or', body).value;
+      if (lay.page.size.startsWith('Label') || lay.page.size === 'Wristband' || lay.page.size.startsWith('Thermal')) Object.assign(lay.page, { mt: 2, mr: 2, mb: 2, ml: 2 });
+      const def = { dataset: { source: s.key, columns: [], filters: [], params: [], sort: [], dateKey: s.usesDates ? '$dates' : (s.dateKey || null), defaultRange: 'today' }, layout: lay };
+      load({ name, category: $('#n-cat', body).value, definition: def });
+      if ($('#n-quick', body).checked) quickList(s.columns.slice(0, 6).map((c) => c.key));
+      else { const B = L().bands; B.reportHeader.items.push(txt(0, 0, printW(), 8, '{$hospital}', { fs: 14, b: true, al: 'center' }), txt(0, 8, printW(), 6, name, { fs: 11, al: 'center' })); B.pageHeader.h = 0; B.reportFooter.h = 0; draw(); }
+      return true;
+    };
+  }
+  const printW = () => { const [w] = LY.paper(L().page); return w - (Number(L().page.ml) || 0) - (Number(L().page.mr) || 0); };
+  const txt = (x, y, w, h, text, s) => ({ id: uid(), t: 'text', x, y, w, h, text, s: s || {} });
+  /** Header labels in the page header and fields in the detail, side by side across the page (like a table). */
+  function quickList(keys) {
+    const B = L().bands, W = printW();
+    const ws = keys.map((k) => { const c = cols().find((x) => x.key === k) || {}; return c.type === 'date' || c.type === 'datetime' ? 22 : c.type === 'money' || c.type === 'number' ? 20 : 34; });
+    const tot = ws.reduce((a, b) => a + b, 0) || 1;
+    let x = 0;
+    B.reportHeader.h = 20; B.reportHeader.items = [txt(0, 0, W, 8, '{$hospital}', { fs: 14, b: true, al: 'center' }), txt(0, 8, W, 6, doc.name, { fs: 11, b: true, al: 'center' }),
+      txt(0, 14, W, 5, '{$address}', { fs: 8, al: 'center', c: '#444' })];
+    B.pageHeader.h = 8; B.pageHeader.items = [];
+    B.detail.h = 6; B.detail.items = [];
+    keys.forEach((k, i) => {
+      const c = cols().find((y) => y.key === k) || { label: k };
+      const w = Math.floor((ws[i] / tot) * W * 2) / 2, num = c.type === 'money' || c.type === 'number';
+      B.pageHeader.items.push(txt(x, 1, w - 1, 6, c.label, { b: true, al: num ? 'right' : 'left' }));
+      B.detail.items.push({ id: uid(), t: 'field', x, y: 0.5, w: w - 1, h: 5, field: k, s: { al: num ? 'right' : 'left' } });
+      x += w;
+    });
+    B.pageHeader.items.push({ id: uid(), t: 'line', x: 0, y: 7.5, w: W, h: 0, s: { bw: 1 } });
+    B.reportFooter.h = 10; B.reportFooter.items = [{ id: uid(), t: 'line', x: 0, y: 1, w: W, h: 0, s: { bw: 1 } }, txt(0, 2.5, 80, 6, 'Rows: {=count()}', { b: true })];
+    B.pageFooter.h = 8; B.pageFooter.items = [txt(0, 2, W / 2, 5, 'Printed {$printedat} by {$printedby}', { fs: 7, c: '#555' }), { id: uid(), t: 'pageno', x: W / 2, y: 2, w: W / 2, h: 5, text: 'Page {=page()} of {=pages()}', s: { fs: 7, al: 'right', c: '#555' } }];
+    draw();
+  }
+
+  /* ------------------------------------------------------------ the screen */
+  function srcOptions(cur) {
+    const g = { view: [], form: [], sql: [] };
+    sources.forEach((s) => g[s.isQuery ? 'sql' : s.key.startsWith('form:') ? 'form' : 'view'].push(s));
+    const o = (s) => `<option value="${esc(s.key)}" ${s.key === cur ? 'selected' : ''}>${esc(s.name)}</option>`;
+    return [['view', 'Built-in data'], ['form', 'Designed forms'], ['sql', 'SQL queries']].filter(([k]) => g[k].length).map(([k, n]) => `<optgroup label="${n}">${g[k].map(o).join('')}</optgroup>`).join('');
+  }
+  function shell() {
+    $('#main').innerHTML = `
+      <div class="ld-bar">
+        <button type="button" class="btn btn-sm" id="b-list" title="Show or hide the list of reports">☰ Reports</button>
+        <input class="nm" id="nm" maxlength="100" value="${esc(doc.name)}" aria-label="Report name">
+        <span class="help">${doc.code ? esc(doc.code) + ' · version ' + doc.version : 'not saved yet'}</span>
+        <span class="sep"></span>
+        <button type="button" class="btn btn-sm" id="b-data">Data</button>
+        <button type="button" class="btn btn-sm" id="b-groups">Groups and sort</button>
+        <button type="button" class="btn btn-sm" id="b-page">Page</button>
+        <button type="button" class="btn btn-sm" id="b-set">Settings</button>
+        <span class="sep"></span>
+        <button type="button" class="btn btn-sm" id="b-undo" title="Undo (Ctrl+Z)">↶</button><button type="button" class="btn btn-sm" id="b-redo" title="Redo (Ctrl+Y)">↷</button>
+        <span class="zoom"><button type="button" class="btn btn-sm" id="zout" aria-label="Zoom out">−</button><span id="zl"></span><button type="button" class="btn btn-sm" id="zin" aria-label="Zoom in">+</button></span>
+        <label class="check" style="font-size:var(--fs-sm)"><input type="checkbox" id="b-grid" ${grid ? 'checked' : ''}> Grid</label>
+        <span class="sp"></span>
+        <button type="button" class="btn btn-sm" id="b-more">More ▾</button>
+        <button type="button" class="btn btn-sm" id="b-prev">Preview</button>
+        <button type="button" class="btn btn-sm btn-primary" id="b-save">Save</button>
+      </div>
+      <div class="ld-work">
+        <div class="ld-tools" id="tools"></div>
+        <div class="ld-canvas" id="canvas"></div>
+        <div class="ld-props" id="props"></div>
+      </div>`;
+    $('#nm').addEventListener('input', () => { doc.name = $('#nm').value; });
+    $('#b-list').addEventListener('click', () => { $('.ld').classList.toggle('compact'); zoom = Number(localStorage.getItem('hmis.ld.zoom2') || 0); draw(); });
+    $('#b-data').addEventListener('click', dataDialog);
+    $('#b-groups').addEventListener('click', groupsDialog);
+    $('#b-page').addEventListener('click', pageDialog);
+    $('#b-set').addEventListener('click', settingsDialog);
+    $('#b-undo').addEventListener('click', doUndo); $('#b-redo').addEventListener('click', doRedo);
+    $('#zout').addEventListener('click', () => setZoom(zoom - 0.2)); $('#zin').addEventListener('click', () => setZoom(zoom + 0.2));
+    $('#b-grid').addEventListener('change', () => { grid = $('#b-grid').checked; localStorage.setItem('hmis.ld.grid', grid ? '1' : '0'); draw(); });
+    $('#b-prev').addEventListener('click', preview);
+    $('#b-save').addEventListener('click', save);
+    $('#b-more').addEventListener('click', more);
+    tools(); draw();
+  }
+  function setZoom(z) { zoom = Math.min(3, Math.max(0.6, Math.round(z * 10) / 10)); localStorage.setItem('hmis.ld.zoom2', zoom); draw(); }
+
+  function tools() {
+    const T = [['text', 'T', 'Text'], ['expr', 'ƒ', 'Formula'], ['image', '▣', 'Picture'], ['logo', '✿', 'Hospital logo'], ['line', '—', 'Line'], ['box', '□', 'Box'],
+      ['barcode', '▮▯', 'Barcode'], ['qr', '▦', 'QR code'], ['pageno', '#', 'Page number'], ['now', '⏱', 'Date printed']];
+    const s = src();
+    $('#tools').innerHTML = `<h4>Add to the page</h4>${T.map(([t, g, n]) => `<button type="button" class="tool" draggable="true" data-tool="${t}"><span class="g">${g}</span>${n}</button>`).join('')}
+      <p class="help" style="margin:2px 0 8px">Drag onto a band, or click to add to the selected band.</p>
+      <h4>Fields ${s ? '· ' + esc(s.name) : ''}</h4>
+      ${s ? `<input type="search" id="fq" placeholder="Find a field" style="width:100%;margin-bottom:4px">
+        <div id="flist">${s.columns.map((c) => `<div class="fld" draggable="true" data-field="${esc(c.key)}" title="${esc(c.key)}"><input type="checkbox" class="fpick" value="${esc(c.key)}" aria-label="Pick ${esc(c.label)}">${esc(c.label)}<small>${esc(c.type)}</small></div>`).join('')}</div>
+        <button type="button" class="btn btn-sm" id="as-table" style="margin-top:6px;width:100%">Ticked fields as table columns</button>
+        <p class="help">Puts headings in the page header and the fields in the detail line, across the page. Replaces what is in those bands.</p>`
+        : '<p class="help">Choose the data first (Data button).</p>'}`;
+    $$('#tools [data-tool]').forEach((b) => {
+      b.addEventListener('dragstart', (e) => { e.dataTransfer.setData('text/x-tool', b.dataset.tool); });
+      b.addEventListener('click', () => addItem(b.dataset.tool, selBand || 'detail', 2, 1));
+    });
+    $$('#tools [data-field]').forEach((f) => {
+      f.addEventListener('dragstart', (e) => { e.dataTransfer.setData('text/x-field', f.dataset.field); });
+      f.addEventListener('dblclick', () => addItem('field', selBand || 'detail', 2, 0.5, f.dataset.field));
+    });
+    if ($('#fq')) $('#fq').addEventListener('input', () => { const q = $('#fq').value.toLowerCase(); $$('#flist .fld').forEach((f) => { f.hidden = q && !f.textContent.toLowerCase().includes(q); }); });
+    if ($('#as-table')) $('#as-table').addEventListener('click', () => {
+      const keys = $$('.fpick:checked').map((x) => x.value);
+      if (!keys.length) { ui.toast('Tick the fields first.'); return; }
+      push(); quickList(keys);
+    });
+  }
+
+  /* ------------------------------------------------------------ drawing the design */
+  function designValue(it) {
+    switch (it.t) {
+      case 'field': return `[${label(it.field)}]`;
+      case 'expr': return 'ƒ ' + (it.expr || '');
+      case 'text': return it.text || '';
+      case 'pageno': return it.text || 'Page {=page()} of {=pages()}';
+      case 'now': return 'Date printed';
+      default: return '';
+    }
+  }
+  function itemEl(it, path) {
+    const s = it.s || {}, font = L().font;
+    const on = sel.some((x) => x.id === it.id);
+    const box = `left:${it.x * mmpx()}px;top:${it.y * mmpx()}px;width:${Math.max(it.w, 0.5) * mmpx()}px;height:${Math.max(it.h, 0.5) * mmpx()}px`;
+    const cls = `it k-${it.t}${on ? ' sel' : ''}`;
+    const z = zoom;
+    if (it.t === 'line') {
+      const vert = it.w < it.h, bw = (s.bw || 1) * z, c = s.bc || '#000';
+      return `<div class="${cls} ln" data-id="${it.id}" data-band="${path}" style="${box};${vert ? `width:${Math.max(6, bw + 4)}px` : `height:${Math.max(6, bw + 4)}px`}">
+        <div style="position:absolute;${vert ? `left:0;top:0;bottom:0;border-left:${bw}px ${s.dash ? 'dashed' : 'solid'} ${c}` : `left:0;right:0;top:0;border-top:${bw}px ${s.dash ? 'dashed' : 'solid'} ${c}`}"></div><span class="rz"></span></div>`;
+    }
+    const st = [box];
+    if (s.bg) st.push('background:' + s.bg);
+    if (s.bw) st.push(`border:${s.bw * z}px ${s.dash ? 'dashed' : 'solid'} ${s.bc || '#000'}`);
+    if (s.br) st.push(`border-radius:${s.br * mmpx()}px`);
+    if (['image', 'logo', 'barcode', 'qr'].includes(it.t)) {
+      let inner = '';
+      if (it.t === 'image' && it.src) inner = `<img src="${esc(it.src)}" alt="" style="width:100%;height:100%;object-fit:${it.fit || 'contain'}">`;
+      else if (it.t === 'logo' && H.brand && H.brand.logo && H.brand.logo()) inner = `<img src="${esc(H.brand.logo())}" alt="" style="width:100%;height:100%;object-fit:contain">`;
+      else if (it.t === 'barcode') inner = H.print.barcodeSvg(it.field ? label(it.field) : (it.text || '12345'));
+      else if (it.t === 'qr') inner = H.print.qrSvg(it.field ? label(it.field) : (it.text || 'QR'));
+      else inner = it.t === 'image' ? 'Picture' : 'Logo';
+      return `<div class="${cls}${inner === 'Picture' || inner === 'Logo' ? ' ph' : ''}" data-id="${it.id}" data-band="${path}" style="${st.join(';')}">${inner}<span class="rz"></span></div>`;
+    }
+    if (it.t === 'box') return `<div class="${cls}" data-id="${it.id}" data-band="${path}" style="${st.join(';')};${s.bw ? '' : 'border:1px dotted #999'}"><span class="rz"></span></div>`;
+    st.push(`font-size:${(s.fs || font.size) * z}pt`, `text-align:${s.al || 'left'}`, `justify-content:${{ top: 'flex-start', middle: 'center', bottom: 'flex-end' }[s.va || 'top']}`);
+    if (s.b) st.push('font-weight:700'); if (s.i) st.push('font-style:italic'); if (s.u) st.push('text-decoration:underline'); if (s.c) st.push('color:' + s.c);
+    if (s.pad) st.push(`padding:${s.pad * mmpx()}px`);
+    if (s.wrap === false) st.push('white-space:nowrap');
+    return `<div class="${cls} tx" data-id="${it.id}" data-band="${path}" style="${st.join(';')}" title="${esc(it.grow ? 'Grows to fit its text' : '')}">${esc(designValue(it))}<span class="rz"></span></div>`;
+  }
+  function draw() {
+    if (!doc) return;
+    const [pw, ph] = LY.paper(L().page), pg = L().page;
+    if (!zoom) { const cw = $('#canvas').clientWidth - 150; zoom = Math.max(0.8, Math.min(2, Math.floor(cw / (pw * 96 / 25.4) * 10) / 10)) || 1; }
+    const ml = Number(pg.ml) || 0, mt = Number(pg.mt) || 0, W = pw - ml - (Number(pg.mr) || 0);
+    $('#zl').textContent = Math.round(zoom * 100) + '%';
+    const c = $('#canvas');
+    const keep = [c.scrollLeft, c.scrollTop];
+    c.className = 'ld-canvas' + (grid ? ' grid-on' : '');
+    const bl = bands();
+    const htmlBands = bl.map((b) => {
+      const h = Math.max(0, Number(b.band.h) || 0);
+      return `<div class="ld-band${selBand === b.path ? ' sel' : ''}${h === 0 ? ' hidden-band' : ''}" data-path="${b.path}" style="height:${Math.max(h, 1.5) * mmpx()}px">
+        <div class="bl" data-bl="${b.path}" title="${esc(b.name)} · ${h} mm${b.band.visible ? ' · shown only when ' + esc(b.band.visible) : ''}">${esc(short(b))}${b.band.visible ? ' ◐' : ''}</div>
+        <div class="ar" data-area="${b.path}" style="${grid ? `background-size:${mmpx() * 5}px ${mmpx() * 5}px` : ''}">${(b.band.items || []).map((it) => itemEl(it, b.path)).join('')}</div>
+        <div class="bh" data-bh="${b.path}" title="Drag to change the height"></div></div>`;
+    }).join('');
+    c.innerHTML = `<div class="ld-paper" id="paper" style="width:${pw * mmpx()}px;min-height:${ph * mmpx()}px;padding:${mt * mmpx()}px 0 0 ${ml * mmpx()}px;margin:16px 24px 40px 120px">
+      <div style="width:${W * mmpx()}px">${htmlBands}</div></div>`;
+    c.scrollLeft = keep[0]; c.scrollTop = keep[1];
+    props();
+    $('#b-undo').disabled = !undo.length; $('#b-redo').disabled = !redo.length;
+  }
+
+  /* ------------------------------------------------------------ editing */
+  function push() { undo.push(JSON.stringify(doc.definition)); if (undo.length > 80) undo.shift(); redo.length = 0; }
+  function doUndo() { if (!undo.length) return; redo.push(JSON.stringify(doc.definition)); doc.definition = JSON.parse(undo.pop()); sel = []; syncGroups(); draw(); }
+  function doRedo() { if (!redo.length) return; undo.push(JSON.stringify(doc.definition)); doc.definition = JSON.parse(redo.pop()); sel = []; syncGroups(); draw(); }
+  const findItem = (id) => { for (const b of bands()) { const it = (b.band.items || []).find((x) => x.id === id); if (it) return { it, path: b.path, band: b.band }; } return null; };
+  const selected = () => sel.map((x) => findItem(x.id)).filter(Boolean);
+  function addItem(t, path, x, y, fieldKey) {
+    const b = bandAt(path); if (!b) return;
+    push();
+    const W = printW();
+    const it = { id: uid(), t, x, y, w: 40, h: 5, s: {} };
+    if (t === 'text') it.text = 'Text';
+    if (t === 'field') { it.t = 'field'; it.field = fieldKey; const c = cols().find((q) => q.key === fieldKey); if (c && (c.type === 'money' || c.type === 'number')) { it.s.al = 'right'; it.w = 22; } }
+    if (t === 'expr') { it.expr = 'sum(' + ((cols().find((q) => q.type === 'money') || cols()[0] || { key: 'Amount' }).key) + ')'; it.s.al = 'right'; it.w = 25; }
+    if (t === 'line') { it.w = Math.min(60, W - x); it.h = 0; it.s.bw = 1; }
+    if (t === 'box') { it.w = 50; it.h = 15; it.s.bw = 1; }
+    if (t === 'image' || t === 'logo') { it.w = 20; it.h = 15; }
+    if (t === 'barcode') { it.w = 40; it.h = 10; it.field = (cols().find((q) => /uhid|no$|number/i.test(q.key)) || {}).key || ''; }
+    if (t === 'qr') { it.w = 18; it.h = 18; it.field = (cols().find((q) => /uhid/i.test(q.key)) || {}).key || ''; }
+    if (t === 'pageno') { it.text = 'Page {=page()} of {=pages()}'; it.w = 35; it.s.al = 'right'; it.s.fs = 7; }
+    if (t === 'now') { it.w = 35; it.s.fs = 7; }
+    it.x = Math.max(0, Math.min(round(x), W - Math.max(it.w, 1)));
+    it.y = Math.max(0, round(y));
+    if (it.y + Math.max(it.h, 0.5) > b.h) b.h = Math.ceil(it.y + Math.max(it.h, 1) + 1);
+    (b.items = b.items || []).push(it);
+    sel = [{ id: it.id }]; selBand = path;
+    draw();
+  }
+
+  // pointer: select, move, resize items; resize bands; drop tools and fields
+  let drag = null;
+  document.addEventListener('pointerdown', (e) => {
+    if (!doc || !$('#canvas') || !$('#canvas').contains(e.target)) return;
+    const bh = e.target.closest('[data-bh]');
+    if (bh) { const b = bandAt(bh.dataset.bh); push(); drag = { kind: 'band', b, y0: e.clientY, h0: Number(b.h) || 0 }; e.preventDefault(); return; }
+    const bl = e.target.closest('[data-bl]');
+    if (bl) { selBand = bl.dataset.bl; sel = []; draw(); return; }
+    const el = e.target.closest('.it');
+    if (el) {
+      const id = el.dataset.id;
+      if (e.shiftKey || e.ctrlKey) { sel = sel.some((x) => x.id === id) ? sel.filter((x) => x.id !== id) : sel.concat([{ id }]); }
+      else if (!sel.some((x) => x.id === id)) sel = [{ id }];
+      selBand = el.dataset.band;
+      const resize = e.target.classList.contains('rz');
+      push();
+      drag = { kind: resize ? 'resize' : 'move', x0: e.clientX, y0: e.clientY, items: selected().map((f) => ({ f, x: f.it.x, y: f.it.y, w: f.it.w, h: f.it.h })), moved: false };
+      draw();
+      e.preventDefault();
+      return;
+    }
+    const area = e.target.closest('[data-area]') || e.target.closest('[data-path]');
+    if (area) { selBand = area.dataset.area || area.dataset.path; sel = []; draw(); }
+  });
+  document.addEventListener('pointermove', (e) => {
+    if (!drag) return;
+    const dx = (e.clientX - drag.x0) / mmpx(), dy = (e.clientY - (drag.y0)) / mmpx();
+    if (drag.kind === 'band') { drag.b.h = Math.max(0, round(drag.h0 + (e.clientY - drag.y0) / mmpx())); draw(); return; }
+    if (Math.abs(dx) + Math.abs(dy) > 0.2) drag.moved = true;
+    const W = printW();
+    drag.items.forEach((d) => {
+      if (drag.kind === 'move') { d.f.it.x = Math.max(0, Math.min(W - 0.5, snapv(d.x + dx))); d.f.it.y = Math.max(-200, snapv(d.y + dy)); }
+      else {
+        if (d.f.it.t === 'line') { if (d.w >= d.h) d.f.it.w = Math.max(1, snapv(d.w + dx)); else d.f.it.h = Math.max(1, snapv(d.h + dy)); }
+        else { d.f.it.w = Math.max(1, snapv(d.w + dx)); d.f.it.h = Math.max(1, snapv(d.h + dy)); }
+      }
+    });
+    draw();
+  });
+  document.addEventListener('pointerup', (e) => {
+    if (!drag) return;
+    const d = drag; drag = null;
+    if (d.kind === 'move' && d.moved) {
+      // dropped above or below its band: move it into the band under the pointer
+      const under = document.elementsFromPoint(e.clientX, e.clientY).map((x) => x.closest && x.closest('[data-area]')).find(Boolean);
+      if (under) {
+        const toPath = under.dataset.area, r = under.getBoundingClientRect();
+        d.items.forEach((x) => {
+          if (x.f.path === toPath) return;
+          const it = x.f.it, from = x.f.band, to = bandAt(toPath);
+          const el = document.querySelector(`.it[data-id="${it.id}"]`);
+          const top = el ? el.getBoundingClientRect().top : e.clientY;
+          from.items = from.items.filter((q) => q !== it);
+          it.y = Math.max(0, snapv((top - r.top) / mmpx()));
+          (to.items = to.items || []).push(it);
+          selBand = toPath;
+        });
+      }
+    }
+    if (d.kind === 'move' || d.kind === 'resize') {
+      // grow a band that an item no longer fits
+      bands().forEach((b) => (b.band.items || []).forEach((it) => { if (it.y < 0) it.y = 0; const bottom = it.y + Math.max(it.h, 0.5); if (bottom > b.band.h) b.band.h = Math.ceil(bottom * 2) / 2; }));
+      if (!d.moved && d.kind === 'move') undo.pop();
+    }
+    draw();
+  });
+  const snapv = (v) => (snap ? Math.round(v / (snap / 2)) * (snap / 2) : v);
+  // drop new items and fields
+  document.addEventListener('dragover', (e) => { if (e.target.closest && e.target.closest('[data-area]')) e.preventDefault(); });
+  document.addEventListener('drop', (e) => {
+    const area = e.target.closest && e.target.closest('[data-area]'); if (!area) return;
+    e.preventDefault();
+    const r = area.getBoundingClientRect(), x = (e.clientX - r.left) / mmpx(), y = (e.clientY - r.top) / mmpx();
+    const tool = e.dataTransfer.getData('text/x-tool'), fieldKey = e.dataTransfer.getData('text/x-field');
+    if (tool) addItem(tool, area.dataset.area, x, y);
+    else if (fieldKey) addItem('field', area.dataset.area, x, y, fieldKey);
+  });
+  document.addEventListener('keydown', (e) => {
+    if (!doc || !$('#canvas')) return;
+    const typing = /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName) || document.querySelector('dialog[open]');
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); save(); return; }
+    if (typing) return;
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); doUndo(); return; }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') { e.preventDefault(); doRedo(); return; }
+    const s = selected(); if (!s.length) return;
+    if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); push(); s.forEach((f) => { f.band.items = f.band.items.filter((q) => q !== f.it); }); sel = []; draw(); return; }
+    if ((e.ctrlKey || e.metaKey) && (e.key.toLowerCase() === 'd' || e.key.toLowerCase() === 'c')) {
+      e.preventDefault();
+      if (e.key.toLowerCase() === 'c') { clip = s.map((f) => JSON.parse(JSON.stringify(f.it))); ui.toast('Copied ' + clip.length); return; }
+      push(); sel = s.map((f) => { const n = JSON.parse(JSON.stringify(f.it)); n.id = uid(); n.x += 2; n.y += 1; f.band.items.push(n); return { id: n.id }; }); draw(); return;
+    }
+    const step = e.shiftKey ? 5 : e.altKey ? 0.5 : 1;
+    const mv = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[e.key];
+    if (mv) { e.preventDefault(); push(); s.forEach((f) => { f.it.x = Math.max(0, f.it.x + mv[0]); f.it.y = Math.max(0, f.it.y + mv[1]); }); draw(); }
+  });
+  let clip = null;
+  document.addEventListener('keydown', (e) => {
+    if (!doc || !(e.ctrlKey || e.metaKey) || e.key.toLowerCase() !== 'v' || !clip) return;
+    if (/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName) || document.querySelector('dialog[open]')) return;
+    const b = bandAt(selBand || 'detail'); if (!b) return;
+    e.preventDefault(); push();
+    sel = clip.map((it) => { const n = JSON.parse(JSON.stringify(it)); n.id = uid(); (b.items = b.items || []).push(n); return { id: n.id }; });
+    draw();
+  });
+
+  /* ------------------------------------------------------------ properties */
+  function props() {
+    const host = $('#props');
+    const s = selected();
+    if (s.length > 1) {
+      host.innerHTML = `<h4>${s.length} items</h4><div class="tg" id="al">
+        <button type="button" data-a="left" title="Line up left edges">⇤</button><button type="button" data-a="right" title="Line up right edges">⇥</button>
+        <button type="button" data-a="top" title="Line up tops">⤒</button><button type="button" data-a="bottom" title="Line up bottoms">⤓</button>
+        <button type="button" data-a="w" title="Same width">↔</button><button type="button" data-a="h" title="Same height">↕</button>
+        <button type="button" data-a="dx" title="Spread evenly across">⋯</button></div>
+        <p class="help">The first item picked is the guide. Shift-click to pick more.</p>
+        <h4>Look</h4>${styleFields(s[0].it, true)}
+        <button type="button" class="btn btn-sm" id="del" style="margin-top:10px">Remove ${s.length} items</button>`;
+      $('#al').addEventListener('click', (e) => {
+        const b = e.target.closest('[data-a]'); if (!b) return; push();
+        const g = s[0].it, a = b.dataset.a;
+        if (a === 'dx') { const xs = s.slice().sort((p, q) => p.it.x - q.it.x); const first = xs[0].it.x, last = xs[xs.length - 1].it.x; xs.forEach((f, i) => { f.it.x = round(first + (last - first) * i / (xs.length - 1)); }); }
+        else s.forEach((f) => { const it = f.it; if (a === 'left') it.x = g.x; if (a === 'right') it.x = g.x + g.w - it.w; if (a === 'top') it.y = g.y; if (a === 'bottom') it.y = g.y + g.h - it.h; if (a === 'w') it.w = g.w; if (a === 'h') it.h = g.h; });
+        draw();
+      });
+      wireStyle(host, s.map((f) => f.it));
+      $('#del', host).addEventListener('click', () => { push(); s.forEach((f) => { f.band.items = f.band.items.filter((q) => q !== f.it); }); sel = []; draw(); });
+      return;
+    }
+    if (s.length === 1) return itemProps(host, s[0]);
+    if (selBand) return bandProps(host, selBand);
+    host.innerHTML = `<h4>Report</h4><p class="help">Click an item to change it, or a band's name (on the left of the page) to change the band.</p>
+      <p class="help"><b>Keys:</b> arrows move by 1 mm (Shift: 5 mm, Alt: ½ mm) · Delete removes · Ctrl+D duplicates · Ctrl+C / Ctrl+V copy · Ctrl+Z undo · Ctrl+S save.</p>
+      <h4>Formulas</h4><div class="fnlist">${LY.FUNCTIONS.map(([f, d]) => `<div><code>${esc(f)}</code><br>${esc(d)}</div>`).join('')}</div>`;
+  }
+  const FMTS = [['auto', 'As the field'], ['text', 'Text'], ['number', 'Number'], ['money', 'Money 1,234.50'], ['percent', 'Percent'], ['date', 'Date 23-12-2026'], ['datetime', 'Date and time'], ['time', 'Time'],
+    ['dd-MMM-yyyy', 'Date 23-Dec-2026'], ['dd/MM/yyyy', 'Date 23/12/2026'], ['MMM yyyy', 'Month Dec 2026'], ['upper', 'CAPITALS']];
+  function styleFields(it, multi) {
+    const s = it.s || {}, text = ['text', 'field', 'expr', 'pageno', 'now'].includes(it.t) || multi;
+    const tb = (k, v, l, title) => `<button type="button" data-s="${k}" data-v="${v}" class="${String(s[k] ?? '') === String(v) ? 'on' : ''}" title="${title || ''}">${l}</button>`;
+    return `${text ? `<div class="r2"><div class="f"><label class="l" for="s-fs">Size (pt)</label><input type="number" id="s-fs" min="4" max="72" step="0.5" value="${s.fs || ''}" placeholder="${L().font.size}"></div>
+        <div class="f"><label class="l" for="s-c">Colour</label><input type="color" id="s-c" value="${s.c || '#000000'}"></div></div>
+      <div class="f"><div class="tg">${tb('b', true, '<b>B</b>', 'Bold')}${tb('i', true, '<i>I</i>', 'Italic')}${tb('u', true, '<u>U</u>', 'Underline')}
+        ${tb('al', 'left', '⯇', 'Left')}${tb('al', 'center', '≡', 'Centre')}${tb('al', 'right', '⯈', 'Right')}${tb('al', 'justify', '☰', 'Justify')}</div></div>
+      <div class="f"><div class="tg">${tb('va', 'top', '⤒', 'Top')}${tb('va', 'middle', '↕', 'Middle')}${tb('va', 'bottom', '⤓', 'Bottom')}${tb('wrap', false, 'No wrap', 'One line only')}</div></div>` : ''}
+      <div class="r2"><div class="f"><label class="l" for="s-bg">Fill</label><input type="color" id="s-bg" value="${s.bg || '#ffffff'}"></div>
+        <div class="f"><label class="l" for="s-bw">${it.t === 'line' ? 'Thickness (px)' : 'Border (px)'}</label><input type="number" id="s-bw" min="0" max="10" step="0.5" value="${s.bw || 0}"></div></div>
+      <div class="r2"><div class="f"><label class="l" for="s-bc">${it.t === 'line' ? 'Line colour' : 'Border colour'}</label><input type="color" id="s-bc" value="${s.bc || '#000000'}"></div>
+        <div class="f"><label class="l" for="s-br">Round corners (mm)</label><input type="number" id="s-br" min="0" max="20" step="0.5" value="${s.br || 0}"></div></div>
+      <label class="chk"><input type="checkbox" id="s-dash" ${s.dash ? 'checked' : ''}> Dashed</label>
+      ${s.bg ? '<button type="button" class="btn btn-sm btn-ghost" id="s-nobg">No fill</button>' : ''}`;
+  }
+  function wireStyle(host, items) {
+    const set = (k, v) => { push(); items.forEach((it) => { it.s = it.s || {}; if (v === '' || v == null || v === false) delete it.s[k]; else it.s[k] = v; }); draw(); };
+    $$('[data-s]', host).forEach((b) => b.addEventListener('click', () => {
+      const k = b.dataset.s, v = b.dataset.v === 'true' ? true : b.dataset.v === 'false' ? false : b.dataset.v;
+      const cur = (items[0].s || {})[k];
+      if (k === 'wrap') set(k, cur === false ? '' : false); else set(k, String(cur ?? '') === String(v) ? '' : v);
+    }));
+    const num = (id, k) => { const el = $('#' + id, host); if (el) el.addEventListener('change', () => set(k, el.value === '' || Number(el.value) === 0 && k !== 'fs' ? '' : Number(el.value))); };
+    num('s-fs', 'fs'); num('s-bw', 'bw'); num('s-br', 'br');
+    const col = (id, k, def) => { const el = $('#' + id, host); if (el) el.addEventListener('change', () => set(k, el.value === def && k !== 'bg' ? '' : el.value)); };
+    col('s-c', 'c', '#000000'); col('s-bg', 'bg', '#ffffff'); col('s-bc', 'bc', '#000000');
+    const d = $('#s-dash', host); if (d) d.addEventListener('change', () => set('dash', d.checked));
+    const nb = $('#s-nobg', host); if (nb) nb.addEventListener('click', () => set('bg', ''));
+  }
+  function itemProps(host, f) {
+    const it = f.it;
+    const NAMES = { text: 'Text', field: 'Field', expr: 'Formula', image: 'Picture', logo: 'Hospital logo', line: 'Line', box: 'Box', barcode: 'Barcode', qr: 'QR code', pageno: 'Page number', now: 'Date printed' };
+    const fieldSel = (id, v, blank) => `<select id="${id}">${blank ? `<option value="">${blank}</option>` : ''}${cols().map((c) => `<option value="${esc(c.key)}" ${c.key === v ? 'selected' : ''}>${esc(c.label)}</option>`).join('')}</select>`;
+    let content = '';
+    if (it.t === 'text' || it.t === 'pageno') content = `<div class="f"><label class="l" for="p-text">Text</label><textarea id="p-text" style="font-family:inherit">${esc(it.text || '')}</textarea>
+      <span class="help">Put a field in braces: {${esc(cols()[0] ? cols()[0].key : 'Uhid')}}, or a formula: {=sum(Amount)}. Hospital details: {$hospital} {$address} {$phone} {$printedby}.</span><div class="msg" id="p-msg"></div></div>`;
+    if (it.t === 'field') content = `<div class="f"><label class="l" for="p-field">Field</label>${fieldSel('p-field', it.field)}</div>`;
+    if (it.t === 'expr') content = `<div class="f"><label class="l" for="p-expr">Formula</label><textarea id="p-expr">${esc(it.expr || '')}</textarea><div class="msg" id="p-msg"></div></div>
+      <div class="fnlist" id="fns">${LY.FUNCTIONS.map(([fx, d]) => `<div data-fx="${esc(fx.split(' · ')[0])}"><code>${esc(fx)}</code> ${esc(d)}</div>`).join('')}${cols().map((c) => `<div data-fx="${esc(/^[A-Za-z_]\w*$/.test(c.key) ? c.key : '[' + c.key + ']')}"><code>${esc(c.key)}</code> field</div>`).join('')}</div>`;
+    if (it.t === 'barcode' || it.t === 'qr') content = `<div class="f"><label class="l" for="p-field">Value from field</label>${fieldSel('p-field', it.field, 'Use the text below')}</div>
+      <div class="f"><label class="l" for="p-text">or text</label><input type="text" id="p-text" value="${esc(it.text || '')}" placeholder="e.g. {Uhid}"></div>`;
+    if (it.t === 'image') content = `<div class="f"><label class="l" for="p-img">Picture (PNG or JPG, up to 300 KB)</label><input type="file" id="p-img" accept="image/png,image/jpeg,image/svg+xml"></div>
+      <div class="f"><label class="l" for="p-fit">Fit</label><select id="p-fit"><option value="contain" ${it.fit !== 'cover' && it.fit !== 'fill' ? 'selected' : ''}>Whole picture</option><option value="cover" ${it.fit === 'cover' ? 'selected' : ''}>Fill, cut the edges</option><option value="fill" ${it.fit === 'fill' ? 'selected' : ''}>Stretch</option></select></div>`;
+    const fmtSel = ['field', 'expr', 'text', 'now'].includes(it.t) ? `<div class="r2"><div class="f"><label class="l" for="p-fmt">Show as</label><select id="p-fmt">${FMTS.map(([k, v]) => `<option value="${k}" ${(it.fmt && it.fmt.type || 'auto') === k ? 'selected' : ''}>${v}</option>`).join('')}</select></div>
+      <div class="f"><label class="l" for="p-dec">Decimals</label><input type="number" id="p-dec" min="0" max="6" value="${it.fmt && it.fmt.dec != null ? it.fmt.dec : ''}" placeholder="auto"></div></div>` : '';
+    host.innerHTML = `<h4>${NAMES[it.t] || it.t} <span style="font-weight:400;text-transform:none;letter-spacing:0">in ${esc((bands().find((b) => b.path === f.path) || {}).name || '')}</span></h4>
+      ${content}${fmtSel}
+      <div class="r4"><div class="f"><label class="l" for="p-x">Left</label><input type="number" id="p-x" step="0.5" value="${it.x}"></div><div class="f"><label class="l" for="p-y">Top</label><input type="number" id="p-y" step="0.5" value="${it.y}"></div>
+        <div class="f"><label class="l" for="p-w">Width</label><input type="number" id="p-w" step="0.5" value="${it.w}"></div><div class="f"><label class="l" for="p-h">Height</label><input type="number" id="p-h" step="0.5" value="${it.h}"></div></div>
+      <p class="help" style="margin-top:-4px">Millimetres from the band's top left corner.</p>
+      ${['text', 'field', 'expr'].includes(it.t) ? `<label class="chk"><input type="checkbox" id="p-grow" ${it.grow ? 'checked' : ''}> Grow to fit long text (pushes what is under it down)</label>
+        <label class="chk"><input type="checkbox" id="p-hide" ${it.hideIfEmpty ? 'checked' : ''}> Leave out when empty</label>` : ''}
+      <div class="f"><label class="l" for="p-vis">Show only when (formula, optional)</label><input type="text" id="p-vis" value="${esc(it.visible || '')}" placeholder="e.g. Balance > 0"><div class="msg" id="p-vmsg"></div></div>
+      <h4>Look</h4>${styleFields(it)}
+      <div style="display:flex;gap:6px;margin-top:10px"><button type="button" class="btn btn-sm" id="p-dup">Duplicate</button><button type="button" class="btn btn-sm" id="p-del">Remove</button>
+        <button type="button" class="btn btn-sm" id="p-front">To front</button><button type="button" class="btn btn-sm" id="p-back">To back</button></div>`;
+    const ch = (id, fn, ev) => { const el = $('#' + id, host); if (el) el.addEventListener(ev || 'change', () => { push(); fn(el); draw(); }); };
+    const checkMsg = (el, msgId, wrapText) => {
+      const m = $('#' + msgId, host); if (!m) return;
+      let err = null;
+      if (wrapText) { const parts = [...String(el.value).matchAll(/\{(=?)([^{}]+)\}/g)]; for (const p of parts) { const e = p[1] ? LY.check(p[2], cols()) : (p[2].trim().startsWith('$') || cols().some((c) => c.key === p[2].trim()) ? null : `There is no field “${p[2].trim()}”`); if (e) { err = e; break; } } }
+      else if (el.value.trim()) err = LY.check(el.value, cols());
+      m.className = 'msg ' + (err ? 'bad' : 'ok'); m.textContent = err ? '✗ ' + err : el.value.trim() ? '✓ Looks right' : '';
+    };
+    const ta = $('#p-text', host);
+    if (ta) { ta.addEventListener('input', () => { it.text = ta.value; checkMsg(ta, 'p-msg', true); const el = $(`.it[data-id="${it.id}"]`); if (el && it.t !== 'barcode' && it.t !== 'qr') el.firstChild.textContent = designValue(it); }); ta.addEventListener('focus', push, { once: true }); ta.addEventListener('change', draw); checkMsg(ta, 'p-msg', true); }
+    const ex = $('#p-expr', host);
+    if (ex) {
+      ex.addEventListener('input', () => { it.expr = ex.value; checkMsg(ex, 'p-msg'); const el = $(`.it[data-id="${it.id}"]`); if (el) el.firstChild.textContent = designValue(it); });
+      ex.addEventListener('focus', push, { once: true }); ex.addEventListener('change', draw); checkMsg(ex, 'p-msg');
+      $('#fns', host).addEventListener('click', (e) => { const d = e.target.closest('[data-fx]'); if (!d) return; const at = ex.selectionStart ?? ex.value.length; ex.value = ex.value.slice(0, at) + d.dataset.fx + ex.value.slice(ex.selectionEnd ?? at); it.expr = ex.value; ex.focus(); checkMsg(ex, 'p-msg'); });
+    }
+    ch('p-field', (el) => { it.field = el.value; });
+    ch('p-fmt', (el) => { it.fmt = Object.assign({}, it.fmt, { type: el.value }); if (el.value === 'auto') delete it.fmt.type; });
+    ch('p-dec', (el) => { it.fmt = Object.assign({}, it.fmt); if (el.value === '') delete it.fmt.dec; else it.fmt.dec = Number(el.value); });
+    ['x', 'y', 'w', 'h'].forEach((k) => ch('p-' + k, (el) => { it[k] = Math.max(k === 'w' || k === 'h' ? 0 : 0, Number(el.value) || 0); const b = f.band; if (it.y + it.h > b.h) b.h = Math.ceil(it.y + it.h); }));
+    ch('p-grow', (el) => { it.grow = el.checked || undefined; });
+    ch('p-hide', (el) => { it.hideIfEmpty = el.checked || undefined; });
+    const vis = $('#p-vis', host);
+    vis.addEventListener('input', () => { const m = $('#p-vmsg', host); const err = vis.value.trim() ? LY.check(vis.value, cols()) : null; m.className = 'msg ' + (err ? 'bad' : ''); m.textContent = err ? '✗ ' + err : ''; });
+    vis.addEventListener('change', () => { push(); it.visible = vis.value.trim() || undefined; draw(); });
+    ch('p-fit', (el) => { it.fit = el.value; });
+    const img = $('#p-img', host);
+    if (img) img.addEventListener('change', () => {
+      const file = img.files[0]; if (!file) return;
+      if (file.size > 300 * 1024) { ui.toast('The picture is larger than 300 KB. Make it smaller first.', 'error'); return; }
+      const rd = new FileReader(); rd.onload = () => { push(); it.src = rd.result; draw(); }; rd.readAsDataURL(file);
+    });
+    $('#p-del', host).addEventListener('click', () => { push(); f.band.items = f.band.items.filter((q) => q !== it); sel = []; draw(); });
+    $('#p-dup', host).addEventListener('click', () => { push(); const n = JSON.parse(JSON.stringify(it)); n.id = uid(); n.x += 2; n.y += 1; f.band.items.push(n); sel = [{ id: n.id }]; draw(); });
+    $('#p-front', host).addEventListener('click', () => { push(); f.band.items = f.band.items.filter((q) => q !== it).concat([it]); draw(); });
+    $('#p-back', host).addEventListener('click', () => { push(); f.band.items = [it].concat(f.band.items.filter((q) => q !== it)); draw(); });
+    wireStyle(host, [it]);
+  }
+  function bandProps(host, path) {
+    const b = bandAt(path), [k, i] = path.split('.');
+    const g = k === 'groupHeader' ? L().groups[Number(i)] : null;
+    host.innerHTML = `<h4>${esc((bands().find((x) => x.path === path) || {}).name)}</h4>
+      <p class="help">${esc(LY.BAND_NAMES[k] || '')}</p>
+      <div class="f"><label class="l" for="b-h">Height (mm)</label><input type="number" id="b-h" min="0" step="0.5" value="${b.h}"><span class="help">0 hides the band.</span></div>
+      <div class="f"><label class="l" for="b-vis">Show only when (formula, optional)</label><input type="text" id="b-vis" value="${esc(b.visible || '')}" placeholder="${k === 'detail' ? 'e.g. Amount <> 0' : 'e.g. count() > 1'}"><div class="msg" id="b-vmsg"></div></div>
+      <div class="f"><label class="l" for="b-bg">Background</label><div style="display:flex;gap:6px"><input type="color" id="b-bg" value="${b.bg || '#ffffff'}"><button type="button" class="btn btn-sm btn-ghost" id="b-nobg">None</button></div></div>
+      ${k === 'detail' ? `<label class="chk"><input type="checkbox" id="b-alt" ${b.alt ? 'checked' : ''}> Shade every other row</label>` : ''}
+      ${k === 'pageHeader' ? `<label class="chk"><input type="checkbox" id="b-skip" ${b.skipFirst ? 'checked' : ''}> Not on the first page</label>` : ''}
+      ${k === 'groupHeader' ? `<label class="chk"><input type="checkbox" id="b-rep" ${b.repeat ? 'checked' : ''}> Repeat at the top of the next page when the group continues</label>
+        <label class="chk"><input type="checkbox" id="b-np" ${g && g.newPage ? 'checked' : ''}> Start each group on a new page</label>` : ''}
+      <p class="help" style="margin-top:8px">${k === 'groupHeader' || k === 'groupFooter' ? 'In this band, sum(), count() and the other totals are for the group.' : k === 'pageFooter' ? 'In the page footer, sum() and count() are for the rows on that page.' : k === 'detail' ? 'In the detail band, running(Amount) gives a running total.' : 'In this band, sum(), count() and the other totals are for the whole report.'}</p>`;
+    const ch = (id, fn) => { const el = $('#' + id, host); if (el) el.addEventListener('change', () => { push(); fn(el); draw(); }); };
+    ch('b-h', (el) => { b.h = Math.max(0, Number(el.value) || 0); });
+    ch('b-bg', (el) => { b.bg = el.value === '#ffffff' ? undefined : el.value; });
+    $('#b-nobg', host).addEventListener('click', () => { push(); delete b.bg; draw(); });
+    ch('b-alt', (el) => { b.alt = el.checked || undefined; });
+    ch('b-skip', (el) => { b.skipFirst = el.checked || undefined; });
+    ch('b-rep', (el) => { b.repeat = el.checked || undefined; });
+    ch('b-np', (el) => { g.newPage = el.checked || undefined; });
+    const v = $('#b-vis', host);
+    v.addEventListener('input', () => { const err = v.value.trim() ? LY.check(v.value, cols()) : null; const m = $('#b-vmsg', host); m.className = 'msg ' + (err ? 'bad' : ''); m.textContent = err ? '✗ ' + err : ''; });
+    v.addEventListener('change', () => { push(); b.visible = v.value.trim() || undefined; draw(); });
+  }
+
+  /* ------------------------------------------------------------ dialogs: data, groups, page, settings */
+  function dataDialog() {
+    const d = D();
+    const body = document.createElement('div');
+    const colOpts = (s, v, blank) => `${blank != null ? `<option value="">${blank}</option>` : ''}${(s ? s.columns : []).map((c) => `<option value="${esc(c.key)}" ${c.key === v ? 'selected' : ''}>${esc(c.label)}</option>`).join('')}`;
+    const drawBody = () => {
+      const s = sources.find((x) => x.key === d.source);
+      body.innerHTML = `<div class="field"><label for="d-src">Data</label><select id="d-src"><option value="">Choose…</option>${srcOptions(d.source)}</select>
+          <span class="help">${s ? esc(s.description || '') : ''}${s && s.isQuery ? ' The SQL query’s own @parameters are asked when the report runs.' : ''}</span></div>
+        ${s ? `<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:8px">
+          <div class="field"><label for="d-date">Date range on</label><select id="d-date" ${s.usesDates ? 'disabled' : ''}>${s.usesDates ? '<option>The query’s @from and @to</option>' : colOpts({ columns: s.columns.filter((c) => c.type === 'date' || c.type === 'datetime') }, d.dateKey, 'No date range (e.g. one bill, one patient)')}</select></div>
+          <div class="field"><label for="d-range">Dates offered first</label><select id="d-range">${Object.entries(RANGES).map(([k, v]) => `<option value="${k}" ${d.defaultRange === k ? 'selected' : ''}>${v}</option>`).join('')}</select></div></div>
+        <h4 style="margin:12px 0 4px">Ask when it runs</h4>
+        <table class="dl-t"><thead><tr><th>Field</th><th>Question</th><th>How</th><th>Must answer</th><th></th></tr></thead><tbody id="d-params">${d.params.map((p, i) => `<tr data-i="${i}">
+          <td><select data-k="key">${colOpts(s, p.key)}</select></td><td><input data-k="label" value="${esc(p.label || '')}" placeholder="as the field"></td>
+          <td><select data-k="op"><option value="in" ${p.op === 'in' ? 'selected' : ''}>Pick one or more</option><option value="contains" ${p.op === 'contains' ? 'selected' : ''}>Type text</option><option value="between" ${p.op === 'between' ? 'selected' : ''}>From – to</option></select></td>
+          <td><input type="checkbox" data-k="required" ${p.required ? 'checked' : ''}></td><td><button type="button" class="btn btn-ghost btn-sm" data-del="params">×</button></td></tr>`).join('')}</tbody></table>
+        <button type="button" class="btn btn-sm" id="d-addp">Add a question</button>
+        <p class="help">For a document of one record (a bill, a discharge summary), ask for its number here, e.g. the bill number or UHID: the screen that prints it fills it in (part 3).</p>
+        <h4 style="margin:12px 0 4px">Always filter</h4>
+        <table class="dl-t"><thead><tr><th>Field</th><th>Condition</th><th>Value</th><th></th></tr></thead><tbody id="d-filters">${d.filters.map((f, i) => `<tr data-i="${i}">
+          <td><select data-k="key">${colOpts(s, f.key)}</select></td><td><select data-k="op">${Object.entries(OPS).map(([k, v]) => `<option value="${k}" ${f.op === k ? 'selected' : ''}>${v}</option>`).join('')}</select></td>
+          <td><input data-k="value" value="${esc(f.value != null ? f.value : (f.values || []).join(', '))}" placeholder="${f.op === 'in' ? 'values, separated by commas' : ''}"></td><td><button type="button" class="btn btn-ghost btn-sm" data-del="filters">×</button></td></tr>`).join('')}</tbody></table>
+        <button type="button" class="btn btn-sm" id="d-addf">Add a filter</button>` : ''}`;
+      $('#d-src', body).addEventListener('change', () => {
+        const n = sources.find((x) => x.key === $('#d-src', body).value);
+        d.source = n ? n.key : ''; d.params = []; d.filters = []; d.sort = []; d.columns = []; d.dateKey = n ? (n.usesDates ? '$dates' : n.dateKey || null) : null;
+        drawBody();
+      });
+      if (!s) return;
+      const dk = $('#d-date', body); if (dk && !s.usesDates) dk.addEventListener('change', () => { d.dateKey = dk.value || null; });
+      $('#d-range', body).addEventListener('change', (e) => { d.defaultRange = e.target.value; });
+      const rowsBind = (id, arr) => $$(`#${id} tr`, body).forEach((tr) => $$('[data-k]', tr).forEach((el) => el.addEventListener('change', () => {
+        const o = arr[Number(tr.dataset.i)], k = el.dataset.k;
+        if (k === 'required') o.required = el.checked;
+        else if (k === 'value') { if (o.op === 'in') { o.values = el.value.split(',').map((x) => x.trim()).filter(Boolean); delete o.value; } else { o.value = el.value; delete o.values; } }
+        else { o[k] = el.value || (k === 'label' ? undefined : el.value); }
+      })));
+      rowsBind('d-params', d.params); rowsBind('d-filters', d.filters);
+      $('#d-addp', body).addEventListener('click', () => { d.params.push({ key: s.columns[0].key, op: 'in' }); drawBody(); });
+      $('#d-addf', body).addEventListener('click', () => { d.filters.push({ key: s.columns[0].key, op: 'eq', value: '' }); drawBody(); });
+      $$('[data-del]', body).forEach((b) => b.addEventListener('click', () => { d[b.dataset.del].splice(Number(b.closest('tr').dataset.i), 1); drawBody(); }));
+    };
+    push();
+    const before = JSON.stringify(d);
+    drawBody();
+    const dlg = ui.dialog({ title: 'Data for this report', body, wide: true, buttons: [{ label: 'Done', value: 'ok', primary: true }] });
+    dlg.result.then(() => { if (JSON.stringify(d) === before) undo.pop(); tools(); draw(); });
+  }
+  function groupsDialog() {
+    const body = document.createElement('div');
+    const g = L().groups, so = L().sort;
+    const colOpts = (v, filter) => cols().filter(filter || (() => true)).map((c) => `<option value="${esc(c.key)}" ${c.key === v ? 'selected' : ''}>${esc(c.label)}</option>`).join('');
+    const isDate = (k) => { const c = cols().find((x) => x.key === k); return c && (c.type === 'date' || c.type === 'datetime'); };
+    const drawBody = () => {
+      body.innerHTML = `<h4 style="margin:0 0 4px">Group the rows (up to 3 levels)</h4>
+        <table class="dl-t"><thead><tr><th>Level</th><th>By</th><th>Dates by</th><th>Order</th><th></th></tr></thead><tbody>${g.map((x, i) => `<tr data-i="${i}"><td>${i + 1}</td>
+          <td><select data-g="key">${colOpts(x.key)}</select></td>
+          <td>${isDate(x.key) ? `<select data-g="bucket"><option value="">Each value</option><option value="day" ${x.bucket === 'day' ? 'selected' : ''}>Day</option><option value="month" ${x.bucket === 'month' ? 'selected' : ''}>Month</option><option value="year" ${x.bucket === 'year' ? 'selected' : ''}>Year</option></select>` : '—'}</td>
+          <td><select data-g="desc"><option value="">A–Z, low–high</option><option value="1" ${x.desc ? 'selected' : ''}>Z–A, high–low</option></select></td>
+          <td><button type="button" class="btn btn-ghost btn-sm" data-delg="${i}">×</button></td></tr>`).join('') || '<tr><td colspan="5" class="help">No groups: one list.</td></tr>'}</tbody></table>
+        ${g.length < 3 ? '<button type="button" class="btn btn-sm" id="g-add">Add a group level</button>' : ''}
+        <p class="help">Each level gets a header band and a footer band on the page, for its heading and totals, e.g. Doctor header, Doctor footer with sum(Amount).</p>
+        <h4 style="margin:12px 0 4px">Then sort by</h4>
+        <table class="dl-t"><tbody>${so.map((x, i) => `<tr data-i="${i}"><td><select data-s="key">${colOpts(x.key)}</select></td>
+          <td><select data-s="desc"><option value="">A–Z, low–high, oldest first</option><option value="1" ${x.desc ? 'selected' : ''}>Z–A, high–low, newest first</option></select></td>
+          <td><button type="button" class="btn btn-ghost btn-sm" data-dels="${i}">×</button></td></tr>`).join('') || '<tr><td class="help">In the order the data comes.</td></tr>'}</tbody></table>
+        <button type="button" class="btn btn-sm" id="s-add">Add a sort</button>`;
+      $$('[data-g]', body).forEach((el) => el.addEventListener('change', () => { const x = g[Number(el.closest('tr').dataset.i)]; const k = el.dataset.g; x[k] = k === 'desc' ? !!el.value : el.value || undefined; if (k === 'key') delete x.bucket; drawBody(); }));
+      $$('[data-s]', body).forEach((el) => el.addEventListener('change', () => { const x = so[Number(el.closest('tr').dataset.i)]; x[el.dataset.s] = el.dataset.s === 'desc' ? !!el.value : el.value; }));
+      $$('[data-delg]', body).forEach((b) => b.addEventListener('click', () => { const i = Number(b.dataset.delg); g.splice(i, 1); L().bands.groupHeader.splice(i, 1); L().bands.groupFooter.splice(i, 1); drawBody(); }));
+      $$('[data-dels]', body).forEach((b) => b.addEventListener('click', () => { so.splice(Number(b.dataset.dels), 1); drawBody(); }));
+      const ga = $('#g-add', body); if (ga) ga.addEventListener('click', () => {
+        g.push({ key: cols()[0] ? cols()[0].key : '' }); syncGroups();
+        const i = g.length - 1, W = printW();
+        L().bands.groupHeader[i].items.push({ id: uid(), t: 'field', x: 0, y: 1, w: 80, h: 6, field: g[i].key, s: { b: true, fs: 10 } });
+        L().bands.groupFooter[i].items.push(txt(W - 80, 1, 50, 6, 'Total', { b: true, al: 'right' }), { id: uid(), t: 'expr', x: W - 28, y: 1, w: 28, h: 6, expr: 'count()', s: { b: true, al: 'right' } });
+        drawBody();
+      });
+      $('#s-add', body).addEventListener('click', () => { so.push({ key: cols()[0] ? cols()[0].key : '' }); drawBody(); });
+    };
+    if (!cols().length) { ui.toast('Choose the data first.'); return; }
+    push(); drawBody();
+    const dlg = ui.dialog({ title: 'Groups and sorting', body, wide: true, buttons: [{ label: 'Done', value: 'ok', primary: true }] });
+    dlg.result.then(() => { syncGroups(); draw(); });
+  }
+  function pageDialog() {
+    const p = L().page, f = L().font;
+    const body = document.createElement('div');
+    body.innerHTML = `<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+      <div class="field"><label for="pg-size">Paper</label><select id="pg-size">${Object.entries(LY.PAGE_NAMES).map(([k, v]) => `<option value="${k}" ${p.size === k ? 'selected' : ''}>${v}</option>`).join('')}</select></div>
+      <div class="field"><label for="pg-or">Orientation</label><select id="pg-or"><option value="portrait">Portrait</option><option value="landscape" ${p.orient === 'landscape' ? 'selected' : ''}>Landscape</option></select></div>
+      <div class="field" id="pg-cw"><label for="pg-w">Width (mm)</label><input type="number" id="pg-w" min="20" max="1000" value="${p.w}"></div>
+      <div class="field" id="pg-ch"><label for="pg-h">Height (mm)</label><input type="number" id="pg-h" min="10" max="2000" value="${p.h}"></div>
+      <div class="field"><label>Margins (mm): top, right, bottom, left</label><div style="display:flex;gap:4px"><input type="number" id="pg-mt" value="${p.mt}" min="0"><input type="number" id="pg-mr" value="${p.mr}" min="0"><input type="number" id="pg-mb" value="${p.mb}" min="0"><input type="number" id="pg-ml" value="${p.ml}" min="0"></div></div>
+      <div class="field"><label for="pg-fs">Normal text size (pt)</label><input type="number" id="pg-fs" min="5" max="20" step="0.5" value="${f.size}"></div>
+      <div class="field"><label for="pg-ff">Font</label><select id="pg-ff">${['Plus Jakarta Sans', 'Arial', 'Times New Roman', 'Calibri', 'Verdana', 'Courier New'].map((x) => `<option ${f.family === x ? 'selected' : ''}>${x}</option>`).join('')}</select></div>
+      <div class="field"><label for="pg-nd">When there is no data, show</label><input id="pg-nd" maxlength="120" value="${esc(L().noData || '')}"></div></div>`;
+    const sync = () => { const c = $('#pg-size', body).value === 'Custom'; $('#pg-cw', body).hidden = !c; $('#pg-ch', body).hidden = !c; };
+    $('#pg-size', body).addEventListener('change', sync); sync();
+    const dlg = ui.dialog({ title: 'Page', body, wide: true, buttons: [{ label: 'Cancel', value: 'cancel' }, { label: 'Done', value: 'ok', primary: true }] });
+    dlg.result.then((v) => {
+      if (v !== 'ok') return;
+      push();
+      Object.assign(p, { size: $('#pg-size', body).value, orient: $('#pg-or', body).value, w: Number($('#pg-w', body).value) || 210, h: Number($('#pg-h', body).value) || 297,
+        mt: Number($('#pg-mt', body).value) || 0, mr: Number($('#pg-mr', body).value) || 0, mb: Number($('#pg-mb', body).value) || 0, ml: Number($('#pg-ml', body).value) || 0 });
+      Object.assign(f, { size: Number($('#pg-fs', body).value) || 9, family: $('#pg-ff', body).value });
+      L().noData = $('#pg-nd', body).value;
+      draw();
+    });
+  }
+  function settingsDialog() {
+    const body = document.createElement('div');
+    body.innerHTML = `<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+      <div class="field"><label for="st-cat">Kind</label><select id="st-cat">${Object.entries(CATS).map(([k, v]) => `<option value="${k}" ${doc.category === k ? 'selected' : ''}>${v}</option>`).join('')}</select></div>
+      <div class="field"><label class="check" style="margin-top:24px"><input type="checkbox" id="st-act" ${doc.active ? 'checked' : ''}> In use (people can run it)</label></div>
+      <div class="field" style="grid-column:1/-1"><label for="st-desc">What is it for?</label><textarea id="st-desc" maxlength="300" rows="2">${esc(doc.description || '')}</textarea></div>
+      <div class="field" style="grid-column:1/-1"><label>Who may run it</label><div style="display:flex;flex-wrap:wrap;gap:2px 14px">${roles.map((r) => `<label class="check"><input type="checkbox" class="st-r" value="${esc(r.code)}" ${doc.roles.includes(r.code) ? 'checked' : ''}> ${esc(r.name)}</label>`).join('')}</div>
+        <span class="help">None ticked: anyone who may see the data.</span></div></div>`;
+    const dlg = ui.dialog({ title: 'Settings', body, wide: true, buttons: [{ label: 'Cancel', value: 'cancel' }, { label: 'Done', value: 'ok', primary: true }] });
+    dlg.result.then((v) => { if (v !== 'ok') return; doc.category = $('#st-cat', body).value; doc.active = $('#st-act', body).checked; doc.description = $('#st-desc', body).value.trim(); doc.roles = $$('.st-r:checked', body).map((x) => x.value); });
+  }
+
+  /* ------------------------------------------------------------ preview, save, more */
+  /** Asks the report's questions (dates and the rest); used by preview. */
+  function askParams(title) {
+    return new Promise((resolve) => {
+      const d = D(), s = src();
+      const qs = (s && s.queryParams ? s.queryParams.map((q) => ({ key: '$' + q.name, label: q.label || q.name, op: 'value', type: q.type })) : [])
+        .concat(d.params.map((p) => { const c = cols().find((x) => x.key === p.key) || {}; return { key: p.key, label: p.label || c.label || p.key, op: p.op, type: c.type }; }));
+      if (!d.dateKey && !qs.length) { resolve({ params: {} }); return; }
+      const body = document.createElement('div');
+      const today = H.today();
+      body.innerHTML = `${d.dateKey ? `<div style="display:flex;gap:8px;align-items:end"><div class="field"><label for="pv-f">From</label><input type="date" id="pv-f" value="${today.slice(0, 8)}01"></div><div class="field"><label for="pv-t">To</label><input type="date" id="pv-t" value="${today}"></div></div>` : ''}
+        ${qs.map((q, i) => `<div class="field"><label for="pv-q${i}">${esc(q.label)}</label>${q.op === 'between' ? `<div style="display:flex;gap:6px"><input id="pv-q${i}" placeholder="From"><input id="pv-q${i}b" placeholder="To"></div>` : `<input id="pv-q${i}" placeholder="${q.op === 'in' ? 'One value, or several separated by commas; empty for all' : ''}">`}</div>`).join('')}
+        <p class="help">The preview shows up to 1,000 rows.</p>`;
+      const dlg = ui.dialog({ title, body, buttons: [{ label: 'Cancel', value: 'cancel' }, { label: 'Show', value: 'ok', primary: true }] });
+      dlg.result.then((v) => {
+        if (v !== 'ok') { resolve(null); return; }
+        const params = {};
+        qs.forEach((q, i) => {
+          const a = $('#pv-q' + i, body).value.trim();
+          if (q.op === 'between') { const b = $('#pv-q' + i + 'b', body).value.trim(); if (a || b) params[q.key] = [a, b]; }
+          else if (q.op === 'value') { if (a) params[q.key] = a; }
+          else if (a) params[q.key] = q.op === 'in' ? a.split(',').map((x) => x.trim()).filter(Boolean) : [a];
+        });
+        resolve({ params, from: d.dateKey ? $('#pv-f', body).value : null, to: d.dateKey ? $('#pv-t', body).value : null });
+      });
+    });
+  }
+  async function preview() {
+    if (!D().source) { ui.toast('Choose the data first.'); return; }
+    const a = await askParams('Preview'); if (!a) return;
+    let r;
+    try { r = await api.post('/api/fx/layouts/preview', { definition: doc.definition, from: a.from, to: a.to, params: a.params }); }
+    catch (e) { ui.toast(e.message, 'error'); return; }
+    show(r.data, a.params);
+  }
+  function show(data, params) {
+    let out;
+    try { out = LY.render(L(), data, { params, maxPages: 300 }); } catch (e) { ui.toast(e.message, 'error'); return; }
+    const body = document.createElement('div');
+    body.innerHTML = `<div style="display:flex;gap:8px;align-items:center;margin-bottom:8px"><span class="help">${out.count} page${out.count === 1 ? '' : 's'} · ${out.rows} row${out.rows === 1 ? '' : 's'}${data.truncated ? ' (first rows only)' : ''}</span><span style="flex:1"></span>
+      <button type="button" class="btn btn-sm" id="pv-x">Download data (Excel)</button><button type="button" class="btn btn-sm btn-primary" id="pv-p">Print or save as PDF</button></div>
+      <div class="pv-wrap">${out.pages.join('')}</div>`;
+    ui.dialog({ title: 'Preview: ' + doc.name, body, wide: true });
+    const dlg = body.closest('dialog'); if (dlg) { dlg.style.maxWidth = '96vw'; dlg.style.width = Math.min(window.innerWidth * 0.96, out.width * 3.9 + 80) + 'px'; }
+    $('#pv-p', body).addEventListener('click', () => LY.print(doc.name, out));
+    $('#pv-x', body).addEventListener('click', () => LY.csv(doc.name, data));
+  }
+  async function save() {
+    if (!doc) return;
+    doc.name = $('#nm').value.trim();
+    if (doc.name.length < 3) { ui.toast('Enter the report name (3 characters or more).', 'error'); $('#nm').focus(); return; }
+    if (!D().source) { ui.toast('Choose the data first (Data button).', 'error'); return; }
+    // formulas with mistakes are allowed, but say so
+    const bad = [];
+    bands().forEach((b) => (b.band.items || []).forEach((it) => { const e = it.t === 'expr' ? LY.check(it.expr || '', cols()) : null; if (e) bad.push(e); }));
+    if (bad.length && !(await ui.confirm('Formula mistakes', `${bad.length} formula(s) have a mistake (first: ${bad[0]}). They will print as #error. Save anyway?`, 'Save anyway'))) return;
+    const note = doc.id ? (await askNote()) : '';
+    if (note === null) return;
+    const body = { name: doc.name, description: doc.description, category: doc.category, roles: doc.roles, active: doc.active, definition: doc.definition, note };
+    try {
+      const r = doc.id ? await api.put('/api/fx/layouts?id=' + doc.id, body) : await api.post('/api/fx/layouts', body);
+      load(r); ui.toast('Saved (version ' + r.version + ')'); loadList();
+    } catch (e) { ui.toast(e.message, 'error'); }
+  }
+  function askNote() {
+    return new Promise((resolve) => {
+      const body = document.createElement('div');
+      body.innerHTML = '<div class="field"><label for="sv-n">What changed? (optional, for the version list)</label><input id="sv-n" maxlength="200" placeholder="e.g. Added the GST total"></div>';
+      const dlg = ui.dialog({ title: 'Save', body, buttons: [{ label: 'Cancel', value: 'cancel' }, { label: 'Save', value: 'ok', primary: true }] });
+      setTimeout(() => $('#sv-n', body).focus(), 30);
+      $('#sv-n', body).addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); dlg.close('ok'); } });
+      dlg.result.then((v) => resolve(v === 'ok' ? $('#sv-n', body).value.trim() : null));
+    });
+  }
+  function more() {
+    const body = document.createElement('div');
+    body.innerHTML = `<div style="display:grid;gap:6px">
+      ${doc.id ? `<a class="btn" href="layout.html?code=${encodeURIComponent(doc.code)}" target="_blank" rel="noopener">Run this report (opens a new tab)</a>
+      <button type="button" class="btn" data-m="versions">Versions saved before</button>
+      <button type="button" class="btn" data-m="copy">Make a copy</button>` : ''}
+      <button type="button" class="btn" data-m="export">Export to a file (to move it to another HMIS)</button>
+      <button type="button" class="btn" data-m="import">Import from a file</button></div>`;
+    const dlg = ui.dialog({ title: 'More', body, buttons: [{ label: 'Close', value: 'cancel' }] });
+    body.addEventListener('click', async (e) => {
+      const b = e.target.closest('[data-m]'); if (!b) return;
+      dlg.close('cancel');
+      const m = b.dataset.m;
+      if (m === 'export') {
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(new Blob([JSON.stringify({ format: 'chirayu-report-layout', formatVersion: 1, name: doc.name, description: doc.description, category: doc.category, definition: doc.definition }, null, 1)], { type: 'application/json' }));
+        a.download = (doc.code ? doc.code + '-' : '') + doc.name.replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '-') + '.report.json';
+        document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+      }
+      if (m === 'import') {
+        const inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.json,application/json';
+        inp.onchange = () => {
+          const f = inp.files[0]; if (!f) return;
+          const rd = new FileReader();
+          rd.onload = () => {
+            try {
+              const j = JSON.parse(rd.result);
+              if (j.format !== 'chirayu-report-layout' || !j.definition) throw new Error('This is not a Chirayu report file.');
+              load({ name: (j.name || 'Imported report') + (list.some((x) => x.name === j.name) ? ' (imported)' : ''), description: j.description, category: j.category, definition: j.definition });
+              if (!sources.some((s) => s.key === D().source)) ui.toast('The data this report uses is not on this HMIS. Choose the data again.', 'warn');
+              else ui.toast('Imported. Check it, then Save.');
+            } catch (ex) { ui.toast(ex.message, 'error'); }
+          };
+          rd.readAsText(f);
+        };
+        inp.click();
+      }
+      if (m === 'copy') { try { const r = await api.post('/api/fx/layouts/copy?id=' + doc.id, {}); load(r); loadList(); ui.toast('Copy made (switched off until you switch it on in Settings).'); } catch (ex) { ui.toast(ex.message, 'error'); } }
+      if (m === 'versions') {
+        let vs; try { vs = await api.get('/api/fx/layouts/versions?id=' + doc.id); } catch (ex) { ui.toast(ex.message, 'error'); return; }
+        const vb = document.createElement('div');
+        vb.innerHTML = `<table class="dl-t"><thead><tr><th>Version</th><th>Saved</th><th>By</th><th>What changed</th><th></th></tr></thead><tbody>${vs.map((v) => `<tr><td>${v.version}${v.version === doc.version ? ' (current)' : ''}</td><td>${esc(H.fmtDateTime(v.savedAt))}</td><td>${esc(v.savedBy)}</td><td>${esc(v.note || '')}</td>
+          <td>${v.version === doc.version ? '' : `<button type="button" class="btn btn-sm" data-v="${v.version}">Open</button>`}</td></tr>`).join('')}</tbody></table>
+          <p class="help">Opening an old version puts it in the designer; Save makes it the newest version.</p>`;
+        const vd = ui.dialog({ title: 'Versions', body: vb, wide: true });
+        vb.addEventListener('click', async (ev) => {
+          const x = ev.target.closest('[data-v]'); if (!x) return;
+          try { const def = await api.get(`/api/fx/layouts/version?id=${doc.id}&v=${x.dataset.v}`); push(); doc.definition = normalise(def); syncGroups(); vd.close(); tools(); draw(); ui.toast('Version ' + x.dataset.v + ' opened. Save to keep it.'); }
+          catch (ex) { ui.toast(ex.message, 'error'); }
+        });
+      }
+    });
+  }
+
+  /* ------------------------------------------------------------ start */
+  (async () => {
+    try { [sources, roles] = await Promise.all([api.get('/api/fx/layouts/sources'), api.get('/api/fx/roles').catch(() => [])]); } catch (e) { ui.toast(e.message, 'error'); }
+    await loadList();
+    const id = Number(new URLSearchParams(location.search).get('id'));
+    if (id) open(id);
+  })();
+})();
+</script>
+</body>
+</html>
