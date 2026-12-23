@@ -40,6 +40,11 @@ dep = int(sql("SELECT DepartmentId FROM core.Department WHERE Code = 'CI-MED'")[
 doc = int(sql("SELECT DoctorId FROM opd.Doctor WHERE Code = 'CI-DOC'")[0])
 beds = [int(x) for x in sql("SELECT BedId FROM ipd.Bed WHERE Code LIKE 'CIW-101-%' ORDER BY Code")]
 import csv, secrets, time, datetime
+
+
+def admit(u, bed, amount):
+    a = call("POST", "/api/ipd/admissions", {"uhid": u, "admissionTypeCode": "PLANNED", "sourceCode": "OPD", "departmentId": dep, "doctorId": doc, "bedId": bed,
+                                              "diagnosis": "CI test", "deposit": {"mode": "CASH", "amount": amount}}, tok)
 def count(t): return int(sql(f"SELECT COUNT(*) FROM {t}")[0])
 # some transactions first: two admissions with deposits, and an OP bill with a payment
 a1 = admit(uhid, beds[0], 5000); a2 = admit(uhid2, beds[1], 2000)
