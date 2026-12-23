@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Refund approval · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<style>
+  .sub { display: block; color: var(--ink-3); font-size: var(--fs-xs); }
+  .n { text-align: right; font-variant-numeric: tabular-nums; }
+  .rm-row { display: grid; grid-template-columns: 220px 1fr auto; gap: 12px; align-items: start; border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; margin-bottom: 8px; background: var(--surface); }
+  .rm-roles { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: var(--fs-sm); }
+  .st-PENDING { background: #fef3c7; } .st-APPROVED { background: #dbeafe; } .st-PAID, .st-ADVANCE { background: #dcfce7; } .st-REJECTED, .st-WITHDRAWN { background: #f3f4f6; }
+</style>
+</head>
+<body data-root="../" data-module="front-office" data-title="Refund approval">
+<main id="page">
+  <div class="page-head"><div><div class="crumbs"></div><h1 class="page-title">Refund approval</h1></div>
+    <div class="page-actions"><div class="seg" id="tabs"><label><input type="radio" name="tab" value="mine"><span>Waiting for me</span></label><label><input type="radio" name="tab" value="all" checked><span>All refunds</span></label><label><input type="radio" name="tab" value="rules"><span>Approval matrix</span></label></div></div></div>
+  <div class="page-body">
+    <section id="p-list">
+      <div class="am-bar" style="margin-bottom:8px" id="filters"><select id="f-st" style="width:auto"><option value="">Every status</option><option value="PENDING">Waiting for approval</option><option value="APPROVED">Approved, to pay</option><option value="PAID">Paid</option><option value="ADVANCE">Kept as advance</option><option value="REJECTED">Turned down</option><option value="WITHDRAWN">Withdrawn</option></select>
+        <label class="help">From <input type="date" id="f-from" style="width:auto"></label><label class="help">to <input type="date" id="f-to" style="width:auto"></label></div>
+      <div class="card"><div class="table-wrap"><table class="data"><thead><tr><th>Asked</th><th>Patient</th><th>From</th><th class="n">Amount</th><th>Reason</th><th>Approvers</th><th>Status</th><th style="width:230px"></th></tr></thead><tbody id="rows"></tbody></table>
+        <div class="empty" id="empty" hidden><strong>No refunds here</strong>Refunds come from the Deposits screen and from cancelled OP bills that were paid.</div></div></div>
+    </section>
+    <section id="p-rules" hidden>
+      <div class="card"><p class="help" style="margin-top:0">A refund goes to the first row whose amount covers it; the last row ("any amount") takes the rest. Anyone holding one of the row's roles can approve, except the person who asked. An administrator can always approve. An amount with no row waits for an administrator.</p>
+        <div id="tiers"></div><div style="display:flex;gap:8px"><button class="btn btn-sm" id="add">Add a row</button><button class="btn btn-primary" id="save" style="margin-left:auto">Save the matrix</button></div></div>
+    </section>
+  </div>
+</main>
+<script>
+(function () {
+  const H = HMIS;
+  const { $, $$, esc, api, ui } = H;
+  if (!H.shell.render()) return;
+  const me = H.auth.session()?.user?.username;
+  const admin = (H.auth.session()?.user?.roles || []).includes('ADMIN');
+  const rs = (n) => '₹' + Number(n || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const ST = { PENDING: 'Waiting for approval', APPROVED: 'Approved, to pay', PAID: 'Paid', ADVANCE: 'Kept as advance', REJECTED: 'Turned down', WITHDRAWN: 'Withdrawn' };
+  const MODES = { CASH: 'Cash', CARD: 'Card', UPI: 'UPI', CHEQUE: 'Cheque', NEFT: 'Bank transfer' };
+  const params = new URLSearchParams(location.search);
+  let rows = [], rules = null;
+
+  function tab(t) {
+    $$('input[name=tab]').forEach((x) => { x.checked = x.value === t; });
+    $('#p-list').hidden = t === 'rules'; $('#p-rules').hidden = t !== 'rules'; $('#filters').hidden = t === 'mine';
+    if (t === 'rules') loadRules(); else load();
+  }
+  $('#tabs').addEventListener('change', () => tab($('input[name=tab]:checked').value));
+  ['#f-st', '#f-from', '#f-to'].forEach((s) => $(s).addEventListener('change', load));
+
+  async function load() {
+    const mine = $('input[name=tab]:checked').value === 'mine';
+    const s = new URLSearchParams(); if (mine) s.set('view', 'mine');
+    if (!mine) { if ($('#f-st').value) s.set('status', $('#f-st').value); if ($('#f-from').value) s.set('from', $('#f-from').value); if ($('#f-to').value) s.set('to', $('#f-to').value); }
+    try { rows = await api.get('/api/fo/refunds?' + s.toString()); } catch (e) { ui.toast(e.message, 'error'); return; }
+    $('#rows').innerHTML = rows.map((r) => `<tr><td>${esc(H.fmtDateTime(r.requestedAt))}<span class="sub">${esc(r.requestedBy)}</span></td>
+      <td><b>${esc(r.name)}</b><span class="sub">${esc(r.uhid)}${r.mobile ? ' · ' + esc(r.mobile) : ''}</span></td>
+      <td>${r.source === 'BILL' ? `Cancelled bill<span class="sub">${esc(r.billNo || '')}</span>` : 'Advance'}</td><td class="n"><b>${rs(r.amount)}</b></td><td>${esc(r.reason)}</td>
+      <td>${esc(r.approvers)}</td>
+      <td><span class="tag st-${r.status}">${esc(ST[r.status] || r.status)}</span>${r.decidedBy ? `<span class="sub">${esc(r.decidedBy)} · ${esc(H.fmtDateTime(r.decidedAt))}${r.decisionNote ? ': ' + esc(r.decisionNote) : ''}</span>` : ''}
+        ${r.refundNo ? `<span class="sub">${esc(r.refundNo)}${r.paidMode ? ' · ' + esc(MODES[r.paidMode] || r.paidMode) : ''} · ${esc(r.paidBy || '')}</span>` : ''}</td>
+      <td style="text-align:right">${r.canDecide ? `<button class="btn btn-sm btn-primary" data-ok="${r.id}">Approve</button> <button class="btn btn-sm" data-no="${r.id}">Turn down</button>` : ''}
+        ${r.status === 'APPROVED' && H.auth.can('bill.create') ? `<button class="btn btn-sm btn-primary" data-pay="${r.id}">Pay out</button>` : ''}
+        ${['PENDING', 'APPROVED'].includes(r.status) && (r.requestedBy === me || admin) ? ` <button class="btn btn-sm btn-ghost" data-wd="${r.id}">Withdraw</button>` : ''}
+        ${['PAID', 'ADVANCE'].includes(r.status) ? `<button class="btn btn-sm btn-ghost" data-print="${r.id}">Print</button>` : ''}</td></tr>`).join('');
+    $('#empty').hidden = rows.length > 0;
+  }
+  $('#rows').addEventListener('click', (e) => {
+    const b = e.target.closest('button'); if (!b) return;
+    const r = rows.find((x) => String(x.id) === Object.values(b.dataset)[0]);
+    if (b.dataset.ok) decide(r, 'approve');
+    if (b.dataset.no) decide(r, 'reject');
+    if (b.dataset.pay) pay(r);
+    if (b.dataset.wd) ui.confirm('Withdraw this refund?', `${rs(r.amount)} for ${r.name} will not be paid.`, 'Withdraw').then(async (ok) => { if (!ok) return; try { await api.post('/api/fo/refunds/withdraw?id=' + r.id, {}); load(); } catch (ex) { ui.toast(ex.message, 'error'); } });
+    if (b.dataset.print) printVoucher(r);
+  });
+  function decide(r, action) {
+    const f = document.createElement('div');
+    f.innerHTML = `<p style="margin-top:0">${esc(r.name)} (${esc(r.uhid)}) · <b>${rs(r.amount)}</b><br><span class="help">${esc(r.reason)}</span></p><div class="field"><label for="dn">Note${action === 'reject' ? '' : ' <span class="help">(optional)</span>'}</label><input id="dn" maxlength="300"></div>`;
+    const d = ui.dialog({ title: action === 'approve' ? 'Approve the refund' : 'Turn the refund down', body: f, buttons: [{ label: 'Cancel', value: 'cancel' }, { label: action === 'approve' ? 'Approve' : 'Turn down', value: 'ok', primary: true }] });
+    d.beforeClose = async (v) => { if (v !== 'ok') return true; try { await api.post('/api/fo/refunds/decide?id=' + r.id, { action, note: $('#dn', f).value.trim() || null }); ui.toast('Saved'); load(); return true; } catch (e) { ui.toast(e.message, 'error'); return false; } };
+  }
+  function pay(r) {
+    const f = document.createElement('div');
+    f.innerHTML = `<p style="margin-top:0">Give <b>${rs(r.amount)}</b> to ${esc(r.name)} (${esc(r.uhid)}).</p>
+      ${r.source === 'BILL' ? '<label class="help" style="display:block;margin-bottom:8px"><input type="checkbox" id="adv"> Keep it as the patient\'s advance instead of paying out</label>' : ''}
+      <div id="pm"><div class="field"><label for="m">Mode</label><select id="m">${Object.entries(MODES).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></div>
+      <div class="field"><label for="rf">Reference <span class="help">(card reversal, UPI, cheque or UTR)</span></label><input id="rf" maxlength="60"></div></div>`;
+    const d = ui.dialog({ title: 'Pay out the refund', body: f, buttons: [{ label: 'Cancel', value: 'cancel' }, { label: 'Paid', value: 'ok', primary: true }] });
+    if ($('#adv', f)) $('#adv', f).addEventListener('change', () => { $('#pm', f).hidden = $('#adv', f).checked; });
+    d.beforeClose = async (v) => {
+      if (v !== 'ok') return true;
+      try {
+        const toAdvance = !!($('#adv', f) && $('#adv', f).checked);
+        const x = await api.post('/api/fo/refunds/pay?id=' + r.id, { toAdvance, mode: $('#m', f).value, reference: $('#rf', f).value.trim() || null });
+        ui.toast(`Done: ${x.refundNo}`); await load(); const nr = rows.find((y) => y.id === r.id); if (nr) printVoucher(nr); return true;
+      } catch (e) { ui.toast(e.message, 'error'); return false; }
+    };
+  }
+  function printVoucher(r) {
+    const w = window.open('', '_blank'); if (!w) { ui.toast('Allow pop-ups to print', 'error'); return; }
+    w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>${esc(r.refundNo)}</title><style>@page{size:A5 landscape;margin:10mm}body{font:11pt Arial,sans-serif}td{padding:4px 2px;vertical-align:top}h2{margin:0}</style></head><body>
+      <div style="display:flex;justify-content:space-between;border-bottom:1px solid #333;padding-bottom:6px"><div><h2>${esc(H.config.hospitalName)}</h2>${r.status === 'ADVANCE' ? 'Refund kept as advance' : 'Refund voucher'}</div><div style="text-align:right"><b>${esc(r.refundNo)}</b><br>${esc(H.fmtDateTime(r.paidAt))}</div></div>
+      <table style="margin-top:10px;width:100%"><tr><td style="width:150px">Paid to</td><td><b>${esc(r.name)}</b> (${esc(r.uhid)})</td></tr><tr><td>Amount</td><td><b>${rs(r.amount)}</b></td></tr>
+      <tr><td>Towards</td><td>${r.source === 'BILL' ? 'Cancelled bill ' + esc(r.billNo || '') : 'Advance deposit'} · ${esc(r.reason)}</td></tr>
+      ${r.paidMode ? `<tr><td>Mode</td><td>${esc(MODES[r.paidMode] || r.paidMode)}${r.paidRef ? ' · ' + esc(r.paidRef) : ''}</td></tr>` : ''}<tr><td>Approved by</td><td>${esc(r.decidedBy || '')}</td></tr></table>
+      <div style="display:flex;justify-content:space-between;margin-top:40px"><span>Receiver's signature</span><span>Paid by ${esc(r.paidBy || '')}</span></div><script>window.onload=function(){window.print()}<\/script></body></html>`);
+    w.document.close();
+  }
+
+  /* ---------------- matrix ---------------- */
+  async function loadRules() {
+    try { rules = await api.get('/api/fo/refunds/rules'); } catch (e) { ui.toast(e.message, 'error'); return; }
+    const t = rules.tiers.map((x) => ({ upTo: x.upTo, roleIds: x.roleIds }));
+    if (!t.length) t.push({ upTo: 5000, roleIds: [] });
+    draw(t);
+  }
+  const canEdit = () => H.auth.can('masters.billing');
+  function draw(t) {
+    $('#tiers').innerHTML = t.map((x, i) => `<div class="rm-row" data-i="${i}"><div><label class="help"><input type="checkbox" class="any" ${x.upTo == null ? 'checked' : ''}> Any amount above the rows before</label>
+        <div class="field" ${x.upTo == null ? 'hidden' : ''}><label>Up to (₹)</label><input type="number" class="up" min="1" value="${x.upTo ?? ''}"></div></div>
+      <div class="rm-roles">${rules.roles.map((r) => `<label><input type="checkbox" value="${r.id}" ${x.roleIds.includes(r.id) ? 'checked' : ''}> ${esc(r.name)}</label>`).join('')}</div>
+      <button class="btn btn-sm btn-ghost del">Remove</button></div>`).join('');
+    $$('#tiers input, #tiers button').forEach((el) => { el.disabled = !canEdit(); });
+    $('#add').hidden = $('#save').hidden = !canEdit();
+  }
+  const read = () => $$('#tiers .rm-row').map((row) => ({ upTo: $('.any', row).checked ? null : Number($('.up', row).value) || null, roleIds: $$('.rm-roles input:checked', row).map((c) => Number(c.value)) }));
+  $('#tiers').addEventListener('change', (e) => { if (e.target.classList.contains('any')) draw(read()); });
+  $('#tiers').addEventListener('click', (e) => { if (e.target.closest('.del')) { const t = read(); t.splice(Number(e.target.closest('.rm-row').dataset.i), 1); draw(t); } });
+  $('#add').addEventListener('click', () => { const t = read(); t.push({ upTo: null, roleIds: [] }); draw(t); });
+  $('#save').addEventListener('click', async () => {
+    const t = read().sort((a, b) => (a.upTo ?? Infinity) - (b.upTo ?? Infinity));
+    try { await api.post('/api/fo/refunds/rules', { tiers: t }); ui.toast('Saved'); loadRules(); } catch (e) { ui.toast(e.message, 'error'); }
+  });
+
+  if (params.get('status')) $('#f-st').value = params.get('status');
+  tab(params.get('view') === 'mine' ? 'mine' : params.get('tab') || 'all');
+})();
+</script>
+</body>
+</html>
