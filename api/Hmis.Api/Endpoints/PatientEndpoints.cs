@@ -41,6 +41,19 @@ public static class PatientEndpoints
             catch (ValidationFailed v) { return Results.ValidationProblem(v.Errors, title: v.Message); }
         }).RequireAuthorization(Permissions.PatientRegister);
 
+        // change 079: patient import from a sheet (Studio › Patient import), administrators only
+        g.MapGet("/import/columns", () => Results.Ok(PatientImportService.Columns)).RequireAuthorization(p => p.RequireClaim("role", "ADMIN"));
+        g.MapPost("/import", async (int? firstRow, Hmis.Api.Billing.ServiceImport body, PatientImportService svc, HttpContext http) =>
+        {
+            try
+            {
+                var fac = http.User.FacilityId();
+                if (fac == 0) return Results.Problem(title: "Your account has no facility. Ask IT to assign one.", statusCode: 403);
+                return Results.Ok(await svc.ImportAsync(body, firstRow ?? 2, http.User.Username(), fac));
+            }
+            catch (ValidationFailed v) { return Results.ValidationProblem(v.Errors, title: v.Message); }
+        }).RequireAuthorization(p => p.RequireClaim("role", "ADMIN"));
+
         g.MapPut("/record", async (string uhid, PatientDto body, PatientService svc, HttpContext http) =>
         {
             try
