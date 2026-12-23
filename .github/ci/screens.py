@@ -53,7 +53,7 @@ with sync_playwright() as p:
         pg.keyboard.press("Escape"); pg.wait_for_timeout(400)
         pg.click("#b-data"); pg.wait_for_timeout(600); shot(pg, "5-data")
         pg.keyboard.press("Escape"); pg.wait_for_timeout(300)
-        pg.click("#new"); pg.wait_for_timeout(500)
+        pg.click("#b-list"); pg.wait_for_timeout(300); pg.click("#new"); pg.wait_for_timeout(500)
         pg.fill("#n-name", "CI new MIS list"); pg.select_option("#n-src", "op_bills")
         pg.locator("dialog[open] button:has-text('Create')").click(); pg.wait_for_timeout(800)
         shot(pg, "6-new-quick-list")
