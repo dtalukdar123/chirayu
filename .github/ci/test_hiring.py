@@ -1,1 +1,0 @@
-print("ALL PASS")
