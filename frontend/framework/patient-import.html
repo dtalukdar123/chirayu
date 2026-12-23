@@ -18,7 +18,7 @@
   .pi-sum b { display: block; font-size: 20px; }
   .pi-sum span { font-size: var(--fs-xs); color: var(--ink-2); }
   .pi-bars { display: grid; grid-template-columns: 110px 1fr 50px; gap: 3px 8px; align-items: center; font-size: var(--fs-sm); max-width: 520px; }
-  .pi-bars i { display: block; height: 10px; border-radius: 3px; background: var(--primary); }
+  .pi-bars .bar { display: block; height: 10px; min-width: 2px; border-radius: 3px; background: var(--primary); }
   .pi-res td.refused { color: var(--danger-ink); font-weight: 600; } .pi-res td.added, .pi-res td.will { color: var(--ok-ink); font-weight: 600; } .pi-res td.skipped { color: var(--ink-2); }
   .pi-prog { height: 8px; background: var(--surface-2); border-radius: 4px; overflow: hidden; margin: 8px 0; } .pi-prog i { display: block; height: 100%; background: var(--primary); width: 0; transition: width .2s; }
 </style>
@@ -79,7 +79,7 @@
     return `<h3 style="margin:0 0 4px">${esc(fileName)}</h3>
       <div class="pi-sum"><div><b>${rows.length.toLocaleString('en-IN')}</b><span>patients in the sheet</span></div>${Object.entries(g).map(([k, v]) => `<div><b>${v.toLocaleString('en-IN')}</b><span>${esc(k)}</span></div>`).join('')}
         <div><b>${Object.keys(dist).length}</b><span>districts</span></div></div>
-      <div style="display:flex;gap:30px;flex-wrap:wrap"><div><h4 style="margin:6px 0">Age groups</h4><div class="pi-bars">${ages.map(([n, v]) => `<span>${n}</span><i style="width:${(v / max * 100).toFixed(1)}%"></i><span>${v}</span>`).join('')}</div></div>
+      <div style="display:flex;gap:30px;flex-wrap:wrap"><div><h4 style="margin:6px 0">Age groups</h4><div class="pi-bars">${ages.map(([n, v]) => `<span>${n}</span><span><span class="bar" style="width:${(v / max * 100).toFixed(1)}%"></span></span><span>${v}</span>`).join('')}</div></div>
         <div><h4 style="margin:6px 0">Most patients from</h4><div class="help">${top.map(([d, v]) => `${esc(d)} ${v}`).join(' · ') || '—'}</div></div></div>
       ${missing.length ? `<p class="help">Columns not in the sheet (left empty): ${esc(missing.join(', '))}</p>` : ''}
       ${extra.length ? `<p class="help" style="color:var(--warn-ink)">Columns the import does not know (ignored): ${esc(extra.join(', '))}</p>` : ''}
