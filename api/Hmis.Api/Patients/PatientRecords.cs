@@ -389,7 +389,7 @@ public sealed class PatientRecordsService
                   no = Clean(b.CertificateNo, 40), iname = Clean(b.InformantName, 120), irel = Clean(b.InformantRelation, 20), iphone = phone, rem = Clean(b.Remarks, 500), n = cancelled, u = who.Username }, tx);
         await c.ExecuteAsync("UPDATE pat.Patient SET IsDeceased = 1, DeceasedAt = @at, UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @u WHERE PatientId = @p",
             new { at = b.DiedAt, u = who.Username, p = p.Id }, tx);
-        await c.ExecuteAsync("INSERT audit.ChangeLog (EntityName, EntityKey, Action, NewValues, ChangedBy) VALUES ('PatientDeath', @k, 'I', @j, @u)",
+        await c.ExecuteAsync("INSERT audit.ChangeLog (EntityName, EntityKey, Action, NewValues, ChangedBy) VALUES ('PatientDeath', @k, 'C', @j, @u)",
             new { k = p.Uhid, j = JsonSerializer.Serialize(new { id, diedAt = b.DiedAt, place, cancelled }), u = who.Username }, tx);
         var open = await c.ExecuteScalarAsync<string?>("SELECT TOP 1 IpNo FROM ipd.Admission WHERE PatientId = @p AND Status = 'ADMITTED'", new { p = p.Id }, tx);
         await tx.CommitAsync();
