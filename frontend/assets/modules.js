@@ -32,21 +32,22 @@
         t('hr.myreq', 'My requisitions returned for correction', 'hr/requisitions.html?tab=mine&status=RETURNED', 'todo'),
         t('hr.reqcheck', 'Approved requisitions: job opening to make', 'hr/mrf-register.html?status=APPROVED', 'todo'),
         t('hr.myint', 'Interviews given to me', 'hr/interviews.html', 'todo'),
-        t('hr.new', 'New applications to screen', 'hr/candidates.html', 'todo'),
+        t('hr.new', 'New applications to screen', 'hr/review.html', 'todo'),
+        t('hr.review', 'Candidates waiting for my review', 'hr/review.html', 'todo'),
         t('hr.inttoday', 'Interviews today', 'hr/interviews.html', 'info'),
         t('hr.selected', 'Selected: letter of intent to issue', 'hr/candidates.html', 'todo'),
         t('hr.offered', 'LOIs waiting for the candidate', 'hr/candidates.html', 'info'),
         t('hr.docs', 'Joining documents to verify', 'hr/joining.html', 'todo'),
         t('hr.joining', 'Joining in the next 7 days', 'hr/joining.html', 'info')],
       groups: [
-        { name: 'Hiring', screens: [s('Manpower requisition (MRF)', 'hr/requisitions.html'), s('MRF approvals', 'hr/mrf-approvals.html'), s('MRF register', 'hr/mrf-register.html'), s('Job openings', 'hr/openings.html'), s('Candidates', 'hr/candidates.html'),
+        { name: 'Hiring', screens: [s('Manpower requisition (MRF)', 'hr/requisitions.html'), s('MRF approvals', 'hr/mrf-approvals.html'), s('MRF register', 'hr/mrf-register.html'), s('Job openings', 'hr/openings.html'), s('Candidate review', 'hr/review.html'), s('Candidates', 'hr/candidates.html'),
           s('My interviews', 'hr/interviews.html'), s('Joining calendar', 'hr/joining.html'), s('Careers page', 'careers.html', null, { open: true, newTab: true })] },
         { name: 'Onboarding', screens: [s('Induction checklist', null, 8), s('Probation and confirmation', null, 8)] },
         { name: 'Time', screens: [s('Shifts and duty roster', null, 8), s('Attendance (biometric import)', null, 8), s('Leave application and approval', null, 8), s('Holidays and leave rules', null, 8)] },
         { name: 'Payroll', screens: [s('Salary structures', null, 9), s('Monthly payroll run', null, 9), s('Payslips', null, 9), s('PF, ESI and TDS', null, 9), s('Loans and advances', null, 9), s('Reimbursements', null, 9)] },
         { name: 'Growth', screens: [s('Appraisals', null, 10), s('Training and credentialing', null, 10), s('Transfers and promotions', null, 10), s('Discipline and grievances', null, 10)] },
         { name: 'Separation', screens: [s('Resignation and notice', null, 10), s('Exit interview', null, 10), s('No-dues clearance', null, 10), s('Full and final settlement', null, 10), s('Relieving and experience letters', null, 10)] },
-        { name: 'Masters', screens: [s('Employees', 'admin/employees.html?m=hrms'), s('Departments', 'admin/departments.html?m=hrms'), s('Designations and document lists', 'admin/lookups.html?m=hrms'), s('MRF approval matrix', 'hr/mrf-matrix.html')] }
+        { name: 'Masters', screens: [s('Employees', 'admin/employees.html?m=hrms'), s('Departments', 'admin/departments.html?m=hrms'), s('Designations and document lists', 'admin/lookups.html?m=hrms'), s('MRF approval matrix', 'hr/mrf-matrix.html'), s('Reviewer scopes', 'hr/review-scopes.html')] }
       ]
     },
     {
@@ -446,6 +447,9 @@
     'hr/requisitions.html': a(['hr.hiring.request'], ['hr.hiring.request'], ['hr.hiring.manage'], null, ['hr.hiring.manage']),
     'hr/mrf-approvals.html': a(['hr.hiring.approve'], null, null, ['hr.hiring.approve'], ['hr.hiring.request', 'hr.hiring.manage']),
     'hr/mrf-register.html': a(['hr.hiring.view'], null, ['hr.hiring.manage'], null, ['hr.hiring.manage', 'hr.hiring.setup']),
+    'hr/review.html': a(['hr.hiring.review'], null, ['hr.hiring.review'], null, ['hr.hiring.reviewall', 'hr.hiring.manage']),
+    'hr/review-one.html': a(['hr.hiring.review'], null, ['hr.hiring.review'], null, ['hr.hiring.reviewall', 'hr.hiring.manage']),
+    'hr/review-scopes.html': a(['hr.hiring.setup'], ['hr.hiring.setup'], ['hr.hiring.setup'], null, ['hr.hiring.manage']),
     'hr/mrf-matrix.html': a(['hr.hiring.view'], ['hr.hiring.setup'], ['hr.hiring.setup'], null, ['hr.hiring.setup', 'hr.hiring.manage']),
     'hr/openings.html': a(['hr.hiring.view'], ['hr.hiring.manage'], ['hr.hiring.manage']),
     'hr/candidates.html': a(['hr.hiring.view'], ['hr.hiring.manage'], ['hr.hiring.manage'], ['hr.hiring.approve']),

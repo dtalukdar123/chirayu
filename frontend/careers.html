@@ -28,14 +28,19 @@
   .btn { display: inline-block; border: 0; border-radius: 12px; background: var(--brand); color: #fff; font: inherit; font-weight: 700; padding: 11px 18px; cursor: pointer; font-size: 15px; }
   .btn.ghost { background: #E7F6F2; color: var(--brand); } .btn:disabled { opacity: .6; cursor: default; }
   .empty { background: #fff; border-radius: 16px; padding: 30px; text-align: center; color: var(--ink2); }
-  dialog { border: 0; border-radius: 18px; padding: 0; width: min(640px, calc(100vw - 20px)); max-height: calc(100vh - 20px); }
+  dialog { border: 0; border-radius: 18px; padding: 0; width: min(820px, calc(100vw - 20px)); max-height: calc(100vh - 20px); }
+  .sec { margin: 20px 0 2px; font-weight: 800; color: var(--brand); font-size: 15px; border-bottom: 1.5px solid var(--line); padding-bottom: 4px; } .sec .opt { font-weight: 400; color: var(--ink2); font-size: 13px; }
+  .row3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; } .row4 { display: grid; grid-template-columns: 1.2fr 1fr 1fr .8fr; gap: 10px; }
+  @media (max-width: 620px) { .row3, .row4 { grid-template-columns: 1fr 1fr; } }
+  .rep { border: 1.5px solid var(--line); border-radius: 12px; padding: 4px 12px 10px; margin-top: 10px; position: relative; } .rep .x { position: absolute; right: 8px; top: 6px; border: 0; background: none; font-size: 20px; color: var(--ink2); cursor: pointer; }
+  .rep .row3, .rep .row4, .rep .row { gap: 8px; } .btn.sm { padding: 7px 12px; font-size: 14px; margin-top: 8px; }
   dialog::backdrop { background: rgba(10,30,35,.45); }
   .dh { padding: 16px 18px 6px; } .dh h3 { margin: 0; font-size: 18px; } .dh p { margin: 2px 0 0; color: var(--ink2); font-size: 13.5px; }
   form { padding: 4px 18px 18px; }
   label { display: block; font-size: 12.5px; font-weight: 600; color: var(--ink2); margin: 11px 0 5px; } label .opt { font-weight: 400; }
   input, select, textarea { width: 100%; font: inherit; font-size: 16px; padding: 10px 12px; border: 1.5px solid var(--line); border-radius: 12px; background: #fff; color: var(--ink); }
   input:focus, select:focus { outline: none; border-color: var(--brand2); box-shadow: 0 0 0 3px rgba(20,163,139,.18); }
-  .row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; } @media (max-width: 520px) { .row { grid-template-columns: 1fr; } }
+  .row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; } @media (max-width: 520px) { .row, .row3, .row4 { grid-template-columns: 1fr; } }
   .tick { display: flex; gap: 10px; align-items: flex-start; font-weight: 500; color: var(--ink); font-size: 14px; margin-top: 14px; } .tick input { width: 20px; height: 20px; flex: none; }
   .hp { position: absolute; left: -5000px; width: 1px; height: 1px; overflow: hidden; }
   .err { color: var(--bad); font-size: 13.5px; margin-top: 10px; } .foot { display: flex; gap: 8px; justify-content: flex-end; margin-top: 16px; }
@@ -52,18 +57,48 @@
 <dialog id="dlg">
   <div class="dh"><h3 id="d-title"></h3><p id="d-meta"></p></div>
   <form id="f" novalidate>
+    <div class="sec">1. About you</div>
     <label for="a-name">Full name</label><input id="a-name" maxlength="120" autocomplete="name" required>
     <div class="row"><div><label for="a-mob">Mobile</label><input id="a-mob" inputmode="numeric" maxlength="10" autocomplete="tel-national" required></div>
       <div><label for="a-email">Email</label><input id="a-email" type="email" maxlength="120" autocomplete="email" required></div></div>
-    <div class="row"><div><label for="a-g">Gender</label><select id="a-g"><option value="">Choose…</option><option value="F">Female</option><option value="M">Male</option><option value="T">Transgender</option><option value="O">Other</option></select></div>
-      <div><label for="a-dob">Date of birth</label><input id="a-dob" type="date"></div></div>
-    <div class="row"><div><label for="a-city">City</label><input id="a-city" maxlength="80"></div><div><label for="a-x">Experience, years</label><input id="a-x" type="number" min="0" max="60" step="0.5"></div></div>
-    <label for="a-q">Qualification</label><input id="a-q" maxlength="300" placeholder="e.g. B.Sc Nursing, 2019">
-    <div class="row"><div><label for="a-emp">Present employer <span class="opt">(if any)</span></label><input id="a-emp" maxlength="150"></div><div><label for="a-notice">Notice period, days <span class="opt">(if any)</span></label><input id="a-notice" type="number" min="0" max="365"></div></div>
+    <div class="row3"><div><label for="a-g">Gender</label><select id="a-g"><option value="">Choose…</option><option value="F">Female</option><option value="M">Male</option><option value="T">Transgender</option><option value="O">Other</option></select></div>
+      <div><label for="a-dob">Date of birth</label><input id="a-dob" type="date"></div>
+      <div><label for="a-cat">Category</label><select id="a-cat"><option value="">Choose…</option><option>General</option><option>OBC</option><option>SC</option><option>ST</option><option>EWS</option><option>Other</option></select></div></div>
+
+    <div class="sec">2. Address</div>
+    <label for="a-cadd">Current address</label><input id="a-cadd" maxlength="300" autocomplete="street-address">
+    <div class="row4"><div><label for="a-city">City</label><input id="a-city" maxlength="80"></div><div><label for="a-cdis">District</label><input id="a-cdis" maxlength="80"></div>
+      <div><label for="a-cst">State</label><input id="a-cst" maxlength="60" list="dl-st"></div><div><label for="a-cpin">PIN code</label><input id="a-cpin" inputmode="numeric" maxlength="6"></div></div>
+    <label class="tick" style="margin-top:8px"><input type="checkbox" id="a-same" checked> My permanent address is the same</label>
+    <div id="perm" hidden><label for="a-padd">Permanent address</label><input id="a-padd" maxlength="300">
+      <div class="row4"><div><label for="a-pcity">City</label><input id="a-pcity" maxlength="80"></div><div><label for="a-pdis">District</label><input id="a-pdis" maxlength="80"></div>
+        <div><label for="a-pst">State</label><input id="a-pst" maxlength="60" list="dl-st"></div><div><label for="a-ppin">PIN code</label><input id="a-ppin" inputmode="numeric" maxlength="6"></div></div></div>
+    <datalist id="dl-st"><option>Rajasthan</option><option>Delhi</option><option>Haryana</option><option>Uttar Pradesh</option><option>Madhya Pradesh</option><option>Gujarat</option><option>Punjab</option><option>Maharashtra</option><option>Bihar</option><option>Uttarakhand</option><option>Himachal Pradesh</option><option>Jammu and Kashmir</option><option>West Bengal</option><option>Karnataka</option><option>Kerala</option><option>Tamil Nadu</option><option>Telangana</option><option>Andhra Pradesh</option><option>Odisha</option><option>Assam</option><option>Chhattisgarh</option><option>Jharkhand</option></datalist>
+
+    <div class="sec">3. Education <span class="opt">— highest first</span></div>
+    <div id="quals"></div><button type="button" class="btn ghost sm" data-add="quals">+ Add a qualification</button>
+
+    <div class="sec">4. Work experience <span class="opt">— latest first (leave blank if a fresher)</span></div>
+    <div id="exps"></div><button type="button" class="btn ghost sm" data-add="exps">+ Add a job</button>
+    <div class="row3"><div><label for="a-x">Total experience, years</label><input id="a-x" type="number" min="0" max="60" step="0.5"></div>
+      <div><label for="a-work">Working now?</label><select id="a-work"><option value="">Choose…</option><option value="1">Yes</option><option value="0">No</option></select></div>
+      <div><label for="a-notice">Notice period, days</label><input id="a-notice" type="number" min="0" max="365"></div></div>
     <div class="row"><div><label for="a-cur">Present salary, ₹ a year <span class="opt">(optional)</span></label><input id="a-cur" type="number" min="0" step="1000"></div><div><label for="a-exp">Expected salary, ₹ a year <span class="opt">(optional)</span></label><input id="a-exp" type="number" min="0" step="1000"></div></div>
-    <label for="a-cv">Your CV (PDF or Word, up to 3 MB)</label><input id="a-cv" type="file" accept=".pdf,.doc,.docx,application/pdf" required>
+
+    <div class="sec">5. Registration and research <span class="opt">— where it applies</span></div>
+    <div class="row3"><div><label for="a-reg">Council registration no.</label><input id="a-reg" maxlength="60" placeholder="NMC / State council / Nursing"></div>
+      <div><label for="a-hpr">HPR ID <span class="opt">(ABDM)</span></label><input id="a-hpr" maxlength="30"></div><div><label for="a-asn">Member of association</label><input id="a-asn" maxlength="200"></div></div>
+    <div class="row"><div><label for="a-tp">Number of publications</label><input id="a-tp" type="number" min="0" max="5000"></div><div><label for="a-pat">Patents <span class="opt">(if any)</span></label><input id="a-pat" maxlength="300"></div></div>
+    <div id="pubs"></div><button type="button" class="btn ghost sm" data-add="pubs">+ Add a publication</button>
+
+    <div class="sec">6. References <span class="opt">— up to 3 (optional)</span></div>
+    <div id="refs"></div><button type="button" class="btn ghost sm" data-add="refs">+ Add a reference</button>
+
+    <div class="sec">7. CV and photograph</div>
+    <div class="row"><div><label for="a-cv">Your CV (PDF or Word, up to 3 MB)</label><input id="a-cv" type="file" accept=".pdf,.doc,.docx,application/pdf" required></div>
+      <div><label for="a-ph">Photograph <span class="opt">(JPG or PNG, up to 500 KB)</span></label><input id="a-ph" type="file" accept="image/jpeg,image/png"></div></div>
     <div class="hp" aria-hidden="true"><label for="a-web">Website</label><input id="a-web" tabindex="-1" autocomplete="off"></div>
-    <label class="tick"><input type="checkbox" id="a-ok"> I agree that the hospital may keep and use these details and my CV for hiring.</label>
+    <label class="tick"><input type="checkbox" id="a-ok"> I agree that the hospital may keep and use these details and my CV for hiring, and I confirm they are true.</label>
     <div class="err" id="err" hidden></div>
     <div class="foot"><button type="button" class="btn ghost" id="cancel">Cancel</button><button type="submit" class="btn" id="send">Send my application</button></div>
   </form>
@@ -102,6 +137,38 @@
     $('#err').hidden = true; $('#dlg').showModal();
   }
   document.addEventListener('click', (e) => { const b = e.target.closest('[data-code]'); if (b) open(b.dataset.code); });
+  // ---- lists the applicant fills in: qualifications, jobs, publications, references
+  const LV = ['10th', '12th', 'Diploma', 'Graduation', 'Post-graduation', 'Super speciality', 'Fellowship', 'Doctorate (PhD)', 'Other'];
+  const T = {
+    quals: { max: 12, html: () => `<div class="row3"><div><label>Level</label><select data-f="level">${LV.map((x) => `<option>${x}</option>`).join('')}</select></div>
+        <div><label>Qualification</label><input data-f="qualification" maxlength="150" placeholder="e.g. B.Sc Nursing, MBBS, MD"></div><div><label>Specialization</label><input data-f="specialization" maxlength="150"></div></div>
+      <div class="row3"><div><label>Institution / university</label><input data-f="institution" maxlength="200"></div><div><label>Passing year</label><input data-f="passingYear" inputmode="numeric" maxlength="4"></div>
+        <div><label>Marks / grade</label><input data-f="marks" maxlength="20"></div></div>` },
+    exps: { max: 15, html: () => `<div class="row"><div><label>Employer</label><input data-f="employer" maxlength="200"></div><div><label>Designation</label><input data-f="designation" maxlength="150"></div></div>
+      <div class="row3"><div><label>From (month)</label><input data-f="fromMonth" type="month"></div><div><label>To (month)</label><input data-f="toMonth" type="month"></div>
+        <div><label>&nbsp;</label><label class="tick" style="margin:6px 0 0"><input type="checkbox" data-f="isCurrent"> I work here now</label></div></div>
+      <label>Main duties <span class="opt">(optional)</span></label><input data-f="duties" maxlength="500">` },
+    pubs: { max: 50, html: () => `<label>Title</label><input data-f="title" maxlength="400">
+      <div class="row4"><div><label>Journal / conference</label><input data-f="journal" maxlength="200"></div><div><label>Year</label><input data-f="year" inputmode="numeric" maxlength="4"></div>
+        <div><label>Authorship</label><select data-f="authorship"><option value="">—</option><option>First author</option><option>Corresponding author</option><option>Co-author</option></select></div>
+        <div><label>Indexed in</label><input data-f="indexedIn" maxlength="100" placeholder="PubMed, Scopus…"></div></div>` },
+    refs: { max: 3, html: () => `<div class="row3"><div><label>Name</label><input data-f="name" maxlength="120"></div><div><label>Designation</label><input data-f="designation" maxlength="150"></div>
+        <div><label>Organisation</label><input data-f="organization" maxlength="200"></div></div>
+      <div class="row"><div><label>Mobile</label><input data-f="contact" inputmode="numeric" maxlength="10"></div><div><label>Email</label><input data-f="email" type="email" maxlength="120"></div></div>` }
+  };
+  function addRow(k) {
+    const box = $('#' + k); if (box.children.length >= T[k].max) return;
+    const d = document.createElement('div'); d.className = 'rep'; d.innerHTML = '<button type="button" class="x" aria-label="Remove">×</button>' + T[k].html();
+    box.appendChild(d);
+  }
+  const rowsOf = (k) => [...$('#' + k).children].map((d) => { const o = {}; d.querySelectorAll('[data-f]').forEach((x) => { o[x.dataset.f] = x.type === 'checkbox' ? x.checked : (x.value.trim() || null); }); return o; });
+  document.addEventListener('click', (e) => {
+    const a = e.target.closest('[data-add]'); if (a) addRow(a.dataset.add);
+    const x = e.target.closest('.rep .x'); if (x) x.parentElement.remove();
+  });
+  document.addEventListener('change', (e) => { if (e.target.dataset && e.target.dataset.f === 'isCurrent') { const to = e.target.closest('.rep').querySelector('[data-f=toMonth]'); to.disabled = e.target.checked; if (e.target.checked) to.value = ''; } });
+  $('#a-same').addEventListener('change', () => { $('#perm').hidden = $('#a-same').checked; });
+  addRow('quals');
   $('#cancel').addEventListener('click', () => $('#dlg').close());
   const fail = (m) => { $('#err').textContent = m; $('#err').hidden = false; };
   $('#f').addEventListener('submit', async (e) => {
@@ -112,16 +179,30 @@
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test($('#a-email').value.trim())) return fail('Enter your email address.');
     if (!cv) return fail('Attach your CV.');
     if (cv.size > 3 * 1024 * 1024) return fail('The CV is larger than 3 MB.');
+    const ph = $('#a-ph').files[0];
+    if (ph && ph.size > 500000) return fail('The photograph is larger than 500 KB.');
+    for (const p of ['#a-cpin', '#a-ppin']) if ($(p).value.trim() && !/^\d{6}$/.test($(p).value.trim())) return fail('Enter a 6-digit PIN code.');
+    const quals = rowsOf('quals').filter((q) => q.qualification);
+    if (!quals.length) return fail('Add at least your highest qualification.');
     if (!$('#a-ok').checked) return fail('Tick the box to agree.');
-    const data = await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(cv); });
+    const read = (file) => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(file); });
+    const data = await read(cv), photo = ph ? await read(ph) : null;
+    const same = $('#a-same').checked, t = (s) => $(s).value.trim() || null;
     const n = (s) => ($(s).value === '' ? null : Number($(s).value));
     $('#send').disabled = true;
     try {
       const r = await fetch('api/public/careers/apply', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
         openingCode: job.code, name: $('#a-name').value.trim(), mobile: $('#a-mob').value.trim(), email: $('#a-email').value.trim(), gender: $('#a-g').value || null,
-        dob: $('#a-dob').value || null, city: $('#a-city').value.trim() || null, experienceYears: n('#a-x'), qualification: $('#a-q').value.trim() || null,
-        currentEmployer: $('#a-emp').value.trim() || null, noticeDays: n('#a-notice'), currentCtc: n('#a-cur'), expectedCtc: n('#a-exp'),
-        resumeName: cv.name, resume: data, consent: true, website: $('#a-web').value }) });
+        dob: $('#a-dob').value || null, city: t('#a-city'), experienceYears: n('#a-x'),
+        qualification: [quals[0].qualification, quals[0].specialization].filter(Boolean).join(', ') + (quals[0].passingYear ? ', ' + quals[0].passingYear : ''),
+        currentEmployer: (rowsOf('exps').find((x) => x.isCurrent && x.employer) || {}).employer || null, noticeDays: n('#a-notice'), currentCtc: n('#a-cur'), expectedCtc: n('#a-exp'),
+        category: $('#a-cat').value || null, curAddress: t('#a-cadd'), curDistrict: t('#a-cdis'), curState: t('#a-cst'), curPincode: t('#a-cpin'),
+        permAddress: same ? t('#a-cadd') : t('#a-padd'), permCity: same ? t('#a-city') : t('#a-pcity'), permDistrict: same ? t('#a-cdis') : t('#a-pdis'),
+        permState: same ? t('#a-cst') : t('#a-pst'), permPincode: same ? t('#a-cpin') : t('#a-ppin'),
+        currentlyWorking: $('#a-work').value === '' ? null : $('#a-work').value === '1', registrationNo: t('#a-reg'), hprId: t('#a-hpr'), association: t('#a-asn'),
+        totalPublications: n('#a-tp'), patents: t('#a-pat'), qualifications: quals, experience: rowsOf('exps').filter((x) => x.employer),
+        publications: rowsOf('pubs').filter((x) => x.title), references: rowsOf('refs').filter((x) => x.name),
+        resumeName: cv.name, resume: data, photoName: ph ? ph.name : null, photo, consent: true, website: $('#a-web').value }) });
       const x = await r.json().catch(() => ({}));
       if (!r.ok) return fail(x.title || 'The application could not be sent. Please try again.');
       $('#f').outerHTML = `<div class="ok"><b>Thank you!</b><p>Your application for ${esc(job.title)} is received.<br>Application number <b>${esc(x.appNo)}</b>.<br>HR will contact you if your profile fits.</p><button class="btn" type="button" onclick="location.reload()">Done</button></div>`;

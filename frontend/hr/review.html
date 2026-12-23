@@ -1,0 +1,196 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Candidate review · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<link rel="stylesheet" href="../assets/asset.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/hr-hiring.js"></script>
+<style>
+  .rv { display:grid; grid-template-columns: 300px minmax(0,1fr); gap:14px; align-items:start }
+  @media (max-width: 1000px) { .rv { grid-template-columns: 1fr } }
+  .rv-tree { border:1px solid var(--line); border-radius:12px; background:var(--surface, #fff); padding:8px; position:sticky; top:10px; max-height: calc(100vh - 150px); overflow:auto }
+  .rv-tree input { width:100%; margin-bottom:6px }
+  .rv-n { display:flex; align-items:center; gap:6px; width:100%; border:0; background:none; text-align:left; font:inherit; padding:5px 6px; border-radius:8px; cursor:pointer; color:var(--ink) }
+  .rv-n:hover { background: var(--surface-2, #f3f6f7) } .rv-n.on { background: color-mix(in srgb, var(--primary) 12%, transparent); font-weight:600 }
+  .rv-n .nm { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis } .rv-n .car { width:12px; color:var(--ink-2); font-size:10px }
+  .rv-n .ct { font-size:var(--fs-xs); color:var(--ink-2); white-space:nowrap } .rv-n .pd { background:#fdf0d5; color:#8a5a00; border-radius:999px; padding:0 6px; font-size:var(--fs-xs); font-weight:700 }
+  .l1 { padding-left:6px } .l2 { padding-left:22px } .l3 { padding-left:38px }
+  .rv-head { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-bottom:8px } .rv-head h2 { margin:0; font-size:17px } .rv-head .crumb { color:var(--ink-2); font-size:var(--fs-sm) }
+  .rv-st { display:flex; gap:6px; flex-wrap:wrap; margin-bottom:8px }
+  .rv-st button { border:1px solid var(--line); background:var(--surface, #fff); border-radius:999px; padding:4px 11px; font:inherit; font-size:var(--fs-sm); cursor:pointer }
+  .rv-st button.on { background: var(--primary); color:#fff; border-color: var(--primary) } .rv-st b { margin-left:4px }
+  .rv-bulk { display:flex; gap:8px; align-items:center; background:#e3eefb; border-radius:10px; padding:6px 10px; margin-bottom:8px }
+  tr.r { cursor:pointer } td.ck, th.ck { width:30px }
+</style>
+</head>
+<body data-root="../" data-module="hrms" data-title="Candidate review">
+<main id="page">
+  <div class="page-head"><div><div class="crumbs"></div><h1 class="page-title">Candidate review</h1></div>
+    <div class="page-actions"><input id="q" type="search" placeholder="Search all my candidates: name, mobile, email, application no." style="width:340px"></div></div>
+  <div class="page-body">
+    <div class="rv">
+      <aside class="rv-tree"><input id="tq" type="search" placeholder="Find a post or department"><div id="tree"><p class="help">Loading…</p></div></aside>
+      <section>
+        <div class="rv-head"><h2 id="h-title">Pending review</h2><span class="crumb" id="h-crumb"></span><span class="spacer" style="flex:1"></span>
+          <button class="btn btn-sm" type="button" id="csv">Download (CSV)</button></div>
+        <div class="rv-st" id="st"></div>
+        <div class="rv-bulk" id="bulk" hidden><b id="b-n"></b><span>selected — set status</span><select id="b-st"></select><button class="btn btn-sm btn-primary" type="button" id="b-go">Apply</button>
+          <button class="btn btn-sm btn-ghost" type="button" id="b-clear">Clear</button></div>
+        <div class="table-wrap"><table class="data"><thead><tr><th class="ck"><input type="checkbox" id="all" aria-label="Select all"></th><th>Applicant</th><th>Post applied for</th>
+          <th>Qualification</th><th>Exp.</th><th>District</th><th>Sub-dept.</th><th>Status</th><th>Reviewed</th></tr></thead><tbody id="rows"></tbody></table>
+          <div class="empty" id="empty" hidden><strong>No candidates</strong><span id="empty-t">Nothing is waiting for review here.</span></div></div>
+      </section>
+    </div>
+  </div>
+</main>
+<script>
+(async function () {
+  const H = HMIS;
+  const { $, $$, esc, api, ui } = H;
+  if (!H.shell.render()) return;
+  const R = H.hiring;
+  const REVIEW = [['APPLIED', 'Pending review'], ['SHORTLISTED', 'Shortlisted'], ['TO_INTERVIEW', 'To be interviewed'], ['ON_HOLD', 'On hold'], ['DATABANK', 'Databank'], ['WITHDRAWN', 'Withdrawn'], ['REJECTED', 'Not suitable']];
+  const LATER = ['INTERVIEW', 'SELECTED', 'OFFERED', 'ACCEPTED', 'JOINED', 'DECLINED'];
+  const tag = (s) => R.tag(R.STAGES, s);
+  $('#b-st').innerHTML = REVIEW.map(([k, n]) => `<option value="${k}">${esc(n)}</option>`).join('');
+
+  // ------------------------------------------------------------ the tree: Position type › Department › Designation (opening)
+  let tree = [], open = new Set(), node = null;   // node: { kind: 'all' | 'type' | 'dep' | 'des' | 'search', ... }
+  async function loadTree() {
+    let t;
+    try { t = await api.get('/api/hr/hiring/review/tree'); } catch (e) { $('#tree').innerHTML = `<p class="help">${esc(e.message)}</p>`; return; }
+    const types = new Map();
+    const typeOf = (code, name) => { const k = code || '-'; if (!types.has(k)) types.set(k, { code: k, name, count: 0, pending: 0, deps: new Map() }); return types.get(k); };
+    const depOf = (ty, id, name) => { if (!ty.deps.has(id)) ty.deps.set(id, { id, name, count: 0, pending: 0, des: [] }); return ty.deps.get(id); };
+    (t.scopes || []).forEach((s) => { if (s.staffCategoryCode && s.departmentId) depOf(typeOf(s.staffCategoryCode, H.lookupName('STAFF_CAT', s.staffCategoryCode)), s.departmentId, s.department); });
+    t.rows.forEach((r) => {
+      const ty = typeOf(r.staffCategoryCode, r.positionType), d = depOf(ty, r.departmentId, r.department);
+      d.des.push({ id: r.openingId, name: r.designation, code: r.openingCode, count: r.total, pending: r.pending });
+      ty.count += r.total; ty.pending += r.pending; d.count += r.total; d.pending += r.pending;
+    });
+    const by = (a, b) => a.name.localeCompare(b.name);
+    tree = [...types.values()].map((x) => ({ ...x, deps: [...x.deps.values()].map((d) => ({ ...d, des: d.des.sort(by) })).sort(by) })).sort(by);
+    drawTree();
+  }
+  const cnt = (x) => `<span class="ct">${x.count}</span>${x.pending ? `<span class="pd" title="pending review">${x.pending}</span>` : ''}`;
+  function drawTree() {
+    const f = $('#tq').value.trim().toLowerCase();
+    const hit = (s) => !f || String(s).toLowerCase().includes(f);
+    const on = (k) => (node && node.key === k ? ' on' : '');
+    const total = tree.reduce((n, x) => n + x.pending, 0);
+    let h = `<button class="rv-n l1${on('all')}" data-k="all"><span class="car"></span><span class="nm">Pending review — everything</span>${total ? `<span class="pd">${total}</span>` : ''}</button>`;
+    tree.forEach((ty) => {
+      const deps = ty.deps.filter((d) => hit(ty.name) || hit(d.name) || d.des.some((x) => hit(x.name)));
+      if (!deps.length && !hit(ty.name)) return;
+      const tk = 't:' + ty.code, isOpen = open.has(tk) || !!f;
+      h += `<button class="rv-n l1${on(tk)}" data-k="${esc(tk)}"><span class="car">${isOpen ? '▼' : '▶'}</span><span class="nm">${esc(ty.name)}</span>${cnt(ty)}</button>`;
+      if (!isOpen) return;
+      deps.forEach((d) => {
+        const dk = tk + ':d:' + d.id, dOpen = open.has(dk) || !!f;
+        h += `<button class="rv-n l2${on(dk)}" data-k="${esc(dk)}"><span class="car">${d.des.length ? (dOpen ? '▼' : '▶') : ''}</span><span class="nm">${esc(d.name)}</span>${cnt(d)}</button>`;
+        if (dOpen) d.des.filter((x) => !f || hit(x.name) || hit(d.name) || hit(ty.name)).forEach((x) => {
+          const xk = dk + ':o:' + x.id;
+          h += `<button class="rv-n l3${on(xk)}" data-k="${esc(xk)}" title="${esc(x.code)}"><span class="car"></span><span class="nm">${esc(x.name)}</span>${cnt(x)}</button>`;
+        });
+      });
+    });
+    $('#tree').innerHTML = h || '<p class="help">No candidates in your review scope yet.</p>';
+  }
+  $('#tq').addEventListener('input', drawTree);
+  $('#tree').addEventListener('click', (e) => {
+    const b = e.target.closest('.rv-n'); if (!b) return;
+    const k = b.dataset.k;
+    if (k !== 'all' && !k.includes(':o:')) { if (open.has(k) && node && node.key === k) open.delete(k); else open.add(k); }
+    pick(k);
+  });
+  function pick(k) {
+    const p = k.split(':');
+    const ty = p[0] === 't' ? tree.find((x) => x.code === p[1]) : null;
+    const dep = ty && p[2] === 'd' ? ty.deps.find((d) => String(d.id) === p[3]) : null;
+    const des = dep && p[4] === 'o' ? dep.des.find((x) => String(x.id) === p[5]) : null;
+    node = { key: k, ty, dep, des };
+    status = k === 'all' ? 'APPLIED' : '';
+    $('#h-title').textContent = des ? des.name : dep ? dep.name : ty ? ty.name : 'Pending review';
+    $('#h-crumb').textContent = des ? `${ty.name} › ${dep.name} · ${des.code}` : dep ? ty.name : '';
+    $('#q').value = '';
+    drawTree(); loadList();
+    try { sessionStorage.setItem('hr.review.node', k); } catch (e) { /* private mode */ }
+  }
+
+  // ------------------------------------------------------------ the list
+  let rows = [], status = 'APPLIED', sel = new Set(), qt = null;
+  async function loadList() {
+    const n = node || { key: 'all' }, s = new URLSearchParams();
+    if (n.des) s.set('openingId', n.des.id);
+    else if (n.dep) { s.set('departmentId', n.dep.id); s.set('category', n.ty.code); }
+    else if (n.ty) s.set('category', n.ty.code);
+    const q = $('#q').value.trim();
+    if (q) s.set('q', q);
+    if (!q && n.key === 'all') s.set('stage', 'APPLIED');
+    try { rows = await api.get('/api/hr/hiring/review/list?' + s.toString()); } catch (e) { ui.toast(e.message, 'error'); rows = []; }
+    sel.clear(); draw();
+  }
+  function draw() {
+    const c = (k) => rows.filter((r) => (k === 'LATER' ? LATER.includes(r.stage) : r.stage === k)).length;
+    $('#st').innerHTML = `<button data-s="" class="${status === '' ? 'on' : ''}">All<b>${rows.length}</b></button>`
+      + REVIEW.map(([k, n]) => `<button data-s="${k}" class="${status === k ? 'on' : ''}">${esc(n)}<b>${c(k)}</b></button>`).join('')
+      + `<button data-s="LATER" class="${status === 'LATER' ? 'on' : ''}">Interviews &amp; later<b>${c('LATER')}</b></button>`;
+    const xs = view();
+    $('#rows').innerHTML = xs.map((r) => `<tr class="r" data-id="${r.id}"><td class="ck"><input type="checkbox" data-ck="${r.id}" ${sel.has(r.id) ? 'checked' : ''} ${LATER.includes(r.stage) ? 'disabled title="past screening"' : ''}></td>
+      <td><strong>${esc(r.name)}</strong><span class="sub">${esc(r.appNo)} · ${esc(r.mobile)}</span></td>
+      <td>${esc(r.openingTitle)}<span class="sub">${esc(r.department)}</span></td><td>${esc(r.qualification || '')}</td>
+      <td>${r.experienceYears == null ? '' : esc(String(r.experienceYears)) + ' y'}${r.currentlyWorking ? '<span class="sub">working</span>' : ''}</td><td>${esc(r.district || r.city || '')}</td>
+      <td>${esc(r.subDepartment || '')}</td><td>${tag(r.stage)}</td><td>${r.reviewedByName ? `${esc(r.reviewedByName)}<span class="sub">${esc(H.fmtDateTime(r.reviewedAt))}</span>` : '<span class="muted">—</span>'}</td></tr>`).join('');
+    $('#empty').hidden = xs.length > 0;
+    $('#all').checked = xs.length > 0 && xs.filter((r) => !LATER.includes(r.stage)).every((r) => sel.has(r.id));
+    bulk();
+  }
+  const view = () => rows.filter((r) => !status || (status === 'LATER' ? LATER.includes(r.stage) : r.stage === status));
+  function bulk() { $('#bulk').hidden = sel.size === 0; $('#b-n').textContent = String(sel.size); }
+  $('#st').addEventListener('click', (e) => { const b = e.target.closest('button[data-s]'); if (!b) return; status = b.dataset.s; sel.clear(); draw(); });
+  $('#rows').addEventListener('click', (e) => {
+    const ck = e.target.closest('input[data-ck]');
+    if (ck) { const id = Number(ck.dataset.ck); if (ck.checked) sel.add(id); else sel.delete(id); bulk(); return; }
+    const tr = e.target.closest('tr[data-id]'); if (!tr) return;
+    try { sessionStorage.setItem('hr.review.list', JSON.stringify(view().map((r) => r.id))); } catch (err) { /* private mode */ }
+    location.href = 'review-one.html?id=' + tr.dataset.id;
+  });
+  $('#all').addEventListener('change', () => { view().filter((r) => !LATER.includes(r.stage)).forEach((r) => { if ($('#all').checked) sel.add(r.id); else sel.delete(r.id); }); draw(); });
+  $('#b-clear').addEventListener('click', () => { sel.clear(); draw(); });
+  $('#b-go').addEventListener('click', async () => {
+    const st = $('#b-st').value, name = $('#b-st').selectedOptions[0].textContent;
+    if (!await ui.confirm('Change the status', `Set ${sel.size} candidate(s) to “${name}”?`, 'Change')) return;
+    try { const r = await api.post('/api/hr/hiring/review/bulk', { ids: [...sel], stage: st }); ui.toast(r.message); await Promise.all([loadList(), loadTree()]); }
+    catch (e) { ui.toast(e.message, 'error'); }
+  });
+  $('#q').addEventListener('input', () => {
+    clearTimeout(qt);
+    qt = setTimeout(() => {
+      if ($('#q').value.trim()) { node = { key: 'search' }; status = ''; $('#h-title').textContent = 'Search'; $('#h-crumb').textContent = 'all candidates in your scope'; drawTree(); }
+      loadList();
+    }, 300);
+  });
+  $('#csv').addEventListener('click', () => {
+    const cols = [['Application', (r) => r.appNo], ['Name', (r) => r.name], ['Mobile', (r) => r.mobile], ['Email', (r) => r.email || ''], ['Position type', (r) => r.positionType || ''],
+      ['Department', (r) => r.department], ['Post applied for', (r) => r.openingTitle], ['Sub-department', (r) => r.subDepartment || ''], ['Qualification', (r) => r.qualification || ''],
+      ['Experience (years)', (r) => r.experienceYears ?? ''], ['Currently working', (r) => (r.currentlyWorking == null ? '' : r.currentlyWorking ? 'Yes' : 'No')], ['District', (r) => r.district || r.city || ''],
+      ['Status', (r) => (R.STAGES[r.stage] || [r.stage])[0]], ['Reviewed by', (r) => r.reviewedByName || ''], ['Applied on', (r) => H.fmtDate(r.createdAt)]];
+    const q = (v) => `"${String(v == null ? '' : v).replace(/"/g, '""')}"`;
+    const csv = [cols.map((c) => q(c[0])).join(','), ...view().map((r) => cols.map((c) => q(c[1](r))).join(','))].join('\r\n');
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['\ufeff' + csv], { type: 'text/csv' })); a.download = 'Candidates.csv'; a.click();
+  });
+
+  await loadTree();
+  let k0 = 'all'; try { k0 = sessionStorage.getItem('hr.review.node') || 'all'; } catch (e) { /* private mode */ }
+  k0.split(':').forEach((_, i, p) => { if (i % 2 === 1 && i < p.length - 2) open.add(p.slice(0, i + 1).join(':')); });
+  pick(k0);
+})();
+</script>
+</body>
+</html>

@@ -127,7 +127,12 @@ public sealed class TaskBoardService
                        AND p.Username = @u AND (p.DepartmentId IS NULL OR p.DepartmentId = r.DepartmentId)
                WHERE a.RequisitionId = r.RequisitionId AND a.Cycle = r.Cycle AND a.Status = 'PENDING')"),
         ["hr.myreq"] = new(new[] { "hr.hiring.request", "hr.hiring.manage" }, "SELECT COUNT(*) FROM hr.Requisition WHERE FacilityId = @f AND RaisedBy = @u AND Status = 'RETURNED'"),
-        ["hr.new"] = new(new[] { "hr.hiring.manage" }, "SELECT COUNT(*) FROM hr.Application WHERE FacilityId = @f AND Stage = 'APPLIED'"),
+        ["hr.new"] = new(new[] { "hr.hiring.manage", "hr.hiring.reviewall" }, "SELECT COUNT(*) FROM hr.Application WHERE FacilityId = @f AND Stage = 'APPLIED'"),
+        // candidate review (change 083): pending review within my assigned scope
+        ["hr.review"] = new(new[] { "hr.hiring.review" }, @"SELECT COUNT(*) FROM hr.Application a JOIN hr.Opening o ON o.OpeningId = a.OpeningId WHERE a.FacilityId = @f AND a.Stage = 'APPLIED'
+              AND EXISTS (SELECT 1 FROM hr.ReviewScope s WHERE s.FacilityId = a.FacilityId AND s.Username = @u AND s.IsActive = 1
+                  AND (s.StaffCategoryCode IS NULL OR s.StaffCategoryCode = o.StaffCategoryCode) AND (s.DepartmentId IS NULL OR s.DepartmentId = o.DepartmentId)
+                  AND (s.SubDepartment IS NULL OR s.SubDepartment = a.SubDepartment))"),
         ["hr.myint"] = new(new[] { "hr.hiring.interview", "hr.hiring.approve", "hr.hiring.manage" }, "SELECT COUNT(*) FROM hr.Interview i JOIN hr.Application a ON a.ApplicationId = i.ApplicationId WHERE a.FacilityId = @f AND i.Result = 'PENDING' AND i.InterviewerUser = @u"),
         ["hr.inttoday"] = new(new[] { "hr.hiring.manage" }, "SELECT COUNT(*) FROM hr.Interview i JOIN hr.Application a ON a.ApplicationId = i.ApplicationId WHERE a.FacilityId = @f AND i.Result = 'PENDING' AND i.ScheduledAt >= @dayStart AND i.ScheduledAt < DATEADD(day, 1, @dayStart)"),
         ["hr.selected"] = new(new[] { "hr.hiring.manage" }, "SELECT COUNT(*) FROM hr.Application WHERE FacilityId = @f AND Stage = 'SELECTED'"),

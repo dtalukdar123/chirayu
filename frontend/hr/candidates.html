@@ -52,7 +52,7 @@
   if (P.get('opening')) $('#f-op').value = P.get('opening');
   if (P.get('view') === 'DONE') $('input[name="f-view"][value="DONE"]').checked = true;
 
-  const COLS = { ACTIVE: ['APPLIED', 'SHORTLISTED', 'INTERVIEW', 'ON_HOLD', 'SELECTED', 'OFFERED', 'ACCEPTED'], DONE: ['JOINED', 'REJECTED', 'DECLINED', 'WITHDRAWN'] };
+  const COLS = { ACTIVE: ['APPLIED', 'SHORTLISTED', 'TO_INTERVIEW', 'INTERVIEW', 'ON_HOLD', 'SELECTED', 'OFFERED', 'ACCEPTED'], DONE: ['JOINED', 'DATABANK', 'REJECTED', 'DECLINED', 'WITHDRAWN'] };
   async function load() {
     const view = $('input[name="f-view"]:checked').value;
     const qs = new URLSearchParams({ q: $('#f-q').value.trim() });

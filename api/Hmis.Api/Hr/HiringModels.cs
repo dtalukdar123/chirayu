@@ -9,6 +9,9 @@ public sealed record HrCaller(int FacilityId, string Username, IReadOnlySet<stri
     public bool Approver => Can("hr.hiring.approve");
     public bool Requester => Can("hr.hiring.request") || Hr || Approver;
     public bool Viewer => Hr || Approver || Can("hr.hiring.view") || Can("hr.hiring.request") || Can("hr.hiring.interview");
+    /// <summary>Candidate review (change 083): every candidate, or those in the reviewer's assigned scope.</summary>
+    public bool ReviewAll => Hr || Can("hr.hiring.reviewall");
+    public bool Reviewer => ReviewAll || Can("hr.hiring.review");
 }
 
 public sealed class Forbidden : Exception { public Forbidden(string m) : base(m) { } }
@@ -177,7 +180,21 @@ public sealed class PublicOpeningDto
 // ---------------------------------------------------------------- candidates and applications
 public sealed record ApplyInput(string? OpeningCode, int? OpeningId, string? Name, string? Gender, DateOnly? Dob, string? Mobile, string? Email, string? City,
     string? Qualification, decimal? ExperienceYears, string? CurrentEmployer, decimal? CurrentCtc, decimal? ExpectedCtc, int? NoticeDays,
-    string? Source, string? ReferredBy, string? ResumeName, string? Resume, bool? Consent, string? Website);
+    string? Source, string? ReferredBy, string? ResumeName, string? Resume, bool? Consent, string? Website,
+    // the candidate's file (change 083)
+    string? Category = null, string? PermAddress = null, string? PermCity = null, string? PermDistrict = null, string? PermState = null, string? PermPincode = null,
+    string? CurAddress = null, string? CurDistrict = null, string? CurState = null, string? CurPincode = null, bool? CurrentlyWorking = null,
+    string? RegistrationNo = null, string? HprId = null, string? Association = null, int? TotalPublications = null, string? Patents = null,
+    List<QualIn>? Qualifications = null, List<ExpIn>? Experience = null, List<RefIn>? References = null, List<PubIn>? Publications = null,
+    string? PhotoName = null, string? Photo = null);
+public sealed record QualIn(string? Level, string? Qualification, string? Specialization, string? Institution, string? PassingYear, string? Marks);
+public sealed record ExpIn(string? Employer, string? Designation, string? FromMonth, string? ToMonth, bool? IsCurrent, string? Duties);
+public sealed record RefIn(string? Name, string? Designation, string? Organization, string? Contact, string? Email);
+public sealed record PubIn(string? Title, string? Journal, string? Year, string? Authorship, string? IndexedIn, string? Pmid);
+public sealed record ReviewInput(string? Stage, string? SubDepartment, string? Comments);
+public sealed record BulkReviewInput(List<int>? Ids, string? Stage);
+public sealed record MoveInput(int? OpeningId, string? Reason);
+public sealed record ScopeEdit(string? Username, string? StaffCategoryCode, int? DepartmentId, string? SubDepartment, bool? IsActive);
 public sealed record StageInput(string? Stage, string? Note, int? Rating);
 public sealed record ScheduleInput(int? ApplicationId, string? Round, DateTime? At, string? Mode, string? Place, string? InterviewerUser, string? InterviewerName);
 public sealed record ResultInput(string? Result, Dictionary<string, int>? Scores, string? Remarks);
@@ -209,6 +226,14 @@ public sealed class ApplicationRow
     public DateTime StageAt { get; set; }
     public int? Rating { get; set; }
     public bool HasResume { get; set; }
+    public int DepartmentId { get; set; }
+    public string? StaffCategoryCode { get; set; }
+    public string? PositionType { get; set; }
+    public string? SubDepartment { get; set; }
+    public string? District { get; set; }
+    public bool? CurrentlyWorking { get; set; }
+    public string? ReviewedByName { get; set; }
+    public DateTime? ReviewedAt { get; set; }
     public string? NextRound { get; set; }
     public DateTime? NextAt { get; set; }
     public DateOnly? OfferJoiningDate { get; set; }
@@ -283,6 +308,82 @@ public sealed class ApplicationDto
     public List<InterviewDto> Interviews { get; set; } = new();
     public List<DocDto> Docs { get; set; } = new();
     public List<LogDto> Log { get; set; } = new();
+}
+
+// ---------------------------------------------------------------- candidate review (change 083)
+public sealed class CandidateFileDto
+{
+    public string? Category { get; set; }
+    public string? PermAddress { get; set; }
+    public string? PermCity { get; set; }
+    public string? PermDistrict { get; set; }
+    public string? PermState { get; set; }
+    public string? PermPincode { get; set; }
+    public string? CurAddress { get; set; }
+    public string? CurCity { get; set; }
+    public string? CurDistrict { get; set; }
+    public string? CurState { get; set; }
+    public string? CurPincode { get; set; }
+    public bool? CurrentlyWorking { get; set; }
+    public string? RegistrationNo { get; set; }
+    public string? HprId { get; set; }
+    public string? Association { get; set; }
+    public int? TotalPublications { get; set; }
+    public string? Patents { get; set; }
+}
+public sealed class QualDto { public string Level { get; set; } = ""; public string Qualification { get; set; } = ""; public string? Specialization { get; set; } public string? Institution { get; set; } public string? PassingYear { get; set; } public string? Marks { get; set; } }
+public sealed class ExpDto { public string Employer { get; set; } = ""; public string? Designation { get; set; } public string? FromMonth { get; set; } public string? ToMonth { get; set; } public bool IsCurrent { get; set; } public string? Duties { get; set; } }
+public sealed class RefDto { public int RefNo { get; set; } public string Name { get; set; } = ""; public string? Designation { get; set; } public string? Organization { get; set; } public string? Contact { get; set; } public string? Email { get; set; } }
+public sealed class PubDto { public string Title { get; set; } = ""; public string? Journal { get; set; } public string? PubYear { get; set; } public string? Authorship { get; set; } public string? IndexedIn { get; set; } public string? Pmid { get; set; } }
+public sealed class ReviewDto
+{
+    public int Id { get; set; }
+    public string Stage { get; set; } = "";
+    public string? SubDepartment { get; set; }
+    public string? Comments { get; set; }
+    public string ReviewedBy { get; set; } = "";
+    public string? ReviewerName { get; set; }
+    public string Action { get; set; } = "";
+    public string? ChangedFields { get; set; }
+    public DateTime ReviewedAt { get; set; }
+}
+/// <summary>The review page: the application, the candidate's whole file and the review history.</summary>
+public sealed class ReviewFileDto
+{
+    public ApplicationDto App { get; set; } = new();
+    public CandidateFileDto File { get; set; } = new();
+    public string? ReviewComments { get; set; }
+    public List<QualDto> Qualifications { get; set; } = new();
+    public List<ExpDto> Experience { get; set; } = new();
+    public List<RefDto> References { get; set; } = new();
+    public List<PubDto> Publications { get; set; } = new();
+    public List<ReviewDto> Reviews { get; set; } = new();
+    public List<LogDto> Corrections { get; set; } = new();
+    public bool CanSetStatus { get; set; }
+    public bool CanMove { get; set; }
+}
+public sealed class ReviewCountRow
+{
+    public string? StaffCategoryCode { get; set; }
+    public string PositionType { get; set; } = "";
+    public int DepartmentId { get; set; }
+    public string Department { get; set; } = "";
+    public int OpeningId { get; set; }
+    public string Designation { get; set; } = "";
+    public string OpeningCode { get; set; } = "";
+    public int Total { get; set; }
+    public int Pending { get; set; }
+}
+public sealed class ReviewScopeDto
+{
+    public int Id { get; set; }
+    public string Username { get; set; } = "";
+    public string? Name { get; set; }
+    public string? StaffCategoryCode { get; set; }
+    public int? DepartmentId { get; set; }
+    public string? Department { get; set; }
+    public string? SubDepartment { get; set; }
+    public bool IsActive { get; set; }
 }
 
 /// <summary>What the candidate sees on their own page (the link in the letter of intent).</summary>
