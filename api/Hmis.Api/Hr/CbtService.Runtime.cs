@@ -141,7 +141,8 @@ public sealed partial class CbtService
         var inv = await InviteOfAsync(c, null, token, allowReplaced: true, allowExpired: true);
         var a = await MineAsync(c, null, inv, b.AttemptId);
         if (a.Status != "IN_PROGRESS") return new { closed = true };
-        var ans = CleanAnswers(b.Answers);
+        var mine = ServedOf(a.Served).Select(s => s.Id.ToString()).ToHashSet();
+        var ans = CleanAnswers(b.Answers).Where(x => mine.Contains(x.Key)).ToDictionary(x => x.Key, x => x.Value);
         await c.ExecuteAsync("UPDATE hr.CbtAttempt SET SavedAnswers = @ans, FocusLost = CASE WHEN @focus IS NULL THEN FocusLost ELSE @focus END, UpdatedAt = SYSUTCDATETIME() WHERE AttemptId = @id AND Status = 'IN_PROGRESS'",
             new { ans = JsonSerializer.Serialize(ans), focus = b.FocusLost is >= 0 ? Math.Min(999, b.FocusLost.Value) : (int?)null, id = a.Id });
         return new { savedAt = DateTime.UtcNow, count = ans.Count };
