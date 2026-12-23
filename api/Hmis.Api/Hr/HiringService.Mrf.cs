@@ -1,4 +1,5 @@
 using Dapper;
+using Hmis.Api.Patients;
 using Microsoft.Data.SqlClient;
 
 namespace Hmis.Api.Hr;
