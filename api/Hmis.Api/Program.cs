@@ -45,6 +45,7 @@ builder.Services.AddSingleton<IdHasher>();
 builder.Services.AddScoped<PatientService>();
 builder.Services.AddScoped<PatientImportService>();   // change 079
 builder.Services.AddScoped<Hmis.Api.Admin.DataResetService>();   // change 080
+builder.Services.AddScoped<Hmis.Api.Hr.HiringService>();   // change 081
 builder.Services.AddScoped<Hmis.Api.Geo.GeoService>();
 builder.Services.AddScoped<AuthService>();
 builder.Services.AddScoped<OpdService>();
@@ -290,6 +291,7 @@ app.MapAbdmEndpoints();
 app.MapAbdmBridgeEndpoints();
 app.MapAssetEndpoints();
 app.MapTaskEndpoints();
+app.MapHrEndpoints();   // change 081
 app.MapErEndpoints();
 app.MapNursingEndpoints();
 app.MapPharmacyEndpoints();

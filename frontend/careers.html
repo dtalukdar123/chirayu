@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<title>Careers</title>
+<!--
+  The hospital's careers page (HRMS hiring, change 081): open jobs that HR has published, and the application form.
+  No sign-in. The CV and the details go to HR's Candidates board.
+-->
+<style>
+  @font-face { font-family: 'Plus Jakarta Sans'; font-weight: 200 800; font-display: swap; src: url('assets/fonts/plus-jakarta-sans-latin-wght-normal.woff2') format('woff2'); }
+  :root { --brand: #0B5D63; --brand2: #14A38B; --ink: #13232B; --ink2: #51636D; --line: #DCE5E8; --bad: #C8321F; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: 'Plus Jakarta Sans', system-ui, -apple-system, 'Segoe UI', sans-serif; color: var(--ink); background: #EEF4F4; min-height: 100vh; }
+  .top { background: linear-gradient(135deg, var(--brand), var(--brand2)); color: #fff; padding: 26px 20px 56px; }
+  .wrap { max-width: 920px; margin: 0 auto; }
+  .top .brand { display: flex; align-items: center; gap: 12px; } .top img { height: 44px; background: #fff; border-radius: 10px; padding: 4px; }
+  .top h1 { margin: 16px 0 4px; font-size: 26px; } .top p { margin: 0; opacity: .9; }
+  main { max-width: 920px; margin: -36px auto 30px; padding: 0 12px; }
+  .bar { display: flex; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; }
+  .bar input, .bar select { flex: 1; min-width: 180px; font: inherit; font-size: 15px; padding: 11px 12px; border: 1.5px solid var(--line); border-radius: 12px; background: #fff; }
+  .job { background: #fff; border-radius: 16px; padding: 16px 18px; margin-bottom: 10px; box-shadow: 0 10px 26px -18px rgba(11,93,99,.5); }
+  .job h2 { margin: 0 0 4px; font-size: 18px; } .meta { color: var(--ink2); font-size: 13.5px; display: flex; gap: 6px 14px; flex-wrap: wrap; }
+  .job details { margin-top: 8px; } .job summary { cursor: pointer; color: var(--brand); font-weight: 600; font-size: 14px; }
+  .job .txt { white-space: pre-wrap; font-size: 14px; line-height: 1.55; color: #24343c; }
+  .btn { display: inline-block; border: 0; border-radius: 12px; background: var(--brand); color: #fff; font: inherit; font-weight: 700; padding: 11px 18px; cursor: pointer; font-size: 15px; }
+  .btn.ghost { background: #E7F6F2; color: var(--brand); } .btn:disabled { opacity: .6; cursor: default; }
+  .empty { background: #fff; border-radius: 16px; padding: 30px; text-align: center; color: var(--ink2); }
+  dialog { border: 0; border-radius: 18px; padding: 0; width: min(640px, calc(100vw - 20px)); max-height: calc(100vh - 20px); }
+  dialog::backdrop { background: rgba(10,30,35,.45); }
+  .dh { padding: 16px 18px 6px; } .dh h3 { margin: 0; font-size: 18px; } .dh p { margin: 2px 0 0; color: var(--ink2); font-size: 13.5px; }
+  form { padding: 4px 18px 18px; }
+  label { display: block; font-size: 12.5px; font-weight: 600; color: var(--ink2); margin: 11px 0 5px; } label .opt { font-weight: 400; }
+  input, select, textarea { width: 100%; font: inherit; font-size: 16px; padding: 10px 12px; border: 1.5px solid var(--line); border-radius: 12px; background: #fff; color: var(--ink); }
+  input:focus, select:focus { outline: none; border-color: var(--brand2); box-shadow: 0 0 0 3px rgba(20,163,139,.18); }
+  .row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; } @media (max-width: 520px) { .row { grid-template-columns: 1fr; } }
+  .tick { display: flex; gap: 10px; align-items: flex-start; font-weight: 500; color: var(--ink); font-size: 14px; margin-top: 14px; } .tick input { width: 20px; height: 20px; flex: none; }
+  .hp { position: absolute; left: -5000px; width: 1px; height: 1px; overflow: hidden; }
+  .err { color: var(--bad); font-size: 13.5px; margin-top: 10px; } .foot { display: flex; gap: 8px; justify-content: flex-end; margin-top: 16px; }
+  .ok { padding: 26px 20px; text-align: center; } .ok b { font-size: 20px; color: var(--brand); }
+</style>
+</head>
+<body>
+<header class="top"><div class="wrap"><div class="brand"><img id="logo" alt="" hidden><strong id="org"></strong></div>
+  <h1>Work with us</h1><p id="sub">Open positions. Apply with your CV; HR will call you if your profile fits.</p></div></header>
+<main>
+  <div class="bar"><input id="q" type="search" placeholder="Search jobs" aria-label="Search jobs"><select id="dep" aria-label="Department"><option value="">Every department</option></select></div>
+  <div id="list"><div class="empty">Loading…</div></div>
+</main>
+<dialog id="dlg">
+  <div class="dh"><h3 id="d-title"></h3><p id="d-meta"></p></div>
+  <form id="f" novalidate>
+    <label for="a-name">Full name</label><input id="a-name" maxlength="120" autocomplete="name" required>
+    <div class="row"><div><label for="a-mob">Mobile</label><input id="a-mob" inputmode="numeric" maxlength="10" autocomplete="tel-national" required></div>
+      <div><label for="a-email">Email</label><input id="a-email" type="email" maxlength="120" autocomplete="email" required></div></div>
+    <div class="row"><div><label for="a-g">Gender</label><select id="a-g"><option value="">Choose…</option><option value="F">Female</option><option value="M">Male</option><option value="T">Transgender</option><option value="O">Other</option></select></div>
+      <div><label for="a-dob">Date of birth</label><input id="a-dob" type="date"></div></div>
+    <div class="row"><div><label for="a-city">City</label><input id="a-city" maxlength="80"></div><div><label for="a-x">Experience, years</label><input id="a-x" type="number" min="0" max="60" step="0.5"></div></div>
+    <label for="a-q">Qualification</label><input id="a-q" maxlength="300" placeholder="e.g. B.Sc Nursing, 2019">
+    <div class="row"><div><label for="a-emp">Present employer <span class="opt">(if any)</span></label><input id="a-emp" maxlength="150"></div><div><label for="a-notice">Notice period, days <span class="opt">(if any)</span></label><input id="a-notice" type="number" min="0" max="365"></div></div>
+    <div class="row"><div><label for="a-cur">Present salary, ₹ a year <span class="opt">(optional)</span></label><input id="a-cur" type="number" min="0" step="1000"></div><div><label for="a-exp">Expected salary, ₹ a year <span class="opt">(optional)</span></label><input id="a-exp" type="number" min="0" step="1000"></div></div>
+    <label for="a-cv">Your CV (PDF or Word, up to 3 MB)</label><input id="a-cv" type="file" accept=".pdf,.doc,.docx,application/pdf" required>
+    <div class="hp" aria-hidden="true"><label for="a-web">Website</label><input id="a-web" tabindex="-1" autocomplete="off"></div>
+    <label class="tick"><input type="checkbox" id="a-ok"> I agree that the hospital may keep and use these details and my CV for hiring.</label>
+    <div class="err" id="err" hidden></div>
+    <div class="foot"><button type="button" class="btn ghost" id="cancel">Cancel</button><button type="submit" class="btn" id="send">Send my application</button></div>
+  </form>
+</dialog>
+<script>
+(function () {
+  const $ = (s, r) => (r || document).querySelector(s);
+  const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const fmt = (d) => (d ? new Date(d + 'T00:00:00').toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '');
+  let jobs = [], job = null;
+  fetch('api/org/branding').then((r) => r.json()).then((b) => {
+    const name = b.legalName || b.displayName || '';
+    $('#org').textContent = name; document.title = 'Careers · ' + name;
+    if (b.logo) { $('#logo').src = b.logo; $('#logo').hidden = false; }
+  }).catch(() => {});
+  function draw() {
+    const q = $('#q').value.trim().toLowerCase(), d = $('#dep').value;
+    const xs = jobs.filter((j) => (!d || j.department === d) && (!q || (j.title + ' ' + j.department + ' ' + (j.designation || '') + ' ' + (j.location || '')).toLowerCase().includes(q)));
+    $('#list').innerHTML = xs.map((j) => `<article class="job"><h2>${esc(j.title)}</h2>
+      <div class="meta"><span>${esc(j.department)}</span>${j.employmentType ? `<span>${esc(j.employmentType)}</span>` : ''}<span>${esc(j.location || j.unit)}</span>
+        <span>${j.positions} post${j.positions === 1 ? '' : 's'}</span>${j.salaryText ? `<span>${esc(j.salaryText)}</span>` : ''}${j.closesOn ? `<span>Apply by ${esc(fmt(j.closesOn))}</span>` : ''}</div>
+      ${j.description || j.requirements ? `<details><summary>About the job</summary>${j.description ? `<p class="txt">${esc(j.description)}</p>` : ''}${j.requirements ? `<p class="txt"><b>What we look for</b>\n${esc(j.requirements)}</p>` : ''}</details>` : ''}
+      <div style="margin-top:10px"><button class="btn" type="button" data-code="${esc(j.code)}">Apply</button></div></article>`).join('')
+      || `<div class="empty">${jobs.length ? 'No job matches.' : 'There are no open positions just now. Please check again later.'}</div>`;
+  }
+  fetch('api/public/careers').then((r) => r.json()).then((x) => {
+    jobs = Array.isArray(x) ? x : [];
+    [...new Set(jobs.map((j) => j.department))].sort().forEach((d) => $('#dep').insertAdjacentHTML('beforeend', `<option>${esc(d)}</option>`));
+    draw();
+    const want = new URLSearchParams(location.search).get('job'); if (want) open(want);
+  }).catch(() => { $('#list').innerHTML = '<div class="empty">The jobs could not be loaded. Please try again.</div>'; });
+  $('#q').addEventListener('input', draw); $('#dep').addEventListener('change', draw);
+  function open(code) {
+    job = jobs.find((j) => j.code === code); if (!job) return;
+    $('#d-title').textContent = job.title; $('#d-meta').textContent = [job.department, job.location || job.unit].filter(Boolean).join(' · ');
+    $('#err').hidden = true; $('#dlg').showModal();
+  }
+  document.addEventListener('click', (e) => { const b = e.target.closest('[data-code]'); if (b) open(b.dataset.code); });
+  $('#cancel').addEventListener('click', () => $('#dlg').close());
+  const fail = (m) => { $('#err').textContent = m; $('#err').hidden = false; };
+  $('#f').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const cv = $('#a-cv').files[0];
+    if (!$('#a-name').value.trim()) return fail('Enter your full name.');
+    if (!/^[6-9]\d{9}$/.test($('#a-mob').value.trim())) return fail('Enter your 10-digit mobile number.');
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test($('#a-email').value.trim())) return fail('Enter your email address.');
+    if (!cv) return fail('Attach your CV.');
+    if (cv.size > 3 * 1024 * 1024) return fail('The CV is larger than 3 MB.');
+    if (!$('#a-ok').checked) return fail('Tick the box to agree.');
+    const data = await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(cv); });
+    const n = (s) => ($(s).value === '' ? null : Number($(s).value));
+    $('#send').disabled = true;
+    try {
+      const r = await fetch('api/public/careers/apply', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
+        openingCode: job.code, name: $('#a-name').value.trim(), mobile: $('#a-mob').value.trim(), email: $('#a-email').value.trim(), gender: $('#a-g').value || null,
+        dob: $('#a-dob').value || null, city: $('#a-city').value.trim() || null, experienceYears: n('#a-x'), qualification: $('#a-q').value.trim() || null,
+        currentEmployer: $('#a-emp').value.trim() || null, noticeDays: n('#a-notice'), currentCtc: n('#a-cur'), expectedCtc: n('#a-exp'),
+        resumeName: cv.name, resume: data, consent: true, website: $('#a-web').value }) });
+      const x = await r.json().catch(() => ({}));
+      if (!r.ok) return fail(x.title || 'The application could not be sent. Please try again.');
+      $('#f').outerHTML = `<div class="ok"><b>Thank you!</b><p>Your application for ${esc(job.title)} is received.<br>Application number <b>${esc(x.appNo)}</b>.<br>HR will contact you if your profile fits.</p><button class="btn" type="button" onclick="location.reload()">Done</button></div>`;
+    } catch (ex) { fail('The application could not be sent. Check the internet and try again.'); }
+    finally { const b = $('#send'); if (b) b.disabled = false; }
+  });
+})();
+</script>
+</body>
+</html>

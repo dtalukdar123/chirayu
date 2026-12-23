@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Candidates · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<link rel="stylesheet" href="../assets/asset.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/fx-print.js"></script>
+<script src="../assets/hr-hiring.js"></script>
+<style>
+  .pl { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(210px, 1fr); gap: 10px; overflow-x: auto; padding-bottom: 6px; }
+  .pl-col { background: var(--surface-2, #f3f5f6); border-radius: 12px; padding: 8px; min-height: 200px; }
+  .pl-col h3 { margin: 2px 4px 8px; font-size: var(--fs-sm); display: flex; justify-content: space-between; }
+  .pl-card { display: block; width: 100%; text-align: left; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 7px 9px; margin-bottom: 6px; cursor: pointer; font: inherit; }
+  .pl-card:hover { border-color: var(--primary); }
+  .pl-card b { display: block; font-size: var(--fs-sm); } .pl-card span { display: block; font-size: var(--fs-xs); color: var(--ink-2); }
+</style>
+</head>
+<body data-root="../" data-module="hrms" data-title="Candidates">
+<main id="page">
+  <div class="page-head"><div><div class="crumbs"></div><h1 class="page-title">Candidates</h1></div></div>
+  <div class="page-body">
+    <div class="am-bar">
+      <select id="f-op" aria-label="Opening"><option value="">Every opening</option></select>
+      <div class="seg" id="f-view">
+        <label><input type="radio" name="f-view" value="ACTIVE" checked><span>In process</span></label>
+        <label><input type="radio" name="f-view" value="DONE"><span>Joined and closed</span></label>
+      </div>
+      <input type="search" id="f-q" placeholder="Name, mobile, email or application no.">
+      <span class="spacer"></span>
+      <button class="btn btn-primary" type="button" id="add" hidden>Add a candidate</button>
+    </div>
+    <div class="pl" id="board"></div>
+  </div>
+</main>
+<script>
+(async function () {
+  const H = HMIS;
+  const { $, esc, api, ui } = H;
+  if (!H.shell.render()) return;
+  const R = H.hiring;
+  const P = new URLSearchParams(location.search);
+  $('#add').hidden = !R.isHr();
+  let openings = [], rows = [];
+  try { await R.loadRefs(); openings = await api.get('/api/hr/hiring/openings'); } catch (e) { ui.toast(e.message, 'error'); }
+  $('#f-op').insertAdjacentHTML('beforeend', openings.map((o) => `<option value="${o.id}">${esc(o.code)} · ${esc(o.title)}${o.status !== 'OPEN' ? ' (' + o.status.toLowerCase() + ')' : ''}</option>`).join(''));
+  if (P.get('opening')) $('#f-op').value = P.get('opening');
+  if (P.get('view') === 'DONE') $('input[name="f-view"][value="DONE"]').checked = true;
+
+  const COLS = { ACTIVE: ['APPLIED', 'SHORTLISTED', 'INTERVIEW', 'ON_HOLD', 'SELECTED', 'OFFERED', 'ACCEPTED'], DONE: ['JOINED', 'REJECTED', 'DECLINED', 'WITHDRAWN'] };
+  async function load() {
+    const view = $('input[name="f-view"]:checked').value;
+    const qs = new URLSearchParams({ q: $('#f-q').value.trim() });
+    if ($('#f-op').value) qs.set('openingId', $('#f-op').value);
+    if (view === 'ACTIVE') qs.set('stage', 'ACTIVE');
+    try { rows = await api.get('/api/hr/hiring/applications?' + qs); } catch (e) { ui.toast(e.message, 'error'); rows = []; }
+    $('#board').innerHTML = COLS[view].map((st) => {
+      const xs = rows.filter((r) => r.stage === st);
+      return `<section class="pl-col" aria-label="${esc(R.STAGES[st][0])}"><h3><span>${esc(R.STAGES[st][0])}</span><span>${xs.length}</span></h3>
+        ${xs.map((r) => `<button type="button" class="pl-card" data-id="${r.id}"><b>${esc(r.name)} ${R.stars(r.rating)}</b>
+          <span>${esc(r.openingTitle)} · ${esc(r.department)}</span>
+          <span>${esc([r.qualification, r.experienceYears != null ? r.experienceYears + ' yrs' : '', r.city].filter(Boolean).join(' · '))}</span>
+          ${r.nextRound ? `<span>${esc(r.nextRound)} interview ${esc(H.fmtDateTime(r.nextAt))}</span>` : ''}
+          ${st === 'ACCEPTED' || st === 'OFFERED' ? `<span>Joining ${esc(H.fmtDate(r.offerJoiningDate))}</span>` : ''}${st === 'JOINED' ? `<span>Joined ${esc(H.fmtDate(r.joinedOn))}</span>` : ''}
+          <span>${esc(r.appNo)} · ${esc(R.SOURCES[r.source] || r.source)}</span></button>`).join('') || '<p class="help" style="margin:4px">None</p>'}</section>`;
+    }).join('');
+  }
+  $('#board').addEventListener('click', (e) => { const b = e.target.closest('[data-id]'); if (b) R.openApplication(Number(b.dataset.id), load); });
+  ['#f-op', '#f-view'].forEach((s) => $(s).addEventListener('change', load));
+  $('#f-q').addEventListener('input', H.debounce(load, 300));
+  $('#add').addEventListener('click', () => R.addCandidate(openings, Number($('#f-op').value) || null, (r) => { load(); R.openApplication(r.row.id, load); }));
+  await load();
+  if (P.get('id')) R.openApplication(Number(P.get('id')), load);
+})();
+</script>
+</body>
+</html>

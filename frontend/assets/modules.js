@@ -12,7 +12,8 @@
     { id: 'diagnostics', name: 'Diagnostics', color: '#B4730C' },
     { id: 'revenue', name: 'Revenue cycle', color: '#B0442E' },
     { id: 'supply', name: 'Supply chain', color: '#5A6B2B' },
-    { id: 'governance', name: 'Records and administration', color: '#4E5E69' }
+    { id: 'governance', name: 'Records and administration', color: '#4E5E69' },
+    { id: 'people', name: 'Human resources', color: '#8A4B7A' }
   ];
 
   // Shorthand: s(name, href?, phase?)
@@ -23,6 +24,31 @@
   const t = (key, name, href, kind, hint) => ({ key, name, href, kind: kind || 'todo', hint: hint || '' });
 
   const modules = [
+    {
+      id: 'hrms', name: 'HRMS', domain: 'people', icon: 'users', phase: 7,
+      summary: 'Hiring to exit: requisitions, openings, interviews, offers, joining',
+      tasks: [
+        t('hr.reqapprove', 'Requisitions to approve', 'hr/requisitions.html?status=HR_OK', 'alert'),
+        t('hr.reqcheck', 'Requisitions for HR to check', 'hr/requisitions.html?status=SUBMITTED', 'todo'),
+        t('hr.myint', 'Interviews given to me', 'hr/interviews.html', 'todo'),
+        t('hr.new', 'New applications to screen', 'hr/candidates.html', 'todo'),
+        t('hr.inttoday', 'Interviews today', 'hr/interviews.html', 'info'),
+        t('hr.selected', 'Selected: letter of intent to issue', 'hr/candidates.html', 'todo'),
+        t('hr.offered', 'LOIs waiting for the candidate', 'hr/candidates.html', 'info'),
+        t('hr.docs', 'Joining documents to verify', 'hr/joining.html', 'todo'),
+        t('hr.joining', 'Joining in the next 7 days', 'hr/joining.html', 'info'),
+        t('hr.myreq', 'My requisitions open', 'hr/requisitions.html?status=OPEN', 'info')],
+      groups: [
+        { name: 'Hiring', screens: [s('Manpower requisitions', 'hr/requisitions.html'), s('Job openings', 'hr/openings.html'), s('Candidates', 'hr/candidates.html'),
+          s('My interviews', 'hr/interviews.html'), s('Joining calendar', 'hr/joining.html'), s('Careers page', 'careers.html', null, { open: true, newTab: true })] },
+        { name: 'Onboarding', screens: [s('Induction checklist', null, 8), s('Probation and confirmation', null, 8)] },
+        { name: 'Time', screens: [s('Shifts and duty roster', null, 8), s('Attendance (biometric import)', null, 8), s('Leave application and approval', null, 8), s('Holidays and leave rules', null, 8)] },
+        { name: 'Payroll', screens: [s('Salary structures', null, 9), s('Monthly payroll run', null, 9), s('Payslips', null, 9), s('PF, ESI and TDS', null, 9), s('Loans and advances', null, 9), s('Reimbursements', null, 9)] },
+        { name: 'Growth', screens: [s('Appraisals', null, 10), s('Training and credentialing', null, 10), s('Transfers and promotions', null, 10), s('Discipline and grievances', null, 10)] },
+        { name: 'Separation', screens: [s('Resignation and notice', null, 10), s('Exit interview', null, 10), s('No-dues clearance', null, 10), s('Full and final settlement', null, 10), s('Relieving and experience letters', null, 10)] },
+        { name: 'Masters', screens: [s('Employees', 'admin/employees.html?m=hrms'), s('Departments', 'admin/departments.html?m=hrms'), s('Designations and document lists', 'admin/lookups.html?m=hrms')] }
+      ]
+    },
     {
       id: 'front-office', name: 'Front Office', domain: 'access', icon: 'desk', phase: 0,
       summary: 'Register patients, book appointments, OP billing',
@@ -416,6 +442,12 @@
     'framework/layout.html': a([], null, null),
     'framework/patient-import.html': a(null, ['admin.only'], ['admin.only']),   // the administrator only (change 079)
     'framework/data-reset.html': a(null, ['admin.only'], ['admin.only']),      // the administrator only (change 080)
+    // HRMS hiring (change 081)
+    'hr/requisitions.html': a(['hr.hiring.view'], ['hr.hiring.request'], ['hr.hiring.manage'], ['hr.hiring.approve']),
+    'hr/openings.html': a(['hr.hiring.view'], ['hr.hiring.manage'], ['hr.hiring.manage']),
+    'hr/candidates.html': a(['hr.hiring.view'], ['hr.hiring.manage'], ['hr.hiring.manage'], ['hr.hiring.approve']),
+    'hr/interviews.html': a(['hr.hiring.interview'], null, null, ['hr.hiring.approve'], ['hr.hiring.manage']),
+    'hr/joining.html': a(['hr.hiring.view'], null, ['hr.hiring.manage']),
     'framework/layout-designer.html': a(null, ['fx.layouts.design'], ['fx.layouts.design']),
     'framework/dashboard.html': a([], null, null),
     'analytics.html': a([], null, null),

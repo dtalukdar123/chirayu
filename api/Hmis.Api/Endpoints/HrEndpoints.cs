@@ -1,0 +1,118 @@
+using System.Collections.Concurrent;
+using System.Security.Claims;
+using Hmis.Api.Auth;
+using Hmis.Api.Hr;
+using Hmis.Api.Opd;
+using Hmis.Api.Patients;
+
+namespace Hmis.Api.Endpoints;
+
+/// <summary>
+/// HRMS hiring (change 081).
+///   /api/hr/hiring/…      signed-in users; each action checks hr.hiring.request / manage / approve / interview / view
+///   /api/public/careers   the careers page (no sign-in): open jobs, apply
+///   /api/public/candidate the candidate's own page (no sign-in, the private key in the LOI link): the offer, accept or decline, documents
+/// </summary>
+public static class HrEndpoints
+{
+    private static HrCaller Caller(ClaimsPrincipal u) => new(u.FacilityId(), u.Username(),
+        u.FindAll("role").Select(c => c.Value).ToHashSet(StringComparer.Ordinal),
+        u.FindAll("perm").Select(c => c.Value).ToHashSet(StringComparer.Ordinal));
+
+    private static async Task<IResult> Run(Func<Task<IResult>> work)
+    {
+        try { return await work(); }
+        catch (ValidationFailed v)
+        {
+            var title = v.Errors.Count == 1 ? v.Errors.Values.First().First() : v.Message;
+            return Results.ValidationProblem(v.Errors, title: title);
+        }
+        catch (NotFound n) { return Results.Problem(title: n.Message, statusCode: 404); }
+        catch (Hmis.Api.Hr.Forbidden f) { return Results.Problem(title: f.Message, statusCode: 403); }
+        catch (OpdConflict x) { return Results.Problem(title: x.Message, statusCode: 409); }
+    }
+
+    // a few applications an hour from one address is plenty for a person; more is a robot
+    private static readonly ConcurrentDictionary<string, (DateTime Start, int Count)> Hits = new();
+    private static bool TooMany(HttpContext http, int perHour)
+    {
+        // one count for applications, another for the candidate page
+        var ip = (perHour <= 10 ? "apply|" : "page|") + (http.Connection.RemoteIpAddress?.ToString() ?? "?");
+        var now = DateTime.UtcNow;
+        var v = Hits.AddOrUpdate(ip, _ => (now, 1), (_, o) => now - o.Start > TimeSpan.FromHours(1) ? (now, 1) : (o.Start, o.Count + 1));
+        if (Hits.Count > 20000) foreach (var k in Hits.Where(x => now - x.Value.Start > TimeSpan.FromHours(1)).Select(x => x.Key).ToList()) Hits.TryRemove(k, out _);
+        return v.Count > perHour;
+    }
+    private static IResult Busy() => Results.Problem(title: "Too many tries from this connection. Please try again in an hour.", statusCode: 429);
+    private static IResult FileOut((byte[] Data, string Type, string Name) f, bool inline) =>
+        Results.File(f.Data, f.Type, inline ? null : f.Name, enableRangeProcessing: false);
+
+    public static void MapHrEndpoints(this IEndpointRouteBuilder app)
+    {
+        var g = app.MapGroup("/api/hr/hiring").RequireAuthorization();
+        g.MapGet("/users", (string? q, HiringService s, HttpContext http) => Run(async () => Results.Ok(await s.UsersAsync(q, Caller(http.User)))));
+        g.MapGet("/summary", (HiringService s, HttpContext http) => Run(async () => Results.Ok(await s.SummaryAsync(Caller(http.User)))));
+
+        g.MapGet("/requisitions", (string? status, HiringService s, HttpContext http) => Run(async () => Results.Ok(await s.RequisitionsAsync(status, Caller(http.User)))));
+        g.MapPost("/requisitions", (RequisitionEdit b, HiringService s, HttpContext http) => Run(async () => Results.Ok(await s.SaveRequisitionAsync(null, b, Caller(http.User)))));
+        g.MapPut("/requisitions", (int id, RequisitionEdit b, HiringService s, HttpContext http) => Run(async () => Results.Ok(await s.SaveRequisitionAsync(id, b, Caller(http.User)))));
+        g.MapPost("/requisitions/action", (int id, RequisitionAction b, HiringService s, HttpContext http) => Run(async () => Results.Ok(await s.RequisitionActionAsync(id, b, Caller(http.User)))));
+
+        g.MapGet("/openings", (string? status, HiringService s, HttpContext http) => Run(async () => Results.Ok(await s.OpeningsAsync(status, Caller(http.User)))));
+        g.MapPost("/openings", (OpeningEdit b, HiringService s, HttpContext http) => Run(async () => Results.Ok(await s.SaveOpeningAsync(null, b, Caller(http.User)))));
+        g.MapPut("/openings", (int id, OpeningEdit b, HiringService s, HttpContext http) => Run(async () => Results.Ok(await s.SaveOpeningAsync(id, b, Caller(http.User)))));
+
+        g.MapGet("/applications", (int? openingId, string? stage, string? q, HiringService s, HttpContext http) => Run(async () => Results.Ok(await s.ApplicationsAsync(openingId, stage, q, Caller(http.User)))));
+        g.MapGet("/application", (int id, HiringService s, HttpContext http) => Run(async () => Results.Ok(await s.ApplicationAsync(id, Caller(http.User)))));
+        g.MapPost("/applications", (ApplyInput b, HiringService s, HttpContext http) => Run(async () =>
+        {
+            var who = Caller(http.User);
+            var (_, id) = await s.ApplyAsync(b, false, who);
+            return Results.Ok(await s.ApplicationAsync(id, who));
+        }));
+        g.MapGet("/resume", (int id, bool? view, HiringService s, HttpContext http) => Run(async () => FileOut(await s.ResumeAsync(id, Caller(http.User)), view == true)));
+        g.MapPost("/stage", (int id, StageInput b, HiringService s, HttpContext http) => Run(async () => Results.Ok(await s.StageAsync(id, b, Caller(http.User)))));
+        g.MapPost("/interviews", (ScheduleInput b, HiringService s, HttpContext http) => Run(async () => Results.Ok(await s.ScheduleAsync(b, Caller(http.User)))));
+        g.MapGet("/interviews/mine", (bool? all, HiringService s, HttpContext http) => Run(async () => Results.Ok(await s.MyInterviewsAsync(all == true, Caller(http.User)))));
+        g.MapPost("/interviews/result", (int id, ResultInput b, HiringService s, HttpContext http) => Run(async () => Results.Ok(await s.ResultAsync(id, b, Caller(http.User)))));
+        g.MapPost("/offer", (int id, OfferInput b, HiringService s, HttpContext http) => Run(async () => Results.Ok(await s.OfferAsync(id, b, Caller(http.User)))));
+        g.MapPost("/response", (int id, ResponseInput b, HiringService s, HttpContext http) => Run(async () =>
+        {
+            var who = Caller(http.User);
+            await s.RespondAsync(id, null, b, who);
+            return Results.Ok(await s.ApplicationAsync(id, who));
+        }));
+        g.MapPost("/docs", (int id, DocInput b, HiringService s, HttpContext http) => Run(async () => Results.Ok(await s.AddDocAsync(id, null, b, Caller(http.User)))));
+        g.MapPost("/docs/check", (int id, DocCheckInput b, HiringService s, HttpContext http) => Run(async () => Results.Ok(await s.CheckDocAsync(id, b, Caller(http.User)))));
+        g.MapGet("/docs/file", (int id, bool? view, HiringService s, HttpContext http) => Run(async () => FileOut(await s.DocFileAsync(id, Caller(http.User)), view == true)));
+        g.MapPost("/join", (int id, JoinInput b, HiringService s, HttpContext http) => Run(async () => Results.Ok(await s.JoinAsync(id, b, Caller(http.User)))));
+
+        // ---- public: the careers page and the candidate's own page
+        app.MapGet("/api/public/careers", (HiringService s) => Run(async () => Results.Ok(await s.PublicOpeningsAsync()))).AllowAnonymous();
+        app.MapPost("/api/public/careers/apply", (ApplyInput b, HiringService s, HttpContext http) => Run(async () =>
+        {
+            if (TooMany(http, 10)) return Busy();
+            var (no, _) = await s.ApplyAsync(b, true, null);
+            return Results.Ok(new { appNo = no });
+        })).AllowAnonymous().DisableAntiforgery();
+        app.MapGet("/api/public/candidate", (string? k, HiringService s, HttpContext http) => Run(async () =>
+        {
+            if (TooMany(http, 300)) return Busy();
+            return Results.Ok(await s.PortalAsync(k));
+        })).AllowAnonymous();
+        app.MapPost("/api/public/candidate/respond", (string? k, ResponseInput b, HiringService s, HttpContext http) => Run(async () =>
+        {
+            if (TooMany(http, 300)) return Busy();
+            await s.PortalAsync(k);   // checks the key
+            await s.RespondAsync(null, k!.ToLowerInvariant(), b, null);
+            return Results.Ok(await s.PortalAsync(k));
+        })).AllowAnonymous().DisableAntiforgery();
+        app.MapPost("/api/public/candidate/doc", (string? k, DocInput b, HiringService s, HttpContext http) => Run(async () =>
+        {
+            if (TooMany(http, 300)) return Busy();
+            await s.PortalAsync(k);
+            await s.AddDocAsync(null, k!.ToLowerInvariant(), b, null);
+            return Results.Ok(await s.PortalAsync(k));
+        })).AllowAnonymous().DisableAntiforgery();
+    }
+}

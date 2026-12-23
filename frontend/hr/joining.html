@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Joining calendar · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<link rel="stylesheet" href="../assets/asset.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/fx-print.js"></script>
+<script src="../assets/hr-hiring.js"></script>
+<style>
+  .jc { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
+  .jc .dh { font-size: var(--fs-xs); color: var(--ink-2); text-align: center; padding: 4px 0; font-weight: 600; }
+  .jc .d { min-height: 92px; border: 1px solid var(--line); border-radius: 8px; padding: 4px 6px; background: var(--surface); }
+  .jc .d.out { background: var(--surface-2, #f5f6f7); color: var(--ink-3); } .jc .d.today { border-color: var(--primary); box-shadow: inset 0 0 0 1px var(--primary); }
+  .jc .n { font-size: var(--fs-xs); font-weight: 600; }
+  .jc .p { display: block; width: 100%; text-align: left; border: 0; border-radius: 6px; padding: 2px 5px; margin-top: 3px; font: inherit; font-size: var(--fs-xs); cursor: pointer; }
+  .jc .p.ACCEPTED { background: #e3eefb; color: #1f4e85; } .jc .p.OFFERED { background: #fdf0d5; color: #8a5a00; } .jc .p.JOINED { background: #e2f5e8; color: #1c6b37; }
+</style>
+</head>
+<body data-root="../" data-module="hrms" data-title="Joining calendar">
+<main id="page">
+  <div class="page-head"><div><div class="crumbs"></div><h1 class="page-title">Joining calendar</h1></div></div>
+  <div class="page-body">
+    <div class="am-bar">
+      <button class="btn" type="button" id="prev" aria-label="Last month">‹</button>
+      <strong id="month" style="min-width:150px;text-align:center"></strong>
+      <button class="btn" type="button" id="next" aria-label="Next month">›</button>
+      <button class="btn" type="button" id="today">This month</button>
+      <span class="spacer"></span>
+      <span class="hr-tag hr-amber">LOI issued</span><span class="hr-tag hr-blue">Accepted</span><span class="hr-tag hr-green">Joined</span>
+    </div>
+    <div class="jc" id="cal"></div>
+    <h3 style="margin:16px 0 6px">Joining in the next 30 days</h3>
+    <div class="table-wrap"><table class="data"><thead><tr><th style="width:130px">Joining</th><th>Name</th><th>Post</th><th style="width:150px">Status</th><th style="width:140px">Documents</th></tr></thead><tbody id="rows"></tbody></table>
+      <div class="empty" id="empty" hidden><strong>Nobody joining soon</strong>Candidates who accept the letter of intent appear here.</div></div>
+  </div>
+</main>
+<script>
+(async function () {
+  const H = HMIS;
+  const { $, esc, api, ui } = H;
+  if (!H.shell.render()) return;
+  const R = H.hiring;
+  let rows = [], cur = new Date(); cur.setDate(1);
+  const iso = (d) => R.localIso(d).slice(0, 10);
+  async function load() {
+    try {
+      const [a, b] = await Promise.all([api.get('/api/hr/hiring/applications?stage=ACTIVE'), api.get('/api/hr/hiring/applications?stage=JOINED')]);
+      rows = a.filter((r) => ['OFFERED', 'ACCEPTED'].includes(r.stage) && r.offerJoiningDate).concat(b);
+    } catch (e) { ui.toast(e.message, 'error'); rows = []; }
+    draw();
+  }
+  const dayOf = (r) => (r.stage === 'JOINED' ? r.joinedOn : r.offerJoiningDate);
+  function draw() {
+    $('#month').textContent = cur.toLocaleDateString('en-IN', { month: 'long', year: 'numeric' });
+    const start = new Date(cur); start.setDate(1 - ((cur.getDay() + 6) % 7));   // weeks start on Monday
+    const today = iso(new Date());
+    let html = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((d) => `<div class="dh">${d}</div>`).join('');
+    for (let i = 0; i < 42; i++) {
+      const d = new Date(start); d.setDate(start.getDate() + i);
+      const k = iso(d), xs = rows.filter((r) => dayOf(r) === k);
+      html += `<div class="d ${d.getMonth() !== cur.getMonth() ? 'out' : ''} ${k === today ? 'today' : ''}"><div class="n">${d.getDate()}</div>
+        ${xs.map((r) => `<button type="button" class="p ${r.stage}" data-id="${r.id}" title="${esc(r.openingTitle)}">${esc(r.name)}</button>`).join('')}</div>`;
+    }
+    $('#cal').innerHTML = html;
+    const in30 = iso(new Date(Date.now() + 30 * 864e5));
+    const soon = rows.filter((r) => r.stage !== 'JOINED' && dayOf(r) <= in30).sort((a, b) => dayOf(a).localeCompare(dayOf(b)));
+    $('#rows').innerHTML = soon.map((r) => `<tr class="clickable" data-id="${r.id}"><td>${esc(H.fmtDate(dayOf(r)))}${dayOf(r) < today ? ' <span class="hr-tag hr-red">overdue</span>' : ''}</td>
+      <td><strong>${esc(r.name)}</strong><span class="sub">${esc(r.mobile)}</span></td><td>${esc(r.openingTitle)}<span class="sub">${esc(r.department)}</span></td>
+      <td>${R.tag(R.STAGES, r.stage)}</td><td><a href="#" data-id="${r.id}">open</a></td></tr>`).join('');
+    $('#empty').hidden = soon.length > 0;
+  }
+  document.addEventListener('click', (e) => { const b = e.target.closest('[data-id]'); if (!b || !$('#page').contains(b)) return; e.preventDefault(); R.openApplication(Number(b.dataset.id), load); });
+  $('#prev').addEventListener('click', () => { cur.setMonth(cur.getMonth() - 1); draw(); });
+  $('#next').addEventListener('click', () => { cur.setMonth(cur.getMonth() + 1); draw(); });
+  $('#today').addEventListener('click', () => { cur = new Date(); cur.setDate(1); draw(); });
+  try { await R.loadRefs(); } catch (e) { /* optional */ }
+  load();
+})();
+</script>
+</body>
+</html>

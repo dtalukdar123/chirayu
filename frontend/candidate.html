@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<title>Your offer</title>
+<!--
+  The candidate's own page (HRMS hiring, change 081), opened from the link HR sends with the letter of intent.
+  The key in the link is the only permission: no sign-in. The candidate reads the offer, accepts or declines it,
+  and sends the joining documents.
+-->
+<style>
+  @font-face { font-family: 'Plus Jakarta Sans'; font-weight: 200 800; font-display: swap; src: url('assets/fonts/plus-jakarta-sans-latin-wght-normal.woff2') format('woff2'); }
+  :root { --brand: #0B5D63; --brand2: #14A38B; --ink: #13232B; --ink2: #51636D; --line: #DCE5E8; --bad: #C8321F; --ok: #1C6B37; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: 'Plus Jakarta Sans', system-ui, -apple-system, 'Segoe UI', sans-serif; color: var(--ink); background: #EEF4F4; min-height: 100vh; }
+  .top { background: linear-gradient(135deg, var(--brand), var(--brand2)); color: #fff; padding: 20px 20px 52px; }
+  .top .app { font-weight: 700; font-size: 14px; opacity: .95; } .top h1 { margin: 14px 0 4px; font-size: 21px; } .top p { margin: 0; font-size: 13.5px; opacity: .9; }
+  main { max-width: 680px; margin: -34px auto 30px; padding: 0 12px; }
+  .card { background: #fff; border-radius: 18px; padding: 16px 18px; margin-bottom: 12px; box-shadow: 0 14px 34px -18px rgba(11,93,99,.55); }
+  h2 { font-size: 16px; margin: 0 0 8px; color: var(--brand); }
+  dl { display: grid; grid-template-columns: 130px 1fr; gap: 6px 12px; margin: 0; font-size: 14.5px; } dt { color: var(--ink2); } dd { margin: 0; font-weight: 600; }
+  .terms { white-space: pre-wrap; font-size: 14px; line-height: 1.55; margin-top: 10px; color: #24343c; }
+  .btn { display: inline-block; border: 0; border-radius: 12px; background: var(--brand); color: #fff; font: inherit; font-weight: 700; padding: 12px 18px; cursor: pointer; font-size: 15px; }
+  .btn.ghost { background: #E7F6F2; color: var(--brand); } .btn.no { background: #fde7e5; color: var(--bad); } .btn:disabled { opacity: .6; }
+  .acts { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
+  label { display: block; font-size: 12.5px; font-weight: 600; color: var(--ink2); margin: 10px 0 5px; }
+  input, textarea { width: 100%; font: inherit; font-size: 16px; padding: 10px 12px; border: 1.5px solid var(--line); border-radius: 12px; }
+  .doc { display: flex; gap: 10px; align-items: center; justify-content: space-between; padding: 9px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
+  .doc:last-child { border-bottom: 0; } .doc small { display: block; color: var(--ink2); }
+  .st { font-size: 12px; font-weight: 700; padding: 2px 9px; border-radius: 999px; white-space: nowrap; }
+  .st.RECEIVED { background: #fdf0d5; color: #8a5a00; } .st.VERIFIED { background: #e2f5e8; color: var(--ok); } .st.REJECTED { background: #fde7e5; color: var(--bad); }
+  .up { position: relative; overflow: hidden; } .up input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+  .msg { padding: 10px 12px; border-radius: 12px; font-size: 14px; margin-top: 10px; } .msg.ok { background: #e2f5e8; color: var(--ok); } .msg.bad { background: #fde7e5; color: var(--bad); }
+  .center { text-align: center; color: var(--ink2); padding: 30px 18px; }
+</style>
+</head>
+<body>
+<header class="top"><div class="app" id="unit"></div><h1 id="title">Your offer</h1><p id="sub"></p></header>
+<main id="m"><div class="card center">Loading…</div></main>
+<script>
+(function () {
+  const $ = (s, r) => (r || document).querySelector(s);
+  const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const fmt = (d) => (d ? new Date(String(d).length === 10 ? d + 'T00:00:00' : d).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '');
+  const money = (n) => (n == null ? '' : '₹' + Number(n).toLocaleString('en-IN', { maximumFractionDigits: 0 }));
+  const key = new URLSearchParams(location.search).get('k') || '';
+  let p = null, note = null;
+  async function call(path, body) {
+    const r = await fetch(path + '?k=' + encodeURIComponent(key), body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {});
+    const x = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(x.title || 'Something went wrong. Please try again.');
+    return x;
+  }
+  async function load() {
+    try { p = await call('api/public/candidate'); draw(); }
+    catch (e) { $('#m').innerHTML = `<div class="card center">${esc(e.message)}</div>`; $('#title').textContent = 'Link not valid'; }
+  }
+  function draw() {
+    $('#unit').textContent = p.unit; $('#title').textContent = 'Dear ' + p.name;
+    $('#sub').textContent = `${p.openingTitle} · application ${p.appNo}`;
+    if (p.stage === 'IN_PROCESS' || p.stage === 'CLOSED') {
+      $('#m').innerHTML = `<div class="card center">${p.stage === 'CLOSED' ? 'This application is closed. Thank you for your interest.' : 'Your application is being considered. HR will contact you.'}</div>`;
+      return;
+    }
+    const waiting = p.stage === 'OFFERED';
+    const docsOpen = p.stage === 'OFFERED' || p.stage === 'ACCEPTED';
+    $('#m').innerHTML = `
+      <section class="card"><h2>Letter of intent ${esc(p.loiNo || '')}</h2>
+        <dl><dt>Post</dt><dd>${esc(p.designation || '')}</dd><dt>Department</dt><dd>${esc(p.department || '')}</dd>
+          <dt>CTC</dt><dd>${money(p.offerCtc)} a year</dd><dt>Joining date</dt><dd>${esc(fmt(p.joiningDate))}</dd><dt>Issued</dt><dd>${esc(fmt(p.loiAt))}</dd></dl>
+        ${p.offerNote ? `<div class="terms">${esc(p.offerNote)}</div>` : ''}
+        ${waiting ? `<label for="jd">Joining date (change it if agreed with HR)</label><input type="date" id="jd" value="${esc(p.joiningDate || '')}">
+          <label for="nt">Message to HR <span style="font-weight:400">(optional)</span></label><textarea id="nt" rows="2" maxlength="500"></textarea>
+          <div class="acts"><button class="btn" id="yes">I accept the offer</button><button class="btn no" id="no">I decline</button></div>`
+        : `<div class="msg ${p.response === 'DECLINED' ? 'bad' : 'ok'}">${p.stage === 'JOINED' ? 'Welcome! You have joined.' : p.response === 'DECLINED' ? 'You declined this offer on ' + esc(fmt(p.respondedAt)) + '.' : 'You accepted this offer on ' + esc(fmt(p.respondedAt)) + '. We look forward to your joining on ' + esc(fmt(p.joiningDate)) + '.'}</div>`}
+        ${note ? `<div class="msg ${note[0]}">${esc(note[1])}</div>` : ''}</section>
+      ${docsOpen ? `<section class="card"><h2>Documents for joining</h2><p style="margin:0 0 6px;color:var(--ink2);font-size:13.5px">Send a clear photo or PDF of each (up to 5 MB). HR checks them before you join.</p>
+        ${p.docs.map((d) => `<div class="doc"><div>${esc(d.name)}${d.note && d.status === 'REJECTED' ? `<small>Please send again: ${esc(d.note)}</small>` : d.files ? `<small>${d.files} file${d.files === 1 ? '' : 's'} sent</small>` : ''}</div>
+          <div style="display:flex;gap:6px;align-items:center">${d.status ? `<span class="st ${d.status}">${{ RECEIVED: 'Sent', VERIFIED: 'Checked', REJECTED: 'Not accepted' }[d.status]}</span>` : ''}
+          <label class="btn ghost up" style="margin:0;padding:8px 12px;font-size:13.5px">${d.files ? 'Add' : 'Send'}<input type="file" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" data-doc="${esc(d.code)}"></label></div></div>`).join('')}</section>` : ''}`;
+    const y = $('#yes'), n = $('#no');
+    if (y) y.addEventListener('click', () => answer(true));
+    if (n) n.addEventListener('click', () => { if (confirm('Decline this offer? HR will be told.')) answer(false); });
+    document.querySelectorAll('[data-doc]').forEach((inp) => inp.addEventListener('change', () => upload(inp)));
+  }
+  async function answer(accept) {
+    try { p = await call('api/public/candidate/respond', { accept, note: ($('#nt') || {}).value || null, joiningDate: accept ? ($('#jd') || {}).value || null : null }); note = ['ok', accept ? 'Thank you. Your acceptance is sent to HR.' : 'Your answer is sent to HR.']; }
+    catch (e) { note = ['bad', e.message]; }
+    draw();
+  }
+  async function upload(inp) {
+    const f = inp.files[0]; if (!f) return;
+    if (f.size > 5 * 1024 * 1024) { note = ['bad', 'The file is larger than 5 MB.']; draw(); return; }
+    inp.closest('label').firstChild.textContent = 'Sending…';
+    const data = await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(f); });
+    try { p = await call('api/public/candidate/doc', { docType: inp.dataset.doc, fileName: f.name, file: data }); note = ['ok', 'Received: ' + f.name]; }
+    catch (e) { note = ['bad', e.message]; }
+    draw();
+  }
+  load();
+})();
+</script>
+</body>
+</html>
