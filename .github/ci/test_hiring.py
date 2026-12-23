@@ -138,7 +138,7 @@ check("day list", len(day["rows"]) >= 6 and len(day["refunds"]) == 1, (len(day["
 setup = call("GET", "/api/fo/prices/setup", token=cashier)
 check("price setup", any(b["id"] == bt for b in setup["bedTypes"]) and setup["doctors"], setup["bedTypes"])
 sql(f"INSERT bill.ServiceRate (ServiceId, WardClassCode, Price) VALUES ({cbc}, 'GENERAL', 420)")
-pl = call("GET", "/api/fo/prices?q=Complete blood", token=cashier)
+pl = call("GET", "/api/fo/prices?q=Complete%20blood", token=cashier)
 row = [r for r in pl["rows"] if r["id"] == cbc][0]
 check("price list by ward class", row["op"] == 350 and row["byClass"].get("GENERAL") == 420, row)
 stay = call("GET", f"/api/fo/prices/stay?bedTypeId={bt}&days=3", token=cashier)
