@@ -104,7 +104,7 @@ u = call("POST", "/api/users", {"username": "lyuser", "displayName": "Layout Use
 lt = call("POST", "/api/auth/login", {"username": "lyuser", "password": u["temporaryPassword"]})["token"]
 call("GET", "/api/fx/layouts", token=lt, expect=403)
 call("POST", "/api/fx/layouts/preview", {"definition": b["definition"]}, lt, expect=403)
-roles_ok = sql("SELECT COUNT(*) FROM sec.RolePermission rp JOIN sec.Permission p ON p.PermissionId = rp.PermissionId WHERE p.Code = 'fx.layouts.design'")
+roles_ok = sql("SELECT COUNT(*) FROM sec.RolePermission WHERE PermissionCode = 'fx.layouts.design'")
 check("permission seeded", int(roles_ok[0]) >= 1, roles_ok)
 ra = layout("CI admin only", ["ADMIN"])
 ad = call("POST", "/api/fx/layouts", ra, tok)
@@ -113,7 +113,7 @@ check("role-limited report hidden from doctor", not any(x["code"] == ad["code"] 
 call("GET", f"/api/fx/layouts/run-info?code={ad['code']}", token=lt, expect=403)
 call("GET", f"/api/fx/layouts/run-info?code={cp['code']}", token=tok, expect=404)
 call("GET", "/api/fx/layouts/run-info?code=L9999", token=tok, expect=404)
-check("audit", int(sql(f"SELECT COUNT(*) FROM audit.ChangeLog WHERE Entity LIKE '%Layout%'")[0]) >= 2)
+check("audit", int(sql(f"SELECT COUNT(*) FROM audit.ChangeLog WHERE EntityName = 'FxReportLayout'")[0]) >= 2)
 src = call("GET", "/api/fx/layouts/sources", token=tok)
 check("sources", any(s["key"] == "patients" for s in src), len(src))
 
