@@ -128,6 +128,13 @@ public sealed class TaskBoardService
                WHERE a.RequisitionId = r.RequisitionId AND a.Cycle = r.Cycle AND a.Status = 'PENDING')"),
         ["hr.myreq"] = new(new[] { "hr.hiring.request", "hr.hiring.manage" }, "SELECT COUNT(*) FROM hr.Requisition WHERE FacilityId = @f AND RaisedBy = @u AND Status = 'RETURNED'"),
         ["hr.new"] = new(new[] { "hr.hiring.manage", "hr.hiring.reviewall" }, "SELECT COUNT(*) FROM hr.Application WHERE FacilityId = @f AND Stage = 'APPLIED'"),
+        // refunds (change 087): waiting for my approval (my role is in the matrix row of the amount, or I am an administrator), approved and to be paid
+        ["fo.refunds"] = new(new[] { "bill.view", "bill.create", "bill.discount.approve", "masters.billing" }, @"SELECT COUNT(*) FROM bill.Refund r
+             WHERE r.FacilityId = @f AND r.Status = 'PENDING' AND r.RequestedBy <> @u
+               AND EXISTS (SELECT 1 FROM sec.AppUser au JOIN sec.UserRole ur ON ur.UserId = au.UserId
+                            WHERE au.Username = @u AND (ur.RoleId IN (SELECT rr.RoleId FROM bill.RefundRule rr WHERE rr.FacilityId = r.FacilityId AND ISNULL(rr.UpToAmount, -1) = ISNULL(r.RuleLimit, -1))
+                                                        OR ur.RoleId IN (SELECT RoleId FROM sec.Role WHERE Code = 'ADMIN')))"),
+        ["fo.refundpay"] = new(new[] { "bill.create" }, "SELECT COUNT(*) FROM bill.Refund WHERE FacilityId = @f AND Status = 'APPROVED'"),
         // patient records (change 086): pairs that look like one person, not yet merged or set aside
         ["fo.dups"] = new(new[] { "patient.merge" }, @"SELECT COUNT(*) FROM pat.Patient a JOIN pat.Patient b ON a.PatientId < b.PatientId AND a.FacilityId = b.FacilityId
               AND a.DateOfBirth = b.DateOfBirth AND (a.Mobile = b.Mobile OR a.SearchName = b.SearchName)

@@ -1,0 +1,248 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Surgery and medical estimate · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/opd-offline.js"></script>
+<script src="../assets/opd.js"></script>
+<style>
+  .n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .sub { display: block; color: var(--ink-3); font-size: var(--fs-xs); }
+  .es-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 0 12px; }
+  .es-grid .wide { grid-column: span 2; } @media (max-width: 700px) { .es-grid .wide { grid-column: 1 / -1; } }
+  .es-lines td { vertical-align: middle; } .es-lines input, .es-lines select { height: 30px; }
+  .es-lines .qty { width: 70px; } .es-lines .rate { width: 110px; } .es-lines .sec { width: 140px; }
+  .es-add { display: flex; gap: 8px; align-items: flex-start; margin: 8px 0; position: relative; flex-wrap: wrap; }
+  .es-hits { position: absolute; top: 36px; left: 0; z-index: 20; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 10px 24px rgba(0,0,0,.12); max-height: 280px; overflow: auto; width: min(560px, 100%); }
+  .es-hits button { display: flex; width: 100%; text-align: left; gap: 8px; padding: 6px 10px; border: 0; background: none; cursor: pointer; font: inherit; }
+  .es-hits button:hover { background: color-mix(in srgb, var(--primary) 8%, transparent); }
+  .es-tot { display: grid; grid-template-columns: 1fr auto; gap: 4px 20px; max-width: 360px; margin-left: auto; font-size: var(--fs-sm); }
+  .es-tot b { font-size: 18px; }
+</style>
+</head>
+<body data-root="../" data-module="front-office" data-title="Surgery and medical estimate">
+<main id="page">
+  <div class="page-head"><div><div class="crumbs"></div><h1 class="page-title">Surgery and medical estimate</h1></div>
+    <div class="page-actions"><div class="seg" id="tabs"><label><input type="radio" name="tab" value="list" checked><span>Estimates</span></label><label><input type="radio" name="tab" value="edit"><span id="t-edit">New estimate</span></label></div></div></div>
+  <div class="page-body">
+    <section id="p-list">
+      <div class="am-bar" style="margin-bottom:8px"><input type="search" id="l-q" placeholder="Number, UHID, name or surgery" style="max-width:280px">
+        <select id="l-kind" style="width:auto"><option value="">Surgery and medical</option><option value="SURGERY">Surgery</option><option value="MEDICAL">Medical</option></select>
+        <label class="help">From <input type="date" id="l-from" style="width:auto"></label><label class="help">to <input type="date" id="l-to" style="width:auto"></label></div>
+      <div class="card"><div class="table-wrap"><table class="data"><thead><tr><th>Estimate</th><th>Patient</th><th>For</th><th>Room</th><th class="n">Total</th><th>Made by</th><th></th></tr></thead><tbody id="l-rows"></tbody></table>
+        <div class="empty" id="l-empty" hidden><strong>No estimates in these dates</strong></div></div></div>
+    </section>
+    <section id="p-edit" hidden>
+      <div class="card">
+        <div class="es-grid">
+          <div class="field"><label>Kind</label><div class="seg" id="kind"><label><input type="radio" name="kind" value="SURGERY" checked><span>Surgery</span></label><label><input type="radio" name="kind" value="MEDICAL"><span>Medical</span></label></div></div>
+          <div class="wide" id="pick"></div>
+          <div class="field"><label for="pname">Name <span class="help">(if not registered)</span></label><input id="pname" maxlength="150"></div>
+          <div class="field"><label for="mobile">Mobile</label><input id="mobile" inputmode="numeric" maxlength="10"></div>
+          <div class="field wide"><label for="title" id="title-l">Surgery</label><input id="title" maxlength="200" placeholder="e.g. Laparoscopic cholecystectomy"></div>
+          <div class="field"><label for="doctor">Doctor</label><select id="doctor"><option value="">—</option></select></div>
+          <div class="field"><label for="tariff">Price list</label><select id="tariff"><option value="">Hospital price (self pay)</option></select></div>
+          <div class="field"><label for="bed">Room</label><select id="bed"><option value="">—</option></select></div>
+          <div class="field"><label for="wdays">Days in the room</label><input id="wdays" type="number" min="0" max="365" value="0"></div>
+          <div class="field"><label for="icu">ICU / HDU</label><select id="icu"><option value="">None</option></select></div>
+          <div class="field"><label for="idays">Days in ICU</label><input id="idays" type="number" min="0" max="365" value="0"></div>
+        </div>
+        <button class="btn btn-sm" id="stay">Put in the room charges</button> <span class="help">Room, nursing and other daily charges of the chosen room for the days given.</span>
+        <h3 style="margin:14px 0 4px">Items</h3>
+        <div class="es-add"><input type="search" id="sq" placeholder="Add a service, package or test" style="flex:1;min-width:240px" autocomplete="off"><div class="es-hits" id="hits" hidden></div>
+          <button class="btn btn-sm" id="free">Add a line of my own</button></div>
+        <div class="table-wrap"><table class="data es-lines"><thead><tr><th>Section</th><th>Item</th><th class="n">Qty</th><th class="n">Rate (₹)</th><th class="n">Amount</th><th></th></tr></thead><tbody id="lines"></tbody></table></div>
+        <div class="es-grid" style="margin-top:10px">
+          <div class="field"><label for="cont">Contingency (%)</label><input id="cont" type="number" min="0" max="50" step="0.5" value="10"></div>
+          <div class="field"><label for="valid">Valid till</label><input id="valid" type="date"></div>
+          <div class="field wide"><label for="notes">Notes <span class="help">(printed)</span></label><input id="notes" maxlength="1000" placeholder="e.g. implants extra as used; blood products extra"></div>
+        </div>
+        <div class="es-tot" id="tot"></div>
+        <div style="display:flex;gap:8px;margin-top:12px"><button class="btn btn-primary" id="save">Save and print</button><button class="btn" id="save2">Save</button><button class="btn btn-ghost" id="reset" style="margin-left:auto">Start again</button></div>
+      </div>
+    </section>
+  </div>
+</main>
+<script>
+(function () {
+  const H = HMIS;
+  const { $, $$, esc, api, ui } = H;
+  if (!H.shell.render()) return;
+  const rs = (n) => '₹' + Number(n || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const SECTIONS = { STAY: 'Room and nursing', PROCEDURE: 'Procedure / package', DOCTOR: 'Doctors\u2019 fees', INVESTIGATION: 'Investigations', MEDICINE: 'Medicines and consumables', OTHER: 'Other' };
+  const params = new URLSearchParams(location.search);
+  const canMake = H.auth.can('bill.create') || H.auth.can('patient.register');
+  let setup = null, editId = null, lines = [], cur = null;
+
+  function tab(t) { $$('input[name=tab]').forEach((x) => { x.checked = x.value === t; }); $('#p-list').hidden = t !== 'list'; $('#p-edit').hidden = t !== 'edit'; if (t === 'list') loadList(); }
+  $('#tabs').addEventListener('change', () => tab($('input[name=tab]:checked').value));
+  if (!canMake) $('#tabs').lastElementChild.hidden = true;
+
+  const picker = H.opd.patientPicker($('#pick'), { label: 'Patient', onChange: (p) => { $('#pname').disabled = $('#mobile').disabled = !!p; } });
+  $('#kind').addEventListener('change', () => { const s = $('input[name=kind]:checked').value === 'SURGERY'; $('#title-l').textContent = s ? 'Surgery' : 'Illness or treatment'; $('#title').placeholder = s ? 'e.g. Laparoscopic cholecystectomy' : 'e.g. Dengue fever, medical management'; });
+
+  async function init() {
+    try { setup = await api.get('/api/fo/prices/setup'); } catch (e) { ui.toast(e.message, 'error'); return; }
+    $('#doctor').insertAdjacentHTML('beforeend', setup.doctors.map((d) => `<option value="${d.id}">Dr ${esc(d.name)}${d.department ? ' · ' + esc(d.department) : ''}</option>`).join(''));
+    $('#tariff').insertAdjacentHTML('beforeend', setup.tariffs.map((t) => `<option value="${t.id}">${esc(t.name)}</option>`).join(''));
+    $('#bed').insertAdjacentHTML('beforeend', setup.bedTypes.filter((b) => !b.critical).map((b) => `<option value="${b.id}">${esc(b.name)}</option>`).join(''));
+    $('#icu').insertAdjacentHTML('beforeend', setup.bedTypes.filter((b) => b.critical).map((b) => `<option value="${b.id}">${esc(b.name)}</option>`).join(''));
+    const d = new Date(Date.now() - new Date().getTimezoneOffset() * 60000);
+    $('#l-to').value = d.toISOString().slice(0, 10); $('#l-from').value = new Date(d - 30 * 864e5).toISOString().slice(0, 10);
+    $('#valid').value = new Date(+d + 30 * 864e5).toISOString().slice(0, 10);
+    if (params.get('id')) { await open(Number(params.get('id')), params.get('print') === '1'); return; }
+    if (params.get('uhid') && canMake) { tab('edit'); picker.set(params.get('uhid')); return; }
+    tab('list');
+  }
+
+  /* ---------------- list ---------------- */
+  let list = [];
+  async function loadList() {
+    const s = new URLSearchParams(); ['q', 'kind', 'from', 'to'].forEach((k) => { const v = $('#l-' + k).value.trim(); if (v) s.set(k, v); });
+    try { list = await api.get('/api/fo/estimates?' + s.toString()); } catch (e) { ui.toast(e.message, 'error'); return; }
+    $('#l-rows').innerHTML = list.map((e) => `<tr class="${e.status === 'CANCELLED' ? 'help' : ''}"><td><b>${esc(e.estimateNo)}</b><span class="sub">${esc(H.fmtDateTime(e.createdAt))}${e.status === 'CANCELLED' ? ' · cancelled' : ''}</span></td>
+      <td>${esc(e.name || '')}<span class="sub">${esc(e.uhid || 'not registered')}${e.mobile ? ' · ' + esc(e.mobile) : ''}</span></td>
+      <td>${esc(e.title)}<span class="sub">${e.kind === 'SURGERY' ? 'Surgery' : 'Medical'}${e.doctor ? ' · Dr ' + esc(e.doctor) : ''}</span></td>
+      <td>${esc(e.bedType || '—')}${e.wardDays ? ` · ${e.wardDays} d` : ''}${e.icuDays ? `<span class="sub">${esc(e.icuBedType || 'ICU')} · ${e.icuDays} d</span>` : ''}</td>
+      <td class="n"><b>${rs(e.total)}</b></td><td>${esc(e.createdBy)}</td>
+      <td style="text-align:right"><button class="btn btn-sm" data-print="${e.id}">Print</button>${canMake && e.status === 'ACTIVE' ? ` <button class="btn btn-sm btn-ghost" data-edit="${e.id}">Change</button> <button class="btn btn-sm btn-ghost" data-cancel="${e.id}">Cancel</button>` : ''}</td></tr>`).join('');
+    $('#l-empty').hidden = list.length > 0;
+  }
+  $('#l-q').addEventListener('input', H.debounce(loadList, 300));
+  ['#l-kind', '#l-from', '#l-to'].forEach((s) => $(s).addEventListener('change', loadList));
+  $('#l-rows').addEventListener('click', async (e) => {
+    const p = e.target.closest('[data-print]'), ed = e.target.closest('[data-edit]'), cn = e.target.closest('[data-cancel]');
+    if (p) { const x = await api.get('/api/fo/estimate?id=' + p.dataset.print); printEst(x); }
+    if (ed) open(Number(ed.dataset.edit));
+    if (cn) { const f = document.createElement('div'); f.innerHTML = '<div class="field"><label for="cr">Reason</label><input id="cr" maxlength="200"></div>';
+      const d = ui.dialog({ title: 'Cancel this estimate', body: f, buttons: [{ label: 'Back', value: 'cancel' }, { label: 'Cancel the estimate', value: 'ok', primary: true }] });
+      d.beforeClose = async (v) => { if (v !== 'ok') return true; try { await api.post('/api/fo/estimate/cancel?id=' + cn.dataset.cancel, { reason: $('#cr', f).value.trim() }); loadList(); return true; } catch (ex) { ui.toast(ex.message, 'error'); return false; } }; }
+  });
+
+  /* ---------------- editor ---------------- */
+  function drawLines() {
+    $('#lines').innerHTML = lines.map((l, i) => `<tr data-i="${i}"><td><select class="sec">${Object.entries(SECTIONS).map(([k, v]) => `<option value="${k}" ${l.section === k ? 'selected' : ''}>${v}</option>`).join('')}</select></td>
+      <td><input class="nm" value="${esc(l.name)}" maxlength="200" style="width:100%"></td><td class="n"><input class="qty" type="number" min="0.5" step="0.5" value="${l.qty}"></td>
+      <td class="n"><input class="rate" type="number" min="0" step="0.01" value="${l.rate}"></td><td class="n">${rs(l.qty * l.rate)}</td><td><button class="btn btn-sm btn-ghost del" aria-label="Remove">✕</button></td></tr>`).join('')
+      || '<tr><td colspan="6" class="help">Add the services, a package, investigations and lump sums for medicines.</td></tr>';
+    totals();
+  }
+  function totals() {
+    const by = {}; lines.forEach((l) => { by[l.section] = (by[l.section] || 0) + l.qty * l.rate; });
+    const sub = lines.reduce((s, l) => s + l.qty * l.rate, 0), cp = Number($('#cont').value) || 0, cont = Math.round(sub * cp) / 100;
+    $('#tot').innerHTML = Object.entries(by).map(([k, v]) => `<span>${esc(SECTIONS[k])}</span><span class="n">${rs(v)}</span>`).join('')
+      + `<span>Sub-total</span><span class="n">${rs(sub)}</span><span>Contingency ${cp}%</span><span class="n">${rs(cont)}</span><span><b>Estimated total</b></span><span class="n"><b>${rs(Math.round(sub + cont))}</b></span>`;
+  }
+  $('#lines').addEventListener('input', (e) => {
+    const tr = e.target.closest('tr[data-i]'); if (!tr) return; const l = lines[Number(tr.dataset.i)];
+    l.section = $('.sec', tr).value; l.name = $('.nm', tr).value; l.qty = Number($('.qty', tr).value) || 0; l.rate = Number($('.rate', tr).value) || 0;
+    $$('td', tr)[4].textContent = rs(l.qty * l.rate); totals();
+  });
+  $('#lines').addEventListener('click', (e) => { const b = e.target.closest('.del'); if (b) { lines.splice(Number(b.closest('tr').dataset.i), 1); drawLines(); } });
+  $('#cont').addEventListener('input', totals);
+  $('#free').addEventListener('click', () => { lines.push({ section: 'OTHER', serviceId: null, name: '', qty: 1, rate: 0 }); drawLines(); $$('#lines .nm').pop().focus(); });
+
+  const secOf = (g) => /PKG|PACKAGE/.test(g) ? 'PROCEDURE' : /LAB|RAD|PATH|IMAG|INV/.test(g) ? 'INVESTIGATION' : /CONSULT|DOC|VISIT/.test(g) ? 'DOCTOR' : /PHARM|DRUG|CONS/.test(g) ? 'MEDICINE' : /BED|ROOM|NURS/.test(g) ? 'STAY' : 'PROCEDURE';
+  let hits = [];
+  $('#sq').addEventListener('input', H.debounce(async () => {
+    const q = $('#sq').value.trim(); if (q.length < 2) { $('#hits').hidden = true; return; }
+    try {
+      const r = await api.get(`/api/fo/prices?q=${encodeURIComponent(q)}${$('#tariff').value ? '&tariffId=' + $('#tariff').value : ''}`);
+      const wc = (setup.bedTypes.find((b) => String(b.id) === $('#bed').value) || {}).wardClass;
+      hits = r.rows.slice(0, 30).map((x) => ({ id: x.id, name: x.name, group: x.groupCode, groupName: x.groupName, price: wc && x.byClass[wc] != null ? x.byClass[wc] : x.op }));
+      $('#hits').hidden = false;
+      $('#hits').innerHTML = hits.map((h, i) => `<button type="button" data-h="${i}"><span style="flex:1"><b>${esc(h.name)}</b><span class="sub">${esc(h.groupName)}</span></span><span class="n">${rs(h.price)}</span></button>`).join('') || '<div class="help" style="padding:8px">No service matches</div>';
+    } catch (e) { ui.toast(e.message, 'error'); }
+  }, 250));
+  $('#hits').addEventListener('mousedown', (e) => { const b = e.target.closest('[data-h]'); if (!b) return; e.preventDefault(); const h = hits[Number(b.dataset.h)];
+    lines.push({ section: secOf(h.group), serviceId: h.id, name: h.name, qty: 1, rate: h.price }); drawLines(); $('#sq').value = ''; $('#hits').hidden = true; });
+  $('#sq').addEventListener('blur', () => setTimeout(() => { $('#hits').hidden = true; }, 150));
+
+  $('#stay').addEventListener('click', async () => {
+    const add = async (bt, days) => (await api.get(`/api/fo/prices/stay?bedTypeId=${bt}&days=${days}${$('#tariff').value ? '&tariffId=' + $('#tariff').value : ''}`))
+      .map((l) => ({ section: 'STAY', serviceId: l.serviceId, name: l.name, qty: l.qty, rate: l.rate }));
+    if (!$('#bed').value && !$('#icu').value) { ui.toast('Choose the room', 'error'); return; }
+    try {
+      const out = [];
+      if ($('#bed').value) out.push(...await add($('#bed').value, Number($('#wdays').value) || 0));
+      if ($('#icu').value && Number($('#idays').value)) out.push(...await add($('#icu').value, Number($('#idays').value)));
+      lines = lines.filter((l) => l.section !== 'STAY').concat(out);
+      if (!out.length) ui.toast('This room has no charges set up', 'error');
+      drawLines();
+    } catch (e) { ui.toast(e.message, 'error'); }
+  });
+  // re-price services when the room or price list changes
+  async function reprice() {
+    const ids = lines.filter((l) => l.serviceId && l.section !== 'STAY').map((l) => l.serviceId); if (!ids.length) return;
+    try {
+      const r = await api.get(`/api/fo/prices/for?ids=${ids.join(',')}${$('#bed').value ? '&bedTypeId=' + $('#bed').value : ''}${$('#tariff').value ? '&tariffId=' + $('#tariff').value : ''}`);
+      r.forEach((p) => lines.filter((l) => l.serviceId === p.id && l.section !== 'STAY').forEach((l) => { l.rate = p.price; }));
+      drawLines(); ui.toast('Prices updated for the room and price list; press "Put in the room charges" again for the stay');
+    } catch (e) { ui.toast(e.message, 'error'); }
+  }
+  ['#bed', '#tariff'].forEach((s) => $(s).addEventListener('change', reprice));
+
+  function body() {
+    return { kind: $('input[name=kind]:checked').value, uhid: picker.value ? picker.value.uhid : null, patientName: $('#pname').value.trim() || null, mobile: $('#mobile').value.trim() || null,
+      title: $('#title').value.trim(), doctorId: Number($('#doctor').value) || null, bedTypeId: Number($('#bed').value) || null, wardDays: Number($('#wdays').value) || 0,
+      icuBedTypeId: Number($('#icu').value) || null, icuDays: Number($('#idays').value) || 0, tariffId: Number($('#tariff').value) || null,
+      contingencyPercent: Number($('#cont').value) || 0, notes: $('#notes').value.trim() || null, validTill: $('#valid').value || null,
+      lines: lines.map((l) => ({ section: l.section, serviceId: l.serviceId, name: l.name, qty: l.qty, rate: l.rate })) };
+  }
+  async function save(andPrint) {
+    try {
+      const r = await api.post('/api/fo/estimate' + (editId ? '?id=' + editId : ''), body());
+      ui.toast(`Saved: ${r.estimateNo}`); editId = r.id; $('#t-edit').textContent = 'Estimate ' + r.estimateNo;
+      if (andPrint) printEst(await api.get('/api/fo/estimate?id=' + r.id));
+    } catch (e) { ui.toast(e.message, 'error'); }
+  }
+  $('#save').addEventListener('click', () => save(true)); $('#save2').addEventListener('click', () => save(false));
+  $('#reset').addEventListener('click', () => { editId = null; lines = []; picker.clear(); ['#pname', '#mobile', '#title', '#notes'].forEach((s) => { $(s).value = ''; }); $('#t-edit').textContent = 'New estimate'; drawLines(); });
+
+  async function open(id, print) {
+    let x; try { x = await api.get('/api/fo/estimate?id=' + id); } catch (e) { ui.toast(e.message, 'error'); return; }
+    if (print) { tab('list'); printEst(x); return; }
+    const e = x.estimate; editId = e.id; tab('edit'); $('#t-edit').textContent = 'Estimate ' + e.estimateNo;
+    $$('input[name=kind]').forEach((k) => { k.checked = k.value === e.kind; }); $('#kind').dispatchEvent(new Event('change'));
+    if (e.uhid) await picker.set(e.uhid); else { picker.clear(); $('#pname').value = e.patientName || ''; $('#mobile').value = e.mobile || ''; }
+    $('#title').value = e.title; $('#doctor').value = e.doctorId || ''; $('#tariff').value = e.tariffId || ''; $('#bed').value = e.bedTypeId || ''; $('#wdays').value = e.wardDays;
+    $('#icu').value = e.icuBedTypeId || ''; $('#idays').value = e.icuDays; $('#cont').value = e.contingencyPercent; $('#notes').value = e.notes || ''; $('#valid').value = e.validTill ? String(e.validTill).slice(0, 10) : '';
+    lines = x.lines.map((l) => ({ section: l.section, serviceId: l.serviceId, name: l.name, qty: l.qty, rate: l.rate })); drawLines();
+  }
+
+  function printEst(x) {
+    const e = x.estimate, w = window.open('', '_blank'); if (!w) { ui.toast('Allow pop-ups to print', 'error'); return; }
+    const by = {}; x.lines.forEach((l) => { (by[l.section] = by[l.section] || []).push(l); });
+    const age = e.dob ? H.ageFrom(String(e.dob).slice(0, 10)) : null;
+    w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>${esc(e.estimateNo)}</title><style>@page{size:A4;margin:12mm}body{font:10pt Arial,sans-serif;color:#111}h2{margin:0}table{width:100%;border-collapse:collapse}
+      td,th{padding:4px 6px;border-bottom:1px solid #ddd;text-align:left}.n{text-align:right}.sec td{background:#f1f5f9;font-weight:bold}.tot td{border:0}.box{border:1px solid #999;border-radius:6px;padding:8px 10px;margin:10px 0}</style></head><body>
+      <div style="display:flex;justify-content:space-between;border-bottom:2px solid #0B5D63;padding-bottom:6px"><div><h2>${esc(H.config.hospitalName)}</h2>${e.kind === 'SURGERY' ? 'Surgery estimate' : 'Medical treatment estimate'}</div>
+        <div style="text-align:right"><b>${esc(e.estimateNo)}</b><br>${esc(H.fmtDate(String(e.createdAt).slice(0, 10)))}${e.validTill ? '<br>Valid till ' + esc(H.fmtDate(String(e.validTill).slice(0, 10))) : ''}</div></div>
+      <div class="box"><b>${esc(e.name || '')}</b>${e.uhid ? ' · ' + esc(e.uhid) : ''}${age ? ' · ' + esc(age.text) : ''}${e.mobile ? ' · ' + esc(e.mobile) : ''}<br>
+        ${e.kind === 'SURGERY' ? 'Surgery' : 'Treatment'}: <b>${esc(e.title)}</b>${e.doctor ? ' · Dr ' + esc(e.doctor) + (e.department ? ' (' + esc(e.department) + ')' : '') : ''}<br>
+        ${e.bedType ? `Room: ${esc(e.bedType)}${e.wardDays ? ', ' + e.wardDays + ' day(s)' : ''}` : ''}${e.icuDays ? ` · ${esc(e.icuBedType || 'ICU')}: ${e.icuDays} day(s)` : ''}${e.tariff ? ' · Price list: ' + esc(e.tariff) : ''}</div>
+      <table><thead><tr><th>Item</th><th class="n">Qty</th><th class="n">Rate</th><th class="n">Amount</th></tr></thead><tbody>
+      ${Object.entries(by).map(([s, ls]) => `<tr class="sec"><td colspan="3">${esc(SECTIONS[s] || s)}</td><td class="n">${rs(ls.reduce((a, l) => a + l.amount, 0))}</td></tr>`
+        + ls.map((l) => `<tr><td>${esc(l.name)}</td><td class="n">${l.qty}</td><td class="n">${rs(l.rate)}</td><td class="n">${rs(l.amount)}</td></tr>`).join('')).join('')}
+      </tbody></table>
+      <table class="tot" style="width:50%;margin-left:auto;margin-top:8px"><tr><td>Sub-total</td><td class="n">${rs(e.subTotal)}</td></tr><tr><td>Contingency ${e.contingencyPercent}%</td><td class="n">${rs(e.contingency)}</td></tr>
+        <tr><td><b>Estimated total</b></td><td class="n" style="font-size:13pt"><b>${rs(e.total)}</b></td></tr></table>
+      ${e.notes ? `<p><b>Notes:</b> ${esc(e.notes)}</p>` : ''}
+      <p style="font-size:8.5pt;color:#333;border-top:1px solid #999;padding-top:6px;margin-top:16px">This is an estimate, not a bill. The final bill depends on the actual stay, the care needed and complications, and may be more or less. Implants, blood products, consumables and medicines are charged as used unless shown. Prices are as on today and may change. GST extra where it applies.</p>
+      <div style="display:flex;justify-content:space-between;margin-top:40px"><span>Patient / attendant's signature</span><span>Prepared by ${esc(e.createdBy)}</span></div>
+      <script>window.onload=function(){window.print()}<\/script></body></html>`);
+    w.document.close();
+  }
+
+  drawLines();
+  init();
+})();
+</script>
+</body>
+</html>

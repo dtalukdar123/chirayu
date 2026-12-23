@@ -48,6 +48,7 @@ builder.Services.AddScoped<Hmis.Api.Admin.DataResetService>();   // change 080
 builder.Services.AddScoped<Hmis.Api.Hr.HiringService>();   // change 081
 builder.Services.AddScoped<Hmis.Api.Hr.CbtService>();      // change 084
 builder.Services.AddScoped<Hmis.Api.Patients.PatientRecordsService>();   // change 086
+builder.Services.AddScoped<Hmis.Api.Billing.FrontMoneyService>();   // change 087
 builder.Services.AddScoped<Hmis.Api.Geo.GeoService>();
 builder.Services.AddScoped<AuthService>();
 builder.Services.AddScoped<OpdService>();
@@ -295,6 +296,7 @@ app.MapAssetEndpoints();
 app.MapTaskEndpoints();
 app.MapHrEndpoints();   // change 081
 app.MapPatientRecordEndpoints();   // change 086
+app.MapFrontMoneyEndpoints();   // change 087
 app.MapErEndpoints();
 app.MapNursingEndpoints();
 app.MapPharmacyEndpoints();

@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Price enquiry · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<style>
+  .n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .sub { display: block; color: var(--ink-3); font-size: var(--fs-xs); }
+  th.n { text-align: right; }
+</style>
+</head>
+<body data-root="../" data-module="front-office" data-title="Price enquiry">
+<main id="page">
+  <div class="page-head"><div><div class="crumbs"></div><h1 class="page-title">Price enquiry</h1></div>
+    <div class="page-actions"><div class="seg" id="tabs"><label><input type="radio" name="tab" value="svc" checked><span>Services and packages</span></label><label><input type="radio" name="tab" value="doc"><span>Doctors' fees</span></label></div>
+      <button class="btn btn-sm" id="print">Print</button></div></div>
+  <div class="page-body">
+    <section id="p-svc">
+      <div class="am-bar" style="margin-bottom:8px"><input type="search" id="q" placeholder="Service name or code" style="max-width:280px" autofocus>
+        <select id="group" style="width:auto"><option value="">Every group</option></select>
+        <label class="help">Price list <select id="tariff" style="width:auto"><option value="">Hospital price (self pay)</option></select></label>
+        <span class="help" id="count" style="margin-left:auto"></span></div>
+      <div class="card"><div class="table-wrap"><table class="data" id="t-svc"><thead id="head"></thead><tbody id="rows"></tbody></table>
+        <div class="empty" id="empty" hidden><strong>No service matches</strong>Try part of the name or the code.</div></div></div>
+      <p class="help">OP price is for out-patients. A room column is the in-patient price when the patient stays in that room class. GST, where it applies, is added on the bill.</p>
+    </section>
+    <section id="p-doc" hidden>
+      <div class="am-bar" style="margin-bottom:8px"><input type="search" id="dq" placeholder="Doctor or department" style="max-width:280px"></div>
+      <div class="card"><div class="table-wrap"><table class="data" id="t-doc"><thead><tr><th>Doctor</th><th>Department</th><th class="n">New visit</th><th class="n">Follow-up</th></tr></thead><tbody id="drows"></tbody></table></div></div>
+    </section>
+  </div>
+</main>
+<script>
+(function () {
+  const H = HMIS;
+  const { $, $$, esc, api, ui } = H;
+  if (!H.shell.render()) return;
+  const rs = (n) => n == null ? '—' : '₹' + Number(n).toLocaleString('en-IN', { minimumFractionDigits: 0, maximumFractionDigits: 2 });
+  const UNIT = { EACH: '', DAY: 'a day', HOUR: 'an hour' };
+  let setup = null, classes = [];
+
+  function tab(t) { $$('input[name=tab]').forEach((x) => { x.checked = x.value === t; }); $('#p-svc').hidden = t !== 'svc'; $('#p-doc').hidden = t !== 'doc'; }
+  $('#tabs').addEventListener('change', () => tab($('input[name=tab]:checked').value));
+
+  async function init() {
+    try { setup = await api.get('/api/fo/prices/setup'); } catch (e) { ui.toast(e.message, 'error'); return; }
+    $('#group').insertAdjacentHTML('beforeend', setup.groups.map((g) => `<option value="${esc(g.code)}">${esc(g.name)}</option>`).join(''));
+    $('#tariff').insertAdjacentHTML('beforeend', setup.tariffs.map((t) => `<option value="${t.id}">${esc(t.name)}</option>`).join(''));
+    drawDocs(); load();
+  }
+  async function load() {
+    const s = new URLSearchParams();
+    if ($('#q').value.trim()) s.set('q', $('#q').value.trim()); if ($('#group').value) s.set('group', $('#group').value); if ($('#tariff').value) s.set('tariffId', $('#tariff').value);
+    let r; try { r = await api.get('/api/fo/prices?' + s.toString()); } catch (e) { ui.toast(e.message, 'error'); return; }
+    classes = r.classes;
+    const cname = (c) => (setup.classes.find((x) => x.code === c) || { name: c }).name;
+    $('#head').innerHTML = `<tr><th>Service</th><th>Group</th><th class="n">OP price</th>${classes.map((c) => `<th class="n">${esc(cname(c))}</th>`).join('')}</tr>`;
+    $('#rows').innerHTML = r.rows.map((x) => `<tr><td><b>${esc(x.name)}</b><span class="sub">${esc(x.code)}${UNIT[x.unit] ? ' · ' + UNIT[x.unit] : ''}${x.gst ? ` · GST ${x.gst}%` : ''}</span></td><td>${esc(x.groupName)}</td>
+      <td class="n">${rs(x.op)}</td>${classes.map((c) => `<td class="n ${x.byClass[c] !== x.op ? '' : 'help'}">${rs(x.byClass[c])}</td>`).join('')}</tr>`).join('');
+    $('#empty').hidden = r.rows.length > 0;
+    $('#count').textContent = r.more ? 'The first 300; narrow the search to see others' : `${r.rows.length} service(s)`;
+  }
+  function drawDocs() {
+    const q = $('#dq').value.trim().toLowerCase();
+    $('#drows').innerHTML = setup.doctors.filter((d) => !q || (d.name + ' ' + (d.department || '')).toLowerCase().includes(q))
+      .map((d) => `<tr><td><b>Dr ${esc(d.name)}</b></td><td>${esc(d.department || '')}</td><td class="n">${rs(d.newFee)}</td><td class="n">${rs(d.followUpFee)}</td></tr>`).join('');
+  }
+  $('#q').addEventListener('input', H.debounce(load, 300));
+  ['#group', '#tariff'].forEach((s) => $(s).addEventListener('change', load));
+  $('#dq').addEventListener('input', drawDocs);
+  $('#print').addEventListener('click', () => {
+    const svc = !$('#p-svc').hidden, w = window.open('', '_blank'); if (!w) return ui.toast('Allow pop-ups to print', 'error');
+    w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Price list</title><style>@page{size:A4 ${svc && classes.length > 3 ? 'landscape' : ''};margin:10mm}body{font:9.5pt Arial,sans-serif}table{width:100%;border-collapse:collapse}td,th{border:1px solid #aaa;padding:3px 5px;text-align:left}.n{text-align:right}.sub{display:block;color:#555;font-size:8pt}</style></head><body>
+      <h3 style="margin:0">${esc(H.config.hospitalName)} — ${svc ? 'price list' : "doctors' fees"}</h3><p>${svc ? esc($('#tariff').selectedOptions[0].text) + ($('#group').value ? ' · ' + esc($('#group').selectedOptions[0].text) : '') : ''} · ${esc(H.fmtDate(new Date().toISOString().slice(0, 10)))}. Prices may change; GST extra where it applies.</p>
+      <table>${(svc ? $('#t-svc') : $('#t-doc')).innerHTML}</table><script>window.onload=function(){window.print()}<\/script></body></html>`);
+    w.document.close();
+  });
+  init();
+})();
+</script>
+</body>
+</html>

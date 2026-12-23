@@ -863,6 +863,7 @@ public sealed partial class BillingService
              WHERE VisitId IN (SELECT VisitId FROM bill.BillLine WHERE BillId = @id AND VisitId IS NOT NULL) AND BillStatus = 'BILLED';
             UPDATE emr.EncounterOrder SET Status = 'ORDERED', BillId = NULL WHERE BillId = @id AND Status = 'BILLED';",
             new { why, by, id }, tx);
+        await FrontMoneyService.AfterBillCancelAsync(c, tx, id, why, by);   // change 087: back to the advance, or a refund to approve
         await Lab.LabService.CancelOrdersForBill(c, tx, id, by);
         await Radiology.RadService.CancelForBill(c, tx, id, by);
         await BloodBank.BbService.CancelForBill(c, tx, id, by);

@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Deposits · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/opd-offline.js"></script>
+<script src="../assets/opd.js"></script>
+<style>
+  .dp-kpi { display: flex; gap: 10px; flex-wrap: wrap; margin: 10px 0; }
+  .dp-kpi div { border: 1px solid var(--line); border-radius: 12px; padding: 8px 14px; background: var(--surface); min-width: 150px; }
+  .dp-kpi b { display: block; font-size: 20px; } .dp-kpi span { font-size: var(--fs-xs); color: var(--ink-3); }
+  .dp-acts { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
+  .sub { display: block; color: var(--ink-3); font-size: var(--fs-xs); }
+  .n { text-align: right; font-variant-numeric: tabular-nums; }
+  tr.gone td { color: var(--ink-3); text-decoration: line-through; }
+  .dp-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; } @media (max-width: 1000px) { .dp-grid { grid-template-columns: 1fr; } }
+  .dp-form { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 0 12px; }
+</style>
+</head>
+<body data-root="../" data-module="front-office" data-title="Deposits">
+<main id="page">
+  <div class="page-head"><div><div class="crumbs"></div><h1 class="page-title">Deposits</h1></div>
+    <div class="page-actions"><div class="seg" id="tabs"><label><input type="radio" name="tab" value="pat" checked><span>Patient advance</span></label><label><input type="radio" name="tab" value="day"><span>Day list</span></label></div></div></div>
+  <div class="page-body">
+    <section id="p-pat">
+      <div class="card"><div id="pick" style="max-width:520px"></div><div id="acc"></div></div>
+    </section>
+    <section id="p-day" hidden>
+      <div class="am-bar" style="margin-bottom:8px"><input type="date" id="d-day" style="width:auto"><input type="search" id="d-q" placeholder="UHID, name or receipt" style="max-width:240px"><button class="btn btn-sm" id="d-print" style="margin-left:auto">Print</button></div>
+      <div class="dp-kpi" id="d-kpi"></div>
+      <div class="card"><div class="table-wrap"><table class="data"><thead><tr><th>Time</th><th>Number</th><th>Patient</th><th>What</th><th>Mode</th><th class="n">Amount</th><th>By</th></tr></thead><tbody id="d-rows"></tbody></table>
+        <div class="empty" id="d-empty" hidden><strong>Nothing on this day</strong></div></div></div>
+    </section>
+  </div>
+</main>
+<script>
+(function () {
+  const H = HMIS;
+  const { $, $$, esc, api, ui } = H;
+  if (!H.shell.render()) return;
+  const can = (p) => H.auth.can(p);
+  const rs = (n) => '₹' + Number(n || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const MODES = { CASH: 'Cash', CARD: 'Card', UPI: 'UPI', CHEQUE: 'Cheque', NEFT: 'Bank transfer', ADVANCE: 'Advance' };
+  const PURPOSE = { GENERAL: 'General advance', PRE_ADMISSION: 'Before admission', PROCEDURE: 'For a procedure', PACKAGE: 'For a package' };
+  const KIND = { RECEIPT: 'Advance received', RETURN: 'Back from a cancelled bill', APPLY: 'Used on a bill', TRANSFER: 'Moved to the admission', REFUND: 'Refunded' };
+  const params = new URLSearchParams(location.search);
+  let acc = null;
+
+  function tab(t) { $$('input[name=tab]').forEach((x) => { x.checked = x.value === t; }); $('#p-pat').hidden = t !== 'pat'; $('#p-day').hidden = t !== 'day'; if (t === 'day') loadDay(); }
+  $('#tabs').addEventListener('change', () => tab($('input[name=tab]:checked').value));
+  const picker = H.opd.patientPicker($('#pick'), { label: 'Patient', onChange: (p) => (p ? load(p.uhid) : ($('#acc').innerHTML = '')) });
+
+  async function load(uhid) {
+    try { acc = await api.get('/api/fo/advance?uhid=' + encodeURIComponent(uhid)); } catch (e) { ui.toast(e.message, 'error'); return; }
+    const a = acc;
+    $('#acc').innerHTML = `<div class="dp-kpi"><div><b>${rs(a.balance)}</b><span>advance balance</span></div>${a.held ? `<div><b>${rs(a.held)}</b><span>kept for refunds asked for</span></div>` : ''}<div><b>${rs(a.available)}</b><span>can be used</span></div>
+        ${a.admission ? `<div><b>${esc(a.admission.ipNo)}</b><span>admitted now</span></div>` : ''}</div>
+      <div class="dp-acts">${can('bill.create') ? `<button class="btn btn-primary" id="rcv">Receive an advance</button>
+        ${a.admission && a.available > 0 ? '<button class="btn" id="xfer">Move to the IP deposit</button>' : ''}
+        ${a.available > 0 ? '<button class="btn" id="rfd">Refund the advance</button>' : ''}` : ''}</div>
+      <div class="dp-grid">
+        <div><h3 style="margin:0 0 6px">Bills with money due</h3>${a.dueBills.length ? `<table class="mini"><thead><tr><th>Bill</th><th class="n">Net</th><th class="n">Due</th><th></th></tr></thead><tbody>
+          ${a.dueBills.map((b) => `<tr><td>${esc(b.billNo)}<span class="sub">${esc(H.fmtDateTime(b.billDate))}</span></td><td class="n">${rs(b.netAmount)}</td><td class="n">${rs(b.dueAmount)}</td>
+            <td>${can('bill.create') && a.available > 0 ? `<button class="btn btn-sm" data-apply="${b.id}">Pay from the advance</button>` : ''}</td></tr>`).join('')}</tbody></table>` : '<p class="help">No bills with money due.</p>'}</div>
+        <div><h3 style="margin:0 0 6px">Refunds</h3>${a.refunds.length ? `<table class="mini"><thead><tr><th>Asked</th><th class="n">Amount</th><th>Status</th></tr></thead><tbody>
+          ${a.refunds.map((r) => `<tr><td>${esc(H.fmtDate(String(r.requestedAt).slice(0, 10)))}<span class="sub">${esc(r.source === 'BILL' ? 'Bill ' + (r.billNo || '') : 'Advance')} · ${esc(r.reason)}</span></td><td class="n">${rs(r.amount)}</td>
+            <td><span class="tag">${esc(r.status)}</span>${r.refundNo ? `<span class="sub">${esc(r.refundNo)}</span>` : ''}</td></tr>`).join('')}</tbody></table>` : '<p class="help">None.</p>'}</div>
+      </div>
+      <h3 style="margin:14px 0 6px">Advance account</h3>
+      ${a.ledger.length ? `<table class="data"><thead><tr><th>Date</th><th>What</th><th>Number</th><th>Mode</th><th class="n">In</th><th class="n">Out</th><th>By</th><th></th></tr></thead><tbody>
+        ${a.ledger.map((l) => `<tr class="${l.status === 'CANCELLED' ? 'gone' : ''}"><td>${esc(H.fmtDateTime(l.at))}</td><td>${esc(KIND[l.kind] || l.kind)}${l.purpose ? `<span class="sub">${esc(PURPOSE[l.purpose] || l.purpose)}</span>` : ''}${l.remarks ? `<span class="sub">${esc(l.remarks)}</span>` : ''}${l.status === 'CANCELLED' ? `<span class="sub">Cancelled: ${esc(l.cancelReason || '')}</span>` : ''}</td>
+          <td>${esc(l.docNo)}</td><td>${esc(MODES[l.mode] || '')}${l.reference ? `<span class="sub">${esc(l.reference)}</span>` : ''}</td>
+          <td class="n">${l.amount > 0 ? rs(l.amount) : ''}</td><td class="n">${l.amount < 0 ? rs(-l.amount) : ''}</td><td>${esc(l.by)}</td>
+          <td>${l.kind === 'RECEIPT' && l.status === 'OK' ? `<button class="btn btn-sm btn-ghost" data-print="${l.id}">Print</button>${can('bill.cancel') ? `<button class="btn btn-sm btn-ghost" data-cancel="${l.id}">Cancel</button>` : ''}` : ''}</td></tr>`).join('')}</tbody></table>` : '<p class="help">No advance taken yet.</p>'}`;
+    if ($('#rcv')) $('#rcv').addEventListener('click', receive);
+    if ($('#xfer')) $('#xfer').addEventListener('click', () => amountDialog('Move to the IP deposit', `The money becomes a deposit on ${a.admission.ipNo}.`, a.available, async (amt) => {
+      const r = await api.post('/api/fo/advance/transfer', { uhid: a.patient.uhid, amount: amt }); ui.toast(`Moved: deposit ${r.depositNo}`); }));
+    if ($('#rfd')) $('#rfd').addEventListener('click', refund);
+  }
+  $('#acc').addEventListener('click', (e) => {
+    const ap = e.target.closest('[data-apply]'), pr = e.target.closest('[data-print]'), cn = e.target.closest('[data-cancel]');
+    if (ap) { const b = acc.dueBills.find((x) => String(x.id) === ap.dataset.apply);
+      amountDialog(`Pay ${b.billNo} from the advance`, `${rs(b.dueAmount)} is due; ${rs(acc.available)} of the advance can be used.`, Math.min(b.dueAmount, acc.available), async (amt) => {
+        const r = await api.post('/api/fo/advance/apply', { uhid: acc.patient.uhid, billId: b.id, amount: amt }); ui.toast(`Paid: receipt ${r.receiptNo}`); }); }
+    if (pr) printReceipt(acc.ledger.find((x) => String(x.id) === pr.dataset.print));
+    if (cn) { const f = document.createElement('div'); f.innerHTML = '<div class="field"><label for="cr">Reason</label><input id="cr" maxlength="200"></div>';
+      const d = ui.dialog({ title: 'Cancel this receipt', body: f, buttons: [{ label: 'Back', value: 'cancel' }, { label: 'Cancel the receipt', value: 'ok', primary: true }] });
+      d.beforeClose = async (v) => { if (v !== 'ok') return true; try { await api.post('/api/fo/advance/cancel?id=' + cn.dataset.cancel, { reason: $('#cr', f).value.trim() }); ui.toast('Cancelled'); load(acc.patient.uhid); return true; } catch (ex) { ui.toast(ex.message, 'error'); return false; } }; }
+  });
+
+  function amountDialog(title, text, max, go) {
+    const f = document.createElement('div');
+    f.innerHTML = `<p class="help" style="margin-top:0">${esc(text)}</p><div class="field"><label for="am">Amount (₹)</label><input id="am" type="number" min="1" step="0.01" value="${Number(max).toFixed(2)}"></div>`;
+    const d = ui.dialog({ title, body: f, buttons: [{ label: 'Cancel', value: 'cancel' }, { label: 'Go ahead', value: 'ok', primary: true }] });
+    d.beforeClose = async (v) => { if (v !== 'ok') return true; try { await go(Number($('#am', f).value)); load(acc.patient.uhid); return true; } catch (e) { ui.toast(e.message, 'error'); return false; } };
+  }
+  function modeFields(prefix) {
+    return `<div class="field"><label for="${prefix}m">Mode</label><select id="${prefix}m">${['CASH', 'CARD', 'UPI', 'CHEQUE', 'NEFT'].map((m) => `<option value="${m}">${MODES[m]}</option>`).join('')}</select></div>
+      <div class="field"><label for="${prefix}r">Reference <span class="help">(card, UPI, cheque or UTR)</span></label><input id="${prefix}r" maxlength="60"></div>`;
+  }
+  function receive() {
+    const f = document.createElement('div');
+    f.innerHTML = `<div class="dp-form"><div class="field"><label for="ra">Amount (₹)</label><input id="ra" type="number" min="1" step="0.01"></div>${modeFields('r')}
+      <div class="field"><label for="rp">For</label><select id="rp">${Object.entries(PURPOSE).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></div>
+      <div class="field" style="grid-column:1/-1"><label for="rk">Remarks</label><input id="rk" maxlength="250"></div></div>`;
+    const d = ui.dialog({ title: `Receive an advance from ${acc.patient.name}`, body: f, wide: true, buttons: [{ label: 'Cancel', value: 'cancel' }, { label: 'Save and print', value: 'ok', primary: true }] });
+    d.beforeClose = async (v) => {
+      if (v !== 'ok') return true;
+      try {
+        const r = await api.post('/api/fo/advance/receive', { uhid: acc.patient.uhid, amount: Number($('#ra', f).value), mode: $('#rm', f).value, reference: $('#rr', f).value.trim() || null, purpose: $('#rp', f).value, remarks: $('#rk', f).value.trim() || null });
+        ui.toast(`Received: ${r.receiptNo}`); await load(acc.patient.uhid); printReceipt(acc.ledger.find((x) => x.docNo === r.receiptNo)); return true;
+      } catch (e) { ui.toast(e.message, 'error'); return false; }
+    };
+  }
+  function refund() {
+    const f = document.createElement('div');
+    f.innerHTML = `<p class="help" style="margin-top:0">${rs(acc.available)} can be refunded. The refund goes for approval by amount, then the cashier pays it out.</p>
+      <div class="field"><label for="fa">Amount (₹)</label><input id="fa" type="number" min="1" step="0.01" value="${Number(acc.available).toFixed(2)}"></div>
+      <div class="field"><label for="fr">Reason</label><input id="fr" maxlength="300" placeholder="e.g. procedure postponed"></div>`;
+    const d = ui.dialog({ title: 'Refund the advance', body: f, buttons: [{ label: 'Cancel', value: 'cancel' }, { label: 'Ask for approval', value: 'ok', primary: true }] });
+    d.beforeClose = async (v) => {
+      if (v !== 'ok') return true;
+      try { await api.post('/api/fo/refunds/request', { uhid: acc.patient.uhid, source: 'ADVANCE', amount: Number($('#fa', f).value), reason: $('#fr', f).value.trim() }); ui.toast('Sent for approval'); load(acc.patient.uhid); return true; }
+      catch (e) { ui.toast(e.message, 'error'); return false; }
+    };
+  }
+  function printReceipt(l) {
+    if (!l) return;
+    const w = window.open('', '_blank'); if (!w) { ui.toast('Allow pop-ups to print', 'error'); return; }
+    const p = acc.patient;
+    w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>${esc(l.docNo)}</title><style>@page{size:A5 landscape;margin:10mm}body{font:11pt Arial,sans-serif}table{width:100%;border-collapse:collapse}td{padding:4px 2px;vertical-align:top}.r{text-align:right}h2{margin:0}</style></head><body>
+      <div style="display:flex;justify-content:space-between;border-bottom:1px solid #333;padding-bottom:6px"><div><h2>${esc(H.config.hospitalName)}</h2>Advance receipt</div><div class="r"><b>${esc(l.docNo)}</b><br>${esc(H.fmtDateTime(l.at))}</div></div>
+      <table style="margin-top:10px"><tr><td style="width:150px">Received from</td><td><b>${esc(p.name)}</b> (${esc(p.uhid)})</td></tr><tr><td>Amount</td><td><b>${rs(l.amount)}</b></td></tr>
+      <tr><td>Mode</td><td>${esc(MODES[l.mode] || l.mode || '')}${l.reference ? ' · ' + esc(l.reference) : ''}</td></tr><tr><td>Towards</td><td>${esc(PURPOSE[l.purpose] || 'Advance')}${l.remarks ? ' · ' + esc(l.remarks) : ''}</td></tr></table>
+      <p style="font-size:9pt;color:#444;margin-top:14px">This advance is set off against the patient's bills or refunded on request. Please keep this receipt.</p>
+      <div style="text-align:right;margin-top:30px">Received by ${esc(l.by)}</div><script>window.onload=function(){window.print()}<\/script></body></html>`);
+    w.document.close();
+  }
+
+  /* ---------------- day list ---------------- */
+  let day = null;
+  async function loadDay() {
+    try { day = await api.get(`/api/fo/advance/day?day=${$('#d-day').value}&q=${encodeURIComponent($('#d-q').value.trim())}`); } catch (e) { ui.toast(e.message, 'error'); return; }
+    const ok = day.rows.filter((r) => r.status === 'OK');
+    const sum = (k) => ok.filter((r) => r.kind === k).reduce((s, r) => s + Math.abs(r.amount), 0);
+    const byMode = {}; ok.filter((r) => r.kind === 'RECEIPT').forEach((r) => { byMode[r.mode] = (byMode[r.mode] || 0) + r.amount; });
+    $('#d-kpi').innerHTML = `<div><b>${rs(sum('RECEIPT'))}</b><span>advances received</span></div>${Object.entries(byMode).map(([m, v]) => `<div><b>${rs(v)}</b><span>${esc(MODES[m] || m)}</span></div>`).join('')}
+      <div><b>${rs(sum('APPLY'))}</b><span>used on bills</span></div><div><b>${rs(sum('TRANSFER'))}</b><span>moved to admissions</span></div><div><b>${rs(day.refunds.reduce((s, r) => s + r.amount, 0))}</b><span>refunds paid</span></div>`;
+    $('#d-rows').innerHTML = day.rows.map((r) => `<tr class="${r.status === 'CANCELLED' ? 'gone' : ''}"><td>${esc(H.fmtDateTime(r.at))}</td><td>${esc(r.docNo)}</td><td>${esc(r.name)}<span class="sub">${esc(r.uhid)}</span></td>
+      <td>${esc(KIND[r.kind] || r.kind)}</td><td>${esc(MODES[r.mode] || '')}</td><td class="n">${rs(Math.abs(r.amount))}</td><td>${esc(r.by)}</td></tr>`).join('')
+      + day.refunds.map((r) => `<tr><td>${esc(H.fmtDateTime(r.at))}</td><td>${esc(r.refundNo)}</td><td>${esc(r.name)}<span class="sub">${esc(r.uhid)}</span></td><td>Refund paid</td><td>${esc(MODES[r.mode] || '')}</td><td class="n">${rs(r.amount)}</td><td>${esc(r.by)}</td></tr>`).join('');
+    $('#d-empty').hidden = day.rows.length + day.refunds.length > 0;
+  }
+  $('#d-day').value = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+  $('#d-day').addEventListener('change', loadDay); $('#d-q').addEventListener('input', H.debounce(loadDay, 300));
+  $('#d-print').addEventListener('click', () => {
+    const w = window.open('', '_blank'); if (!w) return;
+    w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Deposits ${esc($('#d-day').value)}</title><style>body{font:10pt Arial,sans-serif}table{width:100%;border-collapse:collapse}td,th{border:1px solid #999;padding:3px 5px;text-align:left}.r{text-align:right}</style></head><body>
+      <h3>${esc(H.config.hospitalName)} — advances and refunds, ${esc($('#d-day').value)}</h3>${$('#d-kpi').innerText.replace(/\n/g, ' · ')}<br><br><table>${$('#d-rows').closest('table').innerHTML}</table><script>window.onload=function(){window.print()}<\/script></body></html>`);
+    w.document.close();
+  });
+
+  if (params.get('uhid')) picker.set(params.get('uhid'));
+  tab(params.get('tab') || 'pat');
+})();
+</script>
+</body>
+</html>
