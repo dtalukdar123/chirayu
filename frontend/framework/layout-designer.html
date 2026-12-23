@@ -102,7 +102,7 @@
   let saved = '';        // to know about unsaved changes
   let sel = [];          // selected items: { band: path, id }
   let selBand = null;    // selected band path
-  let zoom = Number(localStorage.getItem('hmis.ld.zoom') || 1.4), grid = localStorage.getItem('hmis.ld.grid') !== '0', snap = 1;
+  let zoom = Number(localStorage.getItem('hmis.ld.zoom') || 0), grid = localStorage.getItem('hmis.ld.grid') !== '0', snap = 1;
   const undo = [], redo = [];
   const L = () => doc.definition.layout;
   const D = () => doc.definition.dataset;
@@ -355,6 +355,7 @@
   function draw() {
     if (!doc) return;
     const [pw, ph] = LY.paper(L().page), pg = L().page;
+    if (!zoom) { const cw = $('#canvas').clientWidth - 200; zoom = Math.max(0.6, Math.min(2.4, Math.floor(cw / (pw * 96 / 25.4) * 10) / 10)) || 1; }
     const ml = Number(pg.ml) || 0, mt = Number(pg.mt) || 0, W = pw - ml - (Number(pg.mr) || 0);
     $('#zl').textContent = Math.round(zoom / 1.4 * 100) + '%';
     const c = $('#canvas');
@@ -368,7 +369,7 @@
         <div class="ar" data-area="${b.path}" style="${grid ? `background-size:${mmpx() * 5}px ${mmpx() * 5}px` : ''}">${(b.band.items || []).map((it) => itemEl(it, b.path)).join('')}</div>
         <div class="bh" data-bh="${b.path}" title="Drag to change the height"></div></div>`;
     }).join('');
-    c.innerHTML = `<div class="ld-paper" id="paper" style="width:${pw * mmpx()}px;min-height:${ph * mmpx()}px;padding:${mt * mmpx()}px 0 0 ${ml * mmpx()}px;margin-left:${170 + 20}px">
+    c.innerHTML = `<div class="ld-paper" id="paper" style="width:${pw * mmpx()}px;min-height:${ph * mmpx()}px;padding:${mt * mmpx()}px 0 0 ${ml * mmpx()}px;margin:16px 24px 40px 170px">
       <div style="width:${W * mmpx()}px">${htmlBands}</div></div>`;
     c.scrollLeft = keep[0]; c.scrollTop = keep[1];
     props();

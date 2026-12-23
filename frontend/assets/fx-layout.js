@@ -412,6 +412,11 @@
     function newPage() {
       if (cur) closePage();
       cur = { no: pages.length + 1, parts: [], y: mt, rows: [] };
+      // the report header comes first on the first page, above the page header (as in Crystal Reports)
+      if (cur.no === 1 && B.reportHeader) {
+        const b = band(B.reportHeader, Object.assign({}, base, { row: rows[0] || {}, rows, page: 1, pages: null }), font);
+        if (b) { cur.parts.push(place(b, cur.y)); cur.y += b.h; }
+      }
       // page header (all pages, or all but the first)
       if (B.pageHeader && !(cur.no === 1 && B.pageHeader.skipFirst)) {
         const b = band(B.pageHeader, Object.assign({}, base, { row: rows[0] || {}, rows, page: cur.no, pages: null }), font);
@@ -442,7 +447,6 @@
     }
 
     newPage();
-    put(band(B.reportHeader, Object.assign({}, base, { row: rows[0] || {}, rows, page: 1, pages: null }), font));
     if (!rows.length) {
       put({ h: 10, html: `<div class="li tx" style="left:0;top:2mm;width:${pw - ml - mr}mm;height:8mm;text-align:center;color:#666">${esc(L.noData || 'Nothing to show.')}</div>` });
     }
