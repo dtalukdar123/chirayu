@@ -213,6 +213,11 @@ DROP TABLE IF EXISTS fx.Counter;
 
 -- Billing (change 007)
 DROP PROCEDURE IF EXISTS bill.usp_NextNumber;
+DROP TABLE IF EXISTS bill.EstimateLine;
+DROP TABLE IF EXISTS bill.Estimate;
+DROP TABLE IF EXISTS bill.Refund;
+DROP TABLE IF EXISTS bill.RefundRule;
+DROP TABLE IF EXISTS bill.Advance;
 DROP TABLE IF EXISTS bill.Payment;
 DROP TABLE IF EXISTS bill.BillLine;
 DROP TABLE IF EXISTS bill.Bill;

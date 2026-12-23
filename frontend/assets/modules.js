@@ -67,6 +67,8 @@ t('hr.joining', 'Joining in the next 7 days', 'hr/joining.html', 'info')],
         t('fo.unbilled', 'Visits today not billed', 'front-office/op-bill.html', 'todo', 'Consultation fee still to be billed'),
         t('fo.orders', 'Patients with orders to bill', 'front-office/orders-to-bill.html', 'todo', 'Tests and procedures ordered by doctors'),
         t('fo.discount', 'Discounts waiting for approval', 'front-office/discount-approvals.html', 'alert'),
+        t('fo.refunds', 'Refunds waiting for my approval', 'front-office/refunds.html?view=mine', 'alert'),
+        t('fo.refundpay', 'Approved refunds to pay out', 'front-office/refunds.html?status=APPROVED', 'todo'),
         t('fo.dups', 'Possible duplicate records', 'front-office/patient-merge.html', 'todo', 'Same person registered twice: check and merge'),
         t('fo.due', 'Bills with money due', 'front-office/bills.html', 'todo', 'From the last 30 days'),
         t('fo.registered', 'Registered today', 'front-office/patient-search.html', 'info'),
@@ -88,7 +90,7 @@ t('hr.joining', 'Joining in the next 7 days', 'hr/joining.html', 'info')],
         ]},
         { name: 'OP billing', screens: [
           s('OP bill', 'front-office/op-bill.html'), s('Orders to bill', 'front-office/orders-to-bill.html'), s('Bills and receipts', 'front-office/bills.html'), s('Discount approvals', 'front-office/discount-approvals.html'),
-          s('Deposits', null, 1), s('Refund approval', null, 1), s('Surgery and medical estimate', null, 1), s('Price enquiry', null, 1)
+          s('Deposits', 'front-office/deposits.html'), s('Refund approval', 'front-office/refunds.html'), s('Surgery and medical estimate', 'front-office/estimates.html'), s('Price enquiry', 'front-office/price-enquiry.html')
         ]},
         { name: 'Queues', screens: [ s('Consultation queue', 'front-office/opd-queue.html'), s('Registration queue', null, 1) ] }
       ]
@@ -390,6 +392,10 @@ t('hr.joining', 'Joining in the next 7 days', 'hr/joining.html', 'info')],
     'front-office/patient-registration.html': a(['patient.view'], ['patient.register'], ['patient.edit']),
     'front-office/patient-search.html': a(['patient.view'], null, ['patient.edit']),
     'front-office/abha-queue.html': a(null, ['patient.register'], ['patient.edit']),
+    'front-office/deposits.html': a(['bill.view'], ['bill.create'], ['bill.create'], ['bill.cancel']),
+    'front-office/refunds.html': a(['bill.view', 'bill.discount.approve'], ['bill.create'], ['bill.create', 'bill.discount.approve'], ['masters.billing']),
+    'front-office/estimates.html': a(['bill.view', 'patient.view'], ['bill.create', 'patient.register'], ['bill.create', 'patient.register']),
+    'front-office/price-enquiry.html': a(['bill.view', 'patient.view', 'opd.view'], null, null),
     'front-office/patient-merge.html': a(['patient.merge'], ['patient.merge'], ['patient.merge']),
     'front-office/deceased.html': a(['patient.view'], ['patient.deceased'], ['patient.deceased']),
     'front-office/family.html': a(['patient.view'], ['patient.edit', 'patient.register'], ['patient.edit', 'patient.register']),
