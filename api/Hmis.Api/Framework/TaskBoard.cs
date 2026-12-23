@@ -128,6 +128,11 @@ public sealed class TaskBoardService
                WHERE a.RequisitionId = r.RequisitionId AND a.Cycle = r.Cycle AND a.Status = 'PENDING')"),
         ["hr.myreq"] = new(new[] { "hr.hiring.request", "hr.hiring.manage" }, "SELECT COUNT(*) FROM hr.Requisition WHERE FacilityId = @f AND RaisedBy = @u AND Status = 'RETURNED'"),
         ["hr.new"] = new(new[] { "hr.hiring.manage", "hr.hiring.reviewall" }, "SELECT COUNT(*) FROM hr.Application WHERE FacilityId = @f AND Stage = 'APPLIED'"),
+        // patient records (change 086): pairs that look like one person, not yet merged or set aside
+        ["fo.dups"] = new(new[] { "patient.merge" }, @"SELECT COUNT(*) FROM pat.Patient a JOIN pat.Patient b ON a.PatientId < b.PatientId AND a.FacilityId = b.FacilityId
+              AND a.DateOfBirth = b.DateOfBirth AND (a.Mobile = b.Mobile OR a.SearchName = b.SearchName)
+             WHERE a.FacilityId = @f AND a.MergedIntoPatientId IS NULL AND b.MergedIntoPatientId IS NULL
+               AND NOT EXISTS (SELECT 1 FROM pat.NotDuplicate n WHERE n.PatientA = a.PatientId AND n.PatientB = b.PatientId)"),
         // CBT (change 084): writing the exam now; psychometric profiles waiting for review
         ["hr.cbtlive"] = new(new[] { "hr.cbt.manage", "hr.cbt.view" }, @"SELECT COUNT(*) FROM hr.CbtAttempt t JOIN hr.Application a ON a.ApplicationId = t.ApplicationId
               WHERE a.FacilityId = @f AND t.Status IN ('IN_PROGRESS', 'SUBMITTING') AND DATEADD(minute, t.DurationMinutes, t.StartedAt) > @now"),

@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mark patient deceased · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/opd-offline.js"></script>
+<script src="../assets/opd.js"></script>
+<style>
+  .dc-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 0 14px; }
+  .dc-grid .wide { grid-column: 1 / -1; }
+  .dc-note { border-radius: 10px; padding: 8px 12px; margin: 8px 0; font-size: var(--fs-sm); background: color-mix(in srgb, var(--warn) 16%, transparent); }
+  .dc-dead { border-radius: 10px; padding: 10px 12px; margin: 8px 0; background: #f3f4f6; border: 1px solid var(--line); }
+  .dc-dead dl { display: grid; grid-template-columns: 150px 1fr; gap: 3px 10px; margin: 6px 0 0; font-size: var(--fs-sm); } .dc-dead dt { color: var(--ink-3); } .dc-dead dd { margin: 0; }
+  .sub { display: block; color: var(--ink-3); font-size: var(--fs-xs); }
+</style>
+</head>
+<body data-root="../" data-module="front-office" data-title="Mark patient deceased">
+<main id="page">
+  <div class="page-head"><div><div class="crumbs"></div><h1 class="page-title">Mark patient deceased</h1></div>
+    <div class="page-actions"><div class="seg" id="tabs"><label><input type="radio" name="tab" value="rec" checked><span>Record a death</span></label><label><input type="radio" name="tab" value="reg"><span>Deceased register</span></label></div></div></div>
+  <div class="page-body">
+    <section id="p-rec">
+      <div class="card"><div id="pick" style="max-width:520px"></div><div id="info"></div></div>
+    </section>
+    <section id="p-reg" hidden>
+      <div class="am-bar" style="margin-bottom:8px"><label class="help">From <input type="date" id="r-from" style="width:auto"></label><label class="help">to <input type="date" id="r-to" style="width:auto"></label>
+        <select id="r-place" style="width:auto"><option value="">Every place</option><option value="IN_HOSPITAL">In hospital</option><option value="BROUGHT_DEAD">Brought dead</option><option value="OUTSIDE">Outside the hospital</option></select>
+        <label class="help"><input type="checkbox" id="r-rev"> Show reversed</label><button class="btn btn-sm" id="r-print" style="margin-left:auto">Print</button></div>
+      <div class="card"><div class="table-wrap"><table class="data"><thead><tr><th>Date and time of death</th><th>Patient</th><th>Place</th><th>Cause</th><th>Certified by</th><th>Recorded</th></tr></thead><tbody id="r-rows"></tbody></table>
+        <div class="empty" id="r-empty" hidden><strong>No deaths recorded in these dates</strong></div></div></div>
+    </section>
+  </div>
+</main>
+<script>
+(function () {
+  const H = HMIS;
+  const { $, $$, esc, api, ui } = H;
+  if (!H.shell.render()) return;
+  const admin = (H.auth.session()?.user?.roles || []).includes('ADMIN');
+  const canRecord = H.auth.can('patient.deceased');
+  const PLACE = { IN_HOSPITAL: 'In hospital', BROUGHT_DEAD: 'Brought dead', OUTSIDE: 'Outside the hospital' };
+  const params = new URLSearchParams(location.search);
+  const localNow = () => { const d = new Date(Date.now() - new Date().getTimezoneOffset() * 60000); return d.toISOString().slice(0, 16); };
+
+  function tab(t) { $$('input[name=tab]').forEach((x) => { x.checked = x.value === t; }); $('#p-rec').hidden = t !== 'rec'; $('#p-reg').hidden = t !== 'reg'; if (t === 'reg') loadReg(); }
+  $('#tabs').addEventListener('change', () => tab($('input[name=tab]:checked').value));
+
+  const picker = H.opd.patientPicker($('#pick'), { label: 'Patient', onChange: (p) => (p ? load(p.uhid) : ($('#info').innerHTML = '')) });
+
+  async function load(uhid) {
+    let d;
+    try { d = await api.get('/api/patients/records/death?uhid=' + encodeURIComponent(uhid)); } catch (e) { $('#info').innerHTML = `<p class="dc-note">${esc(e.message)}</p>`; return; }
+    const p = d.patient, cur = d.history.find((h) => !h.reversedAt);
+    const hist = d.history.filter((h) => h.reversedAt).map((h) => `<div class="help">Reversed record: died ${esc(H.fmtDateTime(h.diedAt))} — reversed by ${esc(h.reversedBy)} on ${esc(H.fmtDateTime(h.reversedAt))}: ${esc(h.reverseReason || '')}</div>`).join('');
+    if (cur) {
+      $('#info').innerHTML = `<div class="dc-dead"><b>${esc(p.name)} (${esc(p.uhid)}) is recorded as deceased.</b><dl>
+          <dt>Date and time of death</dt><dd>${esc(H.fmtDateTime(cur.diedAt))}</dd><dt>Place</dt><dd>${esc(PLACE[cur.place] || cur.place)}${cur.ipNo ? ' · ' + esc(cur.ipNo) : ''}${cur.erNo ? ' · ' + esc(cur.erNo) : ''}</dd>
+          <dt>Cause</dt><dd>${esc(cur.cause || '—')}</dd><dt>Certified by</dt><dd>${esc(cur.certifiedBy || '—')}${cur.certificateNo ? ' · certificate ' + esc(cur.certificateNo) : ''}</dd>
+          <dt>Informant</dt><dd>${esc([cur.informantName, cur.informantRelation ? H.lookupName('RELATION', cur.informantRelation) : '', cur.informantPhone].filter(Boolean).join(' · ') || '—')}</dd>
+          <dt>Remarks</dt><dd>${esc(cur.remarks || '—')}</dd><dt>Recorded</dt><dd>${esc(cur.recordedBy)} · ${esc(H.fmtDateTime(cur.recordedAt))}${cur.cancelledAppts ? ` · ${cur.cancelledAppts} appointment(s) cancelled` : ''}</dd></dl>
+          ${admin ? '<button class="btn btn-sm" id="rev" style="margin-top:8px">Reverse (recorded by mistake)</button>' : ''}</div>${hist}`;
+      if ($('#rev')) $('#rev').addEventListener('click', () => reverse(cur.id, uhid));
+      return;
+    }
+    if (!canRecord) { $('#info').innerHTML = `<p class="help">${esc(p.name)} is not recorded as deceased.</p>${hist}`; return; }
+    const open = d.admissions.find((a) => a.status === 'ADMITTED');
+    $('#info').innerHTML = `${hist}${open ? `<div class="dc-note">${esc(open.ipNo)} is still open. Record the death here, then discharge the admission as a death in In-patients.</div>` : ''}
+      <form id="f" class="dc-grid" novalidate>
+        <div class="field"><label for="diedAt">Date and time of death</label><input type="datetime-local" id="diedAt" name="diedAt" max="${localNow()}" required></div>
+        <div class="field"><label for="place">Place</label><select id="place" name="place"><option value="">Choose…</option>${Object.entries(PLACE).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></div>
+        <div class="field"><label for="admissionId">Admission</label><select id="admissionId"><option value="">None</option>${d.admissions.map((a) => `<option value="${a.id}" ${open && open.id === a.id ? 'selected' : ''}>${esc(a.ipNo)} · ${esc(H.fmtDate(String(a.admittedAt).slice(0, 10)))}${a.status === 'ADMITTED' ? ' (open)' : ''}</option>`).join('')}</select></div>
+        <div class="field"><label for="erVisitId">Emergency visit</label><select id="erVisitId"><option value="">None</option>${d.er.map((v) => `<option value="${v.id}">${esc(v.erNo)} · ${esc(H.fmtDate(String(v.arrivedAt).slice(0, 10)))}</option>`).join('')}</select></div>
+        <div class="field wide"><label for="cause">Cause of death <span class="help">(as certified)</span></label><input id="cause" maxlength="300"></div>
+        <div class="field"><label for="certifiedBy">Certified by</label><input id="certifiedBy" maxlength="120" placeholder="Doctor's name"></div>
+        <div class="field"><label for="certificateNo">Death certificate number</label><input id="certificateNo" maxlength="40"></div>
+        <div class="field"><label for="informantName">Informant</label><input id="informantName" maxlength="120"></div>
+        <div class="field"><label for="informantRelation">Relation</label><select id="informantRelation"><option value="">—</option></select></div>
+        <div class="field"><label for="informantPhone">Informant's phone</label><input id="informantPhone" inputmode="numeric" maxlength="15"></div>
+        <div class="field wide"><label for="remarks">Remarks</label><input id="remarks" maxlength="500"></div>
+        <label class="wide help"><input type="checkbox" id="cancelAppts" checked> Cancel the patient's future appointments (${d.futureAppointments})</label>
+        <div class="wide"><button class="btn btn-danger" type="submit">Record the death</button></div>
+      </form>`;
+    const rel = $('#informantRelation');
+    ((window.HMIS_LOOKUPS && HMIS_LOOKUPS.lookups.RELATION) || []).forEach((x) => rel.insertAdjacentHTML('beforeend', `<option value="${esc(x.code)}">${esc(x.name)}</option>`));
+    if (open) $('#place').value = 'IN_HOSPITAL';
+    $('#f').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const v = (id) => $('#' + id).value.trim() || null;
+      const body = { uhid: p.uhid, diedAt: v('diedAt'), place: v('place'), admissionId: Number(v('admissionId')) || null, erVisitId: Number(v('erVisitId')) || null, cause: v('cause'),
+        certifiedBy: v('certifiedBy'), certificateNo: v('certificateNo'), informantName: v('informantName'), informantRelation: v('informantRelation'),
+        informantPhone: v('informantPhone'), remarks: v('remarks'), cancelAppointments: $('#cancelAppts').checked };
+      if (!body.diedAt || !body.place) { ui.toast('Enter the date and time and the place', 'error'); return; }
+      if (!(await ui.confirm('Record the death?', `${p.name} (${p.uhid}) will be recorded as deceased. New visits, admissions and messages stop for this patient.`, 'Record', true))) return;
+      try {
+        const r = await api.post('/api/patients/records/death', body);
+        ui.toast('Recorded' + (r.cancelledAppointments ? ` · ${r.cancelledAppointments} appointment(s) cancelled` : ''));
+        if (r.openAdmission) ui.toast(`Discharge ${r.openAdmission} as a death in In-patients`, 'error');
+        load(p.uhid);
+      } catch (ex) { ui.toast(ex.message, 'error'); }
+    });
+  }
+
+  function reverse(id, uhid) {
+    const f = document.createElement('div');
+    f.innerHTML = '<p class="help" style="margin-top:0">Only for a death recorded by mistake. The record is kept in the history.</p><div class="field"><label for="rr">Reason</label><input id="rr" maxlength="500"></div>';
+    const d = ui.dialog({ title: 'Reverse the death record', body: f, buttons: [{ label: 'Cancel', value: 'cancel' }, { label: 'Reverse', value: 'ok', primary: true }] });
+    d.beforeClose = async (v) => {
+      if (v !== 'ok') return true;
+      try { await api.post('/api/patients/records/death/reverse?id=' + id, { reason: $('#rr', f).value.trim() }); ui.toast('Reversed'); load(uhid); return true; }
+      catch (e) { ui.toast(e.message, 'error'); return false; }
+    };
+  }
+
+  /* ---------------- register ---------------- */
+  let reg = [];
+  async function loadReg() {
+    const s = new URLSearchParams();
+    if ($('#r-from').value) s.set('from', $('#r-from').value); if ($('#r-to').value) s.set('to', $('#r-to').value);
+    if ($('#r-place').value) s.set('place', $('#r-place').value); if ($('#r-rev').checked) s.set('reversed', '1');
+    try { reg = await api.get('/api/patients/records/deaths?' + s.toString()); } catch (e) { ui.toast(e.message, 'error'); return; }
+    $('#r-rows').innerHTML = reg.map((r) => `<tr><td>${esc(H.fmtDateTime(r.diedAt))}${r.reversedAt ? '<span class="tag">Reversed</span>' : ''}</td>
+      <td><b>${esc(r.name)}</b><span class="sub">${esc(r.uhid)} · ${esc(H.lookupName('GENDER', r.gender))}</span></td>
+      <td>${esc(PLACE[r.place] || r.place)}<span class="sub">${esc([r.ipNo, r.erNo].filter(Boolean).join(' · '))}</span></td><td>${esc(r.cause || '')}</td>
+      <td>${esc(r.certifiedBy || '')}<span class="sub">${esc(r.certificateNo || '')}</span></td><td>${esc(r.recordedBy)}<span class="sub">${esc(H.fmtDateTime(r.recordedAt))}</span></td></tr>`).join('');
+    $('#r-empty').hidden = reg.length > 0;
+  }
+  const t0 = new Date(Date.now() - new Date().getTimezoneOffset() * 60000);
+  $('#r-to').value = t0.toISOString().slice(0, 10); $('#r-from').value = new Date(t0 - 30 * 864e5).toISOString().slice(0, 10);
+  ['#r-from', '#r-to', '#r-place', '#r-rev'].forEach((s) => $(s).addEventListener('change', loadReg));
+  $('#r-print').addEventListener('click', () => {
+    const w = window.open('', '_blank'); if (!w) return ui.toast('Allow pop-ups to print', 'error');
+    w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Deceased register</title><style>@page{size:A4 landscape;margin:12mm}body{font:10pt Arial,sans-serif}table{width:100%;border-collapse:collapse}th,td{border:1px solid #999;padding:4px 6px;text-align:left;vertical-align:top}th{background:#eee}</style></head><body>
+      <h2 style="margin:0">${esc(H.config.hospitalName)} — Deceased register</h2><p>${esc($('#r-from').value)} to ${esc($('#r-to').value)}</p>
+      <table><thead><tr><th>#</th><th>Date and time</th><th>UHID</th><th>Name</th><th>Place</th><th>Cause</th><th>Certified by</th><th>Certificate</th><th>Informant</th></tr></thead><tbody>
+      ${reg.map((r, i) => `<tr><td>${i + 1}</td><td>${esc(H.fmtDateTime(r.diedAt))}</td><td>${esc(r.uhid)}</td><td>${esc(r.name)}</td><td>${esc(PLACE[r.place] || r.place)} ${esc([r.ipNo, r.erNo].filter(Boolean).join(' '))}</td><td>${esc(r.cause || '')}</td><td>${esc(r.certifiedBy || '')}</td><td>${esc(r.certificateNo || '')}</td><td>${esc(r.informantName || '')}</td></tr>`).join('')}
+      </tbody></table><script>window.onload=function(){window.print()}<\/script></body></html>`);
+    w.document.close();
+  });
+
+  if (params.get('uhid')) picker.set(params.get('uhid'));
+  tab(params.get('tab') || 'rec');
+})();
+</script>
+</body>
+</html>

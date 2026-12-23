@@ -126,7 +126,7 @@ public sealed partial class PatientService
         try
         {
             using var multi = await c.QueryMultipleAsync(@"
-                DECLARE @id bigint = (SELECT PatientId FROM pat.Patient WHERE Uhid = @uhid);
+                DECLARE @id bigint = (SELECT ISNULL(MergedIntoPatientId, PatientId) FROM pat.Patient WHERE Uhid = @uhid);   -- a merged UHID finds the kept record (change 086)
                 SELECT p.Uhid, p.TitleCode AS Title, p.FirstName, p.MiddleName, p.LastName, p.GenderCode AS Gender,
                        p.DateOfBirth AS Dob, p.IsDobEstimated AS DobEstimated, p.MaritalCode AS MaritalStatus, p.BloodGroupCode AS BloodGroup,
                        p.NationalityCode AS Nationality, p.PreferredLanguageCode AS PreferredLanguage, p.ReligionCode AS Religion,
@@ -134,7 +134,7 @@ public sealed partial class PatientService
                        p.CommSms, p.CommWhatsapp, p.CommEmail, p.FatherName, p.MotherName, p.SpouseName, p.AbhaNumber, p.AbhaAddress,
                        p.AbhaVerifiedAt, p.AbhaVerifiedBy,
                        p.ReferralSourceCode AS ReferralSource, p.ReferredBy, p.IsVip, p.VipNote, p.Remarks, p.FacilityId,
-                       p.CreatedAt AS RegisteredAt, p.CreatedBy AS RegisteredBy, p.UpdatedAt, p.UpdatedBy
+                       p.CreatedAt AS RegisteredAt, p.CreatedBy AS RegisteredBy, p.UpdatedAt, p.UpdatedBy, p.IsDeceased, p.DeceasedAt
                   FROM pat.Patient p WHERE p.PatientId = @id;
                 SELECT Line1, Line2, Locality, City, District, StateCode, Pin, CountryCode FROM pat.PatientAddress WHERE PatientId = @id AND AddressType = 'PRESENT';
                 SELECT IdTypeCode AS Type, COALESCE(IdNumber, IdNumberMasked) AS Number, CAST(CASE WHEN IdNumber IS NULL THEN 1 ELSE 0 END AS bit) AS Masked
@@ -152,7 +152,8 @@ public sealed partial class PatientService
                        InterpreterNeeded, InterpreterLanguage, FormCSubmitted, FormCNumber, FormCDate
                   FROM pat.PatientInternational WHERE PatientId = @id;
                 SELECT Name, RelationCode AS Relation, PassportNumber, VisaNumber FROM pat.PatientAttendant WHERE PatientId = @id ORDER BY SortOrder, PatientAttendantId;
-                SELECT ContentType, ImageData FROM pat.PatientPhoto WHERE PatientId = @id;", new { uhid });
+                SELECT ContentType, ImageData FROM pat.PatientPhoto WHERE PatientId = @id;
+                SELECT Uhid FROM pat.Patient WHERE MergedIntoPatientId = @id ORDER BY Uhid;", new { uhid });
 
             var p = await multi.ReadSingleOrDefaultAsync<PatientDto>();
             if (p is null) return null;
@@ -165,6 +166,7 @@ public sealed partial class PatientService
             if (p.International is not null) p.International.Attendants = attendants;
             var photo = await multi.ReadSingleOrDefaultAsync<PhotoRow>();
             if (photo is not null) p.Photo = $"data:{photo.ContentType};base64,{Convert.ToBase64String(photo.ImageData)}";
+            p.MergedFrom = (await multi.ReadAsync<string>()).ToList();
             return p;
         }
         finally
@@ -199,13 +201,13 @@ public sealed partial class PatientService
             var digits = new string(term.Where(char.IsDigit).ToArray());
             if (UhidLike().IsMatch(term))
             {
-                where.Add("s.Uhid LIKE @uhidQ ESCAPE '\\'");
+                where.Add("(s.Uhid LIKE @uhidQ ESCAPE '\\' OR EXISTS (SELECT 1 FROM pat.Patient al WHERE al.MergedIntoPatientId = s.PatientId AND al.Uhid LIKE @uhidQ ESCAPE '\\'))");
                 args.Add("@uhidQ", EscapeLike(term.ToUpperInvariant()) + "%");
             }
             else if (digits.Length >= 4 && digits.Length == term.Replace("-", "").Replace(" ", "").Length)
             {
                 // All digits: a mobile number (start or end of it), an ABHA number, or the running part of a UHID.
-                where.Add("(s.Mobile LIKE @digitsStart OR s.Mobile LIKE @digitsEnd OR s.AbhaNumber = @digits OR s.Uhid LIKE @digitsAny)");
+                where.Add("(s.Mobile LIKE @digitsStart OR s.Mobile LIKE @digitsEnd OR s.AbhaNumber = @digits OR s.Uhid LIKE @digitsAny OR EXISTS (SELECT 1 FROM pat.Patient al WHERE al.MergedIntoPatientId = s.PatientId AND al.Uhid LIKE @digitsAny))");
                 args.Add("@digits", digits);
                 args.Add("@digitsStart", digits + "%");
                 args.Add("@digitsEnd", "%" + digits);
@@ -221,7 +223,7 @@ public sealed partial class PatientService
         }
         if (internationalOnly) where.Add("s.IsInternational = 1");
         if (!string.IsNullOrWhiteSpace(mobile)) { where.Add("s.Mobile LIKE @mobile"); args.Add("@mobile", new string(mobile.Where(char.IsDigit).ToArray()) + "%"); }
-        if (!string.IsNullOrWhiteSpace(uhid)) { where.Add("s.Uhid LIKE @uhidF ESCAPE '\\'"); args.Add("@uhidF", EscapeLike(uhid.Trim().ToUpperInvariant()) + "%"); }
+        if (!string.IsNullOrWhiteSpace(uhid)) { where.Add("(s.Uhid LIKE @uhidF ESCAPE '\\' OR EXISTS (SELECT 1 FROM pat.Patient al WHERE al.MergedIntoPatientId = s.PatientId AND al.Uhid LIKE @uhidF ESCAPE '\\'))"); args.Add("@uhidF", EscapeLike(uhid.Trim().ToUpperInvariant()) + "%"); }
         if (!string.IsNullOrWhiteSpace(name)) AddName(name, "n");
         if (dob is not null) { where.Add("s.DateOfBirth = @dob"); args.Add("@dob", dob.Value.ToDateTime(TimeOnly.MinValue), DbType.Date); }
         if (!string.IsNullOrWhiteSpace(gender)) { where.Add("s.GenderCode = @gender"); args.Add("@gender", gender); }
@@ -245,7 +247,8 @@ public sealed partial class PatientService
         var sql = $@"
             SELECT COUNT(*) {from_} WHERE {filter};
             SELECT s.Uhid, s.TitleCode AS Title, s.FirstName, s.MiddleName, s.LastName, s.GenderCode AS Gender,
-                   s.DateOfBirth AS Dob, s.Mobile, s.City, s.IsVip, s.AbhaNumber, s.NationalityCode AS Nationality, s.IsInternational, s.CreatedAt AS RegisteredAt,
+                   s.DateOfBirth AS Dob, s.Mobile, s.City, s.IsVip, s.AbhaNumber, s.NationalityCode AS Nationality, s.IsInternational, s.CreatedAt AS RegisteredAt, s.IsDeceased,
+                   (SELECT STRING_AGG(al.Uhid, ', ') FROM pat.Patient al WHERE al.MergedIntoPatientId = s.PatientId) AS Aliases,
                    ISNULL(pp.PayerTypeCode, ISNULL(pp.PayerType, 'CASH')) AS PayerType, pp.PayerName, pp.SchemeCode, pp.MemberId
               {from_} WHERE {filter}
              ORDER BY s.CreatedAt DESC, s.PatientId DESC

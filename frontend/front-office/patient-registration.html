@@ -418,11 +418,31 @@
       if (pre.length) { $('#firstName').value = pre[0]; if (pre.length > 1) $('#lastName').value = pre.slice(1).join(' '); }
       const preMobile = (params.get('mobile') || '').replace(/\D/g, '');
       if (preMobile) $('#mobile').value = preMobile;
+      await prefillFamily();
       await loadShare();
     }
     dirty = false;
     refresh();
     $('#firstName').focus();
+  }
+
+  /* A family member of ?familyOf=UHID (change 086): same address and mobile; linked after saving. */
+  const familyOf = params.get('familyOf');
+  let familyRec = null;
+  async function prefillFamily() {
+    if (!familyOf) return;
+    try { familyRec = await api.get('/api/patients/record?uhid=' + encodeURIComponent(familyOf)); } catch (e) { ui.toast(e.message, 'error'); return; }
+    const a = familyRec.address || {};
+    $$('[name^="address."]', form).forEach((el) => { const v = a[el.name.slice(8)]; if (v != null && v !== '') el.value = v; });
+    if (!$('#mobile').value && familyRec.mobile) $('#mobile').value = familyRec.mobile;
+    if (familyRec.lastName && !$('#lastName').value) $('#lastName').value = familyRec.lastName;
+    const box = document.createElement('div');
+    box.className = 'alert'; box.style.margin = '0 0 10px';
+    box.innerHTML = `<div><p style="margin:0">Registering a family member of <b>${esc(H.fullName(familyRec))}</b> (${esc(familyRec.uhid)}). Address and mobile are copied; change them if they differ.</p>
+      <div class="field" style="max-width:320px;margin-top:6px"><label for="fam-rel">This patient is ${esc(familyRec.firstName)}'s</label><select id="fam-rel"><option value="">Choose…</option>
+      ${[['SPOUSE', 'Spouse'], ['SON', 'Son'], ['DAUGHTER', 'Daughter'], ['FATHER', 'Father'], ['MOTHER', 'Mother'], ['BROTHER', 'Brother'], ['SISTER', 'Sister'], ['GRANDSON', 'Grandson'], ['GRANDDAUGHTER', 'Granddaughter'], ['GRANDFATHER', 'Grandfather'], ['GRANDMOTHER', 'Grandmother'], ['WARD', 'Ward'], ['GUARDIAN', 'Guardian'], ['RELATIVE', 'Other relative']].map(([c, n]) => `<option value="${c}">${n}</option>`).join('')}</select></div></div>`;
+    form.prepend(box);
+    if ($('#state') && a.stateCode) { try { await fillDistricts(); if (a.district) $('#district').value = a.district; } catch (e) { /* the list fills itself later */ } }
   }
 
   function setDefaults() {
@@ -1332,6 +1352,10 @@
       if (share && !share.uhid) {
         try { await api.post('/api/abdm/shares/link?id=' + share.id, { uhid: saved.uhid }); share.uhid = saved.uhid; }
         catch (ex) { ui.toast('Saved, but token ' + share.tokenNo + ' could not be marked registered: ' + ex.message, 'error'); }
+      }
+      if (!original && familyRec && $('#fam-rel') && $('#fam-rel').value) {
+        try { await api.post('/api/patients/records/family/link', { uhid: familyRec.uhid, relatedUhid: saved.uhid, relation: $('#fam-rel').value }); }
+        catch (ex) { ui.toast('Saved, but the family link could not be made: ' + ex.message, 'error'); }
       }
       const docs = await uploadDocs(saved.uhid);
       showDone(saved, !!original, docs);

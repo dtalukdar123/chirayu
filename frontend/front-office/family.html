@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Family linking · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/opd-offline.js"></script>
+<script src="../assets/opd.js"></script>
+<style>
+  .fm-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 10px; margin-top: 10px; }
+  .fm { border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; background: var(--surface); position: relative; }
+  .fm .rel { font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--primary); }
+  .fm b { display: block; margin-top: 2px; }
+  .fm .sub { display: block; color: var(--ink-3); font-size: var(--fs-xs); }
+  .fm .acts { display: flex; gap: 6px; margin-top: 8px; }
+  .fm-head { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 12px; }
+  .fm-head h3 { margin: 0; flex: 1; }
+  .fm-add { display: grid; grid-template-columns: 2fr 1fr auto; gap: 10px; align-items: end; }
+  @media (max-width: 800px) { .fm-add { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body data-root="../" data-module="front-office" data-title="Family linking">
+<main id="page">
+  <div class="page-head"><div><div class="crumbs"></div><h1 class="page-title">Family linking</h1></div></div>
+  <div class="page-body">
+    <div class="card"><div id="pick" style="max-width:520px"></div><div id="fam"></div></div>
+  </div>
+</main>
+<script>
+(function () {
+  const H = HMIS;
+  const { $, esc, api, ui } = H;
+  if (!H.shell.render()) return;
+  const canEdit = H.auth.can('patient.edit') || H.auth.can('patient.register');
+  const params = new URLSearchParams(location.search);
+  const age = (p) => { const a = p.dob ? H.ageFrom(String(p.dob).slice(0, 10)) : null; return [H.lookupName('GENDER', p.gender), a ? a.text : ''].filter(Boolean).join(', '); };
+  let cur = null, other = null;
+
+  const picker = H.opd.patientPicker($('#pick'), { label: 'Patient', onChange: (p) => { if (p) load(p.uhid); else $('#fam').innerHTML = ''; } });
+
+  async function load(uhid) {
+    try { cur = await api.get('/api/patients/records/family?uhid=' + encodeURIComponent(uhid)); } catch (e) { ui.toast(e.message, 'error'); return; }
+    const p = cur.patient;
+    $('#fam').innerHTML = `<div class="fm-head"><h3>${esc(p.name)}'s family <span class="help">(${cur.members.length})</span></h3>
+        ${cur.aliases.length ? `<span class="help">Also known as ${esc(cur.aliases.join(', '))}</span>` : ''}
+        ${canEdit ? `<a class="btn btn-sm" href="patient-registration.html?familyOf=${encodeURIComponent(p.uhid)}">Register a family member</a>` : ''}</div>
+      <div class="fm-grid">${cur.members.map((m) => `<div class="fm"><span class="rel">${esc(m.relationName)}</span><b>${esc(m.member.name)} ${m.member.isDeceased ? '<span class="tag">Deceased</span>' : ''}</b>
+          <span class="sub">${esc(m.member.uhid)} · ${esc(age(m.member))}${m.member.mobile ? ' · ' + esc(m.member.mobile) : ''}</span>
+          <span class="sub">Linked by ${esc(m.linkedBy)} · ${esc(H.fmtDate(String(m.linkedAt).slice(0, 10)))}</span>
+          <div class="acts"><a class="btn btn-sm btn-ghost" href="family.html?uhid=${encodeURIComponent(m.member.uhid)}">Open</a>
+          ${canEdit ? `<button class="btn btn-sm btn-ghost" data-un="${esc(m.pairKey)}">Remove link</button>` : ''}</div></div>`).join('')
+        || '<p class="help">No family members linked yet.</p>'}</div>
+      ${canEdit ? `<div class="card" style="margin-top:14px;background:var(--surface-2,#f8fafb)"><h3 style="margin:0 0 8px">Link a registered patient</h3>
+        <div class="fm-add"><div id="pick2"></div><div class="field"><label for="rel">They are ${esc(p.name)}'s</label><select id="rel"><option value="">Choose…</option>${cur.relations.map((r) => `<option value="${r.code}">${esc(r.name)}</option>`).join('')}</select></div>
+        <div class="field"><button class="btn btn-primary" id="link">Link</button></div></div></div>` : ''}`;
+    if (!canEdit) return;
+    other = null;
+    H.opd.patientPicker($('#pick2'), { label: 'Family member', onChange: (x) => { other = x; } });
+    $('#link').addEventListener('click', async () => {
+      if (!other) { ui.toast('Pick the family member', 'error'); return; }
+      if (!$('#rel').value) { ui.toast('Choose the relationship', 'error'); return; }
+      try { const r = await api.post('/api/patients/records/family/link', { uhid: p.uhid, relatedUhid: other.uhid, relation: $('#rel').value }); ui.toast(`Linked. ${p.name} is shown as their ${r.reverse.toLowerCase()}.`); load(p.uhid); }
+      catch (e) { ui.toast(e.message, 'error'); }
+    });
+  }
+  $('#fam').addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-un]'); if (!b) return;
+    if (!(await ui.confirm('Remove this link?', 'The two records stay as they are; only the family link goes.', 'Remove'))) return;
+    try { await api.post('/api/patients/records/family/unlink?key=' + encodeURIComponent(b.dataset.un), {}); load(cur.patient.uhid); } catch (ex) { ui.toast(ex.message, 'error'); }
+  });
+  if (params.get('uhid')) picker.set(params.get('uhid'));
+})();
+</script>
+</body>
+</html>

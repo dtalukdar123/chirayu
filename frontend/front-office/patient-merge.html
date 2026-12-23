@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Merge duplicate records · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/opd-offline.js"></script>
+<script src="../assets/opd.js"></script>
+<style>
+  .pm-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  @media (max-width: 900px) { .pm-pair { grid-template-columns: 1fr; } }
+  .pm-card { border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; background: var(--surface); }
+  .pm-card.kept { border-color: var(--ok); box-shadow: inset 0 0 0 1px var(--ok); }
+  .pm-card h3 { margin: 0 0 6px; font-size: 14px; display: flex; gap: 8px; align-items: center; }
+  .pm-card dl { display: grid; grid-template-columns: 120px 1fr; gap: 3px 10px; margin: 0; font-size: var(--fs-sm); }
+  .pm-card dt { color: var(--ink-3); }
+  .pm-card dd { margin: 0; }
+  .pm-card dd.diff { background: color-mix(in srgb, var(--warn) 18%, transparent); border-radius: 4px; padding: 0 4px; }
+  .pm-msg { border-radius: 10px; padding: 8px 12px; margin: 10px 0 0; font-size: var(--fs-sm); }
+  .pm-msg.bad { background: color-mix(in srgb, var(--danger) 12%, transparent); color: var(--danger); }
+  .pm-msg.warn { background: color-mix(in srgb, var(--warn) 16%, transparent); }
+  .pm-dup td { vertical-align: top; }
+  .pm-dup .sub, .pm-hist .sub { display: block; color: var(--ink-3); font-size: var(--fs-xs); }
+  .pm-pick { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  @media (max-width: 900px) { .pm-pick { grid-template-columns: 1fr; } }
+  .pm-swap { margin-top: 8px; }
+</style>
+</head>
+<body data-root="../" data-module="front-office" data-title="Merge duplicate records">
+<main id="page">
+  <div class="page-head"><div><div class="crumbs"></div><h1 class="page-title">Merge duplicate records</h1></div>
+    <div class="page-actions"><div class="seg" id="tabs"><label><input type="radio" name="tab" value="dups" checked><span>Possible duplicates</span></label><label><input type="radio" name="tab" value="merge"><span>Merge two records</span></label><label><input type="radio" name="tab" value="hist"><span>Merge history</span></label></div></div></div>
+  <div class="page-body">
+    <section id="p-dups">
+      <p class="help" style="margin-top:0">Pairs of records that look like one person. Check them, then merge, or set them aside if they are different people. <span id="dismissed"></span></p>
+      <div class="card"><div class="table-wrap"><table class="data pm-dup"><thead><tr><th>First record</th><th>Second record</th><th>Why</th><th style="width:220px"></th></tr></thead><tbody id="d-rows"></tbody></table>
+        <div class="empty" id="d-empty" hidden><strong>No possible duplicates</strong>Records with the same date of birth and mobile or name, or the same ID document, show here.</div></div></div>
+    </section>
+    <section id="p-merge" hidden>
+      <div class="card">
+        <div class="pm-pick"><div id="pk-a"></div><div id="pk-b"></div></div>
+        <p class="help">The record you keep keeps its UHID and its details. The other becomes an alias: its UHID still finds the kept record, and its visits, bills, orders, results and documents move across.</p>
+      </div>
+      <div id="cmp"></div>
+    </section>
+    <section id="p-hist" hidden>
+      <div class="am-bar" style="margin-bottom:8px"><input type="search" id="h-q" placeholder="UHID or name" style="max-width:260px"></div>
+      <div class="card"><div class="table-wrap"><table class="data pm-hist"><thead><tr><th>When</th><th>Kept</th><th>Merged in</th><th>Moved</th><th>Reason</th><th>Status</th><th></th></tr></thead><tbody id="h-rows"></tbody></table>
+        <div class="empty" id="h-empty" hidden><strong>No merges yet</strong></div></div></div>
+    </section>
+  </div>
+</main>
+<script>
+(function () {
+  const H = HMIS;
+  const { $, $$, esc, api, ui } = H;
+  if (!H.shell.render()) return;
+  const admin = (H.auth.session()?.user?.roles || []).includes('ADMIN');
+  const L = H.lookupName;
+  const age = (p) => { const a = p.dob ? H.ageFrom(String(p.dob).slice(0, 10)) : null; return [L('GENDER', p.gender), a ? a.text : ''].filter(Boolean).join(', '); };
+  const who = (p) => `<b>${esc(p.name)}</b> ${p.isDeceased ? '<span class="tag">Deceased</span>' : ''}<span class="sub">${esc(p.uhid)} · ${esc(age(p))}${p.mobile ? ' · ' + esc(p.mobile) : ''}${p.city ? ' · ' + esc(p.city) : ''}</span>`;
+  const params = new URLSearchParams(location.search);
+
+  /* ---------------- tabs ---------------- */
+  function tab(t) {
+    $$('input[name=tab]').forEach((x) => { x.checked = x.value === t; });
+    $('#p-dups').hidden = t !== 'dups'; $('#p-merge').hidden = t !== 'merge'; $('#p-hist').hidden = t !== 'hist';
+    if (t === 'dups') loadDups(); if (t === 'hist') loadHist();
+  }
+  $('#tabs').addEventListener('change', () => tab($('input[name=tab]:checked').value));
+
+  /* ---------------- possible duplicates ---------------- */
+  let dups = [];
+  async function loadDups() {
+    try { const r = await api.get('/api/patients/records/duplicates'); dups = r.pairs; $('#dismissed').textContent = r.dismissed ? `${r.dismissed} pair(s) set aside as different people.` : ''; }
+    catch (e) { ui.toast(e.message, 'error'); return; }
+    $('#d-rows').innerHTML = dups.map((d, i) => `<tr><td>${who(d.a)}</td><td>${who(d.b)}</td><td>${esc(d.why)}</td>
+      <td style="text-align:right"><button class="btn btn-sm btn-primary" data-cmp="${i}">Compare and merge</button> <button class="btn btn-sm btn-ghost" data-not="${i}">Different people</button></td></tr>`).join('');
+    $('#d-empty').hidden = dups.length > 0;
+  }
+  $('#d-rows').addEventListener('click', async (e) => {
+    const c = e.target.closest('[data-cmp]'), n = e.target.closest('[data-not]');
+    if (c) { const d = dups[Number(c.dataset.cmp)]; tab('merge'); await pa.set(d.a.uhid); await pb.set(d.b.uhid); }
+    if (n) {
+      const d = dups[Number(n.dataset.not)];
+      if (!(await ui.confirm('Different people?', `${d.a.name} (${d.a.uhid}) and ${d.b.name} (${d.b.uhid}) will stop showing as possible duplicates.`, 'Set aside'))) return;
+      try { await api.post('/api/patients/records/duplicates/not', { a: d.a.uhid, b: d.b.uhid }); ui.toast('Set aside'); loadDups(); } catch (ex) { ui.toast(ex.message, 'error'); }
+    }
+  });
+
+  /* ---------------- merge two records ---------------- */
+  let keep = 'a';
+  const pa = H.opd.patientPicker($('#pk-a'), { label: 'First record', onChange: () => compare() });
+  const pb = H.opd.patientPicker($('#pk-b'), { label: 'Second record', onChange: () => compare() });
+  async function compare() {
+    const a = pa.value, b = pb.value;
+    if (!a || !b) { $('#cmp').innerHTML = ''; return; }
+    if (a.uhid === b.uhid) { $('#cmp').innerHTML = '<div class="pm-msg bad">Pick two different records.</div>'; return; }
+    const kept = keep === 'a' ? a : b, dup = keep === 'a' ? b : a;
+    let r;
+    try { r = await api.get(`/api/patients/records/merge/compare?kept=${encodeURIComponent(kept.uhid)}&dup=${encodeURIComponent(dup.uhid)}`); }
+    catch (e) { $('#cmp').innerHTML = `<div class="pm-msg bad">${esc(e.message)}</div>`; return; }
+    const F = [['UHID', (p) => p.uhid], ['Name', (p) => p.name], ['Gender', (p) => L('GENDER', p.gender)], ['Date of birth', (p) => p.dob ? H.fmtDate(String(p.dob).slice(0, 10)) : ''],
+      ['Mobile', (p) => p.mobile || ''], ['Father', (p) => p.fatherName || ''], ['Address', (p) => p.address || ''], ['ABHA', (p) => p.abhaNumber ? H.fmtAbha(p.abhaNumber) : ''],
+      ['Registered', (p) => H.fmtDateTime(p.registeredAt)]];
+    const card = (p, isKept) => `<div class="pm-card ${isKept ? 'kept' : ''}"><h3>${isKept ? '<span class="tag ok">Keep</span>' : '<span class="tag">Merge into the kept record</span>'}</h3>
+      <dl>${F.map(([k, f]) => `<dt>${k}</dt><dd class="${k !== 'UHID' && k !== 'Registered' && f(r.kept) !== f(r.dup) ? 'diff' : ''}">${esc(f(p)) || '—'}</dd>`).join('')}</dl></div>`;
+    $('#cmp').innerHTML = `<div class="card"><div class="pm-pair">${card(keep === 'a' ? r.kept : r.dup, keep === 'a')}${card(keep === 'a' ? r.dup : r.kept, keep !== 'a')}</div>
+      <div class="pm-swap"><button class="btn btn-sm" id="swap">Keep the other record instead</button></div>
+      ${r.blockers.map((x) => `<div class="pm-msg bad">${esc(x)}</div>`).join('')}${r.warnings.map((x) => `<div class="pm-msg warn">${esc(x)}</div>`).join('')}
+      <h3 style="margin:14px 0 6px">What moves from ${esc(r.dup.uhid)} to ${esc(r.kept.uhid)}</h3>
+      ${r.areas.filter((x) => x.dup).length ? `<table class="mini"><thead><tr><th>Area</th><th class="n">Moves across</th><th class="n">Already on the kept record</th></tr></thead><tbody>
+        ${r.areas.filter((x) => x.dup).map((x) => `<tr><td>${esc(x.area)}</td><td class="n">${x.dup}</td><td class="n">${x.kept}</td></tr>`).join('')}</tbody></table>` : '<p class="help">Nothing is recorded on this record yet apart from its registration.</p>'}
+      ${r.stays.length ? `<p class="help">Stays with the alias (the kept record's own copy is used): ${esc(r.stays.join(', '))}.</p>` : ''}
+      ${r.abhaMoves ? '<p class="help">The ABHA number moves to the kept record, which has none.</p>' : ''}
+      <div class="field" style="margin-top:10px"><label for="why">Why are these the same patient?</label><input id="why" maxlength="500" placeholder="e.g. registered again at the emergency counter"></div>
+      <button class="btn btn-danger" id="go" ${r.blockers.length ? 'disabled' : ''}>Merge ${esc(r.dup.uhid)} into ${esc(r.kept.uhid)}</button></div>`;
+    $('#swap').addEventListener('click', () => { keep = keep === 'a' ? 'b' : 'a'; compare(); });
+    $('#go').addEventListener('click', async () => {
+      const reason = $('#why').value.trim();
+      if (!reason) { ui.toast('Say why these are the same patient', 'error'); $('#why').focus(); return; }
+      if (!(await ui.confirm('Merge these records?', `${r.dup.uhid} becomes an alias of ${r.kept.uhid}. Everything recorded on it moves to ${r.kept.uhid}. Only an administrator can undo this.`, 'Merge', true))) return;
+      try {
+        const m = await api.post('/api/patients/records/merge', { keptUhid: r.kept.uhid, dupUhid: r.dup.uhid, reason });
+        ui.toast(`Merged: ${m.moved} item(s) moved${m.left ? `, ${m.left} could not move` : ''}`);
+        pa.clear(); pb.clear(); $('#cmp').innerHTML = ''; tab('hist');
+      } catch (e) { ui.toast(e.message, 'error'); }
+    });
+  }
+
+  /* ---------------- history ---------------- */
+  async function loadHist() {
+    let rows;
+    try { rows = await api.get('/api/patients/records/merges?q=' + encodeURIComponent($('#h-q').value.trim())); } catch (e) { ui.toast(e.message, 'error'); return; }
+    $('#h-rows').innerHTML = rows.map((m) => {
+      const sum = (() => { try { return JSON.parse(m.summary || '[]'); } catch { return []; } })();
+      return `<tr><td>${esc(H.fmtDateTime(m.mergedAt))}<span class="sub">${esc(m.mergedBy)}</span></td><td><b>${esc(m.keptUhid)}</b><span class="sub">${esc(m.keptName)}</span></td>
+        <td>${esc(m.dupUhid)}<span class="sub">${esc(m.dupName)}</span></td>
+        <td>${m.moved}${m.left ? ` <span class="tag warn" title="Rows that clashed with the kept record's and stayed with the alias">${m.left} stayed</span>` : ''}<span class="sub">${esc(sum.filter((s) => s.moved).map((s) => `${s.area} ${s.moved}`).join(', '))}${m.abhaMoved ? ', ABHA' : ''}</span></td>
+        <td>${esc(m.reason)}</td>
+        <td>${m.status === 'UNDONE' ? `<span class="tag">Undone</span><span class="sub">${esc(m.undoneBy || '')} · ${esc(H.fmtDateTime(m.undoneAt))}<br>${esc(m.undoReason || '')}</span>` : '<span class="tag ok">Merged</span>'}</td>
+        <td>${admin && m.status === 'MERGED' ? `<button class="btn btn-sm" data-undo="${m.id}">Undo</button>` : ''}</td></tr>`;
+    }).join('');
+    $('#h-empty').hidden = rows.length > 0;
+  }
+  $('#h-q').addEventListener('input', H.debounce(loadHist, 300));
+  $('#h-rows').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-undo]'); if (!b) return;
+    const f = document.createElement('div');
+    f.innerHTML = '<p class="help" style="margin-top:0">The rows that moved go back to the merged record, which becomes a record of its own again.</p><div class="field"><label for="ur">Reason</label><input id="ur" maxlength="500"></div>';
+    const d = ui.dialog({ title: 'Undo this merge', body: f, buttons: [{ label: 'Cancel', value: 'cancel' }, { label: 'Undo the merge', value: 'ok', primary: true }] });
+    d.beforeClose = async (v) => {
+      if (v !== 'ok') return true;
+      try { const r = await api.post('/api/patients/records/merge/undo?id=' + b.dataset.undo, { reason: $('#ur', f).value.trim() }); ui.toast(`Undone: ${r.back} item(s) moved back${r.stuck ? `, ${r.stuck} could not` : ''}`); loadHist(); return true; }
+      catch (ex) { ui.toast(ex.message, 'error'); return false; }
+    };
+  });
+
+  tab(params.get('tab') || 'dups');
+})();
+</script>
+</body>
+</html>
