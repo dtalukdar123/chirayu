@@ -387,6 +387,7 @@ public sealed partial class HiringService
         var appId = b.ApplicationId ?? 0;
         var a = await LoadAsync(c, tx, appId, who.FacilityId);
         if (a.Row.Stage is not ("APPLIED" or "SHORTLISTED" or "TO_INTERVIEW" or "INTERVIEW" or "ON_HOLD")) throw new Forbidden("Interviews are for candidates still in the process.");
+        await CbtService.GateAsync(c, tx, appId);   // change 084: a post that requires a CBT is interviewed only after clearing it
         // HOD → HR → CEO: a round needs the one before it passed
         var idx = Array.IndexOf(Rounds, round);
         if (idx > 0 && !a.Interviews.Any(i => i.Round == Rounds[idx - 1] && i.Result == "PASS")) throw Invalid("round", $"The {Rounds[idx - 1]} round comes first");
