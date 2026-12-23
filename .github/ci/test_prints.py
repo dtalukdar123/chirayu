@@ -80,7 +80,7 @@ check("role-limited print design hidden", call("GET", "/api/fx/layouts/prints?do
 check("anyone signed in gets the card designs", len(call("GET", "/api/fx/layouts/prints?doc=PATIENT_CARD", token=lt)) == 2)
 # a sample photo on a patient, for the screenshots
 pid = sql(f"SELECT PatientId FROM pat.Patient WHERE Uhid = '{uhid}'")[0]
-png = "89504E470D0A1A0A0000000D49484452000000100000001008020000009091683600000019494441547801636460F8CFC0C0C0F09F8180818101C6C0C00000FFFF0300C1A00A3F5C0E7E0000000049454E44AE426082"
+png = "89504E470D0A1A0A0000000D49484452000000180000001E0802000000B94C49B20000002949444154789C63D0A8D84215C4306AD0A841A3068D1A346A10CD0D7A76621555D0A841A3060D2A8300FCC9B03D2B891BAE0000000049454E44AE426082"
 sql(f"DELETE pat.PatientPhoto WHERE PatientId = {pid}; INSERT pat.PatientPhoto (PatientId, ContentType, ImageData, CapturedBy) VALUES ({pid}, 'image/png', 0x{png}, 'ci')")
 json.dump({"uhid": uhid, "card": b["id"], "bill": r["id"]}, open("/tmp/ci-ids.json", "w"))
 print("FAILS" if FAILS else "ALL PASS", FAILS if FAILS else "")

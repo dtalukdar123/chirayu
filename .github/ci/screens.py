@@ -57,6 +57,7 @@ with sync_playwright() as p:
         shot(pg, "5-bill-preview-sample")
         pg.keyboard.press("Escape"); pg.wait_for_timeout(300)
         pg.click("#b-list"); pg.wait_for_timeout(300); pg.click("#new"); pg.wait_for_timeout(500)
+        if pg.locator("dialog[open] button:has-text('Leave')").count(): pg.locator("dialog[open] button:has-text('Leave')").click(); pg.wait_for_timeout(500)
         pg.select_option("#n-src", "doc:PATIENT_STICKER"); pg.wait_for_timeout(200)
         pg.locator("dialog[open] button:has-text('Create')").click(); pg.wait_for_timeout(800)
         pg.click("#b-prev"); pg.wait_for_timeout(600); pg.fill("#pv-ref", ids["uhid"]); pg.locator("dialog[open] button:has-text('Show')").click(); pg.wait_for_timeout(1500)
