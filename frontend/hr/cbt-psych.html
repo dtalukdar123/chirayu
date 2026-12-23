@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Psychometric review · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<link rel="stylesheet" href="../assets/asset.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/hr-hiring.js"></script>
+<script src="../assets/hr-cbt.js"></script>
+<style>
+  .ps { display:grid; grid-template-columns: minmax(0,1.1fr) minmax(0,1fr); gap:14px; align-items:start } @media (max-width: 1500px) { .ps { grid-template-columns: 1fr } }
+  tr.r { cursor:pointer } tr.sel td { background: color-mix(in srgb, var(--primary) 8%, transparent) }
+  .pb { display:grid; grid-template-columns: 190px 1fr 44px; gap:6px; align-items:center; font-size:var(--fs-sm); margin-bottom:4px } .pb .n { text-align:right; font-variant-numeric: tabular-nums }
+  .note { background:#f6f8f9; border-radius:10px; padding:8px 10px; font-size:var(--fs-xs); color:var(--ink-2) }
+</style>
+</head>
+<body data-root="../" data-module="hrms" data-title="Psychometric review">
+<main id="page">
+  <div class="page-head"><div><div class="crumbs"></div><h1 class="page-title">Psychometric review</h1></div>
+    <div class="page-actions"><button class="btn" type="button" id="csv">Download (CSV)</button></div></div>
+  <div class="page-body">
+    <p class="note">The profile is a descriptive screening aid from the Part 2 questionnaire — not a diagnosis, and not a reason on its own to select or reject anyone.
+      Index = resilience and (100 − personality concern), averaged: <b>Favourable</b> ≥ 65, <b>Average</b> ≥ 45, else <b>Needs attention</b>. A domain or pattern at 67% of its maximum or more is shown as elevated. Candidates never see this.</p>
+    <div class="am-bar"><select id="exam" style="max-width:240px"><option value="">Every exam</option></select>
+      <label class="help">From <input type="date" id="from" style="width:auto"></label><label class="help">to <input type="date" id="to" style="width:auto"></label>
+      <select id="st" style="width:auto"><option value="">Reviewed and pending</option><option value="Pending" selected>Pending</option><option value="Reviewed">Reviewed</option></select>
+      <select id="bd" style="width:auto"><option value="">Every band</option><option>Favourable</option><option>Average</option><option>Needs attention</option><option value="flag">Flagged</option></select></div>
+    <div class="cbt-kpis" id="kpis"></div>
+    <div class="ps">
+      <div class="cbt-card"><div id="bulk" hidden style="margin-bottom:8px"><b id="n"></b> selected <button class="btn btn-sm btn-primary" id="rev">Record the review…</button></div>
+        <div class="table-wrap"><table class="data"><thead><tr><th style="width:28px"><input type="checkbox" id="all"></th><th style="min-width:180px">Candidate</th><th>Index</th><th>Band</th><th>Resilience</th><th>Concern</th><th>Elevated</th><th>Review</th></tr></thead><tbody id="rows"></tbody></table>
+          <div class="empty" id="empty" hidden><strong>Nothing here</strong>Profiles appear when candidates finish an exam that has psychometric items.</div></div></div>
+      <div class="cbt-card" id="one"><p class="help">Pick a candidate to see the profile.</p></div>
+    </div>
+  </div>
+</main>
+<script>
+(async function () {
+  const H = HMIS;
+  const { $, $$, esc, api, ui } = H;
+  if (!H.shell.render()) return;
+  const C = H.cbt;
+  let data = { rows: [], outcomes: [] }, cur = null; const sel = new Set();
+  try { (await api.get('/api/hr/cbt/exams')).forEach((e) => $('#exam').insertAdjacentHTML('beforeend', `<option value="${e.id}">${esc(e.name)}</option>`)); } catch (e) { /* every exam */ }
+  async function load() {
+    const s = new URLSearchParams();
+    if ($('#exam').value) s.set('examId', $('#exam').value); if ($('#from').value) s.set('from', $('#from').value); if ($('#to').value) s.set('to', $('#to').value);
+    try { data = await api.get('/api/hr/cbt/psych?' + s.toString()); } catch (e) { ui.toast(e.message, 'error'); return; }
+    const i = data.insights;
+    $('#kpis').innerHTML = `<div><b>${i.total}</b><span>profiles</span></div><div><b>${i.pending}</b><span>to review</span></div><div><b>${i.flagged}</b><span>flagged</span></div>`
+      + i.bands.map((b) => `<div><b>${b.count}</b><span>${esc(b.band)}</span></div>`).join('');
+    sel.clear(); draw();
+  }
+  const view = () => data.rows.filter((r) => (!$('#st').value || r.status === $('#st').value) && (!$('#bd').value || ($('#bd').value === 'flag' ? r.flagged : r.band === $('#bd').value)));
+  function draw() {
+    const xs = view();
+    $('#rows').innerHTML = xs.map((r) => `<tr class="r ${cur === r.attemptId ? 'sel' : ''}" data-id="${r.attemptId}"><td><input type="checkbox" data-ck="${r.attemptId}" ${sel.has(r.attemptId) ? 'checked' : ''}></td>
+      <td><b>${esc(r.name)}</b><span class="sub">${esc(r.appNo)} · ${esc(r.post)} · ${esc(r.exam)}</span></td><td><b>${r.index ?? '—'}</b></td><td>${r.band ? C.tagOf(r.band, C.BAND[r.band]) : '—'}</td>
+      <td>${r.resilience ?? '—'}</td><td>${r.concern ?? '—'}</td><td>${r.elevated.length ? `${esc(r.elevated.slice(0, 2).join(', '))}${r.elevated.length > 2 ? ` <span class="sub">+${r.elevated.length - 2} more</span>` : ''}` : '—'}</td>
+      <td>${r.status === 'Reviewed' ? `${C.tagOf(r.outcome, r.outcome === 'No concerns' ? 'green' : 'amber')}<span class="sub">${esc(r.reviewedBy || '')}</span>` : C.tagOf('Pending', 'purple')}</td></tr>`).join('');
+    $('#empty').hidden = xs.length > 0;
+    $('#bulk').hidden = sel.size === 0; $('#n').textContent = String(sel.size);
+  }
+  const bars = (title, list) => (list && list.length ? `<h3 style="margin-top:12px">${esc(title)}</h3>` + list.filter((x) => x.value != null).sort((a, b) => b.value - a.value)
+    .map((x) => `<div class="pb"><span>${esc(x.name)}${x.approx ? ' <span class="help">(approx.)</span>' : ''}</span>${C.bar(x.value, x.value >= 67 ? 'bad' : x.value >= 45 ? 'warn' : '')}<span class="n">${x.value}%</span></div>`).join('') : '');
+  async function one(id) {
+    cur = id; draw();
+    let d; try { d = await api.get('/api/hr/cbt/psych/one?attemptId=' + id); } catch (e) { ui.toast(e.message, 'error'); return; }
+    const a = d.attempt, p = d.profile || {};
+    $('#one').innerHTML = `<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><b style="font-size:16px;flex:1">${esc(a.name)}</b><button class="btn btn-sm" id="print">Print the report</button>
+        ${a.psyStatus === 'REVIEWED' ? '<button class="btn btn-sm" id="reopen">Re-open the review</button>' : '<button class="btn btn-sm btn-primary" id="rev1">Record the review…</button>'}</div>
+      <div class="help">${esc(a.appNo)} · ${esc(a.post)}, ${esc(a.department)} · ${esc(a.examName)} · ${esc(H.fmtDateTime(a.startedAt))}</div>
+      <div class="cbt-kpis" style="margin-top:8px"><div><b>${p.index ?? '—'}</b><span>index</span></div><div><b>${p.band ? esc(p.band) : '—'}</b><span>band</span></div>
+        <div><b>${p.resilience ?? '—'}</b><span>resilience (0–100)</span></div><div><b>${p.concern ?? '—'}</b><span>personality concern %</span></div></div>
+      ${(p.scales || []).map((s) => `<div class="help">${esc(s.name)}: average ${s.avg ?? '—'} of ${s.max ?? '—'} · ${s.answered} of ${s.of} answered</div>`).join('')}
+      ${bars('Domains', p.domains)}${bars('Trait patterns', p.patterns)}${bars('Facets', p.facets)}
+      <h3 style="margin-top:12px">Review</h3>${a.psyStatus === 'REVIEWED' ? `<p>${C.tagOf(a.psyOutcome, a.psyOutcome === 'No concerns' ? 'green' : 'amber')} ${esc(a.psyRemarks || '')}<br><span class="help">${esc(a.psyByName || '')} · ${esc(H.fmtDateTime(a.psyAt))}</span></p>` : '<p class="help">Not reviewed yet.</p>'}
+      ${d.history.length ? `<div class="help">${d.history.map((h) => `${esc(h.action)}${h.outcome ? ': ' + esc(h.outcome) : ''} — ${esc(h.name || h.doneBy)}, ${esc(H.fmtDateTime(h.at))}${h.remarks ? ' — ' + esc(h.remarks) : ''}`).join('<br>')}</div>` : ''}
+      <details style="margin-top:10px"><summary>The answers (${d.items.length})</summary><table class="mini"><thead><tr><th>Statement</th><th>Facet / domain</th><th>Answer</th></tr></thead><tbody>
+        ${d.items.map((i) => `<tr><td>${esc(i.text)}</td><td>${esc([i.facet, i.domain].filter(Boolean).join(' / '))}</td><td>${i.value == null ? '—' : `<b>${esc(i.value)}</b> ${esc(i.label || '')}`}</td></tr>`).join('')}</tbody></table></details>`;
+    $('#print').addEventListener('click', () => report(d));
+    if ($('#rev1')) $('#rev1').addEventListener('click', () => review([id]));
+    if ($('#reopen')) $('#reopen').addEventListener('click', async () => {
+      const f = document.createElement('div'); f.innerHTML = '<div class="field"><label for="why">Reason</label><input id="why" maxlength="500"></div>';
+      const dl = ui.dialog({ title: 'Re-open the review', body: f, buttons: [{ label: 'Cancel', value: 'cancel' }, { label: 'Re-open', value: 'ok', primary: true }] });
+      dl.beforeClose = async (v) => { if (v !== 'ok') return true; try { await api.post('/api/hr/cbt/psych/reopen?id=' + id, { reason: $('#why', f).value.trim() || null }); await load(); one(id); return true; } catch (e) { ui.toast(e.message, 'error'); return false; } };
+    });
+  }
+  function review(ids) {
+    const f = document.createElement('div');
+    f.innerHTML = `<p class="help" style="margin-top:0">${ids.length} candidate(s).</p><div class="field"><label for="oc">Outcome</label><select id="oc">${data.outcomes.map((o) => `<option>${esc(o)}</option>`).join('')}</select></div>
+      <div class="field"><label for="rm">Remarks <span class="help">(needed unless "No concerns")</span></label><textarea id="rm" rows="3" maxlength="1000"></textarea></div>`;
+    const d = ui.dialog({ title: 'Record the review', body: f, buttons: [{ label: 'Cancel', value: 'cancel' }, { label: 'Save', value: 'ok', primary: true }] });
+    d.beforeClose = async (v) => {
+      if (v !== 'ok') return true;
+      try { await api.post('/api/hr/cbt/psych/review', { attemptIds: ids, outcome: $('#oc', f).value, remarks: $('#rm', f).value.trim() || null }); ui.toast('Saved'); await load(); if (cur) one(cur); return true; }
+      catch (e) { ui.toast(e.message, 'error'); return false; }
+    };
+  }
+  function report(d) {
+    const a = d.attempt, p = d.profile || {};
+    const rows = (t, l) => (l && l.length ? `<h3>${esc(t)}</h3><table>${l.filter((x) => x.value != null).sort((x, y) => y.value - x.value).map((x) => `<tr><td>${esc(x.name)}</td><td style="width:55%"><div class="b"><i style="width:${x.value}%"></i></div></td><td class="n">${x.value}%</td></tr>`).join('')}</table>` : '');
+    const w = window.open('', '_blank'); if (!w) return ui.toast('Allow pop-ups to print', 'error');
+    w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Psychometric report — ${esc(a.name)}</title><style>@page{size:A4;margin:14mm}body{font:10.5pt/1.45 Arial,sans-serif;color:#111}
+      h1{font-size:15pt;margin:0}h3{font-size:11pt;margin:14px 0 4px;border-bottom:1px solid #999}table{width:100%;border-collapse:collapse}td{padding:3px 4px;vertical-align:middle}.n{text-align:right;width:50px}
+      .b{height:8px;background:#e5e7eb;border-radius:4px;overflow:hidden}.b i{display:block;height:100%;background:#0B5D63}.k{display:flex;gap:18px;margin:10px 0}.k div{border:1px solid #bbb;border-radius:6px;padding:6px 10px}
+      .k b{display:block;font-size:14pt}.note{font-size:8.5pt;color:#444;border-top:1px solid #999;margin-top:16px;padding-top:6px}</style></head><body>
+      <div style="display:flex;justify-content:space-between"><div><h1>Psychometric screening report</h1>${esc(H.config.hospitalName)} · Human Resources (confidential)</div><div style="text-align:right">${esc(H.fmtDate(new Date().toISOString()))}</div></div>
+      <p><b>${esc(a.name)}</b> (${esc(a.appNo)}) · ${esc(a.post)}, ${esc(a.department)}<br>Examination: ${esc(a.examName)} on ${esc(H.fmtDateTime(a.startedAt))}</p>
+      <div class="k"><div><b>${p.index ?? '—'}</b>Index</div><div><b>${esc(p.band || '—')}</b>Band</div><div><b>${p.resilience ?? '—'}</b>Resilience</div><div><b>${p.concern ?? '—'}%</b>Personality concern</div></div>
+      ${rows('Domains', p.domains)}${rows('Trait patterns', p.patterns)}${rows('Facets', p.facets)}
+      <h3>Review</h3><p>${a.psyStatus === 'REVIEWED' ? `${esc(a.psyOutcome)}${a.psyRemarks ? ' — ' + esc(a.psyRemarks) : ''}<br>${esc(a.psyByName || '')}, ${esc(H.fmtDateTime(a.psyAt))}` : 'Not reviewed yet.'}</p>
+      <div class="note">A descriptive screening aid from a self-report questionnaire (resilience scale and an adapted personality inventory). It is not a diagnosis and not validated as a selection decision on its own; read it with the interview and references. Keep it confidential.</div>
+      <script>window.onload=function(){setTimeout(function(){window.print()},200)}<\/script></body></html>`);
+    w.document.close();
+  }
+  $('#rows').addEventListener('click', (e) => {
+    const ck = e.target.closest('[data-ck]'); if (ck) { const id = Number(ck.dataset.ck); if (ck.checked) sel.add(id); else sel.delete(id); $('#bulk').hidden = sel.size === 0; $('#n').textContent = String(sel.size); return; }
+    const t = e.target.closest('tr[data-id]'); if (t) one(Number(t.dataset.id));
+  });
+  $('#all').addEventListener('change', () => { $$('#rows [data-ck]').forEach((x) => { x.checked = $('#all').checked; const id = Number(x.dataset.ck); if (x.checked) sel.add(id); else sel.delete(id); }); $('#bulk').hidden = sel.size === 0; $('#n').textContent = String(sel.size); });
+  $('#rev').addEventListener('click', () => review([...sel]));
+  ['#exam', '#from', '#to'].forEach((s) => $(s).addEventListener('change', load));
+  ['#st', '#bd'].forEach((s) => $(s).addEventListener('change', draw));
+  $('#csv').addEventListener('click', () => C.csvDownload('Psychometric review.csv', [['Application', (r) => r.appNo], ['Name', (r) => r.name], ['Post', (r) => r.post], ['Exam', (r) => r.exam], ['Date', (r) => r.date],
+    ['Index', (r) => r.index ?? ''], ['Band', (r) => r.band || ''], ['Resilience', (r) => r.resilience ?? ''], ['Concern %', (r) => r.concern ?? ''], ['Elevated', (r) => r.elevated.join('; ')],
+    ['Review', (r) => r.status], ['Outcome', (r) => r.outcome || ''], ['Remarks', (r) => r.remarks || ''], ['Reviewed by', (r) => r.reviewedBy || '']], view()));
+  load();
+})();
+</script>
+</body>
+</html>

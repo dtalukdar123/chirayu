@@ -136,5 +136,52 @@ public static class HrEndpoints
             await s.AddDocAsync(null, k!.ToLowerInvariant(), b, null);
             return Results.Ok(await s.PortalAsync(k));
         })).AllowAnonymous().DisableAntiforgery();
+
+        // ================================================================== CBT (change 084)
+        var cb = app.MapGroup("/api/hr/cbt").RequireAuthorization();
+        cb.MapGet("/exams", (CbtService s, HttpContext http) => Run(async () => Results.Ok(await s.ExamsAsync(Caller(http.User)))));
+        cb.MapGet("/exam", (int id, CbtService s, HttpContext http) => Run(async () => Results.Ok(await s.ExamAsync(id, Caller(http.User)))));
+        cb.MapPost("/exams", (int? id, CbtExamEdit b, CbtService s, HttpContext http) => Run(async () => Results.Ok(await s.SaveExamAsync(id, b, Caller(http.User)))));
+        cb.MapPost("/exam/blueprint", (int id, CbtBlueprintInput b, CbtService s, HttpContext http) => Run(async () => Results.Ok(await s.SaveBlueprintAsync(id, b, Caller(http.User)))));
+        cb.MapPost("/exam/link", (int id, CbtOnInput b, CbtService s, HttpContext http) => Run(async () => Results.Ok(await s.SetExamLinkAsync(id, b, Caller(http.User)))));
+        cb.MapGet("/preview", (int examId, int? applicationId, CbtService s, HttpContext http) => Run(async () => Results.Ok(await s.PreviewAsync(examId, applicationId, Caller(http.User)))));
+        cb.MapGet("/questions", (int? examId, bool? common, string? q, CbtService s, HttpContext http) => Run(async () => Results.Ok(await s.QuestionsAsync(examId, common == true, q, Caller(http.User)))));
+        cb.MapPost("/questions", (int? id, CbtQuestionEdit b, CbtService s, HttpContext http) => Run(async () => Results.Ok(await s.SaveQuestionAsync(id, b, Caller(http.User)))));
+        cb.MapPost("/questions/active", (CbtActiveInput b, CbtService s, HttpContext http) => Run(async () => Results.Ok(await s.SetActiveAsync(b, Caller(http.User)))));
+        cb.MapPost("/questions/import", (CbtImport b, CbtService s, HttpContext http) => Run(async () => Results.Ok(await s.ImportAsync(b, Caller(http.User)))));
+        cb.MapGet("/mappings", (CbtService s, HttpContext http) => Run(async () => Results.Ok(await s.MappingsAsync(Caller(http.User)))));
+        cb.MapPost("/mappings", (int? id, CbtMappingEdit b, CbtService s, HttpContext http) => Run(async () => Results.Ok(await s.SaveMappingAsync(id, b, Caller(http.User)))));
+        cb.MapGet("/coverage", (CbtService s, HttpContext http) => Run(async () => Results.Ok(await s.CoverageAsync(Caller(http.User)))));
+        cb.MapGet("/status", (int applicationId, CbtService s, HttpContext http) => Run(async () => Results.Ok(await s.StatusAsync(applicationId, Caller(http.User)))));
+        cb.MapPost("/invite", (CbtInviteInput b, CbtService s, HttpContext http) => Run(async () => Results.Ok(await s.InviteAsync(b, Caller(http.User)))));
+        cb.MapPost("/reattempt", (CbtInviteInput b, CbtService s, HttpContext http) => Run(async () => Results.Ok(await s.ReattemptAsync(b, Caller(http.User)))));
+        cb.MapGet("/links", (CbtService s, HttpContext http) => Run(async () => Results.Ok(await s.LinksAsync(Caller(http.User)))));
+        cb.MapPost("/links/common", (CbtOnInput b, CbtService s, HttpContext http) => Run(async () => Results.Ok(await s.SetCommonLinkAsync(b, Caller(http.User)))));
+        cb.MapPost("/sessions", (int? id, CbtSessionEdit b, CbtService s, HttpContext http) => Run(async () => Results.Ok(await s.SaveSessionAsync(id, b, Caller(http.User)))));
+        cb.MapPost("/sessions/delete", (int id, CbtService s, HttpContext http) => Run(async () => Results.Ok(await s.DeleteSessionAsync(id, Caller(http.User)))));
+        cb.MapGet("/calls", (DateOnly? day, CbtService s, HttpContext http) => Run(async () => Results.Ok(await s.CallBoardAsync(day, Caller(http.User)))));
+        cb.MapPost("/calls", (CbtCallInput b, CbtService s, HttpContext http) => Run(async () => Results.Ok(await s.CallAsync(b, Caller(http.User)))));
+        cb.MapPost("/calls/status", (CbtCallStatusInput b, CbtService s, HttpContext http) => Run(async () => Results.Ok(await s.CallStatusAsync(b, Caller(http.User)))));
+        cb.MapGet("/monitor", (DateOnly? day, CbtService s, HttpContext http) => Run(async () => Results.Ok(await s.MonitorAsync(day, Caller(http.User)))));
+        cb.MapPost("/attempts/reset", (int id, CbtReasonInput b, CbtService s, HttpContext http) => Run(async () => Results.Ok(await s.ResetAttemptAsync(id, b, Caller(http.User)))));
+        cb.MapPost("/attempts/reopen", (int id, CbtReasonInput b, CbtService s, HttpContext http) => Run(async () => Results.Ok(await s.ReopenPart2Async(id, b, Caller(http.User)))));
+        cb.MapGet("/locks", (CbtService s, HttpContext http) => Run(async () => Results.Ok(await s.LocksAsync(Caller(http.User)))));
+        cb.MapPost("/locks/unlock", (CbtUnlockInput b, CbtService s, HttpContext http) => Run(async () => Results.Ok(await s.UnlockAsync(b, Caller(http.User)))));
+        cb.MapGet("/results", (int? examId, DateOnly? from, DateOnly? to, CbtService s, HttpContext http) => Run(async () => Results.Ok(await s.ResultsAsync(examId, from, to, Caller(http.User)))));
+        cb.MapGet("/sheet", (int attemptId, CbtService s, HttpContext http) => Run(async () => Results.Ok(await s.SheetAsync(attemptId, Caller(http.User)))));
+        cb.MapGet("/psych", (int? examId, DateOnly? from, DateOnly? to, CbtService s, HttpContext http) => Run(async () => Results.Ok(await s.PsychBoardAsync(examId, from, to, Caller(http.User)))));
+        cb.MapGet("/psych/one", (int attemptId, CbtService s, HttpContext http) => Run(async () => Results.Ok(await s.PsychOneAsync(attemptId, Caller(http.User)))));
+        cb.MapPost("/psych/review", (CbtPsychReviewInput b, CbtService s, HttpContext http) => Run(async () => Results.Ok(await s.PsychReviewAsync(b, Caller(http.User)))));
+        cb.MapPost("/psych/reopen", (int id, CbtReasonInput b, CbtService s, HttpContext http) => Run(async () => Results.Ok(await s.PsychReopenAsync(id, b, Caller(http.User)))));
+
+        // the candidate's exam page (no sign-in): the token, or the application number on an open link
+        app.MapGet("/api/public/exam", (string? t, CbtService s) => Run(async () => Results.Ok(await s.InfoAsync(t)))).AllowAnonymous();
+        app.MapPost("/api/public/exam/start", (string? t, CbtService s) => Run(async () => Results.Ok(await s.StartAsync(t)))).AllowAnonymous().DisableAntiforgery();
+        app.MapPost("/api/public/exam/save", (string? t, CbtSaveInput b, CbtService s) => Run(async () => Results.Ok(await s.SaveAsync(t, b)))).AllowAnonymous().DisableAntiforgery();
+        app.MapPost("/api/public/exam/part2", (string? t, CbtSaveInput b, CbtService s) => Run(async () => Results.Ok(await s.Part2Async(t, b)))).AllowAnonymous().DisableAntiforgery();
+        app.MapPost("/api/public/exam/submit", (string? t, CbtSaveInput b, CbtService s) => Run(async () => Results.Ok(await s.SubmitAsync(t, b)))).AllowAnonymous().DisableAntiforgery();
+        app.MapGet("/api/public/exam/open", (string? exam, CbtService s) => Run(async () => Results.Ok(await s.OpenInfoAsync(exam)))).AllowAnonymous();
+        app.MapPost("/api/public/exam/checkin", (CbtCheckIn b, CbtService s, HttpContext http) =>
+            Run(async () => Results.Ok(await s.CheckInAsync(b, http.Connection.RemoteIpAddress?.ToString() ?? "?")))).AllowAnonymous().DisableAntiforgery();
     }
 }

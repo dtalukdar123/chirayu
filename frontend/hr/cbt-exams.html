@@ -1,0 +1,244 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CBT exams · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<link rel="stylesheet" href="../assets/asset.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/hr-hiring.js"></script>
+<script src="../assets/hr-cbt.js"></script>
+<style>
+  .ce { display:grid; grid-template-columns: 290px minmax(0,1fr); gap:14px; align-items:start } @media (max-width: 1000px) { .ce { grid-template-columns: 1fr } }
+  .ce-list { border:1px solid var(--line); border-radius:12px; background:var(--surface, #fff); padding:6px }
+  .ce-it { display:block; width:100%; text-align:left; border:0; background:none; font:inherit; padding:8px 10px; border-radius:10px; cursor:pointer; color:var(--ink) }
+  .ce-it:hover { background: var(--surface-2, #f3f6f7) } .ce-it.on { background: color-mix(in srgb, var(--primary) 12%, transparent) } .ce-it .s { color:var(--ink-2); font-size:var(--fs-xs) }
+  .ce-it.off { opacity:.6 }
+  .bp-row { display:grid; grid-template-columns: 1.6fr .8fr .6fr .5fr .5fr .55fr .5fr 30px; gap:6px; align-items:center; margin-bottom:6px }
+  .bp-row.h { font-size:var(--fs-xs); color:var(--ink-2); font-weight:600 } .bp-row input, .bp-row select { width:100% }
+  .bp-sub { grid-column: 1 / -1; background:#f6fbfa; border-radius:8px; padding:6px 8px; font-size:var(--fs-sm) } .bp-sub label { display:inline-flex; gap:4px; margin-right:10px; font-weight:400 }
+  .qtext { max-width:520px; white-space:pre-wrap } tr.off td { color: var(--ink-3, #8a959c) } .pv { border-bottom:1px dotted var(--line); padding:8px 0 } .pv .c { color:#1c6b37; font-weight:700 }
+</style>
+</head>
+<body data-root="../" data-module="hrms" data-title="CBT exams">
+<main id="page">
+  <div class="page-head"><div><div class="crumbs"></div><h1 class="page-title">CBT exams and question bank</h1></div>
+    <div class="page-actions"><button class="btn btn-primary" type="button" id="new">New exam</button></div></div>
+  <div class="page-body">
+    <div class="ce">
+      <aside class="ce-list" id="list"><p class="help">Loading…</p></aside>
+      <section id="right"><div class="cbt-card"><p class="help" style="margin:0">Choose an exam, or the common pool (questions shared by every exam).</p></div></section>
+    </div>
+  </div>
+</main>
+<script>
+(async function () {
+  const H = HMIS;
+  const { $, $$, esc, api, ui } = H;
+  if (!H.shell.render()) return;
+  const C = H.cbt;
+  let exams = [], cur = null, tab = 'settings', detail = null, qs = [], qfilter = '';
+  const COMMON = { id: 'common', name: 'Common pool', code: 'COMMON' };
+
+  async function loadList(keep) {
+    try { exams = await api.get('/api/hr/cbt/exams'); } catch (e) { ui.toast(e.message, 'error'); exams = []; }
+    $('#list').innerHTML = exams.map((e) => `<button class="ce-it ${cur && cur.id === e.id ? 'on' : ''} ${e.isActive ? '' : 'off'}" data-id="${e.id}"><b>${esc(e.name)}</b>
+        <div class="s">${esc(e.code)} · ${e.durationMinutes} min · pass ${esc(String(e.passingPct))}% · ${e.questions} questions · paper ${e.paperSize}${e.linkOpen ? ' · <b style="color:#1c6b37">link on</b>' : ''}${e.isActive ? '' : ' · not in use'}</div></button>`).join('')
+      + `<button class="ce-it ${cur && cur.id === 'common' ? 'on' : ''}" data-id="common"><b>Common pool</b><div class="s">questions any exam's blueprint can draw from</div></button>`;
+    if (keep && cur && cur.id !== 'common') { const x = exams.find((e) => e.id === cur.id); if (x) cur = x; }
+  }
+  $('#list').addEventListener('click', (e) => { const b = e.target.closest('[data-id]'); if (!b) return; pick(b.dataset.id === 'common' ? COMMON : exams.find((x) => String(x.id) === b.dataset.id)); });
+  $('#new').addEventListener('click', () => { cur = { id: null, isActive: true, durationMinutes: 60, passingPct: 50, maxAttempts: 1, questionCount: 0, randomizeQuestions: true, randomizeOptions: true, negativeMarking: true, negativeFactor: 1, part2Minutes: 30 }; tab = 'settings'; draw(); });
+
+  async function pick(e) {
+    cur = e; if (cur.id === 'common') tab = 'questions'; else if (tab === 'questions' && cur.id === 'common') tab = 'settings';
+    $$('.ce-it').forEach((b) => b.classList.toggle('on', b.dataset.id === String(e.id)));
+    await draw();
+  }
+  async function draw() {
+    if (!cur) return;
+    const isCommon = cur.id === 'common';
+    detail = null;
+    if (cur.id && !isCommon) { try { detail = await api.get('/api/hr/cbt/exam?id=' + cur.id); } catch (e) { ui.toast(e.message, 'error'); } }
+    const tabs = isCommon ? [['questions', 'Questions']] : cur.id ? [['settings', 'Settings'], ['blueprint', 'Blueprint'], ['questions', 'Questions'], ['preview', 'Preview a paper']] : [['settings', 'Settings']];
+    $('#right').innerHTML = `<div class="cbt-card"><div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><h2 style="margin:0;font-size:18px;flex:1">${esc(cur.id ? cur.name : 'New exam')}</h2>
+        ${cur.id && !isCommon ? `<span class="help">Exam link: ${esc(C.link('exam.html?exam=' + encodeURIComponent(cur.code)))}</span>` : ''}</div>
+      <div class="seg" id="tabs" style="margin-top:10px">${tabs.map(([k, n]) => `<label><input type="radio" name="tab" value="${k}" ${tab === k ? 'checked' : ''}><span>${n}</span></label>`).join('')}</div></div><div id="body"></div>`;
+    $('#tabs').addEventListener('change', () => { tab = $('input[name="tab"]:checked').value; body(); });
+    if (!tabs.some(([k]) => k === tab)) tab = tabs[0][0];
+    body();
+  }
+  function body() {
+    if (tab === 'settings') return settings();
+    if (tab === 'blueprint') return blueprint();
+    if (tab === 'questions') return questions();
+    if (tab === 'preview') return preview();
+  }
+
+  // ------------------------------------------------------------ settings
+  function settings() {
+    const e = cur;
+    $('#body').innerHTML = `<div class="cbt-card"><div class="cbt-g">
+      <div class="field"><label for="s-code">Code (in the exam link)</label><input id="s-code" maxlength="30" value="${esc(e.code || '')}" placeholder="e.g. NURSING-L1"></div>
+      <div class="field" style="grid-column: span 2"><label for="s-name">Name</label><input id="s-name" maxlength="150" value="${esc(e.name || '')}"></div>
+      <div class="field"><label for="s-dur">Time, minutes</label><input id="s-dur" type="number" min="1" max="600" value="${e.durationMinutes}"></div>
+      <div class="field"><label for="s-pass">Passing percentage</label><input id="s-pass" type="number" min="0" max="100" step="0.5" value="${e.passingPct}"></div>
+      <div class="field"><label for="s-att">Attempts allowed</label><input id="s-att" type="number" min="1" max="10" value="${e.maxAttempts}"></div>
+      <div class="field"><label for="s-qc">Questions per paper <span class="help">(without a blueprint; 0 = all)</span></label><input id="s-qc" type="number" min="0" value="${e.questionCount}"></div>
+      <div class="field"><label for="s-p2">Extra time for Part 2, minutes</label><input id="s-p2" type="number" min="0" max="240" value="${e.part2Minutes}"></div>
+      <div class="field"><label for="s-nf">Negative marking: a wrong answer loses × marks</label><input id="s-nf" type="number" min="0" max="4" step="0.25" value="${e.negativeFactor}"></div>
+      <div class="field"><label><input type="checkbox" id="s-neg" ${e.negativeMarking ? 'checked' : ''}> Negative marking</label><label><input type="checkbox" id="s-rq" ${e.randomizeQuestions ? 'checked' : ''}> Shuffle questions</label>
+        <label><input type="checkbox" id="s-ro" ${e.randomizeOptions ? 'checked' : ''}> Shuffle options</label><label><input type="checkbox" id="s-act" ${e.isActive ? 'checked' : ''}> In use</label></div>
+      <div class="field full"><label for="s-desc">Description <span class="help">(shown to the candidate)</span></label><textarea id="s-desc" rows="2" maxlength="2000">${esc(e.description || '')}</textarea></div>
+      <div class="field full"><label for="s-ins">Extra instructions <span class="help">(shown before the start)</span></label><textarea id="s-ins" rows="2" maxlength="2000">${esc(e.instructions || '')}</textarea></div></div>
+      <div style="display:flex;gap:8px"><button class="btn btn-primary" id="s-save">Save</button>${e.id ? `<span class="help" style="align-self:center">${e.attempts || 0} attempt(s) so far.</span>` : ''}</div></div>`;
+    $('#s-save').addEventListener('click', async () => {
+      const n = (id) => ($(id).value === '' ? null : Number($(id).value));
+      try {
+        const list = await api.post('/api/hr/cbt/exams' + (e.id ? '?id=' + e.id : ''), { code: $('#s-code').value.trim(), name: $('#s-name').value.trim(), durationMinutes: n('#s-dur'), passingPct: n('#s-pass'),
+          maxAttempts: n('#s-att'), questionCount: n('#s-qc'), part2Minutes: n('#s-p2'), negativeFactor: n('#s-nf'), negativeMarking: $('#s-neg').checked, randomizeQuestions: $('#s-rq').checked,
+          randomizeOptions: $('#s-ro').checked, isActive: $('#s-act').checked, description: $('#s-desc').value.trim() || null, instructions: $('#s-ins').value.trim() || null });
+        ui.toast('Saved');
+        const code = $('#s-code').value.trim().toUpperCase();
+        await loadList(); cur = list.find((x) => x.code === code.replace(/[^A-Z0-9_-]/g, '')) || cur; await loadList(true); await draw();
+      } catch (ex) { ui.toast(ex.message, 'error'); }
+    });
+  }
+
+  // ------------------------------------------------------------ blueprint
+  function blueprint() {
+    const d = detail; if (!d) return;
+    const cats = (src) => (src === 'common' ? d.commonCategories : d.examCategories);
+    let rows = (d.sections || []).map((s) => Object.assign({}, s));
+    const ex = d.examCategories.map((c) => c.category);
+    function drawBp() {
+      $('#bp').innerHTML = `<div class="bp-row h"><span>Section (category)</span><span>From</span><span>Questions</span><span>All</span><span>Part</span><span>Scored</span><span>Order</span><span></span></div>`
+        + rows.map((r, i) => `<div class="bp-row" data-i="${i}">
+          ${r.subject ? `<input data-f="category" value="${esc(r.category)}" placeholder="Subject specific">` : `<select data-f="category"><option value="">Choose…</option>${cats(r.source).map((c) => `<option ${c.category === r.category ? 'selected' : ''}>${esc(c.category)}</option>`).join('')}</select>`}
+          <select data-f="source" ${r.subject ? 'disabled' : ''}><option value="exam" ${r.source !== 'common' ? 'selected' : ''}>This exam</option><option value="common" ${r.source === 'common' ? 'selected' : ''}>Common pool</option></select>
+          <input data-f="count" type="number" min="0" value="${r.count || 0}" ${r.all ? 'disabled' : ''}><input data-f="all" type="checkbox" ${r.all ? 'checked' : ''}>
+          <select data-f="part" ${r.subject ? 'disabled' : ''}><option value="1">1</option><option value="2" ${r.part === 2 ? 'selected' : ''}>2</option></select>
+          <input data-f="scored" type="checkbox" ${r.scored !== false ? 'checked' : ''}><input data-f="order" type="number" min="0" value="${r.order || ''}"><button class="btn btn-sm btn-ghost" data-x="${i}" title="Remove">×</button>
+          ${r.subject ? `<div class="bp-sub"><b>Subject-specific set:</b> each candidate gets the questions of the category that matches their department / sub-department / post.<br>${ex.map((c) => `<label><input type="checkbox" data-sub="${esc(c)}" ${(r.subjects || []).includes(c) ? 'checked' : ''}>${esc(c)}</label>`).join('')}</div>` : ''}</div>`).join('');
+    }
+    $('#body').innerHTML = `<div class="cbt-card"><p class="help" style="margin-top:0">A blueprint builds each paper from sections: N questions of a category from this exam's bank or the common pool, the least-shown first.
+        Part 2 sections come after Part 1 (a questionnaire, usually unscored). Without a blueprint the exam uses its own questions and "questions per paper".</p>
+      <div id="bp"></div><div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px"><button class="btn btn-sm" id="bp-add">+ Section</button><button class="btn btn-sm" id="bp-sub">+ Subject-specific set</button>
+        <span style="flex:1"></span><button class="btn btn-sm btn-ghost" id="bp-clear">Clear the blueprint</button><button class="btn btn-primary" id="bp-save">Save the blueprint</button></div>
+      <p class="help" id="bp-msg">Questions in this exam: ${d.examCategories.map((c) => `${esc(c.category)} ${c.count}`).join(' · ') || 'none yet'}<br>Common pool: ${d.commonCategories.map((c) => `${esc(c.category)} ${c.count}`).join(' · ') || 'none yet'}<br>Paper size now: <b>${d.paperSize}</b></p></div>`;
+    drawBp();
+    const read = () => { $$('#bp .bp-row[data-i]').forEach((el) => { const r = rows[el.dataset.i]; $$('[data-f]', el).forEach((x) => { const f = x.dataset.f; r[f] = x.type === 'checkbox' ? x.checked : (f === 'count' || f === 'part' || f === 'order' ? Number(x.value) || 0 : x.value); }); if (r.subject) r.subjects = $$('[data-sub]', el).filter((x) => x.checked).map((x) => x.dataset.sub); }); };
+    $('#bp').addEventListener('change', () => { read(); drawBp(); });
+    $('#bp').addEventListener('click', (e) => { const x = e.target.closest('[data-x]'); if (x) { read(); rows.splice(Number(x.dataset.x), 1); drawBp(); } });
+    $('#bp-add').addEventListener('click', () => { read(); rows.push({ category: '', source: 'exam', count: 5, all: false, part: 1, scored: true, order: 0 }); drawBp(); });
+    $('#bp-sub').addEventListener('click', () => { read(); if (rows.some((r) => r.subject)) return ui.toast('Only one subject-specific set is allowed', 'error'); rows.push({ category: 'Subject specific', subject: true, subjects: [], source: 'exam', count: 10, all: false, part: 1, scored: true, order: 0 }); drawBp(); });
+    $('#bp-clear').addEventListener('click', () => { rows = []; drawBp(); });
+    $('#bp-save').addEventListener('click', async () => {
+      read();
+      try { const r = await api.post('/api/hr/cbt/exam/blueprint?id=' + cur.id, { sections: rows }); ui.toast(r.message); await loadList(true); await draw(); tab = 'blueprint'; }
+      catch (ex) { ui.toast(ex.message, 'error'); }
+    });
+  }
+
+  // ------------------------------------------------------------ questions
+  async function questions() {
+    const isCommon = cur.id === 'common';
+    try { qs = await api.get(`/api/hr/cbt/questions?${isCommon ? 'common=true' : 'examId=' + cur.id}`); } catch (e) { ui.toast(e.message, 'error'); qs = []; }
+    $('#body').innerHTML = `<div class="cbt-card"><div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:8px">
+        <input id="q-f" type="search" placeholder="Find a question or category" value="${esc(qfilter)}" style="max-width:280px"><span class="help" id="q-n"></span><span style="flex:1"></span>
+        <button class="btn btn-sm" id="q-tpl">Download the file layout</button><label class="btn btn-sm">Import a file (CSV)<input type="file" id="q-file" accept=".csv,text/csv" hidden></label>
+        <button class="btn btn-sm btn-primary" id="q-add">Add a question</button></div>
+      <div id="q-bulk" hidden style="margin-bottom:8px"><b id="q-sel"></b> selected <button class="btn btn-sm" data-act="1">Put in use</button> <button class="btn btn-sm" data-act="0">Take out of use</button></div>
+      <div class="table-wrap"><table class="data"><thead><tr><th style="width:28px"><input type="checkbox" id="q-all"></th><th>Category</th><th>Question</th><th>Answer</th><th>Marks</th><th>Shown</th><th></th></tr></thead><tbody id="q-rows"></tbody></table></div></div>`;
+    const sel = new Set();
+    function drawQ() {
+      const f = qfilter.toLowerCase();
+      const xs = qs.filter((q) => !f || (q.questionText + ' ' + q.category + ' ' + (q.refCode || '')).toLowerCase().includes(f));
+      $('#q-n').textContent = `${xs.length} of ${qs.length} · ${qs.filter((q) => q.isActive).length} in use`;
+      $('#q-rows').innerHTML = xs.map((q) => `<tr class="${q.isActive ? '' : 'off'}"><td><input type="checkbox" data-ck="${q.id}" ${sel.has(q.id) ? 'checked' : ''}></td><td>${esc(q.category)}<span class="sub">${esc(q.difficulty)}${q.refCode ? ' · ' + esc(q.refCode) : ''}</span></td>
+        <td class="qtext">${esc(q.questionText)}${q.qType === 'SCALE' ? `<span class="sub">Scale ${esc(q.scaleId)}${q.facet ? ' · ' + esc(q.facet) : ''}${q.domain ? ' · ' + esc(q.domain) : ''}</span>` : `<span class="sub">A. ${esc(q.optionA)} · B. ${esc(q.optionB)} · C. ${esc(q.optionC)} · D. ${esc(q.optionD)}</span>`}</td>
+        <td>${q.qType === 'SCALE' ? '—' : `<b>${esc(q.correctOption)}</b>`}</td><td>${q.qType === 'SCALE' ? '—' : esc(String(q.marks))}</td><td>${q.shownCount}</td><td><button class="btn btn-sm" data-ed="${q.id}">Change</button></td></tr>`).join('');
+      $('#q-bulk').hidden = sel.size === 0; $('#q-sel').textContent = String(sel.size);
+    }
+    drawQ();
+    $('#q-f').addEventListener('input', () => { qfilter = $('#q-f').value.trim(); drawQ(); });
+    $('#q-rows').addEventListener('click', (e) => {
+      const ck = e.target.closest('[data-ck]'); if (ck) { const id = Number(ck.dataset.ck); if (ck.checked) sel.add(id); else sel.delete(id); $('#q-bulk').hidden = sel.size === 0; $('#q-sel').textContent = String(sel.size); return; }
+      const ed = e.target.closest('[data-ed]'); if (ed) edit(qs.find((q) => String(q.id) === ed.dataset.ed));
+    });
+    $('#q-all').addEventListener('change', () => { $$('#q-rows [data-ck]').forEach((x) => { x.checked = $('#q-all').checked; const id = Number(x.dataset.ck); if (x.checked) sel.add(id); else sel.delete(id); }); $('#q-bulk').hidden = sel.size === 0; $('#q-sel').textContent = String(sel.size); });
+    $('#q-bulk').addEventListener('click', async (e) => { const b = e.target.closest('[data-act]'); if (!b) return; try { await api.post('/api/hr/cbt/questions/active', { ids: [...sel], active: b.dataset.act === '1' }); ui.toast('Done'); questions(); } catch (ex) { ui.toast(ex.message, 'error'); } });
+    $('#q-add').addEventListener('click', () => edit(null));
+    $('#q-tpl').addEventListener('click', () => {
+      const code = isCommon ? 'COMMON' : cur.code;
+      C.csvDownload('CBT question file.csv', [['Question ID', (r) => r[0]], ['Exam ID', (r) => r[1]], ['Category', (r) => r[2]], ['Difficulty', (r) => r[3]], ['Question Type', (r) => r[4]], ['Question Text', (r) => r[5]],
+        ['Option A', (r) => r[6]], ['Option B', (r) => r[7]], ['Option C', (r) => r[8]], ['Option D', (r) => r[9]], ['Correct Option', (r) => r[10]], ['Marks', (r) => r[11]], ['Question Image URL', () => ''],
+        ['Scale ID', (r) => r[12]], ['Facet', (r) => r[13]], ['Domain', (r) => r[14]], ['Active', () => 'Yes']],
+        [['', code, 'General Knowledge', 'Easy', 'MCQ', 'Normal adult body temperature is about', '35 °C', '37 °C', '39 °C', '41 °C', 'B', '1', '', '', ''],
+         ['', code, 'Resilience', '', 'SCALE', 'I bounce back quickly after hard times.', '', '', '', '', '', '', 'RES5', '', '']]);
+    });
+    $('#q-file').addEventListener('change', async () => {
+      const f = $('#q-file').files[0]; if (!f) return;
+      const rows = C.csvParse(await f.text());
+      const key = (r, name) => { const k = Object.keys(r).find((x) => x.toLowerCase().replace(/\s+/g, ' ') === name.toLowerCase()); return k ? r[k] : ''; };
+      const body = rows.map((r) => ({ questionId: key(r, 'Question ID'), examId: key(r, 'Exam ID') || (isCommon ? 'COMMON' : cur.code), category: key(r, 'Category'), difficulty: key(r, 'Difficulty'),
+        questionType: key(r, 'Question Type'), questionText: key(r, 'Question Text'), optionA: key(r, 'Option A'), optionB: key(r, 'Option B'), optionC: key(r, 'Option C'), optionD: key(r, 'Option D'),
+        correctOption: key(r, 'Correct Option'), marks: key(r, 'Marks'), questionImageUrl: key(r, 'Question Image URL'), scaleId: key(r, 'Scale ID'), facet: key(r, 'Facet'), domain: key(r, 'Domain'), active: key(r, 'Active') }));
+      try { const r = await api.post('/api/hr/cbt/questions/import', { rows: body }); ui.toast(r.message); await loadList(true); questions(); }
+      catch (ex) { ui.dialog({ title: 'The file was not imported', body: `<pre style="white-space:pre-wrap;font-size:13px;margin:0">${esc(ex.message)}</pre>`, wide: true }); }
+      $('#q-file').value = '';
+    });
+  }
+  function edit(q) {
+    q = q || { examId: cur.id === 'common' ? null : cur.id, category: '', difficulty: 'Easy', qType: 'MCQ', marks: 1, isActive: true };
+    const f = document.createElement('div');
+    const cats = [...new Set(qs.map((x) => x.category))];
+    f.innerHTML = `<div class="cbt-g"><div class="field"><label for="e-cat">Category</label><input id="e-cat" list="dl-cat" maxlength="100" value="${esc(q.category)}"><datalist id="dl-cat">${cats.map((c) => `<option value="${esc(c)}">`).join('')}</datalist></div>
+      <div class="field"><label for="e-type">Type</label><select id="e-type"><option value="MCQ">Multiple choice</option><option value="SCALE" ${q.qType === 'SCALE' ? 'selected' : ''}>Psychometric scale</option></select></div>
+      <div class="field"><label for="e-dif">Difficulty</label><select id="e-dif">${['Easy', 'Medium', 'Hard'].map((x) => `<option ${q.difficulty === x ? 'selected' : ''}>${x}</option>`).join('')}</select></div>
+      <div class="field full"><label for="e-txt">Question</label><textarea id="e-txt" rows="3" maxlength="2000">${esc(q.questionText || '')}</textarea></div>
+      <div class="m field"><label for="e-a">Option A</label><input id="e-a" maxlength="500" value="${esc(q.optionA || '')}"></div><div class="m field"><label for="e-b">Option B</label><input id="e-b" maxlength="500" value="${esc(q.optionB || '')}"></div>
+      <div class="m field"><label for="e-c">Option C</label><input id="e-c" maxlength="500" value="${esc(q.optionC || '')}"></div><div class="m field"><label for="e-d">Option D</label><input id="e-d" maxlength="500" value="${esc(q.optionD || '')}"></div>
+      <div class="m field"><label for="e-cor">Right answer</label><select id="e-cor">${['A', 'B', 'C', 'D'].map((x) => `<option ${q.correctOption === x ? 'selected' : ''}>${x}</option>`).join('')}</select></div>
+      <div class="m field"><label for="e-mk">Marks</label><input id="e-mk" type="number" min="0.25" step="0.25" value="${q.marks}"></div>
+      <div class="s field"><label for="e-sc">Scale</label><select id="e-sc"><option value="RES5" ${q.scaleId === 'RES5' ? 'selected' : ''}>RES5 — Resilience (1 Never … 5 Always)</option><option value="PID4" ${q.scaleId === 'PID4' ? 'selected' : ''}>PID4 — Personality (0 … 3)</option></select></div>
+      <div class="s field"><label for="e-fa">Facet</label><input id="e-fa" maxlength="80" value="${esc(q.facet || '')}"></div><div class="s field"><label for="e-do">Domain</label><input id="e-do" maxlength="80" value="${esc(q.domain || '')}"></div>
+      <div class="field full"><label for="e-img">Picture <span class="help">(an https:// address, optional)</span></label><input id="e-img" maxlength="400" value="${esc(q.imageUrl || '')}"></div>
+      <div class="field"><label><input type="checkbox" id="e-on" ${q.isActive ? 'checked' : ''}> In use</label></div></div>`;
+    const sw = () => { const s = $('#e-type', f).value === 'SCALE'; $$('.m', f).forEach((x) => { x.hidden = s; }); $$('.s', f).forEach((x) => { x.hidden = !s; }); };
+    $('#e-type', f).addEventListener('change', sw); sw();
+    const d = ui.dialog({ title: q.id ? 'Change the question' : 'Add a question', body: f, wide: true, buttons: [{ label: 'Cancel', value: 'cancel' }, { label: 'Save', value: 'ok', primary: true }] });
+    d.beforeClose = async (v) => {
+      if (v !== 'ok') return true;
+      try {
+        await api.post('/api/hr/cbt/questions' + (q.id ? '?id=' + q.id : ''), { examId: q.examId, category: $('#e-cat', f).value.trim(), qType: $('#e-type', f).value, difficulty: $('#e-dif', f).value,
+          questionText: $('#e-txt', f).value.trim(), optionA: $('#e-a', f).value.trim(), optionB: $('#e-b', f).value.trim(), optionC: $('#e-c', f).value.trim(), optionD: $('#e-d', f).value.trim(),
+          correctOption: $('#e-cor', f).value, marks: Number($('#e-mk', f).value) || 1, scaleId: $('#e-sc', f).value, facet: $('#e-fa', f).value.trim() || null, domain: $('#e-do', f).value.trim() || null,
+          imageUrl: $('#e-img', f).value.trim() || null, isActive: $('#e-on', f).checked });
+        ui.toast('Saved'); questions(); loadList(true); return true;
+      } catch (ex) { ui.toast(ex.message, 'error'); return false; }
+    };
+  }
+
+  // ------------------------------------------------------------ preview
+  async function preview() {
+    $('#body').innerHTML = '<div class="cbt-card"><p class="help">Building a sample paper…</p></div>';
+    try {
+      const p = await api.get('/api/hr/cbt/preview?examId=' + cur.id);
+      $('#body').innerHTML = `<div class="cbt-card"><div style="display:flex;gap:8px;align-items:center"><b style="flex:1">A sample paper: ${p.total} questions (with the answers — for HR only)</b><button class="btn btn-sm" id="pv-again">Another sample</button></div>
+        ${p.questions.map((q, n) => `<div class="pv"><b>${n + 1}.</b> <span class="help">${esc(q.category)}${q.common ? ' · common pool' : ''}</span><div>${esc(q.text)}</div>
+          ${q.type === 'SCALE' ? `<div class="help">Scale ${esc(q.scale)}</div>` : ['a', 'b', 'c', 'd'].map((k) => `<div class="${q.correct === k.toUpperCase() ? 'c' : ''}">${k.toUpperCase()}. ${esc(q[k])}</div>`).join('')}</div>`).join('')}</div>`;
+      $('#pv-again').addEventListener('click', preview);
+    } catch (e) { $('#body').innerHTML = `<div class="cbt-card"><p>${esc(e.message)}</p></div>`; }
+  }
+
+  await loadList();
+  if (exams.length) pick(exams[0]);
+})();
+</script>
+</body>
+</html>

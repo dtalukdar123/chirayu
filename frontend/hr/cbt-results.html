@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CBT results · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<link rel="stylesheet" href="../assets/asset.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/hr-hiring.js"></script>
+<script src="../assets/hr-cbt.js"></script>
+<style>
+  tr.r { cursor:pointer } .sheet .q { border-bottom:1px dotted var(--line); padding:8px 0 } .sheet .ok { color:#1c6b37; font-weight:700 } .sheet .no { color:#a12a1f; font-weight:700 }
+  .sheet .o { padding-left:14px } .brief li { margin-bottom:3px }
+</style>
+</head>
+<body data-root="../" data-module="hrms" data-title="CBT results">
+<main id="page">
+  <div class="page-head"><div><div class="crumbs"></div><h1 class="page-title">CBT results and analysis</h1></div>
+    <div class="page-actions"><button class="btn" type="button" id="csv">Download (CSV)</button></div></div>
+  <div class="page-body">
+    <div class="am-bar"><select id="exam" style="max-width:260px"><option value="">Every exam</option></select>
+      <label class="help">From <input type="date" id="from" style="width:auto"></label><label class="help">to <input type="date" id="to" style="width:auto"></label>
+      <div class="seg" id="tabs"><label><input type="radio" name="tab" value="cands" checked><span>Candidates</span></label><label><input type="radio" name="tab" value="qs"><span>Question analysis</span></label></div></div>
+    <div class="cbt-kpis" id="kpis"></div>
+    <section id="t-cands"><div class="cbt-card"><div style="display:flex;gap:8px;margin-bottom:8px"><input id="q" type="search" placeholder="Find a candidate" style="max-width:260px">
+        <select id="res" style="width:auto"><option value="">All results</option><option value="CLEARED">Cleared</option><option value="NOT_CLEARED">Not cleared</option></select></div>
+      <div class="table-wrap"><table class="data"><thead><tr><th>Rank</th><th>Candidate</th><th>Exam</th><th>%</th><th>Result</th><th>Right / wrong / answered</th><th>Time</th><th>Left window</th><th id="h-psy">Profile</th><th>Date</th></tr></thead><tbody id="rows"></tbody></table>
+        <div class="empty" id="empty" hidden><strong>No results</strong>Completed attempts appear here.</div></div></div></section>
+    <section id="t-qs" hidden><div class="cbt-card"><p class="help" style="margin-top:0">Questions ordered from the hardest. Flags point to questions worth checking (a likely wrong answer key, too hard, too easy, often skipped).</p>
+      <div class="table-wrap"><table class="data"><thead><tr><th>Question</th><th>Category</th><th>Key</th><th>Served</th><th>Answered</th><th>Right %</th><th>Picks A / B / C / D</th><th>Level</th><th>Flags</th></tr></thead><tbody id="qrows"></tbody></table></div></div>
+      <div class="cbt-card"><h3>Section averages</h3><div id="secs"></div></div></section>
+  </div>
+</main>
+<script>
+(async function () {
+  const H = HMIS;
+  const { $, esc, api, ui } = H;
+  if (!H.shell.render()) return;
+  const C = H.cbt;
+  const psy = H.auth.can('hr.cbt.psych');
+  if (!psy) $('#h-psy').hidden = true;
+  let data = { candidates: [], questions: [], sections: [], exams: [] };
+  try { (await api.get('/api/hr/cbt/exams')).forEach((e) => $('#exam').insertAdjacentHTML('beforeend', `<option value="${e.id}">${esc(e.name)}</option>`)); } catch (e) { /* every exam */ }
+  async function load() {
+    const s = new URLSearchParams();
+    if ($('#exam').value) s.set('examId', $('#exam').value); if ($('#from').value) s.set('from', $('#from').value); if ($('#to').value) s.set('to', $('#to').value);
+    try { data = await api.get('/api/hr/cbt/results?' + s.toString()); } catch (e) { ui.toast(e.message, 'error'); return; }
+    $('#kpis').innerHTML = data.exams.map((x) => `<div><b>${x.cleared} / ${x.candidates}</b><span>${esc(x.name)}: cleared · average ${esc(String(x.average))}% (pass ${esc(String(x.passing))}%)</span></div>`).join('') || '';
+    draw(); drawQs();
+  }
+  const view = () => {
+    const f = $('#q').value.trim().toLowerCase(), r = $('#res').value;
+    return data.candidates.filter((x) => (!r || x.result === r) && (!f || (x.name + ' ' + x.appNo + ' ' + x.post).toLowerCase().includes(f)));
+  };
+  function draw() {
+    const xs = view();
+    $('#rows').innerHTML = xs.map((x) => `<tr class="r" data-id="${x.attemptId}"><td><b>${x.rank}</b><span class="sub">of ${x.of}</span></td><td><b>${esc(x.name)}</b><span class="sub">${esc(x.appNo)} · ${esc(x.post)}</span></td>
+      <td>${esc(x.exam)}</td><td><b>${esc(String(x.percentage))}</b>${C.bar(x.percentage, C.pctCls(x.percentage, x.passing))}</td><td>${C.tag(C.RES, x.result)}</td>
+      <td>${x.correct} / ${x.wrong} / ${x.attempted}<span class="sub">of ${x.total}</span></td><td>${x.minutes == null ? '' : esc(String(x.minutes)) + ' min'}</td><td>${x.focusLost ? x.focusLost + '×' : '—'}</td>
+      ${psy ? `<td>${x.psych && x.psych.band ? C.tagOf(x.psych.band, C.BAND[x.psych.band]) : '—'}</td>` : ''}<td>${esc(H.fmtDate(x.date))}</td></tr>`).join('');
+    $('#empty').hidden = xs.length > 0;
+  }
+  function drawQs() {
+    $('#qrows').innerHTML = data.questions.map((q) => `<tr><td style="max-width:420px">${esc(q.text)}<span class="sub">${esc(q.exam)}</span></td><td>${esc(q.category)}</td><td><b>${esc(q.correct || '')}</b></td><td>${q.served}</td><td>${q.answered}</td>
+      <td>${q.pctCorrect == null ? '—' : esc(String(q.pctCorrect))}</td><td>${['A', 'B', 'C', 'D'].map((k) => `${k === q.correct ? '<b>' : ''}${q.picks[k] || 0}${k === q.correct ? '</b>' : ''}`).join(' / ')}</td>
+      <td>${esc(q.level)}${q.designated ? `<span class="sub">set as ${esc(q.designated)}</span>` : ''}</td><td>${q.flags.map((f) => C.tagOf(f, /answer key/.test(f) ? 'red' : 'amber')).join(' ')}</td></tr>`).join('') || '<tr><td colspan="9" class="help">No answers yet.</td></tr>';
+    const exName = (id) => (data.exams.find((e) => e.id === id) || {}).name || '';
+    $('#secs').innerHTML = data.sections.length ? `<table class="mini"><thead><tr><th>Exam</th><th>Section</th><th>Average %</th><th>Candidates</th></tr></thead><tbody>${data.sections.map((s) => `<tr><td>${esc(exName(s.examId))}</td><td>${esc(s.category)}</td>
+      <td>${esc(String(s.average))}${C.bar(s.average)}</td><td>${s.n}</td></tr>`).join('')}</tbody></table>` : '<p class="help">No sections yet.</p>';
+  }
+  async function one(attemptId) {
+    const x = data.candidates.find((c) => c.attemptId === attemptId);
+    let sh; try { sh = await api.get('/api/hr/cbt/sheet?attemptId=' + attemptId); } catch (e) { ui.toast(e.message, 'error'); return; }
+    const a = sh.attempt;
+    const box = document.createElement('div');
+    box.innerHTML = `<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:8px"><b style="font-size:16px">${esc(a.name)}</b><span class="help">${esc(a.appNo)} · ${esc(a.post)} · ${esc(a.examName)}</span>
+        ${a.result ? C.tag(C.RES, a.result) : ''}<span><b>${esc(String(a.percentage))}%</b> (${esc(String(a.score))} of ${esc(String(a.maxScore))} marks)</span></div>
+      ${x ? `<div class="cbt-card"><h3>Sections</h3><table class="mini"><thead><tr><th>Section</th><th>Questions</th><th>Right</th><th>Wrong</th><th>Left blank</th><th>%</th></tr></thead><tbody>
+        ${x.sections.map((s) => `<tr><td>${esc(s.category)}${s.scored ? '' : ' <span class="help">(not scored)</span>'}</td><td>${s.total}</td><td>${s.scored ? s.correct : '—'}</td><td>${s.scored ? s.wrong : '—'}</td><td>${s.skipped}</td><td>${s.pct == null ? '—' : esc(String(s.pct))}</td></tr>`).join('')}</tbody></table>
+        ${x.brief && x.brief.length ? `<h3 style="margin-top:10px">For the interview panel</h3><ul class="brief">${x.brief.map((b) => `<li>${esc(b)}</li>`).join('')}</ul><p class="help">Descriptive notes from the answers, not a decision.</p>` : ''}</div>` : ''}
+      <div class="cbt-card sheet"><h3>Answer sheet</h3>${sh.questions.map((q) => `<div class="q"><b>${q.no}.</b> <span class="help">${esc(q.category)}</span><div>${esc(q.text)}</div>
+        ${q.type === 'SCALE' ? `<div class="o">Answer: <b>${esc(q.selected ?? '—')}</b> <span class="help">(scale ${esc(q.scale)})</span></div>`
+          : ['a', 'b', 'c', 'd'].map((k) => { const K = k.toUpperCase(); return `<div class="o ${K === q.correct ? 'ok' : K === q.selected ? 'no' : ''}">${K}. ${esc(q[k])}${K === q.correct ? ' ✓' : ''}${K === q.selected ? ' ← chosen' : ''}</div>`; }).join('')
+            + (q.selected ? '' : '<div class="o help">Not answered</div>')}</div>`).join('')}</div>`;
+    ui.dialog({ title: 'Result and answer sheet', body: box, wide: true });
+  }
+  $('#rows').addEventListener('click', (e) => { const t = e.target.closest('tr[data-id]'); if (t) one(Number(t.dataset.id)); });
+  ['#exam', '#from', '#to'].forEach((s) => $(s).addEventListener('change', load));
+  $('#q').addEventListener('input', draw); $('#res').addEventListener('change', draw);
+  $('#tabs').addEventListener('change', () => { const t = $('input[name="tab"]:checked').value; $('#t-cands').hidden = t !== 'cands'; $('#t-qs').hidden = t !== 'qs'; });
+  $('#csv').addEventListener('click', () => C.csvDownload('CBT results.csv', [['Exam', (x) => x.exam], ['Rank', (x) => x.rank], ['Application', (x) => x.appNo], ['Name', (x) => x.name], ['Mobile', (x) => x.mobile],
+    ['Post', (x) => x.post], ['Department', (x) => x.department], ['Experience (years)', (x) => x.experience ?? ''], ['Percentage', (x) => x.percentage], ['Score', (x) => x.score], ['Max score', (x) => x.maxScore],
+    ['Result', (x) => (C.RES[x.result] || [x.result])[0]], ['Right', (x) => x.correct], ['Wrong', (x) => x.wrong], ['Answered', (x) => x.attempted], ['Questions', (x) => x.total], ['Minutes', (x) => x.minutes ?? ''],
+    ['Left window', (x) => x.focusLost], ['Attempts', (x) => x.attempts], ['Date', (x) => x.date], ['Brief', (x) => (x.brief || []).join(' ')]], view()));
+  await load();
+  const sheet = new URLSearchParams(location.search).get('sheet'); if (sheet) one(Number(sheet));
+})();
+</script>
+</body>
+</html>

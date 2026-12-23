@@ -1,0 +1,261 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<title>Online examination</title>
+<!--
+  The candidate's computer based test (HRMS, change 084). No sign-in:
+    exam.html?t=TOKEN      the personal link HR sent
+    exam.html?exam=CODE    an exam's own link on exam day (switched on by HR): the candidate types the application number
+    exam.html              the common link on exam day: the exam comes from the candidate's post
+  The page never receives the answers and never shows marks or the result.
+-->
+<style>
+  @font-face { font-family: 'Plus Jakarta Sans'; font-weight: 200 800; font-display: swap; src: url('assets/fonts/plus-jakarta-sans-latin-wght-normal.woff2') format('woff2'); }
+  :root { --brand: #0B5D63; --brand2: #14A38B; --ink: #13232B; --ink2: #51636D; --line: #DCE5E8; --bad: #C8321F; --warn: #B45309; --ok: #1C6B37; --bg: #EEF4F4; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: 'Plus Jakarta Sans', system-ui, -apple-system, 'Segoe UI', sans-serif; color: var(--ink); background: var(--bg); min-height: 100vh; }
+  body.exam { -webkit-user-select: none; user-select: none; }
+  .top { background: linear-gradient(135deg, var(--brand), var(--brand2)); color: #fff; padding: 14px 18px; display: flex; align-items: center; gap: 12px; position: sticky; top: 0; z-index: 5; }
+  .top img { height: 38px; background: #fff; border-radius: 8px; padding: 3px; } .top .t { flex: 1; min-width: 0; } .top .t b { display: block; font-size: 16px; } .top .t span { opacity: .9; font-size: 13px; }
+  .timer { font-variant-numeric: tabular-nums; font-size: 22px; font-weight: 800; background: rgba(255,255,255,.16); padding: 6px 12px; border-radius: 12px; }
+  .timer.low { background: #fff; color: var(--bad); }
+  main { max-width: 1100px; margin: 18px auto; padding: 0 12px; }
+  .card { background: #fff; border-radius: 16px; padding: 20px 22px; box-shadow: 0 10px 26px -18px rgba(11,93,99,.5); margin-bottom: 12px; }
+  h1 { margin: 0 0 6px; font-size: 22px; } h2 { margin: 0 0 8px; font-size: 18px; }
+  .muted { color: var(--ink2); } .err { color: var(--bad); margin-top: 10px; } .center { text-align: center; }
+  label { display: block; font-size: 13px; font-weight: 600; color: var(--ink2); margin: 12px 0 6px; }
+  input[type=text] { width: 100%; font: inherit; font-size: 20px; padding: 12px 14px; border: 1.5px solid var(--line); border-radius: 12px; text-transform: uppercase; }
+  .btn { display: inline-block; border: 0; border-radius: 12px; background: var(--brand); color: #fff; font: inherit; font-weight: 700; padding: 12px 20px; cursor: pointer; font-size: 16px; }
+  .btn.ghost { background: #E7F6F2; color: var(--brand); } .btn.warn { background: var(--warn); } .btn:disabled { opacity: .55; cursor: default; }
+  .kv { display: grid; grid-template-columns: 180px 1fr; gap: 6px 14px; font-size: 15px; } .kv dt { color: var(--ink2); } .kv dd { margin: 0; font-weight: 600; }
+  .rules { line-height: 1.6; padding-left: 20px; } .rules li { margin-bottom: 4px; }
+  .tick { display: flex; gap: 10px; align-items: flex-start; font-size: 15px; margin: 14px 0; } .tick input { width: 20px; height: 20px; flex: none; }
+  .ex { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 14px; align-items: start; }
+  @media (max-width: 860px) { .ex { grid-template-columns: 1fr; } }
+  .qh { display: flex; justify-content: space-between; gap: 8px; color: var(--ink2); font-size: 14px; margin-bottom: 10px; }
+  .qt { font-size: 19px; line-height: 1.5; white-space: pre-wrap; margin-bottom: 14px; }
+  .qt img { max-width: 100%; margin-top: 10px; border-radius: 8px; }
+  .opt { display: flex; gap: 12px; align-items: flex-start; border: 1.5px solid var(--line); border-radius: 12px; padding: 12px 14px; margin-bottom: 9px; cursor: pointer; font-size: 17px; }
+  .opt:hover { border-color: var(--brand2); } .opt.on { border-color: var(--brand); background: #E7F6F2; }
+  .opt .k { width: 28px; height: 28px; border-radius: 50%; border: 1.5px solid var(--ink2); display: grid; place-items: center; font-weight: 700; flex: none; font-size: 14px; }
+  .opt.on .k { background: var(--brand); color: #fff; border-color: var(--brand); }
+  .nav { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px; } .nav .sp { flex: 1; }
+  .pal { display: grid; grid-template-columns: repeat(auto-fill, minmax(38px, 1fr)); gap: 6px; }
+  .pal button { height: 38px; border-radius: 9px; border: 1.5px solid var(--line); background: #fff; font: inherit; font-weight: 700; cursor: pointer; }
+  .pal button.a { background: #E2F5E8; border-color: #9fd4b0; } .pal button.m { background: #FDF0D5; border-color: #e0a800; } .pal button.cur { outline: 2.5px solid var(--brand); }
+  .leg { display: flex; flex-wrap: wrap; gap: 8px 14px; font-size: 13px; color: var(--ink2); margin: 10px 0; } .leg i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: 4px; vertical-align: -1px; border: 1px solid var(--line); }
+  .stat { font-size: 13px; color: var(--ink2); margin-top: 8px; } .warnbox { background: #FDF0D5; color: #6b4600; border-radius: 12px; padding: 10px 14px; margin-bottom: 12px; }
+  .badbox { background: #FDE7E5; color: #7a1b12; border-radius: 12px; padding: 10px 14px; margin-bottom: 12px; }
+  dialog { border: 0; border-radius: 18px; padding: 20px; width: min(520px, calc(100vw - 20px)); } dialog::backdrop { background: rgba(10,30,35,.5); }
+</style>
+</head>
+<body>
+<header class="top"><img id="logo" alt="" hidden><div class="t"><b id="org">Online examination</b><span id="sub"></span></div><div class="timer" id="timer" hidden></div></header>
+<main id="app"><div class="card center muted">Loading…</div></main>
+<dialog id="dlg"><h2 id="d-t"></h2><div id="d-b"></div><div class="nav" style="justify-content:flex-end"><button class="btn ghost" id="d-no">Go back</button><button class="btn" id="d-ok">Yes</button></div></dialog>
+<script>
+(function () {
+  const $ = (s, r) => (r || document).querySelector(s);
+  const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const app = $('#app');
+  const qs = new URLSearchParams(location.search);
+  let token = qs.get('t') || '';
+  const examCode = qs.get('exam') || '';
+  const view = (html) => { app.innerHTML = html; window.scrollTo(0, 0); };
+  const fail = (msg) => view(`<div class="card center"><h2>${esc(msg)}</h2><p class="muted">If this is not right, please speak to the invigilator or HR.</p></div>`);
+
+  async function call(method, path, body) {
+    const r = await fetch('api/public/' + path, { method, headers: body ? { 'Content-Type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined, cache: 'no-store' });
+    const x = await r.json().catch(() => ({}));
+    if (!r.ok) { const e = new Error(x.title || 'Something went wrong. Please try again.'); e.status = r.status; throw e; }
+    return x;
+  }
+  fetch('api/org/branding').then((r) => r.json()).then((b) => {
+    const name = b.legalName || b.displayName || ''; if (name) { $('#org').textContent = name; document.title = 'Online examination · ' + name; }
+    if (b.logo) { $('#logo').src = b.logo; $('#logo').hidden = false; }
+  }).catch(() => {});
+
+  function ask(title, html, ok = 'Yes') {
+    return new Promise((res) => {
+      const d = $('#dlg'); $('#d-t').textContent = title; $('#d-b').innerHTML = html; $('#d-ok').textContent = ok;
+      const done = (v) => { d.close(); $('#d-ok').onclick = $('#d-no').onclick = null; res(v); };
+      $('#d-ok').onclick = () => done(true); $('#d-no').onclick = () => done(false);
+      d.showModal();
+    });
+  }
+
+  // ------------------------------------------------------------ exam day: the application number
+  async function checkIn() {
+    let info;
+    try { info = await call('GET', 'exam/open' + (examCode ? '?exam=' + encodeURIComponent(examCode) : '')); } catch (e) { return fail(e.message); }
+    if (!info.open) return fail(info.reason || 'This exam is not open now.');
+    $('#sub').textContent = info.examName || '';
+    view(`<div class="card" style="max-width:560px;margin:30px auto"><h1>${esc(info.examName || 'Online examination')}</h1><p class="muted">Enter the application number printed on your call letter or sent to you by HR.</p>
+      <form id="f"><label for="no">Application number</label><input type="text" id="no" autocomplete="off" placeholder="e.g. APP/2026-27/0007" maxlength="60" autofocus>
+      <div class="err" id="err" hidden></div><div class="nav"><span class="sp"></span><button class="btn" id="go">Continue</button></div></form></div>`);
+    $('#f').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const no = $('#no').value.trim();
+      if (!no) return;
+      $('#go').disabled = true; $('#err').hidden = true;
+      try {
+        const p = await call('POST', 'exam/checkin', { exam: examCode || null, appNo: no, confirm: false });
+        const yes = await ask('Is this you?', `<dl class="kv"><dt>Name</dt><dd>${esc(p.candidate)}</dd><dt>Application</dt><dd>${esc(p.appNo)}</dd><dt>Mobile</dt><dd>${esc(p.mobile)}</dd>
+          <dt>Post</dt><dd>${esc(p.post)}</dd><dt>Department</dt><dd>${esc(p.department)}</dd><dt>Exam</dt><dd>${esc(p.exam)}</dd></dl>${p.resume ? '<p class="muted">Your exam is already started: you will continue where you stopped.</p>' : ''}`, 'Yes, this is me');
+        if (!yes) { $('#go').disabled = false; $('#no').value = ''; $('#no').focus(); return; }
+        const t = await call('POST', 'exam/checkin', { exam: examCode || null, appNo: no, confirm: true });
+        token = t.token;
+        await instructions();
+      } catch (ex) { $('#err').textContent = ex.message; $('#err').hidden = false; $('#go').disabled = false; }
+    });
+  }
+
+  // ------------------------------------------------------------ instructions
+  async function instructions() {
+    let x;
+    try { x = await call('GET', 'exam?t=' + encodeURIComponent(token)); } catch (e) { return fail(e.message); }
+    const e = x.exam;
+    $('#sub').textContent = `${x.candidate} · ${x.appNo}`;
+    if (x.status === 'COMPLETED') return view(`<div class="card center"><h1>This examination is complete</h1><p class="muted">${esc(e.name)} — your answers are with HR. Thank you.</p></div>`);
+    view(`<div class="card"><h1>${esc(e.name)}</h1>${e.description ? `<p class="muted">${esc(e.description)}</p>` : ''}
+      <dl class="kv" style="margin:14px 0"><dt>Candidate</dt><dd>${esc(x.candidate)} (${esc(x.appNo)})</dd><dt>Post</dt><dd>${esc(x.post)}, ${esc(x.department)}</dd>
+        <dt>Questions</dt><dd>${e.questionCount}</dd><dt>Time</dt><dd>${e.duration} minutes${e.hasPart2 ? ` + ${e.part2Minutes} minutes for Part 2` : ''}</dd></dl>
+      <h2>Read before you start</h2><ul class="rules">
+        <li>The timer starts when you press <b>Start</b> and does not stop. When the time is over, your answers are submitted by themselves.</li>
+        <li>Each question has one right answer. Your answers are saved as you go; if the computer or the internet stops, open the same link again (or enter your application number again) to continue.</li>
+        ${e.negativeMarking ? `<li><b>Negative marking:</b> a wrong answer takes away ${Number(e.negativeFactor) === 1 ? 'the marks of that question' : esc(String(e.negativeFactor)) + ' × the marks of that question'}. A question left blank takes nothing away.</li>` : '<li>There is no negative marking.</li>'}
+        ${e.hasPart2 ? '<li>The paper has <b>two parts</b>. Part 2 is a questionnaire about how you usually feel and act: there are no right or wrong answers there; answer honestly. Once you move to Part 2 you cannot go back to Part 1.</li>' : ''}
+        <li>Do not leave this window or open other tabs: each time you leave it is recorded.</li>
+        <li>You will not see your marks here. HR will tell you the result.</li>
+        ${e.instructions ? `<li>${esc(e.instructions)}</li>` : ''}</ul>
+      <label class="tick"><input type="checkbox" id="ok"> I have read the instructions.</label>
+      <div class="nav"><span class="sp"></span><button class="btn" id="start" disabled>${x.status === 'STARTED' ? 'Continue my exam' : 'Start the exam'}</button></div><div class="err" id="err" hidden></div></div>`);
+    $('#ok').addEventListener('change', () => { $('#start').disabled = !$('#ok').checked; });
+    $('#start').addEventListener('click', async () => {
+      $('#start').disabled = true;
+      try { run(await call('POST', 'exam/start?t=' + encodeURIComponent(token))); }
+      catch (ex) { $('#err').textContent = ex.message; $('#err').hidden = false; $('#start').disabled = false; }
+    });
+  }
+
+  // ------------------------------------------------------------ the exam
+  function run(p) {
+    document.body.classList.add('exam');
+    const Q = p.exam.questions, A = Object.assign({}, p.answers || {}), marked = new Set();
+    let stage = p.stage || 1, i = 0, dirty = false, focusLost = 0, saving = false, ended = false, away = false;
+    const hasP2 = !!p.exam.hasPart2;
+    if (!hasP2) stage = 1;
+    let duration = p.duration;
+    const skew = Date.now() - new Date(p.serverNow).getTime();
+    const startMs = new Date(p.startedAt).getTime();
+    const endsAt = () => startMs + duration * 60000 + skew;
+    const inStage = () => Q.map((q, k) => k).filter((k) => !hasP2 || Q[k].part === stage);
+    let list = inStage();
+    if (!list.length && stage === 1 && hasP2) { stage = 2; list = inStage(); }
+    $('#sub').textContent = `${p.candidate} · ${p.appNo}`;
+    $('#timer').hidden = false;
+
+    function draw() {
+      const k = list[i], q = Q[k];
+      const answered = list.filter((x) => A[Q[x].id]).length;
+      view(`${focusLost ? `<div class="warnbox">You have left the exam window ${focusLost} time${focusLost === 1 ? '' : 's'}. This is recorded.</div>` : ''}
+        <div class="ex"><div class="card">
+          <div class="qh"><span>${hasP2 ? `<b>Part ${stage}</b> · ` : ''}Question ${i + 1} of ${list.length}${q.category ? ` · ${esc(q.category)}` : ''}</span><span>${q.type === 'scale' ? 'Choose what fits you best' : `${esc(String(q.marks))} mark${Number(q.marks) === 1 ? '' : 's'}`}</span></div>
+          <div class="qt">${esc(q.question)}${q.imageUrl && /^https:\/\//i.test(q.imageUrl) ? `<img src="${esc(q.imageUrl)}" alt="">` : ''}</div>
+          ${q.options.map((o) => `<div class="opt ${A[q.id] === o.key ? 'on' : ''}" data-k="${esc(o.key)}" role="radio" aria-checked="${A[q.id] === o.key}" tabindex="0"><span class="k">${q.type === 'scale' ? esc(o.key) : esc(String.fromCharCode(65 + q.options.indexOf(o)))}</span><span>${esc(q.type === 'scale' ? o.text.replace(/^\d+ - /, '') : o.text)}</span></div>`).join('')}
+          <div class="nav"><button class="btn ghost" id="prev" ${i === 0 ? 'disabled' : ''}>‹ Previous</button><button class="btn ghost" id="clear" ${A[q.id] ? '' : 'disabled'}>Clear answer</button>
+            <button class="btn ghost" id="mark">${marked.has(q.id) ? 'Unmark' : 'Mark for review'}</button><span class="sp"></span>
+            ${i < list.length - 1 ? '<button class="btn" id="next">Save &amp; next ›</button>' : hasP2 && stage === 1 ? '<button class="btn" id="p2">Finish Part 1 ›</button>' : '<button class="btn warn" id="submit">Submit the exam</button>'}</div>
+          <div class="stat" id="saved"></div></div>
+        <aside class="card"><h2>${hasP2 ? `Part ${stage}` : 'Questions'}</h2><div class="pal">${list.map((x, n) => `<button data-i="${n}" class="${A[Q[x].id] ? 'a' : ''} ${marked.has(Q[x].id) ? 'm' : ''} ${n === i ? 'cur' : ''}">${n + 1}</button>`).join('')}</div>
+          <div class="leg"><span><i style="background:#E2F5E8"></i>Answered ${answered}</span><span><i></i>Not answered ${list.length - answered}</span><span><i style="background:#FDF0D5"></i>Marked ${list.filter((x) => marked.has(Q[x].id)).length}</span></div>
+          <div class="nav">${hasP2 && stage === 1 ? '<button class="btn" id="p2b" style="width:100%">Finish Part 1 ›</button>' : '<button class="btn warn" id="submitb" style="width:100%">Submit the exam</button>'}</div></aside></div>`);
+    }
+    app.addEventListener('click', (e) => {
+      if (ended) return;
+      const o = e.target.closest('.opt');
+      if (o) { const q = Q[list[i]]; A[q.id] = o.dataset.k; dirty = true; draw(); return; }
+      const t = e.target.closest('button'); if (!t) return;
+      if (t.id === 'prev') { i--; draw(); } else if (t.id === 'next') { i++; draw(); }
+      else if (t.id === 'clear') { delete A[Q[list[i]].id]; dirty = true; draw(); }
+      else if (t.id === 'mark') { const id = Q[list[i]].id; if (marked.has(id)) marked.delete(id); else marked.add(id); draw(); }
+      else if (t.dataset.i) { i = Number(t.dataset.i); draw(); }
+      else if (t.id === 'p2' || t.id === 'p2b') toPart2();
+      else if (t.id === 'submit' || t.id === 'submitb') submit(false);
+    });
+    app.addEventListener('keydown', (e) => { const o = e.target.closest('.opt'); if (o && (e.key === ' ' || e.key === 'Enter')) { e.preventDefault(); o.click(); } });
+
+    async function save(force) {
+      if (saving || ended || (!dirty && !force)) return;
+      saving = true; const was = dirty; dirty = false;
+      try {
+        const r = await call('POST', 'exam/save?t=' + encodeURIComponent(token), { attemptId: p.attemptId, answers: A, focusLost });
+        if (r.closed) { ended = true; return done('Your exam was closed (the time is over or HR closed it).'); }
+        const s = $('#saved'); if (s) s.textContent = 'Saved at ' + new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+      } catch (e) { dirty = dirty || was; const s = $('#saved'); if (s) s.innerHTML = '<span style="color:#C8321F">Not saved yet — check the internet. Your answers are kept on this screen.</span>'; }
+      finally { saving = false; }
+    }
+    const saver = setInterval(() => save(false), 4000);
+    const beat = setInterval(() => save(true), 30000);
+
+    async function toPart2() {
+      const left = list.filter((x) => !A[Q[x].id]).length;
+      if (!await ask('Finish Part 1?', `<p>${left ? `<b>${left}</b> question${left === 1 ? ' is' : 's are'} not answered. ` : 'All questions are answered. '}After this you <b>cannot come back</b> to Part 1.</p><p class="muted">Part 2 is a questionnaire: answer honestly; there are no right or wrong answers.</p>`, 'Go to Part 2')) return;
+      try {
+        const r = await call('POST', 'exam/part2?t=' + encodeURIComponent(token), { attemptId: p.attemptId, answers: A, focusLost });
+        duration = r.duration || duration; stage = 2; list = inStage(); i = 0; dirty = false; draw();
+      } catch (e) { alert(e.message); }
+    }
+    async function submit(auto) {
+      if (ended) return;
+      if (!auto) {
+        const left = list.filter((x) => !A[Q[x].id]).length;
+        if (!await ask('Submit the exam?', `<p>${left ? `<b>${left}</b> question${left === 1 ? ' is' : 's are'} not answered.` : 'All questions are answered.'}</p><p>After you submit you cannot change your answers.</p>`, 'Submit')) return;
+      }
+      ended = true;
+      for (let n = 0; n < 4; n++) {
+        try {
+          await call('POST', 'exam/submit?t=' + encodeURIComponent(token), { attemptId: p.attemptId, answers: A, focusLost });
+          return done(auto ? 'The time is over: your answers have been submitted.' : 'Your answers have been submitted.');
+        } catch (e) {
+          if (e.status === 403 && /already being submitted/i.test(e.message)) { await new Promise((r) => setTimeout(r, 2500)); continue; }
+          if (n === 3) { ended = false; alert(e.message + '\nPlease press Submit again.'); return; }
+          await new Promise((r) => setTimeout(r, 2000));
+        }
+      }
+    }
+    function done(msg) {
+      clearInterval(saver); clearInterval(beat); clearInterval(tick);
+      document.body.classList.remove('exam'); $('#timer').hidden = true; token = '';
+      if (history.replaceState) history.replaceState(null, '', location.pathname + (examCode ? '?exam=' + encodeURIComponent(examCode) : ''));
+      view(`<div class="card center"><h1>Thank you</h1><p>${esc(msg)}</p><p class="muted">HR will let you know the result. You may close this window.</p>
+        ${qs.get('t') ? '' : '<p><button class="btn ghost" onclick="location.reload()">Next candidate</button></p>'}</div>`);
+    }
+    const tick = setInterval(() => {
+      const left = Math.max(0, endsAt() - Date.now());
+      const m = Math.floor(left / 60000), s = Math.floor((left % 60000) / 1000);
+      const t = $('#timer'); t.textContent = `${m}:${String(s).padStart(2, '0')}`; t.classList.toggle('low', left < 5 * 60000);
+      if (left <= 0 && !ended) {
+        if (hasP2 && stage === 1) { /* the time covers both parts; submit everything */ }
+        submit(true);
+      }
+    }, 500);
+    // leaving the window (another tab, another program) is counted once per time away
+    const leave = () => { if (ended || away) return; away = true; focusLost++; dirty = true; };
+    const back = () => { if (!away) return; away = false; if (!ended) draw(); };
+    document.addEventListener('visibilitychange', () => { if (document.hidden) leave(); else back(); });
+    window.addEventListener('blur', leave); window.addEventListener('focus', back);
+    document.addEventListener('contextmenu', (e) => { if (!ended) e.preventDefault(); });
+    window.addEventListener('beforeunload', (e) => { if (!ended) { save(true); e.preventDefault(); e.returnValue = ''; } });
+    draw();
+  }
+
+  if (token) instructions(); else checkIn();
+})();
+</script>
+</body>
+</html>

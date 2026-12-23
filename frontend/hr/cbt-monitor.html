@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CBT live monitor · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<link rel="stylesheet" href="../assets/asset.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/hr-hiring.js"></script>
+<script src="../assets/hr-cbt.js"></script>
+<style>
+  .mon { display:grid; grid-template-columns: minmax(0,1fr) 320px; gap:14px; align-items:start } @media (max-width: 1100px) { .mon { grid-template-columns: 1fr } }
+  .left { font-variant-numeric: tabular-nums; font-weight:700 } .left.low { color:#a12a1f }
+  tr.r td { vertical-align:middle }
+</style>
+</head>
+<body data-root="../" data-module="hrms" data-title="CBT live monitor">
+<main id="page">
+  <div class="page-head"><div><div class="crumbs"></div><h1 class="page-title">CBT live monitor</h1></div>
+    <div class="page-actions"><input type="date" id="day" style="width:auto"><label class="help" style="display:inline-flex;gap:6px;align-items:center"><input type="checkbox" id="auto" checked> refresh every 15 s</label>
+      <button class="btn" type="button" id="refresh">Refresh</button></div></div>
+  <div class="page-body">
+    <div class="cbt-kpis" id="kpis"></div>
+    <div class="mon">
+      <div class="cbt-card"><div class="table-wrap"><table class="data"><thead><tr><th>Candidate</th><th>Exam</th><th>Started</th><th>Time left</th><th>Answered</th><th>Part</th><th>Left window</th><th>Status</th><th></th></tr></thead><tbody id="rows"></tbody></table>
+        <div class="empty" id="empty" hidden><strong>No attempts on this day</strong>Attempts appear here as candidates start.</div></div></div>
+      <aside class="cbt-card"><h3>Called for this day</h3><div id="calls"></div><p style="margin:8px 0 0"><a href="cbt-examday.html">Exam-day desk</a></p></aside>
+    </div>
+  </div>
+</main>
+<script>
+(async function () {
+  const H = HMIS;
+  const { $, esc, api, ui } = H;
+  if (!H.shell.render()) return;
+  const C = H.cbt;
+  const canManage = H.auth.can('hr.cbt.manage');
+  $('#day').value = new Date(Date.now() + 19800000).toISOString().slice(0, 10);
+  let data = null, skew = 0, timer = null;
+  async function load() {
+    try { data = await api.get('/api/hr/cbt/monitor?day=' + $('#day').value); } catch (e) { ui.toast(e.message, 'error'); return; }
+    skew = Date.now() - new Date(data.serverNow).getTime();
+    const k = data.counts;
+    $('#kpis').innerHTML = `<div><b>${k.total}</b><span>started</span></div><div><b>${k.inProgress}</b><span>writing now</span></div><div><b>${k.completed}</b><span>submitted</span></div>
+      <div><b>${k.cleared}</b><span>cleared</span></div><div><b>${k.notCleared}</b><span>not cleared</span></div>
+      <div><b>${data.calls.length}</b><span>called · ${data.calls.filter((c) => c.status === 'ARRIVED').length} arrived</span></div>`;
+    draw();
+    $('#calls').innerHTML = data.calls.map((c) => `<div style="padding:5px 0;border-bottom:1px dotted var(--line)"><b>${esc(c.name)}</b> <span class="help">${esc(c.appNo)}</span><br>
+      <span class="help">${esc(c.exam)} · ${esc(c.reportingTime || '')}</span> ${C.tag(C.CALL, c.status)} ${c.started ? C.tagOf('Started', 'blue') : ''}</div>`).join('') || '<p class="help">Nobody was called for this day.</p>';
+  }
+  function draw() {
+    if (!data) return;
+    $('#rows').innerHTML = data.rows.map((r) => {
+      const open = r.status === 'IN_PROGRESS' || r.status === 'SUBMITTING';
+      const left = open && r.endsAt ? Math.max(0, new Date(r.endsAt).getTime() + skew - Date.now()) : null;
+      const mm = left == null ? '' : `${Math.floor(left / 60000)}:${String(Math.floor((left % 60000) / 1000)).padStart(2, '0')}`;
+      return `<tr class="r"><td><b>${esc(r.name)}</b><span class="sub">${esc(r.appNo)} · ${esc(r.post)}</span></td><td>${esc(r.exam)}</td><td>${esc(new Date(r.startedAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }))}</td>
+        <td>${open ? `<span class="left ${left < 300000 ? 'low' : ''}" data-end="${r.endsAt ? new Date(r.endsAt).getTime() : ''}">${mm}</span>` : r.endedAt ? `<span class="help">ended ${esc(new Date(r.endedAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }))}</span>` : ''}</td>
+        <td>${r.answered} / ${r.total}${C.bar(r.total ? (r.answered / r.total) * 100 : 0)}</td><td>${r.p2Total ? `${r.part}${r.part === 2 || r.status === 'COMPLETED' ? `<span class="sub">Part 2: ${r.p2Answered}/${r.p2Total}</span>` : ''}` : '—'}</td>
+        <td>${r.focusLost ? `<b style="color:${r.focusLost >= 3 ? '#a12a1f' : 'inherit'}">${r.focusLost}×</b>` : '—'}</td>
+        <td>${open ? C.tag(C.ATT, r.status) : r.result ? `${C.tag(C.RES, r.result)}<span class="sub">${esc(String(r.percentage))}%</span>` : C.tag(C.ATT, r.status)}${r.remarks ? `<span class="sub">${esc(r.remarks)}</span>` : ''}</td>
+        <td style="white-space:nowrap">${r.status === 'COMPLETED' ? `<a class="btn btn-sm" href="cbt-results.html?sheet=${r.attemptId}">Sheet</a>` : ''}
+          ${canManage ? `<button class="btn btn-sm" data-reset="${r.attemptId}" title="Cancel this attempt so the candidate can start a fresh paper">Reset</button>` : ''}
+          ${canManage && r.status === 'COMPLETED' && r.p2Total && r.p2Answered < r.p2Total ? `<button class="btn btn-sm" data-reopen="${r.attemptId}" title="Let the candidate finish Part 2">Re-open Part 2</button>` : ''}</td></tr>`;
+    }).join('');
+    $('#empty').hidden = data.rows.length > 0;
+  }
+  async function act(url, title, msg, needReason) {
+    const f = document.createElement('div');
+    f.innerHTML = `<p style="margin-top:0">${esc(msg)}</p><div class="field"><label for="why">Reason</label><input id="why" maxlength="300"></div>`;
+    const d = ui.dialog({ title, body: f, buttons: [{ label: 'Cancel', value: 'cancel' }, { label: title, value: 'ok', danger: true }] });
+    d.beforeClose = async (v) => {
+      if (v !== 'ok') return true;
+      const reason = $('#why', f).value.trim();
+      if (needReason && !reason) { ui.toast('Write the reason', 'error'); return false; }
+      try { const r = await api.post(url, { reason }); ui.toast(r.message); load(); return true; } catch (e) { ui.toast(e.message, 'error'); return false; }
+    };
+  }
+  $('#rows').addEventListener('click', (e) => {
+    const r = e.target.closest('[data-reset]'); if (r) return act('/api/hr/cbt/attempts/reset?id=' + r.dataset.reset, 'Reset the attempt', 'The attempt is cancelled (kept on record). The candidate enters the application number again and gets a fresh paper.', true);
+    const o = e.target.closest('[data-reopen]'); if (o) return act('/api/hr/cbt/attempts/reopen?id=' + o.dataset.reopen, 'Re-open Part 2', 'Part 1 answers stay. The candidate enters the application number again and continues in Part 2 with fresh time for it.', false);
+  });
+  $('#refresh').addEventListener('click', load);
+  $('#day').addEventListener('change', load);
+  // only the clocks move every second; the rows are redrawn when the data is loaded
+  setInterval(() => {
+    document.querySelectorAll('.left[data-end]').forEach((s) => {
+      const left = Math.max(0, Number(s.dataset.end) + skew - Date.now());
+      s.textContent = `${Math.floor(left / 60000)}:${String(Math.floor((left % 60000) / 1000)).padStart(2, '0')}`;
+      s.classList.toggle('low', left < 300000);
+    });
+  }, 1000);
+  timer = setInterval(() => { if ($('#auto').checked && !document.hidden && !document.querySelector('dialog[open]')) load(); }, 15000);
+  load();
+})();
+</script>
+</body>
+</html>
