@@ -48,7 +48,7 @@ with sync_playwright() as p:
         pg.locator('[data-bl="groupFooter.0"]').click(); pg.wait_for_timeout(300)
         shot(pg, "3-band")
         pg.click("#b-prev"); pg.wait_for_timeout(800)
-        pg.fill("#pv-f", "2000-01-01"); pg.locator("dialog[open] button:has-text('Show')").click(); pg.wait_for_timeout(2500)
+        pg.fill("#pv-f", "2020-01-01"); pg.locator("dialog[open] button:has-text('Show')").click(); pg.wait_for_timeout(2500)
         shot(pg, "4-preview")
         pg.keyboard.press("Escape"); pg.wait_for_timeout(400)
         pg.click("#b-data"); pg.wait_for_timeout(600); shot(pg, "5-data")
@@ -57,7 +57,7 @@ with sync_playwright() as p:
         pg.fill("#n-name", "CI new MIS list"); pg.select_option("#n-src", "op_bills")
         pg.locator("dialog[open] button:has-text('Create')").click(); pg.wait_for_timeout(800)
         shot(pg, "6-new-quick-list")
-        go(f"framework/layout.html?code={ids['code']}&from=2000-01-01&run=1", "7-run", 3500)
+        go(f"framework/layout.html?code={ids['code']}&from=2020-01-01&run=1", "7-run", 3500)
         go("framework/layout.html", "8-library")
 
     step("pages", pages)
