@@ -203,6 +203,12 @@
     // Screen tiles are coloured by their group: the first group in the module's colour, the others in other strong colours.
     const PALETTE = ['#2E6DB0', '#0B8466', '#6F4BB0', '#B4730C', '#B0442E', '#3F7A8C', '#8A4F9E', '#5A6B2B', '#4E5E69'];
     const gcol = {}; [...groups].forEach((g, i) => { gcol[g] = i === 0 ? d.color : PALETTE.filter((c) => c.toLowerCase() !== d.color.toLowerCase())[(i - 1) % 8]; });
+    // Several groups: one headed box per group, in the module's (process) order; set-up groups are not numbered as steps.
+    const boxed = groups.size > 1, step = {}; let sn = 0;
+    [...groups].forEach((g) => { if (!/master|set-?up|setting|report/i.test(g)) step[g] = ++sn; });
+    if (sn < 2) Object.keys(step).forEach((k) => delete step[k]);
+    const tile = (x) => `<a class="st" style="--sc:${gcol[x.group]}" href="${esc(x.href)}"${HMIS.isExternal(x.href) || x.newTab ? ' target="_blank" rel="noopener"' : ''} data-q="${esc((x.name + ' ' + x.group).toLowerCase())}">
+            ${pic(x.name, m) ? `<span class="st-art">${pic(x.name, m)}</span>` : `<span class="st-ico">${icon(screenIcon(x.name, m))}</span>`}<span class="st-txt"><span class="st-name">${esc(x.name)}</span></span></a>`;
     page.innerHTML = `
       <div class="page-head"><div><div class="crumbs"></div><h1 class="page-title">${esc(m.name)}</h1></div></div>
       <div class="bp-head" style="--hc:${d.color}">
@@ -215,11 +221,12 @@
           ${tasks.map((t) => `<a class="tk k-${t.kind} wait" href="${esc(t.href)}" data-k="${esc(t.key)}"><span class="tk-go">${icon('chev')}</span>${pic(t.name, m) ? `<span class="tk-art">${pic(t.name, m)}</span>` : ''}
             <span><span class="tk-name">${esc(t.name)}</span>${t.hint ? `<span class="tk-hint" style="display:block">${esc(t.hint)}</span>` : ''}</span><span class="tk-n">…</span></a>`).join('')}
           </div></section>` : ''}
-        <section class="bp-band grow"><h2>${tasks.length ? 'Screens' : 'Open a screen'}</h2><div class="bp-grid" id="screens">
-          ${screens.map((x) => `<a class="st" style="--sc:${gcol[x.group]}" href="${esc(x.href)}"${HMIS.isExternal(x.href) || x.newTab ? ' target="_blank" rel="noopener"' : ''} data-q="${esc((x.name + ' ' + x.group).toLowerCase())}">
-            ${pic(x.name, m) ? `<span class="st-art">${pic(x.name, m)}</span>` : `<span class="st-ico">${icon(screenIcon(x.name, m))}</span>`}<span class="st-txt"><span class="st-name">${esc(x.name)}</span>${groups.size > 1 ? `<span class="st-grp">${esc(x.group)}</span>` : ''}</span></a>`).join('')}
+        <section class="bp-band grow"><h2>${tasks.length ? 'Screens' : 'Open a screen'}</h2>${boxed ? `<div class="bp-groups" id="screens">
+          ${[...groups].map((g) => { const xs = screens.filter((x) => x.group === g); return `<section class="bp-grp" style="--sc:${gcol[g]};--n:${Math.min(xs.length, 3)}" data-g="${esc(g)}">
+            <h3>${step[g] ? `<span class="bp-gn">${step[g]}</span>` : ''}<span class="bp-gt">${esc(g)}</span><span class="bp-gc">${xs.length}</span></h3><div class="bp-gtiles">${xs.map(tile).join('')}</div></section>`; }).join('')}
+        </div>` : `<div class="bp-grid" id="screens">${screens.map(tile).join('')}
           ${screens.length ? '' : '<p class="empty"><strong>No screens yet</strong>Add screens to this module in Studio › Menu builder.</p>'}
-        </div></section>
+        </div>`}</section>
       </div>`;
     $('.crumbs', page).innerHTML = `<a href="index.html">Home</a><span aria-hidden="true">/</span><span class="zone-name">${esc(d.name)}</span>`;
     HMIS.shell.addNav($('.page-head', page), null);
@@ -241,6 +248,7 @@
           }
         }
       }
+      if (boxed) { $$('.bp-grp', sg).forEach((g) => { g.hidden = !$$('.st', g).some((x) => !x.hidden); }); return; }
       const b = fit(sg, st.length, 3.2, 52, 360);
       if (b) $$('.st', sg).forEach((x) => x.classList.toggle('tall', b.th >= 110 && b.tw < 330));
     };
