@@ -67,6 +67,9 @@ t('hr.joining', 'Joining in the next 7 days', 'hr/joining.html', 'info')],
         t('fo.unbilled', 'Visits today not billed', 'front-office/op-bill.html', 'todo', 'Consultation fee still to be billed'),
         t('fo.orders', 'Patients with orders to bill', 'front-office/orders-to-bill.html', 'todo', 'Tests and procedures ordered by doctors'),
         t('fo.discount', 'Discounts waiting for approval', 'front-office/discount-approvals.html', 'alert'),
+        t('fo.regq', 'Waiting at the registration counter', 'front-office/registration-queue.html', 'info'),
+        t('fo.checkups', "Today's health check-ups", 'front-office/checkups.html', 'todo'),
+        t('fo.homecare', 'Home visits to do', 'front-office/home-care.html', 'todo'),
         t('fo.refunds', 'Refunds waiting for my approval', 'front-office/refunds.html?view=mine', 'alert'),
         t('fo.refundpay', 'Approved refunds to pay out', 'front-office/refunds.html?status=APPROVED', 'todo'),
         t('fo.dups', 'Possible duplicate records', 'front-office/patient-merge.html', 'todo', 'Same person registered twice: check and merge'),
@@ -85,20 +88,20 @@ t('hr.joining', 'Joining in the next 7 days', 'hr/joining.html', 'info')],
         ]},
         { name: 'Appointments', screens: [
           s('Book appointment', 'front-office/appointments.html'), s('Appointment list', 'front-office/appointment-list.html'), s('Book in bulk', 'front-office/appointment-list.html?tab=bulk'), s('Doctor schedules', 'admin/doctors.html'),
-          s('Block schedule', 'admin/doctors.html#leave'), s('Doctor roster', null, 1),
-          s('Health check-up booking', null, 1), s('Home care booking', null, 1)
+          s('Block schedule', 'admin/doctors.html#leave'), s('Doctor roster', 'front-office/roster.html'),
+          s('Health check-up booking', 'front-office/checkups.html'), s('Home care booking', 'front-office/home-care.html')
         ]},
         { name: 'OP billing', screens: [
           s('OP bill', 'front-office/op-bill.html'), s('Orders to bill', 'front-office/orders-to-bill.html'), s('Bills and receipts', 'front-office/bills.html'), s('Discount approvals', 'front-office/discount-approvals.html'),
           s('Deposits', 'front-office/deposits.html'), s('Refund approval', 'front-office/refunds.html'), s('Surgery and medical estimate', 'front-office/estimates.html'), s('Price enquiry', 'front-office/price-enquiry.html')
         ]},
-        { name: 'Queues', screens: [ s('Consultation queue', 'front-office/opd-queue.html'), s('Registration queue', null, 1) ] }
+        { name: 'Queues', screens: [ s('Consultation queue', 'front-office/opd-queue.html'), s('Registration queue', 'front-office/registration-queue.html') ] }
       ]
     },
     {
       id: 'queue', name: 'Queue Display', domain: 'access', icon: 'queue', phase: 1,
       summary: 'Token screens for OPD, lab and pharmacy',
-      groups: [{ name: 'Queues', screens: [s('OPD token display', 'queue/display.html', null, { newTab: true }), s('Lab queue', null, 1), s('Pharmacy queue', null, 1)] }]
+      groups: [{ name: 'Queues', screens: [s('OPD token display', 'queue/display.html', null, { newTab: true }), s('Registration display', 'queue/registration-display.html', null, { newTab: true }), s('Lab queue', null, 1), s('Pharmacy queue', null, 1)] }]
     },
     {
       id: 'plans', name: 'Health Plans', domain: 'access', icon: 'plan', phase: 6,
@@ -392,6 +395,11 @@ t('hr.joining', 'Joining in the next 7 days', 'hr/joining.html', 'info')],
     'front-office/patient-registration.html': a(['patient.view'], ['patient.register'], ['patient.edit']),
     'front-office/patient-search.html': a(['patient.view'], null, ['patient.edit']),
     'front-office/abha-queue.html': a(null, ['patient.register'], ['patient.edit']),
+    'front-office/roster.html': a(['opd.view', 'patient.view'], ['opd.masters'], ['opd.masters']),
+    'front-office/checkups.html': a(['opd.view', 'patient.view'], ['opd.book', 'patient.register'], ['opd.book', 'patient.register'], ['masters.billing']),
+    'front-office/home-care.html': a(['opd.view', 'patient.view'], ['opd.book', 'patient.register'], ['opd.book', 'patient.register']),
+    'front-office/registration-queue.html': a(['opd.view', 'patient.view'], ['patient.register', 'opd.book'], ['patient.register', 'opd.book']),
+    'queue/registration-display.html': a(['opd.view', 'patient.view'], null, null),
     'front-office/deposits.html': a(['bill.view'], ['bill.create'], ['bill.create'], ['bill.cancel']),
     'front-office/refunds.html': a(['bill.view', 'bill.discount.approve'], ['bill.create'], ['bill.create', 'bill.discount.approve'], ['masters.billing']),
     'front-office/estimates.html': a(['bill.view', 'patient.view'], ['bill.create', 'patient.register'], ['bill.create', 'patient.register']),

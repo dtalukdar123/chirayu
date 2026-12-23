@@ -237,6 +237,13 @@ IF OBJECT_ID('opd.Appointment') IS NOT NULL AND EXISTS (SELECT 1 FROM sys.foreig
     ALTER TABLE opd.Appointment DROP CONSTRAINT FK_Appointment_Visit;
 DROP PROCEDURE IF EXISTS opd.usp_NextDailyNumber;
 DROP TABLE IF EXISTS opd.Visit;
+DROP TABLE IF EXISTS opd.RegToken;
+DROP TABLE IF EXISTS opd.HomeVisit;
+DROP TABLE IF EXISTS opd.CheckupStep;
+DROP TABLE IF EXISTS opd.CheckupBooking;
+DROP TABLE IF EXISTS opd.CheckupItem;
+DROP TABLE IF EXISTS opd.CheckupPackage;
+DROP TABLE IF EXISTS opd.DoctorDuty;
 DROP TABLE IF EXISTS opd.Appointment;
 DROP TABLE IF EXISTS opd.DailyCounter;
 DROP TABLE IF EXISTS opd.DoctorLeave;
