@@ -233,6 +233,32 @@
     }
   };
 
+  /* ---------------- manpower requisition form (HRMS, change 082): data = the requisition from /api/hr/hiring/requisition */
+  DOCS.HR_MRF = {
+    name: 'Manpower requisition form (HR)', page: { size: 'A4' },
+    fields: [['mrfNo', 'MRF number'], ['status', 'Status'], ['type', 'Type of requisition'], ['position', 'Position asked for'], ['department', 'Department'], ['location', 'Location'],
+      ['vacancies', 'No. of vacancies'], ['requisitionDate', 'Date of requisition'], ['expectedDate', 'Expected date of deployment'], ['ageGroup', 'Age group'], ['experience', 'Experience in years'],
+      ['experienceType', 'Type of experience'], ['qualification', 'Qualification(s)'], ['level', 'Position level'], ['medical', 'Medical position'], ['ctc', 'Budgeted CTC'],
+      ['exitName', 'Exiting employee'], ['exitDesignation', 'Exiting: designation & department'], ['exitEmpCode', 'Exiting: employee ID'], ['exitReason', 'Exiting: reason'],
+      ['exitLastDay', 'Exiting: last working day'], ['exitCtc', 'Exiting: last CTC'], ['orgStructure', 'Reporting structure'], ['jobDescription', 'Job description'],
+      ['justification', 'Justification'], ['raisedBy', 'Requested by'], ['raisedOn', 'Requested on'], ['hodApproval', 'Approved by HOD'], ['medAdminApproval', 'Approved by Medical Superintendent'],
+      ['hrApproval', 'Approved by HEAD-HR'], ['ceoApproval', 'Approved by CEO'], ['romcomApproval', 'Approved by ROMCOM'], ['hospital', 'Hospital']],
+    tables: {},
+    view: (r) => ({ f: Object.assign({}, H.mrf ? H.mrf.data(r) : {}), t: {} }),
+    sample: () => ({ reqNo: 'MRF/2026-27/0007', reason: 'NEW', status: 'APPROVED', positionTitle: 'Staff Nurse (ICU)', department: 'Critical Care', location: 'JMCHRC, Jaipur', positions: 4,
+      requisitionDate: '2026-12-20', neededBy: '2027-01-31', ageGroup: '22 – 35 years', experience: '1 – 3', experienceType: 'ICU', qualification: 'B.Sc Nursing, registered with RNC',
+      positionLevel: 'JUNIOR', isMedical: true, salaryFrom: 300000, salaryTo: 380000, orgStructure: 'Reports to the ICU Nursing In-charge', jobDescription: 'Patient care in the ICU as per the duty roster.',
+      justification: 'Ten new ICU beds from February.', raisedByName: 'Dr. HOD Critical Care', raisedAt: new Date().toISOString(),
+      chain: [{ code: 'HOD', status: 'APPROVED', actedByName: 'Dr. HOD' }, { code: 'HEADHR', status: 'APPROVED', actedByName: 'Head HR' }, { code: 'CEO', status: 'APPROVED', actedByName: 'CEO' }] }),
+    loadHint: 'MRF number',
+    async load(ref) {
+      const rows = await H.api.get('/api/hr/hiring/requisitions?scope=all&q=' + encodeURIComponent(ref));
+      const hit = rows.find((x) => x.reqNo === ref) || rows[0];
+      if (!hit) throw new Error('No requisition ' + ref);
+      return H.api.get('/api/hr/hiring/requisition?id=' + hit.id);
+    }
+  };
+
   /* ---------------- IP deposit receipt: data = { admission, deposit } */
   DOCS.IP_DEPOSIT = {
     name: 'IP deposit receipt', page: { size: 'A5', landscape: true },

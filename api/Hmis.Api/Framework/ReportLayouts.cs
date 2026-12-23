@@ -112,7 +112,7 @@ public sealed class LayoutService
     private const string Sql = "SELECT LayoutId AS Id, Code, Name, Description, Category, Definition, Roles, Version, IsActive AS Active, ISNULL(UpdatedAt, CreatedAt) AS UpdatedAt, ISNULL(UpdatedBy, CreatedBy) AS UpdatedBy, PrintDoc, PrintUse FROM fx.ReportLayout";
     /// <summary>The print buttons a design can be used on (the documents of assets/fx-print.js).</summary>
     public static readonly HashSet<string> PrintDocs = new(StringComparer.Ordinal)
-        { "PATIENT_CARD", "PATIENT_STICKER", "OP_BILL", "ADMISSION_SLIP", "WRISTBAND", "IP_DEPOSIT", "PRESCRIPTION", "LAB_REPORT", "RADREPORT", "HR_LOI" };
+        { "PATIENT_CARD", "PATIENT_STICKER", "OP_BILL", "ADMISSION_SLIP", "WRISTBAND", "IP_DEPOSIT", "PRESCRIPTION", "LAB_REPORT", "RADREPORT", "HR_LOI", "HR_MRF" };
     private static string? DocOf(ReportDef d) => (d.Source ?? "").StartsWith("doc:", StringComparison.Ordinal) ? d.Source![4..] : null;
     private static ValidationFailed ForButton() => Invalid("source", "This design prints from a screen's print button. Use Preview in the designer to see it.");
     private static string[] SplitRoles(string? s) => (s ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);

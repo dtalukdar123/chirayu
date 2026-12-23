@@ -63,10 +63,10 @@
 
   async function edit(o, req) {
     let reqs = [];
-    try { reqs = (await api.get('/api/hr/hiring/requisitions?status=APPROVED')); } catch (e) { reqs = []; }
-    const src = o || (req ? { requisitionId: req.id, title: req.designation, departmentId: req.departmentId, designationCode: req.designationCode, staffCategoryCode: req.staffCategoryCode,
+    try { reqs = (await api.get('/api/hr/hiring/requisitions?scope=all&status=APPROVED')); } catch (e) { reqs = []; }
+    const src = o || (req ? { requisitionId: req.id, title: req.positionTitle || req.designation, departmentId: req.departmentId, designationCode: req.designationCode, staffCategoryCode: req.staffCategoryCode,
       employmentTypeCode: req.employmentTypeCode, positions: req.positions - req.filled, requirements: [req.qualification, req.experience ? 'Experience: ' + req.experience : ''].filter(Boolean).join('\n'),
-      salaryText: req.salaryFrom || req.salaryTo ? `${R.money(req.salaryFrom)}–${R.money(req.salaryTo)} a year` : '', status: 'OPEN', published: true } : { status: 'OPEN', positions: 1, published: true });
+      salaryText: req.salaryFrom || req.salaryTo ? `${R.money(req.salaryFrom)}–${R.money(req.salaryTo)} a year` : '', location: req.location, description: (req.jobDescription || '').slice(0, 4000), status: 'OPEN', published: true } : { status: 'OPEN', positions: 1, published: true });
     const f = document.createElement('div');
     f.innerHTML = `<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px">
       <div class="field" style="grid-column:1/-1"><label for="o-req">From requisition</label><select id="o-req">${R.opts(reqs.map((r) => ({ id: r.id, name: `${r.reqNo} · ${r.positions} × ${r.designation || r.designationCode}, ${r.department}` })), src.requisitionId, 'id', 'name', 'None: an opening without a requisition')}</select></div>
@@ -111,7 +111,7 @@
   await load();
   const reqId = Number(new URLSearchParams(location.search).get('req'));
   if (reqId && R.isHr()) {
-    try { const all = await api.get('/api/hr/hiring/requisitions?status=APPROVED'); const r = all.find((x) => x.id === reqId); if (r) edit(null, r); } catch (e) { ui.toast(e.message, 'error'); }
+    try { const all = await api.get('/api/hr/hiring/requisitions?scope=all&status=APPROVED'); const r = all.find((x) => x.id === reqId); if (r) edit(null, r); } catch (e) { ui.toast(e.message, 'error'); }
   }
 })();
 </script>

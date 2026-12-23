@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MRF approvals · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<link rel="stylesheet" href="../assets/asset.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/fx-print.js"></script>
+<script src="../assets/hr-hiring.js"></script>
+<script src="../assets/hr-mrf.js"></script>
+<style>
+  .mf-two { display:grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap:14px; align-items:start }
+  @media (max-width: 1000px) { .mf-two { grid-template-columns: 1fr } }
+  .mf-card { border:1px solid var(--line); border-radius:12px; padding:12px 14px; background:var(--surface, #fff) }
+  .mf-act { border:1px solid var(--line); border-radius:12px; padding:10px 12px; margin:10px 0; background:#fffaf0 }
+  tr.sel td { background: color-mix(in srgb, var(--primary) 8%, transparent) } tr.r { cursor:pointer }
+</style>
+</head>
+<body data-root="../" data-module="hrms" data-title="MRF approvals">
+<main id="page">
+  <div class="page-head"><div><div class="crumbs"></div><h1 class="page-title">MRF approvals</h1></div></div>
+  <div class="page-body">
+    <div class="am-bar"><div class="seg" id="f-scope">
+      <label><input type="radio" name="scope" value="approvals" checked><span>Waiting for me <b id="n-wait"></b></span></label>
+      <label><input type="radio" name="scope" value="acted"><span>I acted on</span></label></div>
+      <span class="spacer"></span><input id="q" type="search" placeholder="MRF number, post or name" style="max-width:260px"></div>
+    <div class="mf-two">
+      <div class="table-wrap"><table class="data"><thead><tr><th>MRF</th><th>Position</th><th>Vac.</th><th>Raised by</th><th>Status</th></tr></thead><tbody id="rows"></tbody></table>
+        <div class="empty" id="empty" hidden><strong>Nothing waiting</strong>Requisitions reach you here when you are named as an approver in the MRF approval matrix and it is your step.</div></div>
+      <div class="mf-card" id="one"><p class="help">Pick a requisition to see it and approve, return or reject it.</p></div>
+    </div>
+  </div>
+</main>
+<script>
+(async function () {
+  const H = HMIS;
+  const { $, $$, esc, api, ui } = H;
+  if (!H.shell.render()) return;
+  const R = H.hiring, M = H.mrf;
+  try { await R.loadRefs(); } catch (e) { /* the names of lists only */ }
+  let list = [], cur = null, qt = null;
+
+  async function load() {
+    const scope = $('input[name="scope"]:checked').value;
+    try { list = await api.get(`/api/hr/hiring/requisitions?scope=${scope}&q=${encodeURIComponent($('#q').value.trim())}`); } catch (e) { ui.toast(e.message, 'error'); list = []; }
+    if (scope === 'approvals') $('#n-wait').textContent = list.length ? String(list.length) : '';
+    $('#rows').innerHTML = list.map((r) => `<tr class="r${cur && cur.id === r.id ? ' sel' : ''}" data-id="${r.id}"><td><strong>${esc(r.reqNo)}</strong><span class="sub">${esc(M.TYPE[r.reason] || r.reason)}</span></td>
+      <td>${esc(M.post(r))}<span class="sub">${esc(r.department)}</span></td><td>${r.positions}</td><td>${esc(r.raisedByName || r.raisedBy)}<span class="sub">${esc(H.fmtDate(r.raisedAt))}</span></td>
+      <td>${M.tag(M.STATUS, r.status)}${r.status === 'PENDING' ? `<span class="sub">${esc(M.stage(r))}</span>` : ''}</td></tr>`).join('');
+    $('#empty').hidden = list.length > 0;
+  }
+  async function open(id, have) {
+    try { cur = have || await M.one(id); } catch (e) { ui.toast(e.message, 'error'); return; }
+    $$('#rows tr').forEach((t) => t.classList.toggle('sel', Number(t.dataset.id) === id));
+    const r = cur;
+    $('#one').innerHTML = `<div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:center">
+        <div><div style="font-size:16px;font-weight:700">${esc(r.reqNo)} · ${esc(M.post(r))}</div><div>${M.tag(M.STATUS, r.status)} <span class="help">${esc(M.stage(r))}</span></div></div>
+        <button class="btn btn-sm" data-a="print">Print / PDF</button></div>
+      ${r.canAct ? `<div class="mf-act"><div class="field"><label for="a-rem">Remarks <span class="help">(needed to return or reject)</span></label><textarea id="a-rem" rows="2" maxlength="1000"></textarea></div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn btn-primary" data-a="approve">Approve</button><button class="btn" data-a="return">Return for correction</button><button class="btn btn-danger" data-a="reject">Reject</button></div></div>` : ''}
+      <div class="mrf-h">Approval status</div>${M.tracker(r)}${M.history(r)}${M.detail(r)}`;
+  }
+  $('#rows').addEventListener('click', (e) => { const t = e.target.closest('tr[data-id]'); if (t) open(Number(t.dataset.id)); });
+  $('#one').addEventListener('click', async (e) => {
+    const b = e.target.closest('button[data-a]'); if (!b || !cur) return;
+    const a = b.dataset.a;
+    if (a === 'print') return M.print(cur);
+    const remarks = ($('#a-rem') && $('#a-rem').value.trim()) || null;
+    if (a !== 'approve' && !remarks) { ui.toast(a === 'reject' ? 'Say why it is rejected' : 'Say what should be corrected', 'error'); $('#a-rem').focus(); return; }
+    const word = { approve: 'Approve', return: 'Return for correction', reject: 'Reject' }[a];
+    if (!await ui.confirm(word, `${word} ${cur.reqNo}?`, word, a === 'reject')) return;
+    try {
+      const x = await api.post('/api/hr/hiring/requisitions/act?id=' + cur.id, { action: a, remarks });
+      ui.toast(a === 'approve' ? (x.status === 'APPROVED' ? 'Approved — the requisition is fully approved' : 'Approved — sent to the next step') : a === 'return' ? 'Returned to the requester' : 'Rejected');
+      await load(); open(x.id, x);
+    } catch (err) { ui.toast(err.message, 'error'); }
+  });
+  $('#f-scope').addEventListener('change', () => { cur = null; $('#one').innerHTML = '<p class="help">Pick a requisition.</p>'; load(); });
+  $('#q').addEventListener('input', () => { clearTimeout(qt); qt = setTimeout(load, 300); });
+  await load();
+  const id = new URLSearchParams(location.search).get('id'); if (id) open(Number(id));
+})();
+</script>
+</body>
+</html>
