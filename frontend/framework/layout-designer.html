@@ -12,8 +12,7 @@
 <script src="../assets/fx-print.js"></script>
 <script src="../assets/fx-layout.js"></script>
 <style>
-  #page { display: flex; flex-direction: column; }
-  .ld { flex: 1; display: grid; grid-template-columns: 230px minmax(0, 1fr); gap: 10px; min-height: 0; padding: 0 14px 10px; }
+  .ld { flex: 1; display: grid; grid-template-columns: 230px minmax(0, 1fr); gap: 10px; min-height: 0; }
   .ld-list { display: flex; flex-direction: column; min-height: 0; padding: 8px; }
   .ld-list ul { list-style: none; margin: 6px 0 0; padding: 0; overflow: auto; flex: 1; }
   .ld-list li button { width: 100%; text-align: left; border: 0; background: none; padding: 6px 8px; border-radius: 8px; cursor: pointer; font: inherit; display: grid; gap: 1px; }
@@ -74,11 +73,11 @@
 </style>
 <style id="lcss"></style>
 </head>
-<body data-root="../" data-module="studio" data-title="Report layout designer">
+<body class="fill-page" data-root="../" data-module="studio" data-title="Report layout designer">
 <main id="page">
   <div class="page-head"><div><div class="crumbs"></div><h1 class="page-title">Report layout designer</h1></div>
     <div class="page-actions"><a class="btn" href="layout.html">Run designed reports</a></div></div>
-  <div class="ld">
+  <div class="page-body"><div class="ld">
     <section class="card ld-list" aria-label="Designed reports">
       <button type="button" class="btn btn-primary" id="new">New report</button>
       <input type="search" id="lq" placeholder="Find" style="margin-top:6px">
@@ -86,7 +85,7 @@
       <label class="check" style="font-size:var(--fs-xs);margin-top:4px"><input type="checkbox" id="lall"> Show switched-off reports</label>
     </section>
     <section class="card ld-main" id="main"><div class="empty-ld"><h2>Design your own reports</h2><p>Pick a report on the left or press <b>New report</b>. Choose its data, then place headings, fields, formulas, totals, pictures, barcodes and lines on the page, in bands like Crystal Reports: page header and footer, group headers and footers, the detail line, and the report header and footer.</p></div></section>
-  </div>
+  </div></div>
 </main>
 <script>
 (function () {
@@ -256,7 +255,7 @@
         <button type="button" class="btn btn-sm" id="b-set">Settings</button>
         <span class="sep"></span>
         <button type="button" class="btn btn-sm" id="b-undo" title="Undo (Ctrl+Z)">↶</button><button type="button" class="btn btn-sm" id="b-redo" title="Redo (Ctrl+Y)">↷</button>
-        <span class="zoom"><button type="button" class="btn btn-sm" id="z-" aria-label="Zoom out">−</button><span id="zl"></span><button type="button" class="btn btn-sm" id="z+" aria-label="Zoom in">+</button></span>
+        <span class="zoom"><button type="button" class="btn btn-sm" id="zout" aria-label="Zoom out">−</button><span id="zl"></span><button type="button" class="btn btn-sm" id="zin" aria-label="Zoom in">+</button></span>
         <label class="check" style="font-size:var(--fs-sm)"><input type="checkbox" id="b-grid" ${grid ? 'checked' : ''}> Grid</label>
         <span class="sp"></span>
         <button type="button" class="btn btn-sm" id="b-more">More ▾</button>
@@ -274,7 +273,7 @@
     $('#b-page').addEventListener('click', pageDialog);
     $('#b-set').addEventListener('click', settingsDialog);
     $('#b-undo').addEventListener('click', doUndo); $('#b-redo').addEventListener('click', doRedo);
-    $('#z-').addEventListener('click', () => setZoom(zoom - 0.2)); $('#z+').addEventListener('click', () => setZoom(zoom + 0.2));
+    $('#zout').addEventListener('click', () => setZoom(zoom - 0.2)); $('#zin').addEventListener('click', () => setZoom(zoom + 0.2));
     $('#b-grid').addEventListener('change', () => { grid = $('#b-grid').checked; localStorage.setItem('hmis.ld.grid', grid ? '1' : '0'); draw(); });
     $('#b-prev').addEventListener('click', preview);
     $('#b-save').addEventListener('click', save);
