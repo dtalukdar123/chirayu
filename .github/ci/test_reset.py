@@ -41,9 +41,15 @@ doc = int(sql("SELECT DoctorId FROM opd.Doctor WHERE Code = 'CI-DOC'")[0])
 beds = [int(x) for x in sql("SELECT BedId FROM ipd.Bed WHERE Code LIKE 'CIW-101-%' ORDER BY Code")]
 import csv, secrets, time, datetime
 def count(t): return int(sql(f"SELECT COUNT(*) FROM {t}")[0])
-# some transactions first: an OP bill exists in the CI data? make one visit + bill through the API if none
+# some transactions first: two admissions with deposits, and an OP bill with a payment
+a1 = admit(uhid, beds[0], 5000); a2 = admit(uhid2, beds[1], 2000)
+sid = int(sql("SELECT TOP 1 ServiceId FROM bill.Service WHERE IsActive = 1 AND Price > 0 ORDER BY ServiceId")[0])
+price = float(sql(f"SELECT Price FROM bill.Service WHERE ServiceId = {sid}")[0])
+call("POST", "/api/billing/bills", {"uhid": uhid, "lines": [{"serviceId": sid, "qty": 1}], "payments": [{"mode": "CASH", "amount": price}]}, tok)
+u = call("POST", "/api/users", {"username": "rstuser", "displayName": "Reset User", "linkType": "NONE", "roles": ["DOCTOR"], "active": True}, tok)
 masters = {t: count(t) for t in ["bill.Service", "core.Department", "opd.Doctor", "ipd.Bed", "lab.TestParameter", "sec.AppUser", "scm.Item", "core.LookupValue", "fx.ReportLayout"]}
-before = {t: count(t) for t in ["pat.Patient", "bill.Bill", "opd.Visit", "ipd.Admission"]}
+before = {t: count(t) for t in ["pat.Patient", "bill.Bill", "bill.Payment", "ipd.Admission", "ipd.Deposit"]}
+check("transactions to clear", before["bill.Bill"] >= 1 and before["ipd.Admission"] == 2 and before["ipd.Deposit"] >= 2, before)
 print("before", before, masters)
 plan = call("GET", "/api/admin/data-reset/plan", token=tok)
 names = [x["table"] for x in plan["clear"]]
@@ -53,7 +59,6 @@ check("plan keeps masters", not any(t.split(".")[0] in ("core", "sec", "geo", "h
 call("POST", "/api/admin/data-reset", {"confirm": "yes"}, tok, expect=400)
 check("wrong confirmation changes nothing", count("pat.Patient") == before["pat.Patient"])
 # not for other users
-u = call("POST", "/api/users", {"username": "rstuser", "displayName": "Reset User", "linkType": "NONE", "roles": ["DOCTOR"], "active": True}, tok)
 lt = call("POST", "/api/auth/login", {"username": "rstuser", "password": u["temporaryPassword"]})["token"]
 lt = call("POST", "/api/auth/change-password", {"currentPassword": u["temporaryPassword"], "newPassword": "Ci" + secrets.token_urlsafe(10) + "9!"}, lt)["token"]
 call("GET", "/api/admin/data-reset/plan", token=lt, expect=403)
@@ -91,6 +96,8 @@ check("search by registration date", (reg.get("total") or len(reg.get("items", [
 # the HMIS goes on normally after the import: a new registration gets the next UHID
 nxt = call("POST", "/api/patients", {"title": "MR", "firstName": "After", "lastName": "Reset", "gender": "M", "dob": "1990-01-01", "nationality": "IN", "mobile": "9876501234",
            "address": {"line1": "1 Test Road", "city": "Jaipur", "stateCode": "RJ", "pin": "302001", "countryCode": "IN"}, "payer": {"type": "CASH"}}, tok, expect=201)
+bd = call("GET", "/api/ipd/beds?all=1", token=tok) if False else None
+check("beds free again", count("ipd.Admission") == 0 and count("ipd.AdmissionBed") == 0)
 check("next UHID follows", nxt["uhid"].endswith("5001"), nxt["uhid"])
 json.dump({}, open("/tmp/ci-ids.json", "w"))
 print("FAILS" if FAILS else "ALL PASS", FAILS if FAILS else "")
