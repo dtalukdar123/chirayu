@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Clear patient data · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<style>
+  .dr-warn { border: 2px solid var(--danger, #b42318); background: var(--danger-tint, #fef3f2); border-radius: 12px; padding: 12px 16px; }
+  .dr-warn h2 { margin: 0 0 6px; font-size: var(--fs-lg); color: var(--danger-ink, #b42318); }
+  .dr-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 12px; margin-top: 12px; }
+  .dr-cols h3 { margin: 0 0 6px; font-size: var(--fs-md); }
+  .dr-t { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); } .dr-t td, .dr-t th { padding: 3px 6px; border-bottom: 1px solid var(--line); text-align: left; } .dr-t td.n { text-align: right; font-variant-numeric: tabular-nums; }
+  .dr-go { display: flex; gap: 10px; align-items: end; flex-wrap: wrap; margin-top: 10px; }
+  .dr-go input { width: 260px; font-weight: 700; letter-spacing: .03em; }
+</style>
+</head>
+<body data-root="../" data-module="studio" data-title="Clear patient data">
+<main id="page">
+  <div class="page-head"><div><div class="crumbs"></div><h1 class="page-title">Clear patient data</h1></div></div>
+  <div class="page-body" id="body"><div class="help">Working out what would be cleared…</div></div>
+</main>
+<script>
+(async function () {
+  const H = HMIS;
+  const { $, esc, api, ui } = H;
+  if (!H.shell.render()) return;
+  const s = H.auth.session();
+  if (!s || !(s.user.roles || []).includes('ADMIN')) {
+    $('#body').innerHTML = '<div class="card"><div class="empty"><strong>For the administrator only</strong>Clearing patient data removes every patient record, so only the HMIS administrator can do it.</div></div>';
+    return;
+  }
+  const n = (x) => Number(x).toLocaleString('en-IN');
+  const name = (t) => t.replace('.', ' › ');
+  let plan;
+  async function load() {
+    try { plan = await api.get('/api/admin/data-reset/plan'); }
+    catch (e) { $('#body').innerHTML = `<div class="card"><div class="empty"><strong>Cannot clear</strong>${esc(e.message)}</div></div>`; return; }
+    draw();
+  }
+  function draw() {
+    $('#body').innerHTML = `
+      <div class="dr-warn"><h2>This removes every patient, and everything recorded about them</h2>
+        <div>Patients, appointments, OPD visits, bills, receipts, discounts, admissions, deposits, refunds, IP charges, consultations (EMR), prescriptions,
+        lab orders and results, radiology, emergency, nursing, IP pharmacy and ABDM records: <b>${n(plan.totalRows)} rows</b> in ${plan.clear.length} tables.
+        Then UHIDs, bills, receipts, IP numbers, lab samples and radiology numbers start again from 1.</div>
+        <div style="margin-top:6px"><b>Kept:</b> all masters (services and prices, packages, items, doctors and schedules, departments, wards and beds, lab and radiology tests,
+        users and roles, payers, lists, forms, reports, print designs), stock, the blood centre, assets and complaints, the message log and the audit log.</div>
+        <div style="margin-top:6px">A full copy of everything that is removed is kept in the database first, so it can be put back.</div></div>
+      ${plan.warnings.length ? `<div class="card" style="margin-top:10px;border-color:var(--warn, #b54708)"><b>Note:</b> ${plan.warnings.map(esc).join('<br>')}</div>` : ''}
+      <div class="dr-cols">
+        <section class="card"><h3>Cleared (${plan.clear.length} tables)</h3>
+          <table class="dr-t"><thead><tr><th>Table</th><th style="text-align:right">Rows</th><th>Why</th></tr></thead><tbody>
+          ${plan.clear.map((x) => `<tr><td>${esc(name(x.table))}</td><td class="n">${n(x.rows)}</td><td class="help">${esc(x.why)}</td></tr>`).join('')}</tbody></table></section>
+        <section class="card"><h3>Kept, with the link to the patient emptied</h3>
+          ${plan.empty.length ? `<table class="dr-t"><thead><tr><th>Table</th><th>Column</th><th style="text-align:right">Rows</th></tr></thead><tbody>
+            ${plan.empty.map((x) => `<tr><td>${esc(name(x.table))}</td><td>${esc(x.column)}</td><td class="n">${n(x.rows)}</td></tr>`).join('')}</tbody></table>` : '<p class="help">None.</p>'}
+          <h3 style="margin-top:14px">Numbers that start again</h3><p class="help">${plan.counters.map(esc).join(' · ')} · daily OPD tokens</p></section>
+      </div>
+      <section class="card" style="margin-top:12px">
+        <h3 style="margin:0 0 4px">Clear now</h3>
+        <p class="help">Make sure nobody is registering or billing. Type <b>${esc(plan.confirm)}</b> and press the button. It takes a minute or two on a large database.</p>
+        <div class="dr-go"><div class="field" style="margin:0"><label for="cf">Type to confirm</label><input id="cf" autocomplete="off" spellcheck="false"></div>
+          <button type="button" class="btn btn-danger" id="go" disabled>Clear patient data</button></div>
+        <div id="out" style="margin-top:10px"></div>
+      </section>`;
+    $('#cf').addEventListener('input', () => { $('#go').disabled = $('#cf').value.trim() !== plan.confirm; });
+    $('#go').addEventListener('click', run);
+  }
+  async function run() {
+    if (!(await ui.confirm('Clear patient data', `Remove ${n(plan.totalRows)} rows of patient data now? A copy is kept in the database first.`, 'Clear patient data'))) return;
+    $('#go').disabled = true; $('#cf').disabled = true;
+    $('#out').innerHTML = '<div class="help">Copying, then clearing… do not close this page.</div>';
+    try {
+      const r = await api.post('/api/admin/data-reset', { confirm: $('#cf').value.trim() });
+      $('#out').innerHTML = `<div class="card" style="border-color:var(--ok, #067647)"><b>Done.</b> ${n(r.removed)} rows removed from ${r.tables} tables${r.linksEmptied ? `, ${n(r.linksEmptied)} links emptied` : ''}.
+        The copy is in the database schema <b>${esc(r.backup)}</b> (tell IT this name if anything has to be put back).${r.notes.length ? '<br>' + r.notes.map(esc).join('<br>') : ''}
+        <div style="margin-top:8px"><a class="btn btn-primary" href="patient-import.html">Go to Patient import</a></div></div>`;
+      ui.toast('Patient data cleared');
+    } catch (e) {
+      $('#out').innerHTML = `<div class="card" style="border-color:var(--danger, #b42318)"><b>Nothing was changed.</b> ${esc(e.message)}</div>`;
+      $('#cf').disabled = false;
+    }
+  }
+  load();
+})();
+</script>
+</body>
+</html>

@@ -323,7 +323,7 @@
       tasks: [
         t('fx.failed', 'Messages that failed (7 days)', 'framework/messages.html', 'alert')],
       groups: [
-        { name: 'Build', screens: [s('Form designer', 'framework/form-designer.html'), s('Data lists', 'framework/data-lists.html'), s('Report designer', 'framework/report-designer.html'), s('Report layout designer', 'framework/layout-designer.html'), s('SQL queries', 'framework/sql-queries.html'), s('Print templates', 'framework/print-designer.html'), s('Dashboard designer', 'framework/dashboard-designer.html'), s('Messages and schedules', 'framework/messages.html'), s('Menu builder', 'framework/menu-builder.html'), s('Patient import', 'framework/patient-import.html')] },
+        { name: 'Build', screens: [s('Form designer', 'framework/form-designer.html'), s('Data lists', 'framework/data-lists.html'), s('Report designer', 'framework/report-designer.html'), s('Report layout designer', 'framework/layout-designer.html'), s('SQL queries', 'framework/sql-queries.html'), s('Print templates', 'framework/print-designer.html'), s('Dashboard designer', 'framework/dashboard-designer.html'), s('Messages and schedules', 'framework/messages.html'), s('Menu builder', 'framework/menu-builder.html'), s('Patient import', 'framework/patient-import.html'), s('Clear patient data', 'framework/data-reset.html')] },
         { name: 'Use', screens: [s('Dashboards', 'framework/dashboard.html'), s('Report library', 'framework/report.html'), s('Designed reports', 'framework/layout.html')] }
       ]
     },
@@ -415,6 +415,7 @@
     'framework/report.html': a([], null, null),
     'framework/layout.html': a([], null, null),
     'framework/patient-import.html': a(null, ['admin.only'], ['admin.only']),   // the administrator only (change 079)
+    'framework/data-reset.html': a(null, ['admin.only'], ['admin.only']),      // the administrator only (change 080)
     'framework/layout-designer.html': a(null, ['fx.layouts.design'], ['fx.layouts.design']),
     'framework/dashboard.html': a([], null, null),
     'analytics.html': a([], null, null),
