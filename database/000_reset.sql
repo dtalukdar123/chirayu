@@ -243,6 +243,11 @@ DROP PROCEDURE IF EXISTS pat.usp_NextUhid;
 
 DROP TABLE IF EXISTS audit.ChangeLog;
 
+DROP TABLE IF EXISTS pat.PatientMergeRow;
+DROP TABLE IF EXISTS pat.PatientMerge;
+DROP TABLE IF EXISTS pat.NotDuplicate;
+DROP TABLE IF EXISTS pat.PatientDeath;
+DROP TABLE IF EXISTS pat.FamilyLink;
 DROP TABLE IF EXISTS pat.PatientDocument;
 DROP TABLE IF EXISTS pat.PatientPhoto;
 DROP TABLE IF EXISTS pat.PatientPassport;        -- from the first version

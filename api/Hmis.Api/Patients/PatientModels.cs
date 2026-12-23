@@ -6,6 +6,10 @@ namespace Hmis.Api.Patients;
 public sealed class PatientDto
 {
     public string? Uhid { get; set; }
+    /// <summary>Read only (change 086): recorded deaths and the UHIDs merged into this record.</summary>
+    public bool IsDeceased { get; set; }
+    public DateTime? DeceasedAt { get; set; }
+    public List<string>? MergedFrom { get; set; }
     public string? Title { get; set; }
     public string? FirstName { get; set; }
     public string? MiddleName { get; set; }
@@ -184,6 +188,9 @@ public sealed class PatientSummary
     public string? PayerName { get; set; }
     public string? SchemeCode { get; set; }
     public string? MemberId { get; set; }
+    public bool IsDeceased { get; set; }
+    /// <summary>UHIDs merged into this record (change 086).</summary>
+    public string? Aliases { get; set; }
 }
 
 public sealed record SearchResult(int Total, IReadOnlyList<PatientSummary> Items, int Page = 1, int PageSize = 20);

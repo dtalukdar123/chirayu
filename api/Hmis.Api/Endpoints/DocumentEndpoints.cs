@@ -139,7 +139,7 @@ public static class DocumentEndpoints
                 : Results.File(f.Content, f.ContentType);   // shown in the browser, not downloaded
         }).RequireAuthorization(Permissions.PatientsRead);
 
-        g.MapDelete("", async (long id, Db db, HttpContext http) =>
+        g.MapDelete("", async (long id, string? reason, Db db, HttpContext http) =>
         {
             var by = http.User.Username();
             await using var c = await db.OpenAsync();
@@ -149,9 +149,9 @@ public static class DocumentEndpoints
                  WHERE d.DocumentId = @id AND d.IsDeleted = 0", new { id });
             if (d is null) return Results.Problem(title: "Document not found", statusCode: 404);
             await c.ExecuteAsync(@"
-                UPDATE pat.PatientDocument SET IsDeleted = 1, DeletedAt = SYSUTCDATETIME(), DeletedBy = @by WHERE DocumentId = @id;
+                UPDATE pat.PatientDocument SET IsDeleted = 1, DeletedAt = SYSUTCDATETIME(), DeletedBy = @by, DeleteReason = @reason WHERE DocumentId = @id;
                 INSERT audit.ChangeLog (EntityName, EntityKey, Action, OldValues, ChangedBy) VALUES ('PatientDocument', @uhid, 'D', @json, @by);",
-                new { id, by, uhid = d.Uhid, json = JsonSerializer.Serialize(new { id, docType = d.DocTypeCode, documentName = d.DocumentName, fileName = d.FileName }) });
+                new { id, by, uhid = d.Uhid, reason = string.IsNullOrWhiteSpace(reason) ? null : reason.Trim()[..Math.Min(300, reason.Trim().Length)], json = JsonSerializer.Serialize(new { id, docType = d.DocTypeCode, documentName = d.DocumentName, fileName = d.FileName, reason }) });
             return Results.NoContent();
         }).RequireAuthorization(Permissions.PatientEdit);
     }
