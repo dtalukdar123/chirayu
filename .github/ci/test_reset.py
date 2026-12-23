@@ -50,7 +50,8 @@ def count(t): return int(sql(f"SELECT COUNT(*) FROM {t}")[0])
 a1 = admit(uhid, beds[0], 5000); a2 = admit(uhid2, beds[1], 2000)
 sid = int(sql("SELECT TOP 1 ServiceId FROM bill.Service WHERE IsActive = 1 AND Price > 0 ORDER BY ServiceId")[0])
 price = float(sql(f"SELECT Price FROM bill.Service WHERE ServiceId = {sid}")[0])
-call("POST", "/api/billing/bills", {"uhid": uhid, "lines": [{"serviceId": sid, "qty": 1}], "payments": [{"mode": "CASH", "amount": price}]}, tok)
+uhid3 = sql("SELECT Uhid FROM pat.Patient ORDER BY PatientId OFFSET 5 ROWS FETCH NEXT 1 ROWS ONLY")[0]
+call("POST", "/api/billing/bills", {"uhid": uhid3, "lines": [{"serviceId": sid, "qty": 1}], "payments": [{"mode": "CASH", "amount": price}]}, tok)
 u = call("POST", "/api/users", {"username": "rstuser", "displayName": "Reset User", "linkType": "NONE", "roles": ["DOCTOR"], "active": True}, tok)
 masters = {t: count(t) for t in ["bill.Service", "core.Department", "opd.Doctor", "ipd.Bed", "lab.TestParameter", "sec.AppUser", "scm.Item", "core.LookupValue", "fx.ReportLayout"]}
 before = {t: count(t) for t in ["pat.Patient", "bill.Bill", "bill.Payment", "ipd.Admission", "ipd.Deposit"]}
