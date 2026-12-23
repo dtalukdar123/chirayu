@@ -446,6 +446,7 @@
     const place = (b, y) => `<div class="lb" style="top:${y}mm;left:${ml}mm;width:${pw - ml - mr}mm;height:${b.h}mm;${b.bg ? 'background:' + b.bg : ''}">${b.html}</div>`;
     function put(b, opt) {
       if (!b) return;
+      if (!(b.h > 0)) { if (opt && opt.row) cur.rows.push(opt.row); return; }   // an empty band never starts a new page
       if (cur.y + b.h > limit() + 0.01 && cur.y > bodyTop() + 0.01) {
         if (pages.length >= maxPages) throw new Error(`The report is longer than ${maxPages} pages. Narrow the choices.`);
         newPage();

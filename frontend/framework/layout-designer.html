@@ -288,7 +288,9 @@
         B.reportHeader.items.push({ id: uid(), t: 'barcode', x: x0, y: y0 + (s.doc === 'PATIENT_STICKER' ? 9 : 10), w: Math.min(wd, 50), h: s.doc === 'PATIENT_STICKER' ? 8 : 9, field: code, s: {} });
         B.reportHeader.items.push(fld(code, x0, y0 + (s.doc === 'PATIENT_STICKER' ? 17.5 : 19.5), wd, 4, { fs: 7, b: true }));
       }
-      B.reportHeader.h = Math.max(...B.reportHeader.items.map((i) => i.y + i.h)) + 1;
+      // fit the page: a label is one page
+      const room = ph - (Number(L().page.mt) || 0) - (Number(L().page.mb) || 0);
+      B.reportHeader.h = Math.min(room, Math.max(...B.reportHeader.items.map((i) => i.y + i.h)) + 0.5);
       draw(); return;
     }
     // A4 / A5 documents
@@ -962,7 +964,7 @@
       <button type="button" class="btn btn-sm" id="pv-x">Download data (Excel)</button><button type="button" class="btn btn-sm btn-primary" id="pv-p">Print or save as PDF</button></div>
       <div class="pv-wrap">${out.pages.join('')}</div>`;
     ui.dialog({ title: 'Preview: ' + doc.name, body, wide: true });
-    const dlg = body.closest('dialog'); if (dlg) { dlg.style.maxWidth = '96vw'; dlg.style.width = Math.min(window.innerWidth * 0.96, out.width * 3.9 + 80) + 'px'; }
+    const dlg = body.closest('dialog'); if (dlg) { dlg.style.maxWidth = '96vw'; dlg.style.width = Math.min(window.innerWidth * 0.96, Math.max(560, out.width * 3.9 + 80)) + 'px'; }
     $('#pv-p', body).addEventListener('click', () => LY.print(doc.name, out));
     $('#pv-x', body).addEventListener('click', () => LY.csv(doc.name, data));
   }

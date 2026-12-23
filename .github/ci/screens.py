@@ -67,8 +67,9 @@ with sync_playwright() as p:
         # the print button prints the default design (with the photo) instead of the standard card
         res = pg.evaluate("""async () => { const r = await HMIS.api.get('/api/patients/record?uhid=' + encodeURIComponent('%s'));
             HMIS.card.print(r); for (let i = 0; i < 30; i++) { await new Promise(x => setTimeout(x, 100));
+              const ch = document.querySelector('dialog[open] [data-i="0"]'); if (ch) { window.__choice = [...document.querySelectorAll('dialog[open] [data-i]')].map(b => b.textContent); ch.click(); }
               const f = [...document.querySelectorAll('iframe')].find(x => x.contentDocument && x.contentDocument.querySelector('.lp'));
-              if (f) return { layout: true, photo: !!f.contentDocument.querySelector('.lp img[src^="data:image/png"]'), barcode: !!f.contentDocument.querySelector('.lp svg'), size: f.contentDocument.head.innerHTML.includes('85.6mm 54mm') }; }
+              if (f) return { choices: window.__choice, layout: true, photo: !!f.contentDocument.querySelector('.lp img[src^="data:image/png"]'), barcode: !!f.contentDocument.querySelector('.lp svg'), size: f.contentDocument.head.innerHTML.includes('85.6mm 54mm') }; }
             return { layout: false }; }""" % ids["uhid"])
         print("PRINTED", json.dumps(res), flush=True)
 
