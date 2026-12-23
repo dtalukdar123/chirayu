@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MRF approval matrix · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<link rel="stylesheet" href="../assets/asset.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/hr-hiring.js"></script>
+<script src="../assets/hr-mrf.js"></script>
+<style>
+  .mx-sec { border:1px solid var(--line); border-radius:12px; padding:12px 14px; margin-bottom:14px; background:var(--surface, #fff) }
+  .mx-sec h2 { margin:0 0 4px; font-size:var(--fs-md, 15px); display:flex; align-items:center; gap:8px } .mx-sec h2 .spacer { flex:1 }
+  .mx-steps { font-family: ui-monospace, Consolas, monospace; font-size:var(--fs-sm) }
+  .mx-g { display:grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap:10px }
+  .mx-try { display:grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap:10px; align-items:end }
+  @media (max-width: 900px) { .mx-g, .mx-try { grid-template-columns: 1fr 1fr } }
+  tr.off td { color: var(--ink-3, #8a959c) }
+</style>
+</head>
+<body data-root="../" data-module="hrms" data-title="MRF approval matrix">
+<main id="page">
+  <div class="page-head"><div><div class="crumbs"></div><h1 class="page-title">MRF approval matrix</h1></div></div>
+  <div class="page-body">
+    <p class="help" style="margin-top:0">A requisition sent for online approval follows the <b>first active rule</b> (lowest order) whose conditions all fit it; a blank condition fits everything.
+      Steps run in order; <b>+</b> joins authorities who must all approve in the same step, e.g. <span class="mx-steps">HOD, HEADHR+ROMCOM, CEO</span>.
+      Each authority is acted on by the approvers named for it — for one department, or for every department.</p>
+
+    <div class="mx-sec"><h2>Rules <span class="spacer"></span><button class="btn btn-sm btn-primary" type="button" id="add-rule" hidden>Add a rule</button></h2>
+      <div class="table-wrap"><table class="data"><thead><tr><th style="width:60px">Order</th><th>Rule</th><th>Fits when</th><th>Steps</th><th style="width:90px"></th></tr></thead><tbody id="rules"></tbody></table></div></div>
+
+    <div class="mx-sec"><h2>Approvers <span class="spacer"></span><button class="btn btn-sm btn-primary" type="button" id="add-appr" hidden>Add an approver</button></h2>
+      <div class="table-wrap"><table class="data"><thead><tr><th>Authority</th><th>Approver</th><th>Department</th><th style="width:90px"></th></tr></thead><tbody id="apprs"></tbody></table>
+        <div class="empty" id="no-appr" hidden><strong>No approvers yet</strong>Name who acts as HOD (for each department), Medical Superintendent, HEAD-HR, CEO and ROMCOM.</div></div></div>
+
+    <div class="mx-sec"><h2>Authorities <span class="spacer"></span><button class="btn btn-sm" type="button" id="add-auth" hidden>Add an authority</button></h2>
+      <div class="table-wrap"><table class="data"><thead><tr><th style="width:140px">Code</th><th>Name</th><th style="width:70px">Order</th><th style="width:90px"></th></tr></thead><tbody id="auths"></tbody></table></div></div>
+
+    <div class="mx-sec"><h2>Try a requisition</h2><p class="help" style="margin-top:0">See which rule and approvers a requisition would get.</p>
+      <div class="mx-try">
+        <div class="field"><label for="t-type">Type</label><select id="t-type"><option value="REPLACEMENT">Replacement</option><option value="NEW">New position</option><option value="ADDITIONAL">Additional position</option></select></div>
+        <div class="field"><label for="t-med">Medical position</label><select id="t-med"><option value="true">Yes</option><option value="false" selected>No</option></select></div>
+        <div class="field"><label for="t-lvl">Position level</label><select id="t-lvl"><option value="SENIOR">Asst. Manager &amp; above</option><option value="JUNIOR" selected>Below Asst. Manager</option></select></div>
+        <div class="field"><label for="t-dep">Department</label><select id="t-dep"></select></div>
+        <div class="field"><label for="t-cat">Staff category</label><select id="t-cat"></select></div>
+        <div class="field"><label for="t-ctc">Budgeted CTC, ₹ a year</label><input id="t-ctc" type="number" min="0" step="1000"></div>
+        <div class="field"><button class="btn btn-primary" type="button" id="t-go">Show the route</button></div>
+      </div><div id="t-out" style="margin-top:10px"></div></div>
+  </div>
+</main>
+<script>
+(async function () {
+  const H = HMIS;
+  const { $, esc, api, ui } = H;
+  if (!H.shell.render()) return;
+  const R = H.hiring, M = H.mrf;
+  const can = H.auth.can('hr.hiring.setup');
+  let refs = { deps: [] }, mx = { authorities: [], approvers: [], rules: [] };
+  try { refs = await R.loadRefs(); } catch (e) { ui.toast(e.message, 'error'); }
+  const L = () => window.HMIS_LOOKUPS.lookups;
+  ['#add-rule', '#add-appr', '#add-auth'].forEach((x) => { $(x).hidden = !can; });
+  $('#t-dep').innerHTML = R.opts(refs.deps, null, 'id', 'name', 'Any department');
+  $('#t-cat').innerHTML = R.opts(L().STAFF_CAT || [], null, 'code', 'name', 'Any');
+  const TYPES = { ANY: 'Any type', REPLACEMENT: 'Replacement', NEW_ADD: 'New or additional', NEW: 'New position', ADDITIONAL: 'Additional position' };
+  const authName = (c) => (mx.authorities.find((a) => a.code === c) || {}).name || c;
+
+  async function load() {
+    try { mx = await api.get('/api/hr/hiring/mrf-matrix'); } catch (e) { ui.toast(e.message, 'error'); }
+    draw();
+  }
+  function fits(r) {
+    const p = [];
+    if (r.requestType !== 'ANY') p.push(TYPES[r.requestType]);
+    if (r.medical !== 'ANY') p.push(r.medical === 'YES' ? 'medical post' : 'non-medical post');
+    if (r.positionLevel !== 'ANY') p.push(M.LEVEL[r.positionLevel]);
+    if (r.department) p.push(r.department);
+    if (r.staffCategoryCode) p.push(H.lookupName('STAFF_CAT', r.staffCategoryCode));
+    if (r.ctcFrom != null || r.ctcTo != null) p.push(`CTC ${r.ctcFrom != null ? M.money(r.ctcFrom) : '0'} – ${r.ctcTo != null ? M.money(r.ctcTo) : 'any'}`);
+    return p.length ? p.join(' · ') : 'every requisition';
+  }
+  function draw() {
+    const edit = (k, id) => (can ? `<button class="btn btn-sm" data-k="${k}" data-id="${esc(String(id))}">Change</button>` : '');
+    $('#rules').innerHTML = mx.rules.map((r) => `<tr class="${r.isActive ? '' : 'off'}"><td>${r.sortOrder}</td><td><strong>${esc(r.name)}</strong>${r.isActive ? '' : '<span class="sub">not in use</span>'}</td>
+      <td>${esc(fits(r))}</td><td><span class="mx-steps">${esc(r.steps)}</span><span class="sub">${esc(r.steps.split(',').map((g) => g.split('+').map((c) => authName(c.trim())).join(' + ')).join(' → '))}</span></td><td>${edit('rule', r.id)}</td></tr>`).join('');
+    $('#apprs').innerHTML = mx.approvers.map((a) => `<tr class="${a.isActive ? '' : 'off'}"><td>${esc(authName(a.authorityCode))}<span class="sub">${esc(a.authorityCode)}</span></td>
+      <td>${esc(a.name || a.username)}<span class="sub">${esc(a.username)}</span></td><td>${esc(a.department || 'Every department')}${a.isActive ? '' : '<span class="sub">not in use</span>'}</td><td>${edit('appr', a.id)}</td></tr>`).join('');
+    $('#no-appr').hidden = mx.approvers.length > 0;
+    $('#auths').innerHTML = mx.authorities.map((a) => `<tr class="${a.isActive ? '' : 'off'}"><td><span class="mx-steps">${esc(a.code)}</span></td><td>${esc(a.name)}</td><td>${a.sortOrder}</td><td>${edit('auth', a.code)}</td></tr>`).join('');
+  }
+
+  function dlg(title, html, send) {
+    const f = document.createElement('div'); f.innerHTML = html;
+    const d = ui.dialog({ title, body: f, wide: true, buttons: [{ label: 'Cancel', value: 'cancel' }, { label: 'Save', value: 'ok', primary: true }] });
+    d.beforeClose = async (v) => {
+      if (v !== 'ok') return true;
+      try { mx = await send(f); draw(); ui.toast('Saved'); return true; } catch (e) { ui.toast(e.message, 'error'); return false; }
+    };
+    return f;
+  }
+  const n = (f, id) => ($(id, f).value === '' ? null : Number($(id, f).value));
+  const sel = (map, cur) => Object.entries(map).map(([k, v]) => `<option value="${k}" ${k === cur ? 'selected' : ''}>${esc(v)}</option>`).join('');
+
+  function editRule(r) {
+    r = r || { requestType: 'ANY', medical: 'ANY', positionLevel: 'ANY', isActive: true, sortOrder: (mx.rules.reduce((m, x) => Math.max(m, x.sortOrder), 0) + 10), steps: 'HOD, HEADHR, CEO' };
+    dlg(r.id ? 'Change the rule' : 'Add a rule', `<div class="mx-g">
+      <div class="field" style="grid-column:1/-1"><label for="r-name">Name</label><input id="r-name" maxlength="150" value="${esc(r.name || '')}"></div>
+      <div class="field"><label for="r-type">Request type</label><select id="r-type">${sel(TYPES, r.requestType)}</select></div>
+      <div class="field"><label for="r-med">Medical position</label><select id="r-med">${sel({ ANY: 'Any', YES: 'Yes', NO: 'No' }, r.medical)}</select></div>
+      <div class="field"><label for="r-lvl">Position level</label><select id="r-lvl">${sel({ ANY: 'Any', SENIOR: M.LEVEL.SENIOR, JUNIOR: M.LEVEL.JUNIOR }, r.positionLevel)}</select></div>
+      <div class="field"><label for="r-dep">Department</label><select id="r-dep">${R.opts(refs.deps, r.departmentId, 'id', 'name', 'Any department')}</select></div>
+      <div class="field"><label for="r-cat">Staff category</label><select id="r-cat">${R.opts(L().STAFF_CAT || [], r.staffCategoryCode, 'code', 'name', 'Any')}</select></div>
+      <div class="field"><label for="r-ord">Order (lower is tried first)</label><input id="r-ord" type="number" step="1" value="${r.sortOrder}"></div>
+      <div class="field"><label for="r-lo">Budgeted CTC from, ₹ a year</label><input id="r-lo" type="number" min="0" step="1000" value="${r.ctcFrom ?? ''}"></div>
+      <div class="field"><label for="r-hi">Budgeted CTC to, ₹ a year</label><input id="r-hi" type="number" min="0" step="1000" value="${r.ctcTo ?? ''}"></div>
+      <div class="field"><label><input id="r-on" type="checkbox" ${r.isActive ? 'checked' : ''}> In use</label></div>
+      <div class="field" style="grid-column:1/-1"><label for="r-steps">Steps</label><input id="r-steps" class="mx-steps" maxlength="300" value="${esc(r.steps)}">
+        <span class="help">Codes: ${mx.authorities.filter((a) => a.isActive).map((a) => `<b>${esc(a.code)}</b> ${esc(a.name)}`).join(' · ')}. Comma = next step; + = together in one step. A CTC band only fits requisitions that give a budgeted CTC.</span></div></div>`,
+    (f) => api.post('/api/hr/hiring/mrf-matrix/rule' + (r.id ? '?id=' + r.id : ''), { name: $('#r-name', f).value.trim(), requestType: $('#r-type', f).value, medical: $('#r-med', f).value,
+      positionLevel: $('#r-lvl', f).value, departmentId: n(f, '#r-dep'), staffCategoryCode: $('#r-cat', f).value || null, ctcFrom: n(f, '#r-lo'), ctcTo: n(f, '#r-hi'),
+      steps: $('#r-steps', f).value, sortOrder: n(f, '#r-ord'), isActive: $('#r-on', f).checked }));
+  }
+  function editAppr(a) {
+    a = a || { isActive: true, authorityCode: (mx.authorities[0] || {}).code };
+    const f = dlg(a.id ? 'Change the approver' : 'Add an approver', `<div class="mx-g">
+      <div class="field"><label for="p-auth">Authority</label><select id="p-auth">${mx.authorities.map((x) => `<option value="${esc(x.code)}" ${x.code === a.authorityCode ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></div>
+      <div class="field"><label for="p-user">User (type to find)</label><input id="p-user" list="dl-users" value="${esc(a.username || '')}" autocomplete="off"><datalist id="dl-users"></datalist></div>
+      <div class="field"><label for="p-dep">Department</label><select id="p-dep">${R.opts(refs.deps, a.departmentId, 'id', 'name', 'Every department')}</select></div>
+      <div class="field"><label><input id="p-on" type="checkbox" ${a.isActive ? 'checked' : ''}> In use</label></div></div>
+      <p class="help">An HOD is usually named for their own department; HEAD-HR, CEO and ROMCOM for every department.</p>`,
+    (f) => api.post('/api/hr/hiring/mrf-matrix/approver' + (a.id ? '?id=' + a.id : ''), { authorityCode: $('#p-auth', f).value, username: $('#p-user', f).value.trim(),
+      departmentId: n(f, '#p-dep'), isActive: $('#p-on', f).checked }));
+    let t = null;
+    $('#p-user', f).addEventListener('input', () => {
+      clearTimeout(t);
+      t = setTimeout(async () => {
+        try { const us = await api.get('/api/hr/hiring/users?q=' + encodeURIComponent($('#p-user', f).value.trim())); $('#dl-users', f).innerHTML = us.map((u) => `<option value="${esc(u.username)}">${esc(u.name || '')}</option>`).join(''); } catch (e) { /* type the user name */ }
+      }, 250);
+    });
+  }
+  function editAuth(a) {
+    a = a || { isActive: true, sortOrder: (mx.authorities.reduce((m, x) => Math.max(m, x.sortOrder), 0) + 10) };
+    dlg(a.code ? 'Change the authority' : 'Add an authority', `<div class="mx-g">
+      <div class="field"><label for="u-code">Code</label><input id="u-code" maxlength="20" value="${esc(a.code || '')}" ${a.code ? 'readonly' : ''} placeholder="e.g. DEAN"></div>
+      <div class="field"><label for="u-name">Name</label><input id="u-name" maxlength="120" value="${esc(a.name || '')}"></div>
+      <div class="field"><label for="u-ord">Order</label><input id="u-ord" type="number" step="1" value="${a.sortOrder}"></div>
+      <div class="field"><label><input id="u-on" type="checkbox" ${a.isActive ? 'checked' : ''}> In use</label></div></div>`,
+    (f) => api.post('/api/hr/hiring/mrf-matrix/authority', { code: $('#u-code', f).value.trim(), name: $('#u-name', f).value.trim(), sortOrder: n(f, '#u-ord'), isActive: $('#u-on', f).checked }));
+  }
+  $('#page').addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-k]'); if (!b) return;
+    const id = b.dataset.id;
+    if (b.dataset.k === 'rule') editRule(mx.rules.find((x) => String(x.id) === id));
+    if (b.dataset.k === 'appr') editAppr(mx.approvers.find((x) => String(x.id) === id));
+    if (b.dataset.k === 'auth') editAuth(mx.authorities.find((x) => x.code === id));
+  });
+  $('#add-rule').addEventListener('click', () => editRule(null));
+  $('#add-appr').addEventListener('click', () => editAppr(null));
+  $('#add-auth').addEventListener('click', () => editAuth(null));
+  $('#t-go').addEventListener('click', async () => {
+    try {
+      const ctc = $('#t-ctc').value === '' ? null : Number($('#t-ctc').value);
+      const r = await api.post('/api/hr/hiring/requisitions/route', { requestType: $('#t-type').value, isMedical: $('#t-med').value === 'true', positionLevel: $('#t-lvl').value,
+        departmentId: $('#t-dep').value ? Number($('#t-dep').value) : null, staffCategoryCode: $('#t-cat').value || null, salaryTo: ctc });
+      $('#t-out').innerHTML = M.routeHtml(r);
+    } catch (e) { $('#t-out').innerHTML = `<p class="help">${esc(e.message)}</p>`; }
+  });
+  load();
+})();
+</script>
+</body>
+</html>

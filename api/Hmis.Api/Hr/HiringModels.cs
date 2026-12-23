@@ -13,40 +13,120 @@ public sealed record HrCaller(int FacilityId, string Username, IReadOnlySet<stri
 
 public sealed class Forbidden : Exception { public Forbidden(string m) : base(m) { } }
 
-// ---------------------------------------------------------------- requisitions
-public sealed record RequisitionEdit(int? DepartmentId, string? DesignationCode, string? StaffCategoryCode, string? EmploymentTypeCode, int? Positions,
-    string? Reason, string? ReplacesName, string? Qualification, string? Experience, decimal? SalaryFrom, decimal? SalaryTo, DateOnly? NeededBy, string? Justification);
-public sealed record RequisitionAction(string? Action, string? Note);
+// ---------------------------------------------------------------- manpower requisition (MRF, change 082)
+/// <summary>The form. RequestType REPLACEMENT / NEW / ADDITIONAL; PositionLevel SENIOR (Assistant Manager and above) / JUNIOR.</summary>
+public sealed record MrfEdit(string? RequestType, int? DepartmentId, string? DesignationCode, string? PositionTitle, string? Location, int? Positions,
+    DateOnly? RequisitionDate, DateOnly? NeededBy, string? AgeGroup, string? Experience, string? ExperienceType, string? Qualification,
+    string? PositionLevel, bool? IsMedical, string? StaffCategoryCode, string? EmploymentTypeCode, decimal? SalaryFrom, decimal? SalaryTo,
+    int? ExitEmployeeId, string? ExitName, string? ExitDesignation, string? ExitEmpCode, string? ExitReason, DateOnly? ExitLastDay, string? ExitCtc,
+    string? OrgStructure, string? JobDescription, string? Justification);
+public sealed record MrfAct(string? Action, string? Remarks);
+public sealed record MrfRouteAsk(string? RequestType, bool? IsMedical, string? PositionLevel, int? DepartmentId, string? StaffCategoryCode, decimal? SalaryFrom, decimal? SalaryTo);
+public sealed class MrfRouteStep { public int Step { get; set; } public string Code { get; set; } = ""; public string Name { get; set; } = ""; public List<string> Approvers { get; set; } = new(); }
+public sealed class MrfRoute { public int? RuleId { get; set; } public string? Rule { get; set; } public string? Note { get; set; } public List<MrfRouteStep> Items { get; set; } = new(); }
+public sealed class MrfStepDto
+{
+    public int Id { get; set; }
+    public int Cycle { get; set; }
+    public int Step { get; set; }
+    public string Code { get; set; } = "";
+    public string Name { get; set; } = "";
+    public string Status { get; set; } = "";
+    public string? ActedBy { get; set; }
+    public string? ActedByName { get; set; }
+    public DateTime? ActedAt { get; set; }
+    public string? Remarks { get; set; }
+    public string? Approvers { get; set; }
+}
 public sealed class RequisitionDto
 {
     public int Id { get; set; }
     public string ReqNo { get; set; } = "";
+    public string Reason { get; set; } = "";
     public int DepartmentId { get; set; }
     public string Department { get; set; } = "";
     public string DesignationCode { get; set; } = "";
     public string? Designation { get; set; }
+    public string? PositionTitle { get; set; }
+    public string? Location { get; set; }
     public string? StaffCategoryCode { get; set; }
     public string? EmploymentTypeCode { get; set; }
     public int Positions { get; set; }
     public int Filled { get; set; }
-    public string Reason { get; set; } = "";
-    public string? ReplacesName { get; set; }
-    public string? Qualification { get; set; }
+    public DateOnly? RequisitionDate { get; set; }
+    public DateOnly? NeededBy { get; set; }
+    public string? AgeGroup { get; set; }
     public string? Experience { get; set; }
+    public string? ExperienceType { get; set; }
+    public string? Qualification { get; set; }
+    public string? PositionLevel { get; set; }
+    public bool? IsMedical { get; set; }
     public decimal? SalaryFrom { get; set; }
     public decimal? SalaryTo { get; set; }
-    public DateOnly? NeededBy { get; set; }
+    public int? ExitEmployeeId { get; set; }
+    public string? ReplacesName { get; set; }
+    public string? ExitDesignation { get; set; }
+    public string? ExitEmpCode { get; set; }
+    public string? ExitReason { get; set; }
+    public DateOnly? ExitLastDay { get; set; }
+    public string? ExitCtc { get; set; }
+    public string? OrgStructure { get; set; }
+    public string? JobDescription { get; set; }
     public string? Justification { get; set; }
     public string Status { get; set; } = "";
+    public int? CurrentStep { get; set; }
+    public int Cycle { get; set; }
+    public string? RuleName { get; set; }
+    public string? WaitingFor { get; set; }
     public string RaisedBy { get; set; } = "";
+    public string? RaisedByName { get; set; }
     public DateTime RaisedAt { get; set; }
-    public string? HrBy { get; set; }
-    public DateTime? HrAt { get; set; }
+    public DateTime? DecidedAt { get; set; }
     public string? HrNote { get; set; }
-    public string? ApprovedBy { get; set; }
-    public DateTime? ApprovedAt { get; set; }
-    public string? ApproveNote { get; set; }
     public int Openings { get; set; }
+    public List<MrfStepDto>? Chain { get; set; }
+    public List<MrfStepDto>? History { get; set; }
+    public bool CanEdit { get; set; }
+    public bool CanSend { get; set; }
+    public bool CanWithdraw { get; set; }
+    public bool CanAct { get; set; }
+}
+public sealed record MrfAuthorityEdit(string? Code, string? Name, int? SortOrder, bool? IsActive);
+public sealed record MrfApproverEdit(string? AuthorityCode, string? Username, int? DepartmentId, bool? IsActive);
+public sealed record MrfRuleEdit(string? Name, string? RequestType, string? Medical, string? PositionLevel, int? DepartmentId, string? StaffCategoryCode,
+    decimal? CtcFrom, decimal? CtcTo, string? Steps, int? SortOrder, bool? IsActive);
+public sealed class MrfAuthorityDto { public string Code { get; set; } = ""; public string Name { get; set; } = ""; public int SortOrder { get; set; } public bool IsActive { get; set; } }
+public sealed class MrfApproverDto
+{
+    public int Id { get; set; }
+    public string AuthorityCode { get; set; } = "";
+    public string Username { get; set; } = "";
+    public string? Name { get; set; }
+    public int? DepartmentId { get; set; }
+    public string? Department { get; set; }
+    public bool IsActive { get; set; }
+}
+public sealed class MrfRuleDto
+{
+    public int Id { get; set; }
+    public string Name { get; set; } = "";
+    public string RequestType { get; set; } = "";
+    public string Medical { get; set; } = "";
+    public string PositionLevel { get; set; } = "";
+    public int? DepartmentId { get; set; }
+    public string? Department { get; set; }
+    public string? StaffCategoryCode { get; set; }
+    public decimal? CtcFrom { get; set; }
+    public decimal? CtcTo { get; set; }
+    public string Steps { get; set; } = "";
+    public int SortOrder { get; set; }
+    public bool IsActive { get; set; }
+}
+public sealed class MrfMatrix
+{
+    public IEnumerable<MrfAuthorityDto> Authorities { get; set; } = Array.Empty<MrfAuthorityDto>();
+    public IEnumerable<MrfApproverDto> Approvers { get; set; } = Array.Empty<MrfApproverDto>();
+    public IEnumerable<MrfRuleDto> Rules { get; set; } = Array.Empty<MrfRuleDto>();
 }
 
 // ---------------------------------------------------------------- openings
@@ -228,8 +308,8 @@ public sealed record PortalDocDto(string Code, string Name, int Files, string? S
 
 public sealed class HiringSummary
 {
-    public int ReqToCheck { get; set; }
-    public int ReqToApprove { get; set; }
+    public int ReqToCheck { get; set; }      // approved requisitions with no job opening yet
+    public int ReqToApprove { get; set; }    // requisitions waiting for my approval
     public int OpenOpenings { get; set; }
     public int NewApplications { get; set; }
     public int InterviewsToday { get; set; }

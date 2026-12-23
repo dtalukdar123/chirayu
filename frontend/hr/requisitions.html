@@ -3,38 +3,137 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Manpower requisitions · HMIS</title>
+<title>Manpower requisition · HMIS</title>
 <link rel="stylesheet" href="../assets/hmis.css">
 <link rel="stylesheet" href="../assets/asset.css">
 <script src="../assets/config.js"></script>
 <script src="../assets/modules.js"></script>
 <script src="../assets/lookups.js"></script>
 <script src="../assets/hmis.js"></script>
+<script src="../assets/fx-print.js"></script>
 <script src="../assets/hr-hiring.js"></script>
+<script src="../assets/hr-mrf.js"></script>
+<style>
+  .mf-lay { display:grid; grid-template-columns: minmax(0,1fr) 300px; gap:16px; align-items:start }
+  @media (max-width: 1000px) { .mf-lay { grid-template-columns: 1fr } }
+  .mf-sec { border:1px solid var(--line); border-radius:12px; padding:12px 14px; margin-bottom:12px; background:var(--surface, #fff) }
+  .mf-sec h2 { font-size:var(--fs-md, 15px); margin:0 0 10px; display:flex; gap:8px; align-items:center }
+  .mf-sec h2 .num { width:24px; height:24px; border-radius:50%; background:var(--primary); color:#fff; display:grid; place-items:center; font-size:var(--fs-xs) }
+  .mf-sec h2 small { font-weight:400; color:var(--ink-2) }
+  .mf-g { display:grid; grid-template-columns: repeat(12, minmax(0,1fr)); gap:10px }
+  .c3 { grid-column: span 3 } .c4 { grid-column: span 4 } .c6 { grid-column: span 6 } .c12 { grid-column: 1 / -1 }
+  @media (max-width: 760px) { .c3, .c4, .c6 { grid-column: 1 / -1 } }
+  .mf-types { display:grid; grid-template-columns: repeat(3, 1fr); gap:10px }
+  .mf-tc { border:1.5px solid var(--line); border-radius:12px; padding:10px 12px; cursor:pointer; display:flex; gap:10px; align-items:flex-start }
+  .mf-tc.on { border-color: var(--primary); background: color-mix(in srgb, var(--primary) 7%, transparent) }
+  .mf-tc small { display:block; color:var(--ink-2); font-size:var(--fs-xs) }
+  .mf-pick { display:inline-flex; border:1px solid var(--line); border-radius:8px; overflow:hidden }
+  .mf-pick button { border:0; background:none; padding:7px 12px; font:inherit; cursor:pointer }
+  .mf-pick button.on { background: var(--primary); color:#fff }
+  .mf-aside { position:sticky; top:12px }
+  .mf-note { font-size:var(--fs-xs); color:var(--ink-2); border:1px dashed var(--line); border-radius:10px; padding:8px 10px; margin-top:10px }
+  .mf-bar { position:sticky; bottom:0; background:var(--surface, #fff); border-top:1px solid var(--line); padding:10px 0; display:flex; gap:8px; align-items:center; flex-wrap:wrap; z-index:2 }
+  .mf-bar .sp { flex:1; color:var(--ink-2); font-size:var(--fs-sm) }
+  .mf-inf { background:#fdf0d5; color:#6b4600; border-radius:10px; padding:8px 12px; margin-bottom:10px; font-size:var(--fs-sm) }
+  .mf-two { display:grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap:14px; align-items:start }
+  @media (max-width: 1000px) { .mf-two { grid-template-columns: 1fr } }
+  .mf-card { border:1px solid var(--line); border-radius:12px; padding:12px 14px; background:var(--surface, #fff) }
+  tr.sel td { background: color-mix(in srgb, var(--primary) 8%, transparent) }
+  tr.r { cursor:pointer }
+</style>
 </head>
-<body data-root="../" data-module="hrms" data-title="Manpower requisitions">
+<body data-root="../" data-module="hrms" data-title="Manpower requisition">
 <main id="page">
-  <div class="page-head"><div><div class="crumbs"></div><h1 class="page-title">Manpower requisitions</h1></div></div>
+  <div class="page-head"><div><div class="crumbs"></div><h1 class="page-title">Manpower Requisition Form</h1></div>
+    <div class="page-actions"><button class="btn" type="button" id="blank">Print a blank form</button></div></div>
   <div class="page-body">
     <div class="am-bar">
-      <div class="seg" id="f-st">
-        <label><input type="radio" name="f-st" value="OPEN" checked><span>Open</span></label>
-        <label><input type="radio" name="f-st" value="SUBMITTED"><span>With HR</span></label>
-        <label><input type="radio" name="f-st" value="HR_OK"><span>Waiting for approval</span></label>
-        <label><input type="radio" name="f-st" value="APPROVED"><span>Approved</span></label>
-        <label><input type="radio" name="f-st" value=""><span>All</span></label>
+      <div class="seg" id="tabs">
+        <label><input type="radio" name="tab" value="new" checked><span>New requisition</span></label>
+        <label><input type="radio" name="tab" value="mine"><span>My requisitions <b id="n-mine"></b></span></label>
       </div>
       <span class="spacer"></span>
-      <button class="btn btn-primary" type="button" id="new" hidden>Raise a requisition</button>
     </div>
-    <div class="table-wrap">
-      <table class="data">
-        <thead><tr><th style="width:150px">Requisition</th><th>Post</th><th style="width:70px">People</th><th>Why</th><th style="width:150px">Status</th><th style="width:150px">Raised</th><th style="width:260px"></th></tr></thead>
-        <tbody id="rows"></tbody>
-      </table>
-      <div class="empty" id="empty" hidden><strong>No requisitions</strong>A department raises a requisition for a post; HR checks it and the CEO approves it. Then HR opens the job.</div>
-    </div>
-    <p class="help" style="margin-top:8px">Flow: the department raises → HR checks → the CEO approves → HR makes the job opening.</p>
+
+    <section id="t-new">
+      <div class="mf-inf" id="edit-note" hidden></div>
+      <div class="mf-lay">
+        <div>
+          <div class="mf-sec"><h2><span class="num">1</span>What kind of requisition is this?</h2>
+            <div class="mf-types" id="types">
+              <div class="mf-tc" data-t="REPLACEMENT"><div><b>Replacement</b><small>Someone is leaving or has left and the post must be filled again.</small></div></div>
+              <div class="mf-tc" data-t="NEW"><div><b>New position</b><small>A post that does not exist in the department today.</small></div></div>
+              <div class="mf-tc" data-t="ADDITIONAL"><div><b>Additional position</b><small>More people for a post that already exists.</small></div></div>
+            </div></div>
+
+          <div class="mf-sec"><h2><span class="num">2</span>Position details</h2>
+            <div class="mf-g">
+              <div class="field c6"><label for="m-des">Position asked for (designation) *</label><select id="m-des"></select></div>
+              <div class="field c6"><label for="m-title">Title on the job opening</label><input id="m-title" maxlength="150" placeholder="e.g. Staff Nurse (ICU) — blank = the designation"></div>
+              <div class="field c6"><label for="m-dep">Department *</label><select id="m-dep"></select></div>
+              <div class="field c6"><label for="m-loc">Location of position *</label><input id="m-loc" maxlength="120" placeholder="e.g. JMCHRC, Jaipur"></div>
+              <div class="field c3"><label for="m-pos">No. of vacancies *</label><input id="m-pos" type="number" min="1" max="500" step="1" value="1"></div>
+              <div class="field c3"><label for="m-rdate">Date of requisition</label><input id="m-rdate" type="date"></div>
+              <div class="field c6"><label for="m-need">Expected date of deployment *</label><input id="m-need" type="date"></div>
+              <div class="field c6"><label>Position level *</label><div class="mf-pick" id="m-level"><button type="button" data-v="SENIOR">Asst. Manager &amp; above</button><button type="button" data-v="JUNIOR">Below Asst. Manager</button></div></div>
+              <div class="field c6"><label>Medical position? *</label><div class="mf-pick" id="m-med"><button type="button" data-v="true">Yes</button><button type="button" data-v="false">No</button></div></div>
+              <div class="field c3"><label for="m-cat">Staff category</label><select id="m-cat"></select></div>
+              <div class="field c3"><label for="m-type">Employment type</label><select id="m-type"></select></div>
+              <div class="field c3"><label for="m-sf">Budgeted CTC from, ₹ a year</label><input id="m-sf" type="number" min="0" step="1000"></div>
+              <div class="field c3"><label for="m-st">Budgeted CTC to, ₹ a year</label><input id="m-st" type="number" min="0" step="1000"></div>
+            </div></div>
+
+          <div class="mf-sec"><h2><span class="num">3</span>Who are we looking for?</h2>
+            <div class="mf-g">
+              <div class="field c4"><label for="m-age">Age group</label><input id="m-age" maxlength="40" placeholder="e.g. 25 – 40 years"></div>
+              <div class="field c4"><label for="m-exp">Experience in years</label><input id="m-exp" maxlength="120" placeholder="e.g. 3 – 5"></div>
+              <div class="field c4"><label for="m-exptype">Type of experience</label><input id="m-exptype" maxlength="200" placeholder="e.g. ICU / OT / teaching"></div>
+              <div class="field c12"><label for="m-qual">Educational qualification(s)</label><input id="m-qual" maxlength="500" placeholder="e.g. B.Sc Nursing, registered with the State Nursing Council"></div>
+            </div></div>
+
+          <div class="mf-sec" id="s-repl" hidden><h2><span class="num">4</span>Employee on exit <small>the employee who is leaving or has left</small></h2>
+            <div class="mf-g">
+              <div class="field c12"><label for="m-emp">Find the employee</label><input id="m-emp" list="dl-emp" placeholder="Type a name or employee code, then pick" autocomplete="off"><datalist id="dl-emp"></datalist></div>
+              <div class="field c6"><label for="m-xname">Name *</label><input id="m-xname" maxlength="120"></div>
+              <div class="field c6"><label for="m-xdes">Designation &amp; department</label><input id="m-xdes" maxlength="150"></div>
+              <div class="field c4"><label for="m-xcode">Employee ID *</label><input id="m-xcode" maxlength="30"></div>
+              <div class="field c4"><label for="m-xlast">Last working day *</label><input id="m-xlast" type="date"></div>
+              <div class="field c4"><label for="m-xctc">Last drawn CTC / salary</label><input id="m-xctc" maxlength="60"></div>
+              <div class="field c12"><label for="m-xwhy">Reason for leaving *</label><input id="m-xwhy" maxlength="500"></div>
+              <div class="field c12"><label for="m-rjust">Remarks</label><textarea id="m-rjust" rows="2" maxlength="4000"></textarea></div>
+            </div></div>
+
+          <div class="mf-sec" id="s-new" hidden><h2><span class="num">4</span>New / additional position <small>tell the approvers why the post is needed and what it involves</small></h2>
+            <div class="mf-g">
+              <div class="field c12"><label for="m-org">Organisation / reporting structure *</label><textarea id="m-org" rows="3" maxlength="4000" placeholder="Who will this position report to, and who will report to it?"></textarea></div>
+              <div class="field c12"><label for="m-jd">Detailed job description *</label><textarea id="m-jd" rows="7" maxlength="8000"></textarea></div>
+              <div class="field c12"><label for="m-just">Justification *</label><textarea id="m-just" rows="3" maxlength="4000" placeholder="Workload, new service, expansion, etc."></textarea></div>
+            </div></div>
+        </div>
+
+        <aside class="mf-aside">
+          <div class="mf-card"><h3 style="margin:0 0 6px;font-size:var(--fs-md, 15px)">Approval route <span class="help">(only if sent for online approval)</span></h3><div id="route"></div></div>
+          <div class="mf-note"><b>Rules on the form</b><br>1. Replacements – approval from the CEO / HOD / Medical Superintendent / HEAD-HR.<br>2. New / additional positions of Assistant Manager &amp; above – Medical Superintendent (medical positions), HEAD-HR and CEO / ROMCOM.</div>
+        </aside>
+      </div>
+      <div class="mf-bar"><span class="sp" id="sum">Fields marked * are required.</span>
+        <button class="btn" type="button" id="clear">Clear</button>
+        <button class="btn" type="button" id="save">Save</button>
+        <button class="btn" type="button" id="saveprint">Save &amp; print</button>
+        <button class="btn btn-primary" type="button" id="send">Send for online approval</button></div>
+    </section>
+
+    <section id="t-mine" hidden>
+      <div class="am-bar"><div class="seg" id="f-st">
+        <label><input type="radio" name="f-st" value="OPEN" checked><span>Open</span></label>
+        <label><input type="radio" name="f-st" value="RETURNED"><span>Returned to me</span></label>
+        <label><input type="radio" name="f-st" value=""><span>All</span></label></div></div>
+      <div class="mf-two">
+        <div class="table-wrap"><table class="data"><thead><tr><th>MRF</th><th>Type</th><th>Position</th><th>Vac.</th><th>Status</th></tr></thead><tbody id="rows"></tbody></table>
+          <div class="empty" id="empty" hidden><strong>No requisitions</strong>Requisitions you raise are listed here.</div></div>
+        <div class="mf-card" id="one"><p class="help">Pick a requisition to see its details and approval status.</p></div>
+      </div>
+    </section>
   </div>
 </main>
 <script>
@@ -42,98 +141,191 @@
   const H = HMIS;
   const { $, $$, esc, api, ui } = H;
   if (!H.shell.render()) return;
-  const R = H.hiring;
-  const me = H.auth.session().user.username;
-  const canRaise = H.auth.can('hr.hiring.request') || R.isHr() || R.isApprover();
-  $('#new').hidden = !canRaise;
-  let rows = [], refs;
-  try { refs = await R.loadRefs(); } catch (e) { ui.toast(e.message, 'error'); refs = { deps: [] }; }
+  const R = H.hiring, M = H.mrf;
+  const today = () => new Date(Date.now() + 19800000).toISOString().slice(0, 10);
+  let refs = { deps: [] };
+  try { refs = await R.loadRefs(); } catch (e) { ui.toast(e.message, 'error'); }
   const L = () => window.HMIS_LOOKUPS.lookups;
-  const REASON = { NEW: 'New post', REPLACEMENT: 'Replacement', EXPANSION: 'Expansion', TEMPORARY: 'Temporary' };
+  $('#m-des').innerHTML = R.opts(L().DESIGNATION || [], null, 'code', 'name', 'Choose…');
+  $('#m-dep').innerHTML = R.opts(refs.deps, null, 'id', 'name', 'Choose…');
+  $('#m-cat').innerHTML = R.opts(L().STAFF_CAT || [], null);
+  $('#m-type').innerHTML = R.opts(L().EMP_TYPE || [], null);
 
-  async function load() {
-    try { rows = await api.get('/api/hr/hiring/requisitions?status=' + $('input[name="f-st"]:checked').value); } catch (e) { ui.toast(e.message, 'error'); rows = []; }
-    draw();
+  // ------------------------------------------------------------ the form
+  const F = { type: '', level: '', med: null, exitEmployeeId: null };
+  let editId = null, editStatus = '';
+  const num = (id) => ($(id).value === '' ? null : Number($(id).value));
+  const txt = (id) => $(id).value.trim() || null;
+  function pick(box, v) { $$('button', box).forEach((b) => b.classList.toggle('on', b.dataset.v === String(v))); }
+  function setType(t) {
+    F.type = t;
+    $$('#types .mf-tc').forEach((x) => x.classList.toggle('on', x.dataset.t === t));
+    $('#s-repl').hidden = t !== 'REPLACEMENT';
+    $('#s-new').hidden = !(t === 'NEW' || t === 'ADDITIONAL');
+    changed();
   }
-  function draw() {
-    $('#rows').innerHTML = rows.map((r) => {
-      const acts = [];
-      if (r.status === 'SUBMITTED' && R.isHr()) acts.push(`<button class="btn btn-sm btn-primary" data-a="hr-ok" data-id="${r.id}">Checked</button>`);
-      if (r.status === 'HR_OK' && R.isApprover()) acts.push(`<button class="btn btn-sm btn-primary" data-a="approve" data-id="${r.id}">Approve</button>`);
-      if ((r.status === 'SUBMITTED' && (R.isHr() || R.isApprover())) || (r.status === 'HR_OK' && R.isApprover())) acts.push(`<button class="btn btn-sm" data-a="reject" data-id="${r.id}">Turn down</button>`);
-      if (['SUBMITTED', 'HR_OK'].includes(r.status) && (R.isHr() || r.raisedBy === me)) acts.push(`<button class="btn btn-sm" data-a="edit" data-id="${r.id}">Change</button>`);
-      if (r.status === 'APPROVED' && R.isHr()) acts.push(r.openings ? `<a class="btn btn-sm" href="openings.html">Opening made</a>` : `<a class="btn btn-sm btn-primary" href="openings.html?req=${r.id}">Make the job opening</a>`);
-      if (['SUBMITTED', 'HR_OK', 'APPROVED'].includes(r.status) && (R.isHr() || r.raisedBy === me)) acts.push(`<button class="btn btn-sm btn-ghost" data-a="cancel" data-id="${r.id}">Cancel</button>`);
-      const note = [r.hrNote ? 'HR: ' + r.hrNote : '', r.approveNote ? 'Approver: ' + r.approveNote : ''].filter(Boolean).join(' · ');
-      return `<tr><td><strong>${esc(r.reqNo)}</strong><span class="sub">${esc(r.department)}</span></td>
-        <td>${esc(r.designation || r.designationCode)}<span class="sub">${esc([H.lookupName('EMP_TYPE', r.employmentTypeCode), r.qualification, r.experience].filter(Boolean).join(' · '))}</span></td>
-        <td>${r.filled ? `${r.filled} of ${r.positions}` : r.positions}</td>
-        <td>${esc(REASON[r.reason] || r.reason)}${r.replacesName ? ' of ' + esc(r.replacesName) : ''}<span class="sub">${esc(r.justification || '')}</span>
-          ${r.salaryFrom || r.salaryTo ? `<span class="sub">${R.money(r.salaryFrom)}–${R.money(r.salaryTo)} a year</span>` : ''}${r.neededBy ? `<span class="sub">Needed by ${esc(H.fmtDate(r.neededBy))}</span>` : ''}</td>
-        <td>${R.tag(R.REQ, r.status)}${note ? `<span class="sub">${esc(note)}</span>` : ''}</td>
-        <td>${esc(H.fmtDateTime(r.raisedAt))}<span class="sub">${esc(r.raisedBy)}</span></td>
-        <td><div style="display:flex;gap:4px;flex-wrap:wrap">${acts.join('')}</div></td></tr>`;
-    }).join('');
-    $('#empty').hidden = rows.length > 0;
+  $('#types').addEventListener('click', (e) => { const c = e.target.closest('.mf-tc'); if (c) setType(c.dataset.t); });
+  $('#m-level').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; F.level = b.dataset.v; pick($('#m-level'), F.level); changed(); });
+  $('#m-med').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; F.med = b.dataset.v === 'true'; pick($('#m-med'), F.med); changed(); });
+
+  function body() {
+    const repl = F.type === 'REPLACEMENT';
+    return {
+      requestType: F.type || null, designationCode: $('#m-des').value || null, positionTitle: txt('#m-title'), departmentId: num('#m-dep'), location: txt('#m-loc'), positions: num('#m-pos'),
+      requisitionDate: $('#m-rdate').value || null, neededBy: $('#m-need').value || null, positionLevel: F.level || null, isMedical: F.med,
+      staffCategoryCode: $('#m-cat').value || null, employmentTypeCode: $('#m-type').value || null, salaryFrom: num('#m-sf'), salaryTo: num('#m-st'),
+      ageGroup: txt('#m-age'), experience: txt('#m-exp'), experienceType: txt('#m-exptype'), qualification: txt('#m-qual'),
+      exitEmployeeId: repl ? F.exitEmployeeId : null, exitName: repl ? txt('#m-xname') : null, exitDesignation: repl ? txt('#m-xdes') : null, exitEmpCode: repl ? txt('#m-xcode') : null,
+      exitLastDay: repl ? $('#m-xlast').value || null : null, exitCtc: repl ? txt('#m-xctc') : null, exitReason: repl ? txt('#m-xwhy') : null,
+      orgStructure: repl ? null : txt('#m-org'), jobDescription: repl ? null : txt('#m-jd'), justification: repl ? txt('#m-rjust') : txt('#m-just')
+    };
+  }
+  function fill(r, keep) {
+    reset(false);
+    setType(r.reason);
+    $('#m-des').value = r.designationCode || ''; $('#m-title').value = r.positionTitle || ''; $('#m-dep').value = r.departmentId || ''; $('#m-loc').value = r.location || '';
+    $('#m-pos').value = r.positions || 1; $('#m-rdate').value = keep && r.requisitionDate ? r.requisitionDate : today(); $('#m-need').value = r.neededBy || '';
+    F.level = r.positionLevel || ''; pick($('#m-level'), F.level); F.med = r.isMedical == null ? null : r.isMedical; pick($('#m-med'), F.med);
+    $('#m-cat').value = r.staffCategoryCode || ''; $('#m-type').value = r.employmentTypeCode || ''; $('#m-sf').value = r.salaryFrom ?? ''; $('#m-st').value = r.salaryTo ?? '';
+    $('#m-age').value = r.ageGroup || ''; $('#m-exp').value = r.experience || ''; $('#m-exptype').value = r.experienceType || ''; $('#m-qual').value = r.qualification || '';
+    F.exitEmployeeId = r.exitEmployeeId || null; $('#m-emp').value = ''; $('#m-xname').value = r.replacesName || ''; $('#m-xdes').value = r.exitDesignation || '';
+    $('#m-xcode').value = r.exitEmpCode || ''; $('#m-xlast').value = r.exitLastDay || ''; $('#m-xctc').value = r.exitCtc || ''; $('#m-xwhy').value = r.exitReason || '';
+    $('#m-org').value = r.orgStructure || ''; $('#m-jd').value = r.jobDescription || '';
+    if (r.reason === 'REPLACEMENT') $('#m-rjust').value = r.justification || ''; else $('#m-just').value = r.justification || '';
+    changed();
+  }
+  function reset(all = true) {
+    $$('#t-new input, #t-new textarea').forEach((x) => { x.value = ''; });
+    $$('#t-new select').forEach((x) => { x.value = ''; });
+    $('#m-pos').value = 1; $('#m-rdate').value = today();
+    F.type = ''; F.level = ''; F.med = null; F.exitEmployeeId = null;
+    pick($('#m-level'), ''); pick($('#m-med'), '');
+    $$('#types .mf-tc').forEach((x) => x.classList.remove('on'));
+    $('#s-repl').hidden = $('#s-new').hidden = true;
+    if (all) { editId = null; editStatus = ''; $('#edit-note').hidden = true; buttons(); changed(); }
+  }
+  function buttons() {
+    const ret = editStatus === 'RETURNED';
+    $('#save').hidden = $('#saveprint').hidden = ret;
+    $('#send').textContent = ret ? 'Resubmit for approval' : 'Send for online approval';
   }
 
-  function edit(r) {
-    const f = document.createElement('div');
-    f.innerHTML = `<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px">
-      <div class="field"><label for="q-dep">Department</label><select id="q-dep">${R.opts(refs.deps, r && r.departmentId, 'id')}</select></div>
-      <div class="field"><label for="q-des">Designation</label><select id="q-des">${R.opts(L().DESIGNATION || [], r && r.designationCode)}</select></div>
-      <div class="field"><label for="q-pos">How many people</label><input id="q-pos" type="number" min="1" max="500" value="${r ? r.positions : 1}"></div>
-      <div class="field"><label for="q-cat">Staff category</label><select id="q-cat">${R.opts(L().STAFF_CAT || [], r && r.staffCategoryCode)}</select></div>
-      <div class="field"><label for="q-type">Employment type</label><select id="q-type">${R.opts(L().EMP_TYPE || [], r && r.employmentTypeCode)}</select></div>
-      <div class="field"><label for="q-need">Needed by</label><input id="q-need" type="date" value="${r && r.neededBy ? r.neededBy : ''}"></div>
-      <div class="field"><label for="q-reason">Why</label><select id="q-reason">${Object.entries(REASON).map(([k, v]) => `<option value="${k}" ${r && r.reason === k ? 'selected' : ''}>${v}</option>`).join('')}</select></div>
-      <div class="field" style="grid-column:span 2"><label for="q-rep">Replacing (name)</label><input id="q-rep" maxlength="120" value="${esc((r && r.replacesName) || '')}"></div>
-      <div class="field" style="grid-column:span 2"><label for="q-qual">Qualification</label><input id="q-qual" maxlength="300" value="${esc((r && r.qualification) || '')}" placeholder="e.g. B.Sc Nursing, registered with RNC"></div>
-      <div class="field"><label for="q-exp">Experience</label><input id="q-exp" maxlength="120" value="${esc((r && r.experience) || '')}" placeholder="e.g. 2–5 years"></div>
-      <div class="field"><label for="q-sf">Salary from, ₹ a year</label><input id="q-sf" type="number" min="0" step="1000" value="${r && r.salaryFrom != null ? r.salaryFrom : ''}"></div>
-      <div class="field"><label for="q-st">Salary to, ₹ a year</label><input id="q-st" type="number" min="0" step="1000" value="${r && r.salaryTo != null ? r.salaryTo : ''}"></div>
-      <div class="field" style="grid-column:1/-1"><label for="q-just">Why the post is needed</label><textarea id="q-just" rows="3" maxlength="1000">${esc((r && r.justification) || '')}</textarea></div></div>`;
-    const sync = () => { $('#q-rep', f).closest('.field').style.opacity = $('#q-reason', f).value === 'REPLACEMENT' ? 1 : 0.4; };
-    $('#q-reason', f).addEventListener('change', sync); sync();
-    const d = ui.dialog({ title: r ? `Change ${r.reqNo}` : 'Raise a manpower requisition', body: f, wide: true, buttons: [{ label: 'Cancel', value: 'cancel' }, { label: r ? 'Save' : 'Send to HR', value: 'ok', primary: true }] });
-    d.beforeClose = async (v) => {
-      if (v !== 'ok') return true;
-      const n = (id) => ($(id, f).value === '' ? null : Number($(id, f).value));
-      const body = { departmentId: n('#q-dep'), designationCode: $('#q-des', f).value || null, positions: n('#q-pos'), staffCategoryCode: $('#q-cat', f).value || null,
-        employmentTypeCode: $('#q-type', f).value || null, neededBy: $('#q-need', f).value || null, reason: $('#q-reason', f).value, replacesName: $('#q-rep', f).value.trim() || null,
-        qualification: $('#q-qual', f).value.trim() || null, experience: $('#q-exp', f).value.trim() || null, salaryFrom: n('#q-sf'), salaryTo: n('#q-st'), justification: $('#q-just', f).value.trim() || null };
+  // the route is shown while the form is filled in
+  let timer = null, seq = 0;
+  function changed() {
+    const b = body();
+    $('#sum').textContent = F.type ? `${M.TYPE[F.type]} · ${b.positions || 1} vacanc${b.positions === 1 || !b.positions ? 'y' : 'ies'}${b.designationCode ? ' · ' + H.lookupName('DESIGNATION', b.designationCode) : ''}` : 'Fields marked * are required.';
+    clearTimeout(timer);
+    if (!F.type || F.med == null || !F.level) { $('#route').innerHTML = M.routeHtml(null); return; }
+    timer = setTimeout(async () => {
+      const n = ++seq;
       try {
-        const x = r ? await api.put('/api/hr/hiring/requisitions?id=' + r.id, body) : await api.post('/api/hr/hiring/requisitions', body);
-        ui.toast(r ? 'Saved' : `Requisition ${x.reqNo} sent to HR`); load(); return true;
-      } catch (e) { ui.toast(e.message, 'error'); return false; }
-    };
+        const r = await api.post('/api/hr/hiring/requisitions/route', { requestType: F.type, isMedical: F.med, positionLevel: F.level, departmentId: b.departmentId,
+          staffCategoryCode: b.staffCategoryCode, salaryFrom: b.salaryFrom, salaryTo: b.salaryTo });
+        if (n === seq) $('#route').innerHTML = M.routeHtml(r);
+      } catch (e) { if (n === seq) $('#route').innerHTML = `<p class="help">${esc(e.message)}</p>`; }
+    }, 350);
   }
-  function act(r, action) {
-    const need = action === 'reject';
-    const f = document.createElement('div');
-    f.innerHTML = `<p style="margin-top:0"><b>${esc(r.reqNo)}</b>: ${r.positions} × ${esc(r.designation || r.designationCode)}, ${esc(r.department)}</p>
-      <div class="field"><label for="a-note">${need ? 'Why it is turned down' : 'Note (optional)'}</label><textarea id="a-note" rows="3" maxlength="500"></textarea></div>`;
-    const t = { 'hr-ok': ['Checked by HR', 'Send for approval'], approve: ['Approve', 'Approve'], reject: ['Turn down', 'Turn down'], cancel: ['Cancel the requisition', 'Cancel it'] }[action];
-    const d = ui.dialog({ title: t[0], body: f, buttons: [{ label: 'Back', value: 'cancel' }, { label: t[1], value: 'ok', primary: action !== 'reject' && action !== 'cancel', danger: action === 'reject' || action === 'cancel' }] });
-    d.beforeClose = async (v) => {
-      if (v !== 'ok') return true;
-      try { await api.post(`/api/hr/hiring/requisitions/action?id=${r.id}`, { action, note: $('#a-note', f).value.trim() || null }); ui.toast('Done'); load(); return true; }
-      catch (e) { ui.toast(e.message, 'error'); return false; }
-    };
-  }
-  $('#rows').addEventListener('click', (e) => {
-    const b = e.target.closest('button[data-a]'); if (!b) return;
-    const r = rows.find((x) => x.id === Number(b.dataset.id)); if (!r) return;
-    if (b.dataset.a === 'edit') edit(r); else act(r, b.dataset.a);
+  ['#m-dep', '#m-cat', '#m-sf', '#m-st', '#m-des', '#m-pos'].forEach((id) => $(id).addEventListener('change', changed));
+
+  // the employee on exit: pick from the employee list (fills name, code and designation)
+  let emps = [], et = null;
+  $('#m-emp').addEventListener('input', () => {
+    clearTimeout(et);
+    const hit = emps.find((x) => `${x.name} · ${x.code}` === $('#m-emp').value);
+    if (hit) {
+      F.exitEmployeeId = hit.id; $('#m-xname').value = hit.name; $('#m-xcode').value = hit.code; $('#m-xdes').value = [hit.designation, hit.department].filter(Boolean).join(', ');
+      return;
+    }
+    et = setTimeout(async () => {
+      try { emps = await api.get('/api/hr/hiring/requisitions/employees?q=' + encodeURIComponent($('#m-emp').value.trim()) + ($('#m-dep').value ? '&departmentId=' + $('#m-dep').value : '')); } catch (e) { emps = []; }
+      $('#dl-emp').innerHTML = emps.map((x) => `<option value="${esc(x.name + ' · ' + x.code)}">${esc([x.designation, x.department, x.active ? '' : 'left'].filter(Boolean).join(', '))}</option>`).join('');
+    }, 250);
   });
-  $('#new').addEventListener('click', () => edit(null));
-  $('#f-st').addEventListener('change', load);
-  // whoever approves or checks starts on what waits for them
-  if (R.isApprover() && !R.isHr()) $('input[name="f-st"][value="HR_OK"]').checked = true;
-  else if (R.isHr()) $('input[name="f-st"][value="SUBMITTED"]').checked = true;
-  const want = new URLSearchParams(location.search).get('status'); if (want != null) { const x = $(`input[name="f-st"][value="${want}"]`); if (x) x.checked = true; }
-  load();
-  if (new URLSearchParams(location.search).get('new') === '1' && canRaise) edit(null);
+  ['#m-xname', '#m-xcode'].forEach((id) => $(id).addEventListener('input', () => { F.exitEmployeeId = null; }));
+
+  async function save(andPrint) {
+    try {
+      const r = await api.post('/api/hr/hiring/requisitions' + (editId ? '?id=' + editId : ''), body());
+      ui.toast(`Saved as ${r.reqNo}`); reset(); await loadMine(); show('mine'); open(r.id, r);
+      if (andPrint) M.print(r);
+    } catch (e) { ui.toast(e.message, 'error'); }
+  }
+  async function send() {
+    if (!await ui.confirm(editStatus === 'RETURNED' ? 'Resubmit for approval' : 'Send for online approval', 'It will go to the approvers shown on the right.', 'Send')) return;
+    try {
+      const r = await api.post('/api/hr/hiring/requisitions/submit' + (editId ? '?id=' + editId : ''), body());
+      ui.toast(`${r.reqNo} sent for approval`); reset(); await loadMine(); show('mine'); open(r.id, r);
+    } catch (e) { ui.toast(e.message, 'error'); }
+  }
+  $('#save').addEventListener('click', () => save(false));
+  $('#saveprint').addEventListener('click', () => save(true));
+  $('#send').addEventListener('click', send);
+  $('#clear').addEventListener('click', () => reset());
+  $('#blank').addEventListener('click', () => M.print(null));
+
+  // ------------------------------------------------------------ my requisitions
+  let list = [], cur = null;
+  async function loadMine() {
+    try { list = await api.get('/api/hr/hiring/requisitions?scope=mine&status=' + $('input[name="f-st"]:checked').value); } catch (e) { ui.toast(e.message, 'error'); list = []; }
+    $('#n-mine').textContent = list.length ? String(list.length) : '';
+    $('#rows').innerHTML = list.map((r) => `<tr class="r${cur && cur.id === r.id ? ' sel' : ''}" data-id="${r.id}"><td><strong>${esc(r.reqNo)}</strong><span class="sub">${esc(H.fmtDate(r.requisitionDate || r.raisedAt))}</span></td>
+      <td>${esc(M.TYPE[r.reason] || r.reason)}</td><td>${esc(M.post(r))}<span class="sub">${esc(r.department)}</span></td><td>${r.positions}</td>
+      <td>${M.tag(M.STATUS, r.status)}${r.status === 'PENDING' ? `<span class="sub">${esc(M.stage(r))}</span>` : ''}</td></tr>`).join('');
+    $('#empty').hidden = list.length > 0;
+  }
+  async function open(id, have) {
+    try { cur = have && have.chain ? have : await M.one(id); } catch (e) { ui.toast(e.message, 'error'); return; }
+    $$('#rows tr').forEach((t) => t.classList.toggle('sel', Number(t.dataset.id) === id));
+    const r = cur;
+    $('#one').innerHTML = `<div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:center">
+        <div><div style="font-size:16px;font-weight:700">${esc(r.reqNo)} · ${esc(M.post(r))}</div><div>${M.tag(M.STATUS, r.status)} <span class="help">${esc(M.stage(r))}</span></div></div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn btn-sm" data-a="print">Print / PDF</button><button class="btn btn-sm" data-a="copy">Copy as new</button>
+          ${r.canEdit ? `<button class="btn btn-sm" data-a="edit">${r.status === 'SAVED' ? 'Edit' : 'Edit &amp; resubmit'}</button>` : ''}
+          ${r.canSend ? '<button class="btn btn-sm btn-primary" data-a="send">Send for online approval</button>' : ''}
+          ${r.canWithdraw ? `<button class="btn btn-sm btn-ghost" data-a="withdraw">${r.status === 'SAVED' ? 'Cancel' : 'Withdraw'}</button>` : ''}</div></div>
+      <div class="mrf-h">Approval status</div>${M.tracker(r)}${M.history(r)}${M.detail(r)}`;
+  }
+  $('#rows').addEventListener('click', (e) => { const t = e.target.closest('tr[data-id]'); if (t) open(Number(t.dataset.id)); });
+  $('#one').addEventListener('click', async (e) => {
+    const b = e.target.closest('button[data-a]'); if (!b || !cur) return;
+    const a = b.dataset.a, r = cur;
+    if (a === 'print') M.print(r);
+    else if (a === 'copy') { fill(r, false); show('new'); ui.toast('Copied. Change what is different — this is a new requisition.'); }
+    else if (a === 'edit') {
+      fill(r, true); editId = r.id; editStatus = r.status; buttons();
+      const last = (r.chain || []).filter((x) => x.status === 'RETURNED').slice(-1)[0];
+      $('#edit-note').textContent = r.status === 'SAVED' ? `Editing saved requisition ${r.reqNo}. Save to keep the changes (and print), or send it for online approval.`
+        : `Editing ${r.reqNo} — returned for correction${last ? ` by ${last.name} (${last.actedByName || ''}): “${last.remarks || ''}”` : ''}. After you resubmit, it goes through the approval route again.`;
+      $('#edit-note').hidden = false; show('new'); window.scrollTo(0, 0);
+    } else if (a === 'send') {
+      if (!await ui.confirm('Send for online approval', `Send ${r.reqNo} to its approvers?`, 'Send')) return;
+      try { const x = await api.post('/api/hr/hiring/requisitions/submit?id=' + r.id, Object.assign({ requestType: r.reason, exitName: r.replacesName }, r)); ui.toast('Sent for approval'); await loadMine(); open(x.id, x); }
+      catch (err) { ui.toast(err.message, 'error'); }
+    } else if (a === 'withdraw') {
+      const f = document.createElement('div');
+      f.innerHTML = `<div class="field"><label for="w-why">Reason (optional)</label><textarea id="w-why" rows="2" maxlength="500"></textarea></div>`;
+      const d = ui.dialog({ title: `${r.status === 'SAVED' ? 'Cancel' : 'Withdraw'} ${r.reqNo}`, body: f, buttons: [{ label: 'Back', value: 'cancel' }, { label: r.status === 'SAVED' ? 'Cancel it' : 'Withdraw', value: 'ok', danger: true }] });
+      d.beforeClose = async (v) => {
+        if (v !== 'ok') return true;
+        try { const x = await api.post('/api/hr/hiring/requisitions/withdraw?id=' + r.id, { remarks: $('#w-why', f).value.trim() || null }); ui.toast('Done'); await loadMine(); open(x.id, x); return true; }
+        catch (err) { ui.toast(err.message, 'error'); return false; }
+      };
+    }
+  });
+  $('#f-st').addEventListener('change', loadMine);
+
+  function show(t) {
+    $(`input[name="tab"][value="${t}"]`).checked = true;
+    $('#t-new').hidden = t !== 'new'; $('#t-mine').hidden = t !== 'mine';
+    if (t === 'mine') loadMine();
+  }
+  $('#tabs').addEventListener('change', () => show($('input[name="tab"]:checked').value));
+
+  reset();
+  const q = new URLSearchParams(location.search);
+  if (q.get('status') != null) { const x = $(`input[name="f-st"][value="${q.get('status')}"]`); if (x) x.checked = true; }
+  if (q.get('tab') === 'mine' || q.get('id')) { show('mine'); if (q.get('id')) open(Number(q.get('id'))); } else loadMine();
 })();
 </script>
 </body>

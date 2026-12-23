@@ -11,7 +11,7 @@
     OFFERED: ['LOI issued', 'amber'], ACCEPTED: ['Offer accepted', 'green'], JOINED: ['Joined', 'green'], ON_HOLD: ['On hold', 'amber'],
     REJECTED: ['Not selected', 'red'], DECLINED: ['Offer declined', 'red'], WITHDRAWN: ['Withdrawn', 'gray']
   };
-  const REQ = { SUBMITTED: ['With HR', 'amber'], HR_OK: ['Waiting for approval', 'blue'], APPROVED: ['Approved', 'green'], REJECTED: ['Turned down', 'red'], FILLED: ['Filled', 'teal'], CANCELLED: ['Cancelled', 'gray'] };
+  const REQ = { SAVED: ['Saved', 'gray'], PENDING: ['Waiting for approval', 'amber'], RETURNED: ['Returned for correction', 'purple'], APPROVED: ['Approved', 'green'], REJECTED: ['Rejected', 'red'], FILLED: ['Filled', 'teal'], WITHDRAWN: ['Withdrawn', 'gray'] };
   const SOURCES = { ONLINE: 'Careers page', WALKIN: 'Walk-in', REFERRAL: 'Referral', CONSULTANT: 'Consultant', CAMPUS: 'Campus', OTHER: 'Other' };
   const ROUNDS = { HOD: 'HOD', HR: 'HR', CEO: 'CEO' };
   const RESULT = { PENDING: ['Waiting', 'amber'], PASS: ['Passed', 'green'], FAIL: ['Not suitable', 'red'], HOLD: ['On hold', 'amber'], NO_SHOW: ['Did not come / cancelled', 'gray'] };

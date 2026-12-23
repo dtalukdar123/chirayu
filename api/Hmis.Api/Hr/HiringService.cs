@@ -13,7 +13,7 @@ namespace Hmis.Api.Hr;
 
 /// <summary>
 /// HRMS part 1 — hiring (change 081).
-/// Requisition: raised by a department (hr.hiring.request), checked by HR (hr.hiring.manage), approved by the CEO (hr.hiring.approve).
+/// Requisition (MRF, change 082): raised by a department (hr.hiring.request), approved along the route of the approval matrix (HiringService.Mrf.cs).
 /// Opening: made by HR, from an approved requisition or directly; shown on the careers page when published.
 /// Application: one candidate for one opening. Stages: APPLIED → SHORTLISTED → INTERVIEW (HOD, then HR, then CEO) → SELECTED
 /// → OFFERED (letter of intent) → ACCEPTED (by the candidate, on their own page, or recorded by HR) → JOINED (makes the employee).
@@ -97,8 +97,11 @@ public sealed partial class HiringService
         await using var c = await _db.OpenAsync();
         var now = DateTime.UtcNow; var dayStart = now.AddMinutes(330).Date.AddMinutes(-330);
         return await c.QuerySingleAsync<HiringSummary>(@"
-            SELECT (SELECT COUNT(*) FROM hr.Requisition WHERE FacilityId = @f AND Status = 'SUBMITTED') AS ReqToCheck,
-                   (SELECT COUNT(*) FROM hr.Requisition WHERE FacilityId = @f AND Status = 'HR_OK') AS ReqToApprove,
+            SELECT (SELECT COUNT(*) FROM hr.Requisition r WHERE r.FacilityId = @f AND r.Status = 'APPROVED' AND NOT EXISTS (SELECT 1 FROM hr.Opening o WHERE o.RequisitionId = r.RequisitionId)) AS ReqToCheck,
+                   (SELECT COUNT(*) FROM hr.Requisition r WHERE r.FacilityId = @f AND r.Status = 'PENDING' AND EXISTS (
+                        SELECT 1 FROM hr.MrfApproval a JOIN hr.MrfApprover p ON p.AuthorityCode = a.AuthorityCode AND p.IsActive = 1 AND p.FacilityId = r.FacilityId
+                                 AND p.Username = @u AND (p.DepartmentId IS NULL OR p.DepartmentId = r.DepartmentId)
+                         WHERE a.RequisitionId = r.RequisitionId AND a.Cycle = r.Cycle AND a.Status = 'PENDING')) AS ReqToApprove,
                    (SELECT COUNT(*) FROM hr.Opening WHERE FacilityId = @f AND Status = 'OPEN') AS OpenOpenings,
                    (SELECT COUNT(*) FROM hr.Application WHERE FacilityId = @f AND Stage = 'APPLIED') AS NewApplications,
                    (SELECT COUNT(*) FROM hr.Interview i JOIN hr.Application a ON a.ApplicationId = i.ApplicationId WHERE a.FacilityId = @f AND i.Result = 'PENDING' AND i.ScheduledAt >= @dayStart AND i.ScheduledAt < DATEADD(day, 1, @dayStart)) AS InterviewsToday,
@@ -119,111 +122,7 @@ public sealed partial class HiringService
              WHERE u.IsActive = 1 AND (@q = '' OR u.Username LIKE @like OR u.DisplayName LIKE @like) ORDER BY u.DisplayName", new { q = (q ?? "").Trim(), like = "%" + (q ?? "").Trim() + "%" });
     }
 
-    // ================================================================== requisitions
-    private const string ReqSql = @"
-        SELECT r.RequisitionId AS Id, r.ReqNo, r.DepartmentId, d.Name AS Department, r.DesignationCode, dg.Name AS Designation, r.StaffCategoryCode, r.EmploymentTypeCode,
-               r.Positions, r.Filled, r.Reason, r.ReplacesName, r.Qualification, r.Experience, r.SalaryFrom, r.SalaryTo, r.NeededBy, r.Justification, r.Status,
-               r.RaisedBy, r.RaisedAt, r.HrBy, r.HrAt, r.HrNote, r.ApprovedBy, r.ApprovedAt, r.ApproveNote,
-               (SELECT COUNT(*) FROM hr.Opening o WHERE o.RequisitionId = r.RequisitionId) AS Openings
-          FROM hr.Requisition r JOIN core.Department d ON d.DepartmentId = r.DepartmentId
-          LEFT JOIN core.LookupValue dg ON dg.TypeCode = 'DESIGNATION' AND dg.Code = r.DesignationCode";
-
-    public async Task<IEnumerable<RequisitionDto>> RequisitionsAsync(string? status, HrCaller who)
-    {
-        if (!who.Viewer) throw new Forbidden("You have no access to hiring.");
-        await using var c = await _db.OpenAsync();
-        var mineOnly = !(who.Hr || who.Approver || who.Can("hr.hiring.view"));
-        var sql = ReqSql + " WHERE r.FacilityId = @f" + (string.IsNullOrWhiteSpace(status) ? "" : status == "OPEN" ? " AND r.Status IN ('SUBMITTED', 'HR_OK', 'APPROVED')" : " AND r.Status = @status")
-                  + (mineOnly ? " AND r.RaisedBy = @u" : "") + " ORDER BY r.RaisedAt DESC";
-        return await c.QueryAsync<RequisitionDto>(sql, new { f = who.FacilityId, status, u = who.Username });
-    }
-    private async Task<RequisitionDto> RequisitionAsync(SqlConnection c, SqlTransaction? tx, int id, int fac) =>
-        await c.QuerySingleOrDefaultAsync<RequisitionDto>(ReqSql + " WHERE r.RequisitionId = @id AND r.FacilityId = @fac", new { id, fac }, tx)
-        ?? throw new NotFound("No such requisition");
-
-    public async Task<RequisitionDto> SaveRequisitionAsync(int? id, RequisitionEdit b, HrCaller who)
-    {
-        if (!who.Requester) throw new Forbidden("Your role cannot raise a manpower requisition.");
-        await using var c = await _db.OpenAsync();
-        await using var tx = (SqlTransaction)await c.BeginTransactionAsync();
-        await DeptAsync(c, tx, b.DepartmentId);
-        var desig = await LookupAsync(c, tx, "DESIGNATION", b.DesignationCode, "designationCode", true);
-        var cat = await LookupAsync(c, tx, "STAFF_CAT", b.StaffCategoryCode, "staffCategoryCode");
-        var type = await LookupAsync(c, tx, "EMP_TYPE", b.EmploymentTypeCode, "employmentTypeCode");
-        var reason = (b.Reason ?? "NEW").Trim().ToUpperInvariant();
-        if (reason is not ("NEW" or "REPLACEMENT" or "EXPANSION" or "TEMPORARY")) throw Invalid("reason", "Choose why the post is needed");
-        if (b.Positions is null or < 1 or > 500) throw Invalid("positions", "Enter how many people are needed (1 to 500)");
-        if (reason == "REPLACEMENT" && Clean(b.ReplacesName, 120) is null) throw Invalid("replacesName", "Name the person who is being replaced");
-        if (b.SalaryFrom is < 0 || b.SalaryTo is < 0 || (b.SalaryFrom is { } a && b.SalaryTo is { } z && z < a)) throw Invalid("salaryTo", "The salary range is not right");
-        if (Clean(b.Justification, 1000) is null) throw Invalid("justification", "Say why the post is needed");
-        var p = new
-        {
-            dep = b.DepartmentId, desig, cat, type, pos = b.Positions, reason, rep = reason == "REPLACEMENT" ? Clean(b.ReplacesName, 120) : null,
-            qual = Clean(b.Qualification, 300), exp = Clean(b.Experience, 120), sf = b.SalaryFrom, st = b.SalaryTo,
-            need = b.NeededBy?.ToDateTime(TimeOnly.MinValue), just = Clean(b.Justification, 1000), by = who.Username, f = who.FacilityId
-        };
-        if (id is null)
-        {
-            var no = await NextAsync(c, tx, "HRREQ", "MRF", true);
-            id = await c.ExecuteScalarAsync<int>(@"INSERT hr.Requisition (FacilityId, ReqNo, DepartmentId, DesignationCode, StaffCategoryCode, EmploymentTypeCode, Positions, Reason, ReplacesName,
-                    Qualification, Experience, SalaryFrom, SalaryTo, NeededBy, Justification, Status, RaisedBy)
-                OUTPUT INSERTED.RequisitionId
-                VALUES (@f, @no, @dep, @desig, @cat, @type, @pos, @reason, @rep, @qual, @exp, @sf, @st, @need, @just, 'SUBMITTED', @by)",
-                new { p.f, no, p.dep, p.desig, p.cat, p.type, p.pos, p.reason, p.rep, p.qual, p.exp, p.sf, p.st, p.need, p.just, p.by }, tx);
-        }
-        else
-        {
-            var cur = await RequisitionAsync(c, tx, id.Value, who.FacilityId);
-            if (cur.Status is not ("SUBMITTED" or "HR_OK")) throw new Forbidden("This requisition is already decided and cannot be changed.");
-            if (!(who.Hr || who.Admin) && cur.RaisedBy != who.Username) throw new Forbidden("Only the person who raised it, or HR, can change it.");
-            await c.ExecuteAsync(@"UPDATE hr.Requisition SET DepartmentId = @dep, DesignationCode = @desig, StaffCategoryCode = @cat, EmploymentTypeCode = @type, Positions = @pos,
-                    Reason = @reason, ReplacesName = @rep, Qualification = @qual, Experience = @exp, SalaryFrom = @sf, SalaryTo = @st, NeededBy = @need, Justification = @just,
-                    UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @by WHERE RequisitionId = @id",
-                new { p.dep, p.desig, p.cat, p.type, p.pos, p.reason, p.rep, p.qual, p.exp, p.sf, p.st, p.need, p.just, p.by, id }, tx);
-        }
-        var r = await RequisitionAsync(c, tx, id.Value, who.FacilityId);
-        await tx.CommitAsync();
-        return r;
-    }
-
-    public async Task<RequisitionDto> RequisitionActionAsync(int id, RequisitionAction b, HrCaller who)
-    {
-        await using var c = await _db.OpenAsync();
-        await using var tx = (SqlTransaction)await c.BeginTransactionAsync();
-        var r = await RequisitionAsync(c, tx, id, who.FacilityId);
-        var action = (b.Action ?? "").Trim().ToLowerInvariant();
-        var note = Clean(b.Note, 500);
-        switch (action)
-        {
-            case "hr-ok":
-                if (!who.Hr) throw new Forbidden("Only HR checks requisitions.");
-                if (r.Status != "SUBMITTED") throw new Forbidden("HR has already dealt with this requisition.");
-                await c.ExecuteAsync("UPDATE hr.Requisition SET Status = 'HR_OK', HrBy = @u, HrAt = SYSUTCDATETIME(), HrNote = @note WHERE RequisitionId = @id", new { u = who.Username, note, id }, tx);
-                break;
-            case "approve":
-                if (!who.Approver) throw new Forbidden("Only the approver (CEO) approves requisitions.");
-                if (r.Status is not ("HR_OK" or "SUBMITTED")) throw new Forbidden("This requisition is not waiting for approval.");
-                if (r.Status == "SUBMITTED" && !who.Admin) throw new Forbidden("HR checks it first.");
-                await c.ExecuteAsync("UPDATE hr.Requisition SET Status = 'APPROVED', ApprovedBy = @u, ApprovedAt = SYSUTCDATETIME(), ApproveNote = @note WHERE RequisitionId = @id", new { u = who.Username, note, id }, tx);
-                break;
-            case "reject":
-                if (!(r.Status == "SUBMITTED" && who.Hr) && !(r.Status is "SUBMITTED" or "HR_OK" && who.Approver)) throw new Forbidden("You cannot turn this requisition down now.");
-                if (note is null) throw Invalid("note", "Say why it is turned down");
-                await c.ExecuteAsync(r.Status == "SUBMITTED" && who.Hr && !who.Approver
-                    ? "UPDATE hr.Requisition SET Status = 'REJECTED', HrBy = @u, HrAt = SYSUTCDATETIME(), HrNote = @note WHERE RequisitionId = @id"
-                    : "UPDATE hr.Requisition SET Status = 'REJECTED', ApprovedBy = @u, ApprovedAt = SYSUTCDATETIME(), ApproveNote = @note WHERE RequisitionId = @id", new { u = who.Username, note, id }, tx);
-                break;
-            case "cancel":
-                if (r.Status is "FILLED" or "CANCELLED" or "REJECTED") throw new Forbidden("This requisition is already closed.");
-                if (!(who.Hr || r.RaisedBy == who.Username)) throw new Forbidden("Only the person who raised it, or HR, can cancel it.");
-                await c.ExecuteAsync("UPDATE hr.Requisition SET Status = 'CANCELLED', UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @u, HrNote = COALESCE(@note, HrNote) WHERE RequisitionId = @id", new { u = who.Username, note, id }, tx);
-                break;
-            default: throw Invalid("action", "Unknown action");
-        }
-        var res = await RequisitionAsync(c, tx, id, who.FacilityId);
-        await tx.CommitAsync();
-        return res;
-    }
+    // requisitions (the MRF and its approvals): HiringService.Mrf.cs
 
     // ================================================================== openings
     private const string OpenSql = @"

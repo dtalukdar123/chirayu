@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MRF register · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<link rel="stylesheet" href="../assets/asset.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/fx-print.js"></script>
+<script src="../assets/hr-hiring.js"></script>
+<script src="../assets/hr-mrf.js"></script>
+<style>
+  .mf-two { display:grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap:14px; align-items:start }
+  @media (max-width: 1100px) { .mf-two { grid-template-columns: 1fr } }
+  .mf-card { border:1px solid var(--line); border-radius:12px; padding:12px 14px; background:var(--surface, #fff) }
+  .mf-cnt { display:flex; gap:8px; flex-wrap:wrap; margin-bottom:10px }
+  .mf-cnt button { border:1px solid var(--line); background:var(--surface, #fff); border-radius:10px; padding:6px 12px; cursor:pointer; font:inherit; text-align:left }
+  .mf-cnt button b { display:block; font-size:18px } .mf-cnt button.on { border-color: var(--primary); box-shadow: 0 0 0 1px var(--primary) inset }
+  tr.sel td { background: color-mix(in srgb, var(--primary) 8%, transparent) } tr.r { cursor:pointer }
+</style>
+</head>
+<body data-root="../" data-module="hrms" data-title="MRF register">
+<main id="page">
+  <div class="page-head"><div><div class="crumbs"></div><h1 class="page-title">MRF register</h1></div>
+    <div class="page-actions"><a class="btn" href="requisitions.html">Raise a requisition</a></div></div>
+  <div class="page-body">
+    <div class="mf-cnt" id="cnt"></div>
+    <div class="am-bar">
+      <select id="f-dep" style="max-width:240px"></select>
+      <input id="q" type="search" placeholder="MRF number, post, requester or exiting employee" style="max-width:320px">
+      <span class="spacer"></span><button class="btn" type="button" id="csv">Download (CSV)</button>
+    </div>
+    <div class="mf-two">
+      <div class="table-wrap"><table class="data"><thead><tr><th>MRF</th><th>Type</th><th>Position</th><th>Vac.</th><th>Raised by</th><th>Status</th></tr></thead><tbody id="rows"></tbody></table>
+        <div class="empty" id="empty" hidden><strong>No requisitions</strong>Every requisition, saved or sent for approval, is listed here.</div></div>
+      <div class="mf-card" id="one"><p class="help">Pick a requisition to see it.</p></div>
+    </div>
+  </div>
+</main>
+<script>
+(async function () {
+  const H = HMIS;
+  const { $, $$, esc, api, ui } = H;
+  if (!H.shell.render()) return;
+  const R = H.hiring, M = H.mrf;
+  let refs = { deps: [] };
+  try { refs = await R.loadRefs(); } catch (e) { ui.toast(e.message, 'error'); }
+  $('#f-dep').innerHTML = R.opts(refs.deps, null, 'id', 'name', 'Every department');
+  const STS = [['', 'All'], ['SAVED', 'Saved'], ['PENDING', 'Waiting for approval'], ['RETURNED', 'Returned'], ['APPROVED', 'Approved'], ['FILLED', 'Filled'], ['REJECTED', 'Rejected'], ['WITHDRAWN', 'Withdrawn']];
+  let status = new URLSearchParams(location.search).get('status') || '', all = [], list = [], cur = null, qt = null;
+
+  async function load() {
+    const dep = $('#f-dep').value;
+    try { all = await api.get(`/api/hr/hiring/requisitions?scope=all${dep ? '&departmentId=' + dep : ''}&q=${encodeURIComponent($('#q').value.trim())}`); } catch (e) { ui.toast(e.message, 'error'); all = []; }
+    draw();
+  }
+  function draw() {
+    $('#cnt').innerHTML = STS.map(([k, n]) => `<button type="button" data-s="${k}" class="${status === k ? 'on' : ''}"><b>${k ? all.filter((r) => r.status === k).length : all.length}</b>${esc(n)}</button>`).join('');
+    list = status ? all.filter((r) => r.status === status) : all;
+    $('#rows').innerHTML = list.map((r) => `<tr class="r${cur && cur.id === r.id ? ' sel' : ''}" data-id="${r.id}"><td><strong>${esc(r.reqNo)}</strong><span class="sub">${esc(H.fmtDate(r.requisitionDate || r.raisedAt))}</span></td>
+      <td>${esc(M.TYPE[r.reason] || r.reason)}${r.reason === 'REPLACEMENT' && r.replacesName ? `<span class="sub">for ${esc(r.replacesName)}</span>` : ''}</td>
+      <td>${esc(M.post(r))}<span class="sub">${esc(r.department)}</span></td><td>${r.filled ? `${r.filled}/${r.positions}` : r.positions}</td>
+      <td>${esc(r.raisedByName || r.raisedBy)}</td><td>${M.tag(M.STATUS, r.status)}${r.status === 'PENDING' ? `<span class="sub">${esc(M.stage(r))}</span>` : ''}${r.status === 'APPROVED' && !r.openings ? '<span class="sub">no job opening yet</span>' : ''}</td></tr>`).join('');
+    $('#empty').hidden = list.length > 0;
+  }
+  async function open(id, have) {
+    try { cur = have || await M.one(id); } catch (e) { ui.toast(e.message, 'error'); return; }
+    $$('#rows tr').forEach((t) => t.classList.toggle('sel', Number(t.dataset.id) === id));
+    const r = cur;
+    $('#one').innerHTML = `<div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:center">
+        <div><div style="font-size:16px;font-weight:700">${esc(r.reqNo)} · ${esc(M.post(r))}</div><div>${M.tag(M.STATUS, r.status)} <span class="help">${esc(M.stage(r))}</span></div></div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn btn-sm" data-a="print">Print / PDF</button>
+          ${r.status === 'APPROVED' && R.isHr() ? (r.openings ? '<a class="btn btn-sm" href="openings.html">Job opening made</a>' : `<a class="btn btn-sm btn-primary" href="openings.html?req=${r.id}">Make the job opening</a>`) : ''}
+          ${r.canAct ? `<a class="btn btn-sm btn-primary" href="mrf-approvals.html?id=${r.id}">Approve…</a>` : ''}
+          ${r.canEdit ? `<a class="btn btn-sm" href="requisitions.html?tab=mine&id=${r.id}">Open to edit</a>` : ''}
+          ${r.canWithdraw ? '<button class="btn btn-sm btn-ghost" data-a="withdraw">Withdraw</button>' : ''}</div></div>
+      <div class="mrf-h">Approval status</div>${M.tracker(r)}${M.history(r)}${M.detail(r)}`;
+  }
+  $('#cnt').addEventListener('click', (e) => { const b = e.target.closest('button[data-s]'); if (!b) return; status = b.dataset.s; draw(); });
+  $('#rows').addEventListener('click', (e) => { const t = e.target.closest('tr[data-id]'); if (t) open(Number(t.dataset.id)); });
+  $('#one').addEventListener('click', async (e) => {
+    const b = e.target.closest('button[data-a]'); if (!b || !cur) return;
+    if (b.dataset.a === 'print') return M.print(cur);
+    if (b.dataset.a === 'withdraw') {
+      const f = document.createElement('div');
+      f.innerHTML = `<div class="field"><label for="w-why">Reason</label><textarea id="w-why" rows="2" maxlength="500"></textarea></div>`;
+      const d = ui.dialog({ title: `Withdraw ${cur.reqNo}`, body: f, buttons: [{ label: 'Back', value: 'cancel' }, { label: 'Withdraw', value: 'ok', danger: true }] });
+      d.beforeClose = async (v) => {
+        if (v !== 'ok') return true;
+        try { const x = await api.post('/api/hr/hiring/requisitions/withdraw?id=' + cur.id, { remarks: $('#w-why', f).value.trim() || null }); ui.toast('Withdrawn'); await load(); open(x.id, x); return true; }
+        catch (err) { ui.toast(err.message, 'error'); return false; }
+      };
+    }
+  });
+  $('#csv').addEventListener('click', () => {
+    const cols = [['MRF', (r) => r.reqNo], ['Date', (r) => r.requisitionDate || ''], ['Type', (r) => M.TYPE[r.reason] || r.reason], ['Position', M.post], ['Department', (r) => r.department],
+      ['Location', (r) => r.location || ''], ['Vacancies', (r) => r.positions], ['Filled', (r) => r.filled], ['Level', (r) => M.LEVEL[r.positionLevel] || ''], ['Medical', (r) => (r.isMedical == null ? '' : r.isMedical ? 'Yes' : 'No')],
+      ['Expected deployment', (r) => r.neededBy || ''], ['Exiting employee', (r) => r.replacesName || ''], ['Raised by', (r) => r.raisedByName || r.raisedBy], ['Status', (r) => (M.STATUS[r.status] || [r.status])[0]],
+      ['Waiting for', (r) => r.waitingFor || ''], ['Route', (r) => r.ruleName || '']];
+    const q = (v) => `"${String(v == null ? '' : v).replace(/"/g, '""')}"`;
+    const csv = [cols.map((c) => q(c[0])).join(','), ...list.map((r) => cols.map((c) => q(c[1](r))).join(','))].join('\r\n');
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['\ufeff' + csv], { type: 'text/csv' })); a.download = 'MRF register.csv'; a.click();
+  });
+  $('#f-dep').addEventListener('change', load);
+  $('#q').addEventListener('input', () => { clearTimeout(qt); qt = setTimeout(load, 300); });
+  await load();
+  const id = new URLSearchParams(location.search).get('id'); if (id) open(Number(id));
+})();
+</script>
+</body>
+</html>

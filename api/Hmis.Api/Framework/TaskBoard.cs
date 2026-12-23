@@ -120,9 +120,13 @@ public sealed class TaskBoardService
         ["my.complaints"] = new(All, $"SELECT COUNT(*) FROM mnt.Ticket WHERE FacilityId = @f AND Status IN {OpenTicket} AND RaisedBy = @u"),
         ["my.confirm"] = new(All, "SELECT COUNT(*) FROM mnt.Ticket WHERE FacilityId = @f AND Status = 'RESOLVED' AND RaisedBy = @u"),
         // HRMS hiring (change 081)
-        ["hr.reqcheck"] = new(new[] { "hr.hiring.manage" }, "SELECT COUNT(*) FROM hr.Requisition WHERE FacilityId = @f AND Status = 'SUBMITTED'"),
-        ["hr.reqapprove"] = new(new[] { "hr.hiring.approve" }, "SELECT COUNT(*) FROM hr.Requisition WHERE FacilityId = @f AND Status = 'HR_OK'"),
-        ["hr.myreq"] = new(new[] { "hr.hiring.request" }, "SELECT COUNT(*) FROM hr.Requisition WHERE FacilityId = @f AND RaisedBy = @u AND Status IN ('SUBMITTED', 'HR_OK', 'APPROVED')"),
+        // MRF (change 082): approved with no job opening yet (HR) · waiting for my approval · mine returned for correction
+        ["hr.reqcheck"] = new(new[] { "hr.hiring.manage" }, "SELECT COUNT(*) FROM hr.Requisition r WHERE r.FacilityId = @f AND r.Status = 'APPROVED' AND NOT EXISTS (SELECT 1 FROM hr.Opening o WHERE o.RequisitionId = r.RequisitionId)"),
+        ["hr.reqapprove"] = new(new[] { "hr.hiring.approve", "hr.hiring.request", "hr.hiring.manage" }, @"SELECT COUNT(*) FROM hr.Requisition r WHERE r.FacilityId = @f AND r.Status = 'PENDING' AND EXISTS (
+              SELECT 1 FROM hr.MrfApproval a JOIN hr.MrfApprover p ON p.AuthorityCode = a.AuthorityCode AND p.IsActive = 1 AND p.FacilityId = r.FacilityId
+                       AND p.Username = @u AND (p.DepartmentId IS NULL OR p.DepartmentId = r.DepartmentId)
+               WHERE a.RequisitionId = r.RequisitionId AND a.Cycle = r.Cycle AND a.Status = 'PENDING')"),
+        ["hr.myreq"] = new(new[] { "hr.hiring.request", "hr.hiring.manage" }, "SELECT COUNT(*) FROM hr.Requisition WHERE FacilityId = @f AND RaisedBy = @u AND Status = 'RETURNED'"),
         ["hr.new"] = new(new[] { "hr.hiring.manage" }, "SELECT COUNT(*) FROM hr.Application WHERE FacilityId = @f AND Stage = 'APPLIED'"),
         ["hr.myint"] = new(new[] { "hr.hiring.interview", "hr.hiring.approve", "hr.hiring.manage" }, "SELECT COUNT(*) FROM hr.Interview i JOIN hr.Application a ON a.ApplicationId = i.ApplicationId WHERE a.FacilityId = @f AND i.Result = 'PENDING' AND i.InterviewerUser = @u"),
         ["hr.inttoday"] = new(new[] { "hr.hiring.manage" }, "SELECT COUNT(*) FROM hr.Interview i JOIN hr.Application a ON a.ApplicationId = i.ApplicationId WHERE a.FacilityId = @f AND i.Result = 'PENDING' AND i.ScheduledAt >= @dayStart AND i.ScheduledAt < DATEADD(day, 1, @dayStart)"),

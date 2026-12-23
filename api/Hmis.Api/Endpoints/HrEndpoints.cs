@@ -9,7 +9,7 @@ namespace Hmis.Api.Endpoints;
 
 /// <summary>
 /// HRMS hiring (change 081).
-///   /api/hr/hiring/…      signed-in users; each action checks hr.hiring.request / manage / approve / interview / view
+///   /api/hr/hiring/…      signed-in users; each action checks hr.hiring.request / manage / approve / interview / view / setup
 ///   /api/public/careers   the careers page (no sign-in): open jobs, apply
 ///   /api/public/candidate the candidate's own page (no sign-in, the private key in the LOI link): the offer, accept or decline, documents
 /// </summary>
@@ -53,10 +53,20 @@ public static class HrEndpoints
         g.MapGet("/users", (string? q, HiringService s, HttpContext http) => Run(async () => Results.Ok(await s.UsersAsync(q, Caller(http.User)))));
         g.MapGet("/summary", (HiringService s, HttpContext http) => Run(async () => Results.Ok(await s.SummaryAsync(Caller(http.User)))));
 
-        g.MapGet("/requisitions", (string? status, HiringService s, HttpContext http) => Run(async () => Results.Ok(await s.RequisitionsAsync(status, Caller(http.User)))));
-        g.MapPost("/requisitions", (RequisitionEdit b, HiringService s, HttpContext http) => Run(async () => Results.Ok(await s.SaveRequisitionAsync(null, b, Caller(http.User)))));
-        g.MapPut("/requisitions", (int id, RequisitionEdit b, HiringService s, HttpContext http) => Run(async () => Results.Ok(await s.SaveRequisitionAsync(id, b, Caller(http.User)))));
-        g.MapPost("/requisitions/action", (int id, RequisitionAction b, HiringService s, HttpContext http) => Run(async () => Results.Ok(await s.RequisitionActionAsync(id, b, Caller(http.User)))));
+        // manpower requisition (MRF) and its approval matrix (change 082)
+        g.MapGet("/requisitions", (string? scope, string? status, int? departmentId, string? q, HiringService s, HttpContext http) =>
+            Run(async () => Results.Ok(await s.RequisitionsAsync(scope, status, departmentId, q, Caller(http.User)))));
+        g.MapGet("/requisition", (int id, HiringService s, HttpContext http) => Run(async () => Results.Ok(await s.RequisitionOneAsync(id, Caller(http.User)))));
+        g.MapPost("/requisitions", (int? id, MrfEdit b, HiringService s, HttpContext http) => Run(async () => Results.Ok(await s.SaveRequisitionAsync(id, b, Caller(http.User)))));
+        g.MapPost("/requisitions/submit", (int? id, MrfEdit b, HiringService s, HttpContext http) => Run(async () => Results.Ok(await s.SubmitRequisitionAsync(id, b, Caller(http.User)))));
+        g.MapPost("/requisitions/act", (int id, MrfAct b, HiringService s, HttpContext http) => Run(async () => Results.Ok(await s.ActOnRequisitionAsync(id, b, Caller(http.User)))));
+        g.MapPost("/requisitions/withdraw", (int id, MrfAct b, HiringService s, HttpContext http) => Run(async () => Results.Ok(await s.WithdrawRequisitionAsync(id, b, Caller(http.User)))));
+        g.MapPost("/requisitions/route", (MrfRouteAsk b, HiringService s, HttpContext http) => Run(async () => Results.Ok(await s.PreviewRouteAsync(b, Caller(http.User)))));
+        g.MapGet("/requisitions/employees", (string? q, int? departmentId, HiringService s, HttpContext http) => Run(async () => Results.Ok(await s.ExitEmployeesAsync(q, departmentId, Caller(http.User)))));
+        g.MapGet("/mrf-matrix", (HiringService s, HttpContext http) => Run(async () => Results.Ok(await s.MatrixAsync(Caller(http.User)))));
+        g.MapPost("/mrf-matrix/authority", (MrfAuthorityEdit b, HiringService s, HttpContext http) => Run(async () => Results.Ok(await s.SaveAuthorityAsync(b, Caller(http.User)))));
+        g.MapPost("/mrf-matrix/approver", (int? id, MrfApproverEdit b, HiringService s, HttpContext http) => Run(async () => Results.Ok(await s.SaveApproverAsync(id, b, Caller(http.User)))));
+        g.MapPost("/mrf-matrix/rule", (int? id, MrfRuleEdit b, HiringService s, HttpContext http) => Run(async () => Results.Ok(await s.SaveRuleAsync(id, b, Caller(http.User)))));
 
         g.MapGet("/openings", (string? status, HiringService s, HttpContext http) => Run(async () => Results.Ok(await s.OpeningsAsync(status, Caller(http.User)))));
         g.MapPost("/openings", (OpeningEdit b, HiringService s, HttpContext http) => Run(async () => Results.Ok(await s.SaveOpeningAsync(null, b, Caller(http.User)))));
