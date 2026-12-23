@@ -1204,12 +1204,15 @@ html[data-theme="dark"] .brand-mark.brand-app { background: none; }
 
 /* Module page: compact "waiting for you" tiles; the full wording is the tooltip (change 085) */
 #task-band.compact { flex: none; height: auto !important; }
-#task-band.compact .bp-grid { flex: none; overflow: visible; grid-template-columns: repeat(auto-fill, minmax(196px, 1fr)) !important; grid-auto-rows: 54px !important; gap: 8px; }
-#task-band.compact .tk, .board-page #task-band.compact .tk { flex-direction: row; align-items: center; justify-content: flex-start; gap: 9px; padding: 6px 12px 6px 9px; border-radius: 11px; }
+#task-band.compact .bp-grid { flex: none; overflow: visible; grid-template-columns: repeat(auto-fill, minmax(max(190px, calc((100% - 32px) / 5)), 1fr)) !important; grid-auto-rows: 42px !important; gap: 8px; }
+#task-band.compact .tk, .board-page #task-band.compact .tk { flex-direction: row; align-items: center; justify-content: flex-start; gap: 8px; padding: 4px 12px 4px 9px; border-radius: 10px; }
 #task-band.compact .tk::after, #task-band.compact .tk .tk-go, #task-band.compact .tk .tk-hint { display: none !important; }
 .board-page #task-band.compact .tk.has::before { top: 10px; bottom: 10px; width: 3px; }
 #task-band.compact .tk > span:not([class]) { flex: 1; min-width: 0; }
-.board-page #task-band.compact .tk .tk-art { position: static; width: 28px; height: 28px; flex: none; }
-.board-page #task-band.compact .tk .tk-name { font-size: 12.5px; font-weight: 650; line-height: 1.22; padding-right: 0; -webkit-line-clamp: 2; }
-#task-band.compact .tk .tk-n { font-size: 22px; flex: none; margin-left: 4px; }
+.board-page #task-band.compact .tk .tk-art { position: static; width: 20px; height: 20px; flex: none; }
+.board-page #task-band.compact .tk .tk-name { font-size: 12.5px; font-weight: 650; line-height: 1.2; padding-right: 0; -webkit-line-clamp: 2; }
+#task-band.compact .tk .tk-n { font-size: 19px; flex: none; margin-left: 4px; }
 #task-band.compact .tk .tk-n small { margin-left: 3px; }
+.page-head .bp-filter { width: 240px; margin: 0; }
+.page-head .bp-filter input { height: 32px; }
+.board-page .bp-body { padding-top: 8px; }

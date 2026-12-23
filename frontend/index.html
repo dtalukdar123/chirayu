@@ -210,12 +210,8 @@
     const tile = (x) => `<a class="st" style="--sc:${gcol[x.group]}" href="${esc(x.href)}"${HMIS.isExternal(x.href) || x.newTab ? ' target="_blank" rel="noopener"' : ''} data-q="${esc((x.name + ' ' + x.group).toLowerCase())}">
             ${pic(x.name, m) ? `<span class="st-art">${pic(x.name, m)}</span>` : `<span class="st-ico">${icon(screenIcon(x.name, m))}</span>`}<span class="st-txt"><span class="st-name">${esc(x.name)}</span></span></a>`;
     page.innerHTML = `
-      <div class="page-head"><div><div class="crumbs"></div><h1 class="page-title">${esc(m.name)}</h1></div></div>
-      <div class="bp-head" style="--hc:${d.color}">
-        ${window.HMIS_ICON3D && HMIS_ICON3D(m.id, m.icon) ? art(m, 'bp-art') : `<span class="bp-ico">${icon(m.icon)}</span>`}
-        <div class="bp-title"><h1>${esc(m.name)}</h1><div class="bp-sub">${esc(m.summary)}.${planned ? ` ${plural(planned, 'more screen')} coming later.` : ''}</div></div>
-        ${screens.length > 6 ? `<div class="home-filter field" style="grid-column:auto"><label class="visually-hidden" for="tileq">Filter screens</label>${icon('search')}<input id="tileq" type="search" placeholder="Filter screens" autocomplete="off"></div>` : ''}
-      </div>
+      <div class="page-head"><div><div class="crumbs"></div><h1 class="page-title" title="${esc(m.summary + '.' + (planned ? ` ${plural(planned, 'more screen')} coming later.` : ''))}">${esc(m.name)}</h1></div>
+        ${screens.length > 6 ? `<div class="page-actions"><div class="home-filter field bp-filter"><label class="visually-hidden" for="tileq">Filter screens</label>${icon('search')}<input id="tileq" type="search" placeholder="Filter screens" autocomplete="off"></div></div>` : ''}</div>
       <div class="bp-body" style="--dc:${d.color}">
         ${tasks.length ? `<section class="bp-band compact" id="task-band"><h2>Waiting for you <span class="bp-note" id="upd"></span></h2><div class="bp-grid" id="tasks">
           ${tasks.map((t) => `<a class="tk k-${t.kind} wait" href="${esc(t.href)}" data-k="${esc(t.key)}" title="${esc(t.name + (t.hint ? ' — ' + t.hint : ''))}"><span class="tk-go">${icon('chev')}</span>${pic(t.name, m) ? `<span class="tk-art">${pic(t.name, m)}</span>` : ''}
