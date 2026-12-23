@@ -57,8 +57,8 @@ with sync_playwright() as p:
         go("hr/review-scopes.html", "1l-review-scopes", 2000)
         go("hr/cbt-exams.html", "c1-cbt-exams", 2500)
         pg.locator(f".ce-it[data-id='{ids['exam']}']").click(); pg.wait_for_timeout(1500); shot(pg, "c1b-cbt-exam")
-        pg.mouse.wheel(0, 900); pg.wait_for_timeout(500); shot(pg, "c1c-cbt-exam-lower")
-        pg.mouse.wheel(0, 1400); pg.wait_for_timeout(500); shot(pg, "c1d-cbt-exam-bottom")
+        for t in ["blueprint", "questions", "preview"]:
+            pg.locator(f"#tabs input[value={t}]").check(force=True); pg.wait_for_timeout(1500); shot(pg, "c1c-cbt-exam-" + t)
         go("hr/cbt-mapping.html", "c2-cbt-mapping", 2500)
         go("hr/cbt-examday.html", "c3-cbt-day-calls", 2500)
         go("hr/cbt-examday.html?tab=links", "c3b-cbt-day-links", 2500)

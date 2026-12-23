@@ -206,7 +206,7 @@ public sealed partial class CbtService
         if (att > 0 && (decimal)wrong / att > 0.5m) notes.Add("More than half of the answered questions were wrong: guessing is likely.");
         var total = (int)x["total"]!;
         if (total > 0 && att < total * 0.7) notes.Add($"Answered only {att} of {total} questions.");
-        if (x["minutes"] is decimal m && (int)x["duration"]! > 0 && m < (int)x["duration"]! * 0.3m) notes.Add($"Finished in {m} of {x["duration"]} minutes.");
+        if (x["minutes"] is decimal m && (int)x["duration"]! > 0 && m < (int)x["duration"]! * 0.3m) notes.Add(m < 1 ? $"Finished in under a minute of {x["duration"]}." : $"Finished in {Math.Round(m)} of {x["duration"]} minutes.");
         if ((int)x["focusLost"]! >= 3) notes.Add($"Left the exam window {x["focusLost"]} times.");
         if ((int)x["attempts"]! > 1) notes.Add($"Attempt {x["attempts"]} (earlier attempts were not cleared or were reset).");
         return notes;

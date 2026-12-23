@@ -33,7 +33,7 @@
     <div class="cbt-kpis" id="kpis"></div>
     <div class="ps">
       <div class="cbt-card"><div id="bulk" hidden style="margin-bottom:8px"><b id="n"></b> selected <button class="btn btn-sm btn-primary" id="rev">Record the review…</button></div>
-        <div class="table-wrap"><table class="data"><thead><tr><th style="width:28px"><input type="checkbox" id="all"></th><th>Candidate</th><th>Index</th><th>Band</th><th>Resilience</th><th>Concern</th><th>Elevated</th><th>Review</th></tr></thead><tbody id="rows"></tbody></table>
+        <div class="table-wrap"><table class="data"><thead><tr><th style="width:28px"><input type="checkbox" id="all"></th><th style="min-width:180px">Candidate</th><th>Index</th><th>Band</th><th>Resilience</th><th>Concern</th><th>Elevated</th><th>Review</th></tr></thead><tbody id="rows"></tbody></table>
           <div class="empty" id="empty" hidden><strong>Nothing here</strong>Profiles appear when candidates finish an exam that has psychometric items.</div></div></div>
       <div class="cbt-card" id="one"><p class="help">Pick a candidate to see the profile.</p></div>
     </div>
@@ -61,7 +61,7 @@
     const xs = view();
     $('#rows').innerHTML = xs.map((r) => `<tr class="r ${cur === r.attemptId ? 'sel' : ''}" data-id="${r.attemptId}"><td><input type="checkbox" data-ck="${r.attemptId}" ${sel.has(r.attemptId) ? 'checked' : ''}></td>
       <td><b>${esc(r.name)}</b><span class="sub">${esc(r.appNo)} · ${esc(r.post)} · ${esc(r.exam)}</span></td><td><b>${r.index ?? '—'}</b></td><td>${r.band ? C.tagOf(r.band, C.BAND[r.band]) : '—'}</td>
-      <td>${r.resilience ?? '—'}</td><td>${r.concern ?? '—'}</td><td>${r.elevated.length ? esc(r.elevated.slice(0, 3).join(', ')) + (r.elevated.length > 3 ? '…' : '') : '—'}</td>
+      <td>${r.resilience ?? '—'}</td><td>${r.concern ?? '—'}</td><td>${r.elevated.length ? `${esc(r.elevated.slice(0, 2).join(', '))}${r.elevated.length > 2 ? ` <span class="sub">+${r.elevated.length - 2} more</span>` : ''}` : '—'}</td>
       <td>${r.status === 'Reviewed' ? `${C.tagOf(r.outcome, r.outcome === 'No concerns' ? 'green' : 'amber')}<span class="sub">${esc(r.reviewedBy || '')}</span>` : C.tagOf('Pending', 'purple')}</td></tr>`).join('');
     $('#empty').hidden = xs.length > 0;
     $('#bulk').hidden = sel.size === 0; $('#n').textContent = String(sel.size);
