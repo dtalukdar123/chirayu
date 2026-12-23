@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Patient documents · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/opd-offline.js"></script>
+<script src="../assets/opd.js"></script>
+<style>
+  .pd { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); gap: 12px; align-items: start; }
+  @media (max-width: 1000px) { .pd { grid-template-columns: 1fr; } }
+  .pd-list .grp { font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--ink-3); margin: 12px 0 4px; }
+  .pd-doc { display: flex; gap: 10px; align-items: center; padding: 7px 9px; border: 1px solid var(--line); border-radius: 10px; margin-bottom: 6px; cursor: pointer; background: var(--surface); }
+  .pd-doc.on { border-color: var(--primary); box-shadow: inset 0 0 0 1px var(--primary); }
+  .pd-doc.gone { opacity: .6; }
+  .pd-doc .t { flex: 1; min-width: 0; } .pd-doc .t b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sub { display: block; color: var(--ink-3); font-size: var(--fs-xs); }
+  .pd-view { min-height: 520px; display: flex; flex-direction: column; }
+  .pd-view iframe, .pd-view img { flex: 1; width: 100%; min-height: 480px; border: 1px solid var(--line); border-radius: 8px; object-fit: contain; background: #f3f4f6; }
+  .pd-up { display: grid; grid-template-columns: 1fr 1fr 150px auto; gap: 8px; align-items: end; }
+  @media (max-width: 900px) { .pd-up { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body data-root="../" data-module="front-office" data-title="Patient documents">
+<main id="page">
+  <div class="page-head"><div><div class="crumbs"></div><h1 class="page-title">Patient documents</h1></div>
+    <div class="page-actions"><div class="seg" id="tabs"><label><input type="radio" name="tab" value="pat" checked><span>A patient's documents</span></label><label><input type="radio" name="tab" value="reg"><span>Document register</span></label></div></div></div>
+  <div class="page-body">
+    <section id="p-pat">
+      <div class="card"><div id="pick" style="max-width:520px"></div>
+        <div id="up" hidden><div class="pd-up" style="margin-top:8px">
+          <div class="field"><label for="u-type">Document type</label><select id="u-type"></select></div>
+          <div class="field"><label for="u-name">Name</label><input id="u-name" maxlength="150" placeholder="e.g. Aadhaar, front side"></div>
+          <div class="field"><label for="u-date">Report date <span class="help">(optional)</span></label><input type="date" id="u-date"></div>
+          <div class="field"><input type="file" id="u-file" accept=".pdf,.jpg,.jpeg,.png" multiple hidden><button class="btn btn-primary" id="u-go">Choose files and upload</button></div>
+        </div><p class="help" style="margin:4px 0 0">PDF, JPG or PNG, up to 10 MB each. Several files can go at once with the same type.</p></div></div>
+      <div class="pd" id="pd" hidden><div class="card pd-list" id="list"></div><div class="card pd-view" id="view"><p class="help">Pick a document to see it here.</p></div></div>
+    </section>
+    <section id="p-reg" hidden>
+      <div class="am-bar" style="margin-bottom:8px"><label class="help">From <input type="date" id="r-from" style="width:auto"></label><label class="help">to <input type="date" id="r-to" style="width:auto"></label>
+        <select id="r-type" style="width:auto"><option value="">Every type</option></select><input id="r-by" placeholder="Uploaded by (user name)" style="max-width:200px">
+        <label class="help"><input type="checkbox" id="r-rem"> Include removed</label></div>
+      <div class="card"><div class="table-wrap"><table class="data"><thead><tr><th>Uploaded</th><th>Patient</th><th>Type</th><th>Name</th><th>File</th><th>Status</th></tr></thead><tbody id="r-rows"></tbody></table>
+        <div class="empty" id="r-empty" hidden><strong>No documents in these dates</strong></div></div></div>
+    </section>
+  </div>
+</main>
+<script>
+(function () {
+  const H = HMIS;
+  const { $, $$, esc, api, ui } = H;
+  if (!H.shell.render()) return;
+  const canUp = H.auth.can('patient.edit') || H.auth.can('patient.register');
+  const canDel = H.auth.can('patient.edit');
+  const types = (window.HMIS_LOOKUPS && HMIS_LOOKUPS.lookups.DOC_TYPE) || [];
+  const T = (c) => H.lookupName('DOC_TYPE', c).replace(/ \(.*\)$/, '');
+  const params = new URLSearchParams(location.search);
+  let cur = null, sel = null, url = null;
+
+  function tab(t) { $$('input[name=tab]').forEach((x) => { x.checked = x.value === t; }); $('#p-pat').hidden = t !== 'pat'; $('#p-reg').hidden = t !== 'reg'; if (t === 'reg') loadReg(); }
+  $('#tabs').addEventListener('change', () => tab($('input[name=tab]:checked').value));
+  $('#u-type').innerHTML = '<option value="">Choose…</option>' + types.map((x) => `<option value="${esc(x.code)}">${esc(x.name)}</option>`).join('');
+  $('#r-type').insertAdjacentHTML('beforeend', types.map((x) => `<option value="${esc(x.code)}">${esc(x.name)}</option>`).join(''));
+
+  const picker = H.opd.patientPicker($('#pick'), { label: 'Patient', onChange: (p) => { if (p) load(p.uhid); else { $('#pd').hidden = true; $('#up').hidden = true; } } });
+
+  async function load(uhid, keep) {
+    try { cur = await api.get('/api/patients/records/documents?uhid=' + encodeURIComponent(uhid)); } catch (e) { ui.toast(e.message, 'error'); return; }
+    $('#pd').hidden = false; $('#up').hidden = !canUp;
+    const live = cur.documents.filter((d) => !d.isDeleted), gone = cur.documents.filter((d) => d.isDeleted);
+    const byType = {}; live.forEach((d) => { (byType[d.docType] = byType[d.docType] || []).push(d); });
+    const item = (d) => `<div class="pd-doc ${d.isDeleted ? 'gone' : ''} ${sel === d.id ? 'on' : ''}" data-id="${d.id}"><span class="t"><b>${esc(d.documentName)}</b>
+        <span class="sub">${esc(d.fileName)} · ${esc(H.fmtSize(d.sizeBytes))} · ${esc(H.fmtDateTime(d.uploadedAt))} by ${esc(d.uploadedBy)}${d.reportDate ? ' · report of ' + esc(H.fmtDate(d.reportDate)) : ''}${d.fromUhid ? ' · from ' + esc(d.fromUhid) : ''}</span>
+        ${d.isDeleted ? `<span class="sub">Removed by ${esc(d.deletedBy || '')} · ${esc(H.fmtDateTime(d.deletedAt))}${d.deleteReason ? ': ' + esc(d.deleteReason) : ''}</span>` : ''}</span></div>`;
+    $('#list').innerHTML = `<b>${esc(cur.patient.name)}</b> <span class="help">${esc(cur.patient.uhid)} · ${live.length} document(s)</span>
+      ${Object.keys(byType).map((t) => `<div class="grp">${esc(T(t))} (${byType[t].length})</div>${byType[t].map(item).join('')}`).join('') || '<p class="help">No documents attached yet.</p>'}
+      ${gone.length ? `<details style="margin-top:10px"><summary class="help">Removed (${gone.length})</summary>${gone.map(item).join('')}</details>` : ''}`;
+    if (!keep) { sel = null; $('#view').innerHTML = '<p class="help">Pick a document to see it here.</p>'; }
+  }
+  $('#list').addEventListener('click', async (e) => {
+    const x = e.target.closest('[data-id]'); if (!x) return;
+    const d = cur.documents.find((y) => String(y.id) === x.dataset.id); sel = d.id;
+    $$('.pd-doc', $('#list')).forEach((y) => y.classList.toggle('on', y === x));
+    if (url) URL.revokeObjectURL(url);
+    $('#view').innerHTML = '<p class="help">Loading…</p>';
+    try { url = await api.fileUrl('/api/patients/documents/file?id=' + d.id); } catch (ex) { $('#view').innerHTML = `<p class="help">${esc(ex.message)}</p>`; return; }
+    $('#view').innerHTML = `<div style="display:flex;gap:8px;align-items:center;margin-bottom:8px"><b style="flex:1">${esc(T(d.docType))} · ${esc(d.documentName)}</b>
+        <a class="btn btn-sm" href="${url}" target="_blank" rel="noopener">Open in a new tab</a>${canDel && !d.isDeleted ? '<button class="btn btn-sm btn-ghost" id="del">Remove</button>' : ''}</div>
+      ${d.contentType === 'application/pdf' ? `<iframe src="${url}" title="${esc(d.documentName)}"></iframe>` : `<img src="${url}" alt="${esc(d.documentName)}">`}`;
+    if ($('#del')) $('#del').addEventListener('click', () => remove(d));
+  });
+  function remove(d) {
+    const f = document.createElement('div');
+    f.innerHTML = '<p class="help" style="margin-top:0">The document is kept in the history and can still be seen there.</p><div class="field"><label for="dr">Reason</label><input id="dr" maxlength="300" placeholder="e.g. uploaded to the wrong patient"></div>';
+    const dl = ui.dialog({ title: 'Remove this document', body: f, buttons: [{ label: 'Cancel', value: 'cancel' }, { label: 'Remove', value: 'ok', primary: true }] });
+    dl.beforeClose = async (v) => {
+      if (v !== 'ok') return true;
+      const r = $('#dr', f).value.trim(); if (!r) { ui.toast('Give a reason', 'error'); return false; }
+      try { await api.send('DELETE', `/api/patients/documents?id=${d.id}&reason=${encodeURIComponent(r)}`); ui.toast('Removed'); sel = null; load(cur.patient.uhid); return true; }
+      catch (e) { ui.toast(e.message, 'error'); return false; }
+    };
+  }
+  $('#u-go').addEventListener('click', () => {
+    if (!$('#u-type').value) { ui.toast('Choose the document type', 'error'); $('#u-type').focus(); return; }
+    $('#u-file').click();
+  });
+  $('#u-file').addEventListener('change', async () => {
+    const files = [...$('#u-file').files]; $('#u-file').value = '';
+    let ok = 0;
+    for (const f of files) {
+      if (f.size > 10 * 1024 * 1024) { ui.toast(`${f.name} is over 10 MB`, 'error'); continue; }
+      try {
+        await api.upload('/api/patients/documents?uhid=' + encodeURIComponent(cur.patient.uhid),
+          { docType: $('#u-type').value, documentName: $('#u-name').value.trim() || f.name.replace(/\.[^.]+$/, ''), reportDate: $('#u-date').value || '' }, f);
+        ok++;
+      } catch (e) { ui.toast(`${f.name}: ${e.message}`, 'error'); }
+    }
+    if (ok) { ui.toast(`${ok} document(s) uploaded`); $('#u-name').value = ''; load(cur.patient.uhid); }
+  });
+
+  /* ---------------- register ---------------- */
+  async function loadReg() {
+    const s = new URLSearchParams();
+    ['from', 'to', 'type', 'by'].forEach((k) => { const v = $('#r-' + k).value.trim(); if (v) s.set(k, v); });
+    if ($('#r-rem').checked) s.set('removed', '1');
+    let rows; try { rows = await api.get('/api/patients/records/documents/register?' + s.toString()); } catch (e) { ui.toast(e.message, 'error'); return; }
+    $('#r-rows').innerHTML = rows.map((d) => `<tr><td>${esc(H.fmtDateTime(d.uploadedAt))}<span class="sub">${esc(d.uploadedBy)}</span></td>
+      <td><a href="patient-documents.html?uhid=${encodeURIComponent(d.uhid)}"><b>${esc(d.name)}</b></a><span class="sub">${esc(d.uhid)}</span></td><td>${esc(T(d.docType))}</td>
+      <td>${esc(d.documentName)}</td><td>${esc(d.fileName)}<span class="sub">${esc(H.fmtSize(d.sizeBytes))}</span></td>
+      <td>${d.isDeleted ? `<span class="tag">Removed</span><span class="sub">${esc(d.deletedBy || '')}: ${esc(d.deleteReason || '')}</span>` : '<span class="tag ok">On file</span>'}</td></tr>`).join('');
+    $('#r-empty').hidden = rows.length > 0;
+  }
+  const t0 = new Date(Date.now() - new Date().getTimezoneOffset() * 60000);
+  $('#r-to').value = t0.toISOString().slice(0, 10); $('#r-from').value = new Date(t0 - 7 * 864e5).toISOString().slice(0, 10);
+  ['#r-from', '#r-to', '#r-type', '#r-rem'].forEach((s) => $(s).addEventListener('change', loadReg));
+  $('#r-by').addEventListener('input', H.debounce(loadReg, 400));
+
+  if (params.get('uhid')) { tab('pat'); picker.set(params.get('uhid')); } else tab(params.get('tab') || 'pat');
+})();
+</script>
+</body>
+</html>

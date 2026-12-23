@@ -115,7 +115,7 @@
       const a = H.ageFrom(p.dob);
       return `<tr class="clickable" tabindex="0" data-uhid="${esc(p.uhid)}">
         <td><strong>${esc(p.uhid)}</strong></td>
-        <td>${esc(H.fullName(p))} ${p.isVip ? '<span class="tag vip">VIP</span>' : ''} ${p.isInternational ? `<span class="tag intl" title="International patient">${esc(H.lookupName('NATIONALITY', p.nationality))}</span>` : ''}</td>
+        <td>${esc(H.fullName(p))} ${p.isDeceased ? '<span class="tag">Deceased</span>' : ''}${p.isVip ? '<span class="tag vip">VIP</span>' : ''}${p.aliases ? `<br><small class="help">Also ${esc(p.aliases)}</small>` : ''} ${p.isInternational ? `<span class="tag intl" title="International patient">${esc(H.lookupName('NATIONALITY', p.nationality))}</span>` : ''}</td>
         <td>${esc(H.lookupName('GENDER', p.gender))}${a ? ', ' + esc(a.text) : ''}</td>
         <td>${esc(p.mobile || '')}</td><td>${esc(p.city || '')}</td>
         <td>${esc(H.fmtDateTime(p.registeredAt))}</td></tr>`;
@@ -158,6 +158,15 @@
         : '<span class="help">No documents attached</span>';
     } catch (e) { box.innerHTML = `<span class="help">${esc(e.message)}</span>`; }
   }
+  async function loadFamily(uhid) {
+    const box = $('#detail-family');
+    try {
+      const f = await api.get('/api/patients/records/family?uhid=' + encodeURIComponent(uhid));
+      box.innerHTML = f.members.length ? f.members.map((m) => `<div class="doc-line"><a class="btn btn-ghost btn-sm" href="patient-search.html?uhid=${encodeURIComponent(m.member.uhid)}">Open</a>
+          <span><strong>${esc(m.relationName)}</strong> · ${esc(m.member.name)}${m.member.isDeceased ? ' <span class="tag">Deceased</span>' : ''}<br><small>${esc(m.member.uhid)}${m.member.mobile ? ' · ' + esc(m.member.mobile) : ''}</small></span></div>`).join('')
+        : '<span class="help">No family members linked</span>';
+    } catch (e) { box.innerHTML = `<span class="help">${esc(e.message)}</span>`; }
+  }
   $('#detail').addEventListener('click', async (e) => {
     const b = e.target.closest('[data-doc]');
     if (!b) return;
@@ -186,10 +195,12 @@
     box.innerHTML = `
       <div class="detail-head">
         <div class="detail-photo">${p.photo ? `<img alt="Photo of ${esc(H.fullName(p))}" src="${p.photo}">` : 'No photo'}</div>
-        <div><div class="detail-uhid">${esc(p.uhid)}</div><div style="font-weight:600">${esc(H.fullName(p))} ${p.isVip ? '<span class="tag vip">VIP</span>' : ''}</div>
+        <div><div class="detail-uhid">${esc(p.uhid)}</div><div style="font-weight:600">${esc(H.fullName(p))} ${p.isDeceased ? '<span class="tag">Deceased</span>' : ''}${p.isVip ? '<span class="tag vip">VIP</span>' : ''}</div>
         <div style="color:var(--ink-2);font-size:var(--fs-sm)">${esc(L('GENDER', p.gender))}${a ? ' · ' + esc(a.text) + (p.dobEstimated ? ' (estimated)' : '') : ''}${p.bloodGroup ? ' · ' + esc(L('BLOOD', p.bloodGroup)) : ''}</div></div>
       </div>
       <dl class="kv">
+        ${row('Deceased', p.isDeceased ? esc(H.fmtDateTime(p.deceasedAt)) + ` · <a href="deceased.html?uhid=${encodeURIComponent(p.uhid)}">details</a>` : '')}
+        ${row('Also known as', (p.mergedFrom || []).length ? esc(p.mergedFrom.join(', ')) + ' <span class="help">(merged records)</span>' : '')}
         ${row('Date of birth', esc(H.fmtDate(p.dob)) + (p.dobEstimated ? ' <span class="tag">estimated</span>' : ''))}
         ${row('Mobile', esc((p.mobileCountryCode || '') + ' ' + (p.mobile || '')))}
         ${row('Email', esc(p.email))}
@@ -204,6 +215,8 @@
       <dl class="kv">
         ${row('Remarks', esc(p.remarks))}
       </dl>
+      <h4>Family</h4>
+      <div id="detail-family" class="doc-list"><span class="help">Loading…</span></div>
       <h4>Documents</h4>
       <div id="detail-docs" class="doc-list"><span class="help">Loading…</span></div>
       <h4>Record</h4>
@@ -216,10 +229,14 @@
         <button class="btn btn-sm" type="button" id="print-card">Print card</button>
         <button class="btn btn-sm" type="button" id="print-sticker">Sticker</button>
         <a class="btn btn-sm" href="appointments.html?uhid=${encodeURIComponent(p.uhid)}">Book appointment</a>
+        <a class="btn btn-sm" href="family.html?uhid=${encodeURIComponent(p.uhid)}">Family</a>
+        <a class="btn btn-sm" href="patient-documents.html?uhid=${encodeURIComponent(p.uhid)}">Documents</a>
+        ${!p.isDeceased && H.auth.can('patient.deceased') ? `<a class="btn btn-sm btn-ghost" href="deceased.html?uhid=${encodeURIComponent(p.uhid)}">Record death</a>` : ''}
       </div>`;
     $('#print-card').addEventListener('click', () => H.card.print(p));
     $('#print-sticker').addEventListener('click', () => H.card.sticker(p));
     loadDocs(p.uhid);
+    loadFamily(p.uhid);
     const url = new URL(location.href);
     url.searchParams.set('uhid', p.uhid);
     history.replaceState(null, '', url);
