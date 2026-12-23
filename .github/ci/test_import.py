@@ -72,7 +72,7 @@ check("genders", int(g.get("M", 0)) > 500 and int(g.get("F", 0)) > 500)
 bad_rows = [dict(rows[0], firstName="Testname", mobile="9000000001", gender="Female", religion="Hindu", bloodGroup="B+", title="Mrs"),
             dict(rows[0], firstName="", mobile="12345"), dict(rows[0], firstName="Odd", mobile="9000000002", gender="Q", dob="31-31-2020")]
 r = call("POST", "/api/patients/import?firstRow=2", {"dryRun": True, "rows": bad_rows}, tok)
-res = [(x["result"], x["message"]) for x in r["rows"]]
+res = [(x["result"], x.get("message") or "") for x in r["rows"]]
 print(res)
 check("names accepted for lists", res[0][0] == "will add", res[0])
 check("mistakes reported", res[1][0] == "refused" and "firstName" in res[1][1] and "mobile" in res[1][1] and res[2][0] == "refused" and "gender" in res[2][1] and "dob" in res[2][1], res)
