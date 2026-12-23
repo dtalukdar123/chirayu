@@ -31,6 +31,8 @@ public sealed class LayoutListDto
     public string[] Roles { get; set; } = Array.Empty<string>();
     public int Version { get; set; }
     public bool Active { get; set; }
+    public string? PrintDoc { get; set; }
+    public string? PrintUse { get; set; }
     public DateTime? UpdatedAt { get; set; }
     public string? UpdatedBy { get; set; }
 }
@@ -45,10 +47,14 @@ public sealed class LayoutDto
     public string[] Roles { get; set; } = Array.Empty<string>();
     public int Version { get; set; }
     public bool Active { get; set; }
+    public string? PrintDoc { get; set; }
+    public string? PrintUse { get; set; }
     public LayoutDef Definition { get; set; } = new();
 }
 
-public sealed record LayoutSave(string? Name, string? Description, string? Category, string[]? Roles, bool? Active, LayoutDef? Definition, string? Note);
+public sealed record LayoutSave(string? Name, string? Description, string? Category, string[]? Roles, bool? Active, LayoutDef? Definition, string? Note, string? PrintUse = null);
+/// <summary>A design on a print button (change 078): the browser prints it with the screen's own data.</summary>
+public sealed record LayoutPrintDto(string Code, string Name, string PrintUse, JsonObject? Layout);
 public sealed record LayoutPreviewInput(LayoutDef? Definition, DateOnly? From, DateOnly? To, Dictionary<string, JsonElement>? Params);
 public sealed record LayoutVersionDto(int Version, string Name, string? Note, DateTime SavedAt, string SavedBy);
 public sealed record LayoutRunInfo(string Code, string Name, string? Description, string Category, string? DateKey, string? DefaultRange,
@@ -101,8 +107,14 @@ public sealed class LayoutService
         public int Id { get; set; } public string Code { get; set; } = ""; public string Name { get; set; } = ""; public string? Description { get; set; }
         public string Category { get; set; } = "MIS"; public string Definition { get; set; } = "{}"; public string? Roles { get; set; } public int Version { get; set; }
         public bool Active { get; set; } public DateTime? UpdatedAt { get; set; } public string? UpdatedBy { get; set; }
+        public string? PrintDoc { get; set; } public string? PrintUse { get; set; }
     }
-    private const string Sql = "SELECT LayoutId AS Id, Code, Name, Description, Category, Definition, Roles, Version, IsActive AS Active, ISNULL(UpdatedAt, CreatedAt) AS UpdatedAt, ISNULL(UpdatedBy, CreatedBy) AS UpdatedBy FROM fx.ReportLayout";
+    private const string Sql = "SELECT LayoutId AS Id, Code, Name, Description, Category, Definition, Roles, Version, IsActive AS Active, ISNULL(UpdatedAt, CreatedAt) AS UpdatedAt, ISNULL(UpdatedBy, CreatedBy) AS UpdatedBy, PrintDoc, PrintUse FROM fx.ReportLayout";
+    /// <summary>The print buttons a design can be used on (the documents of assets/fx-print.js).</summary>
+    public static readonly HashSet<string> PrintDocs = new(StringComparer.Ordinal)
+        { "PATIENT_CARD", "PATIENT_STICKER", "OP_BILL", "ADMISSION_SLIP", "WRISTBAND", "IP_DEPOSIT", "PRESCRIPTION", "LAB_REPORT", "RADREPORT" };
+    private static string? DocOf(ReportDef d) => (d.Source ?? "").StartsWith("doc:", StringComparison.Ordinal) ? d.Source![4..] : null;
+    private static ValidationFailed ForButton() => Invalid("source", "This design prints from a screen's print button. Use Preview in the designer to see it.");
     private static string[] SplitRoles(string? s) => (s ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
     private static bool MayUse(string? allowed, IReadOnlyCollection<string> mine) { var r = SplitRoles(allowed); return r.Length == 0 || mine.Contains("ADMIN") || r.Any(mine.Contains); }
     private static LayoutDef Parse(string json) => JsonSerializer.Deserialize<LayoutDef>(json, Json) ?? new LayoutDef();
@@ -114,14 +126,14 @@ public sealed class LayoutService
         await using var c = await _db.OpenAsync();
         var rows = await c.QueryAsync<Row>(Sql + (all ? "" : " WHERE IsActive = 1") + " ORDER BY Category, Name");
         return rows.Select(r => { var d = Parse(r.Definition); return new LayoutListDto { Id = r.Id, Code = r.Code, Name = r.Name, Description = r.Description, Category = r.Category,
-            Source = d.Dataset.Source, SourceName = ReportSources.Find(d.Dataset.Source ?? "")?.Name ?? (d.Dataset.Source ?? "").Replace("form:", "Form ").Replace("sql:", "SQL query "), Roles = SplitRoles(r.Roles), Version = r.Version, Active = r.Active, UpdatedAt = r.UpdatedAt, UpdatedBy = r.UpdatedBy }; });
+            Source = d.Dataset.Source, SourceName = ReportSources.Find(d.Dataset.Source ?? "")?.Name ?? (d.Dataset.Source ?? "").Replace("form:", "Form ").Replace("sql:", "SQL query "), Roles = SplitRoles(r.Roles), Version = r.Version, Active = r.Active, PrintDoc = r.PrintDoc, PrintUse = r.PrintUse, UpdatedAt = r.UpdatedAt, UpdatedBy = r.UpdatedBy }; });
     }
 
     public async Task<LayoutDto> OneAsync(int id)
     {
         await using var c = await _db.OpenAsync();
         var r = await c.QuerySingleOrDefaultAsync<Row>(Sql + " WHERE LayoutId = @id", new { id }) ?? throw new NotFound("Report not found");
-        return new LayoutDto { Id = r.Id, Code = r.Code, Name = r.Name, Description = r.Description, Category = r.Category, Roles = SplitRoles(r.Roles), Version = r.Version, Active = r.Active, Definition = Parse(r.Definition) };
+        return new LayoutDto { Id = r.Id, Code = r.Code, Name = r.Name, Description = r.Description, Category = r.Category, Roles = SplitRoles(r.Roles), Version = r.Version, Active = r.Active, PrintDoc = r.PrintDoc, PrintUse = r.PrintUse, Definition = Parse(r.Definition) };
     }
 
     public async Task<LayoutDto> SaveAsync(int? id, LayoutSave b, ReportService.Caller who)
@@ -132,7 +144,15 @@ public sealed class LayoutService
         var cat = (Clean(b.Category, 10) ?? "MIS").ToUpperInvariant();
         if (!Categories.Contains(cat)) throw Invalid("category", "Choose the kind of report");
         if (string.IsNullOrWhiteSpace(b.Definition.Dataset.Source)) throw Invalid("source", "Choose the data the report shows");
-        var (ds, _) = await _rep.DatasetAsync(b.Definition.Dataset, who, true);
+        var printDoc = DocOf(b.Definition.Dataset);
+        ReportDef ds;
+        if (printDoc is not null)
+        {
+            if (!PrintDocs.Contains(printDoc)) throw Invalid("source", "Choose the print button this design is for");
+            ds = new ReportDef { Source = "doc:" + printDoc };   // the screen gives the data
+        }
+        else (ds, _) = await _rep.DatasetAsync(b.Definition.Dataset, who, true);
+        var printUse = printDoc is null ? null : (Clean(b.PrintUse, 10) ?? "").ToUpperInvariant() switch { "DEFAULT" => "DEFAULT", "CHOICE" => "CHOICE", "" or "NONE" => null, _ => throw Invalid("printUse", "Choose how the print button uses it") };
         var def = new LayoutDef { Dataset = ds, Layout = b.Definition.Layout ?? new JsonObject() };
         var json = JsonSerializer.Serialize(def, Json);
         if (json.Length > 3_000_000) throw Invalid("definition", "The design is too large (pictures make it large: use smaller images)");
@@ -146,7 +166,7 @@ public sealed class LayoutService
         if (await c.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM fx.ReportLayout WHERE Name = @name AND LayoutId <> @id", new { name, id = id ?? 0 }) > 0)
             throw new OpdConflict("A report with this name already exists");
         await using var tx = await c.BeginTransactionAsync();
-        var p = new { id, name, desc = Clean(b.Description, 300), cat, json, roles = wanted.Length == 0 ? null : string.Join(",", wanted), active = b.Active ?? true, by = who.Username };
+        var p = new { id, name, desc = Clean(b.Description, 300), cat, json, roles = wanted.Length == 0 ? null : string.Join(",", wanted), active = b.Active ?? true, by = who.Username, printDoc, printUse };
         string code; int ver;
         if (id is null)
         {
@@ -154,16 +174,19 @@ public sealed class LayoutService
             dp.Add("@Kind", "LAYOUT"); dp.Add("@Period", "-"); dp.Add("@Number", dbType: DbType.Int32, direction: ParameterDirection.Output);
             await c.ExecuteAsync("fx.usp_NextNumber", dp, tx, commandType: CommandType.StoredProcedure);
             code = "L" + dp.Get<int>("@Number").ToString("D4"); ver = 1;
-            id = await c.ExecuteScalarAsync<int>(@"INSERT fx.ReportLayout (Code, Name, Description, Category, Definition, Roles, IsActive, CreatedBy) OUTPUT INSERTED.LayoutId
-                VALUES (@code, @name, @desc, @cat, @json, @roles, @active, @by)", new { code, p.name, p.desc, p.cat, p.json, p.roles, p.active, p.by }, tx);
+            id = await c.ExecuteScalarAsync<int>(@"INSERT fx.ReportLayout (Code, Name, Description, Category, Definition, Roles, IsActive, CreatedBy, PrintDoc, PrintUse) OUTPUT INSERTED.LayoutId
+                VALUES (@code, @name, @desc, @cat, @json, @roles, @active, @by, @printDoc, @printUse)", new { code, p.name, p.desc, p.cat, p.json, p.roles, p.active, p.by, printDoc, printUse }, tx);
         }
         else
         {
             var cur = await c.QuerySingleOrDefaultAsync<Row>(Sql + " WITH (UPDLOCK) WHERE LayoutId = @id", new { id }, tx) ?? throw new NotFound("Report not found");
             code = cur.Code; ver = cur.Version + 1;
             await c.ExecuteAsync(@"UPDATE fx.ReportLayout SET Name = @name, Description = @desc, Category = @cat, Definition = @json, Roles = @roles, IsActive = @active,
-                Version = Version + 1, UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @by WHERE LayoutId = @id", p, tx);
+                PrintDoc = @printDoc, PrintUse = @printUse, Version = Version + 1, UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @by WHERE LayoutId = @id", p, tx);
         }
+        // one design is printed instead of the standard print; an older default becomes a choice
+        if (printUse == "DEFAULT" && (b.Active ?? true))
+            await c.ExecuteAsync("UPDATE fx.ReportLayout SET PrintUse = 'CHOICE' WHERE PrintDoc = @printDoc AND PrintUse = 'DEFAULT' AND LayoutId <> @id", new { printDoc, id }, tx);
         await c.ExecuteAsync("INSERT fx.ReportLayoutVersion (LayoutId, Version, Name, Definition, Note, SavedBy) VALUES (@id, @ver, @name, @json, @note, @by)",
             new { id, ver, name, json, note = Clean(b.Note, 200), by = who.Username }, tx);
         await c.ExecuteAsync("INSERT audit.ChangeLog (EntityName, EntityKey, Action, Reason, NewValues, ChangedBy) VALUES ('FxReportLayout', @code, @act, @note, NULL, @by)",
@@ -195,13 +218,14 @@ public sealed class LayoutService
             var n = i == 1 ? name + " (copy)" : $"{name} (copy {i})";
             if (await c.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM fx.ReportLayout WHERE Name = @n", new { n }) == 0) { name = n; break; }
         }
-        return await SaveAsync(null, new LayoutSave(name, src.Description, src.Category, src.Roles, false, src.Definition, "Copied from " + src.Code), who);
+        return await SaveAsync(null, new LayoutSave(name, src.Description, src.Category, src.Roles, false, src.Definition, "Copied from " + src.Code, src.PrintDoc is null ? null : "CHOICE"), who);
     }
 
     /// <summary>The designer's preview: an unsaved design, up to 1000 rows.</summary>
     public async Task<LayoutRunResult> PreviewAsync(LayoutPreviewInput b, ReportService.Caller who)
     {
         if (b.Definition is null) throw Invalid("definition", "The design is missing");
+        if (DocOf(b.Definition.Dataset) is not null) throw ForButton();
         var (ds, _) = await _rep.DatasetAsync(b.Definition.Dataset, who, true);
         var data = await _rep.RunDefinitionAsync(ds, b.From, b.To, b.Params, 1000, who, true, 400);
         return new LayoutRunResult("", "Preview", b.Definition.Layout, data);
@@ -214,15 +238,26 @@ public sealed class LayoutService
         var r = await c.QuerySingleOrDefaultAsync<Row>(Sql + " WHERE Code = @code", new { code = (code ?? "").Trim().ToUpperInvariant() });
         if (r is null || !r.Active) throw new NotFound("This report is not available");
         if (!MayUse(r.Roles, who.Roles)) throw new Forbidden("Your role cannot run this report. Ask IT to add your role to it.");
+        if (r.PrintDoc is not null) throw ForButton();
         return (r, Parse(r.Definition));
     }
 
     public async Task<IEnumerable<LayoutListDto>> LibraryAsync(ReportService.Caller who)
     {
         await using var c = await _db.OpenAsync();
-        var rows = await c.QueryAsync<Row>(Sql + " WHERE IsActive = 1 ORDER BY Category, Name");
+        var rows = await c.QueryAsync<Row>(Sql + " WHERE IsActive = 1 AND PrintDoc IS NULL ORDER BY Category, Name");
         return rows.Where(r => MayUse(r.Roles, who.Roles)).Select(r => new LayoutListDto { Id = r.Id, Code = r.Code, Name = r.Name, Description = r.Description, Category = r.Category,
             Roles = SplitRoles(r.Roles), Version = r.Version, Active = true }).ToList();
+    }
+
+    /// <summary>The designs on a print button that this user may use: the default first.</summary>
+    public async Task<IEnumerable<LayoutPrintDto>> PrintsAsync(string? doc, ReportService.Caller who)
+    {
+        var d = (doc ?? "").Trim().ToUpperInvariant();
+        if (!PrintDocs.Contains(d)) throw Invalid("doc", "Unknown print");
+        await using var c = await _db.OpenAsync();
+        var rows = await c.QueryAsync<Row>(Sql + " WHERE IsActive = 1 AND PrintDoc = @d AND PrintUse IS NOT NULL ORDER BY CASE PrintUse WHEN 'DEFAULT' THEN 0 ELSE 1 END, Name", new { d });
+        return rows.Where(r => MayUse(r.Roles, who.Roles)).Select(r => new LayoutPrintDto(r.Code, r.Name, r.PrintUse!, Parse(r.Definition).Layout)).ToList();
     }
 
     public async Task<LayoutRunInfo> RunInfoAsync(string? code, ReportService.Caller who)

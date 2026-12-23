@@ -108,7 +108,15 @@
   const L = () => doc.definition.layout;
   const D = () => doc.definition.dataset;
   const src = () => sources.find((s) => s.key === D().source);
-  const cols = () => (src() ? src().columns : []);
+  const cols = () => { const s = src(); if (!s) return []; if (!s.isDoc) return s.columns; const t = s.tables.find((x) => x.key === L().docTable); return s.head.concat(t ? t.columns : []); };
+  const isDoc = () => !!(src() && src().isDoc);
+  const PRINT_USE = { '': 'Not on the print button yet', DEFAULT: 'Print it instead of the standard print', CHOICE: 'Offer it as a choice when printing' };
+  /** The designer's paper for a print button's usual paper. */
+  function docPaper(s) {
+    const pg = s.page || {};
+    const size = s.doc === 'PATIENT_STICKER' ? 'Label50x25' : ({ CARD: 'Card', A4: 'A4', A5: 'A5', LETTER: 'Letter', R80: 'Thermal80', R58: 'Thermal58', LABEL: 'Label100x50' })[pg.size] || (pg.size === 'CUSTOM' ? 'Custom' : 'A4');
+    return { size, orient: pg.landscape ? 'landscape' : 'portrait', w: Number(pg.width) || 210, h: Number(pg.height) || 297 };
+  }
   const state = () => JSON.stringify(doc);
   H.shell.isDirty = () => !!doc && state() !== saved;
   const uid = () => 'i' + Math.random().toString(36).slice(2, 9);
@@ -149,7 +157,7 @@
     const items = list.filter((x) => !q || (x.name + ' ' + x.code + ' ' + (x.description || '')).toLowerCase().includes(q));
     const byCat = Object.keys(CATS).map((c) => [c, items.filter((x) => x.category === c)]).filter((x) => x[1].length);
     $('#list').innerHTML = byCat.map(([c, xs]) => `<li class="ld-cat">${esc(CATS[c])}</li>` + xs.map((x) => `<li><button type="button" data-id="${x.id}" class="${doc && doc.id === x.id ? 'on' : ''}">
-      <b>${esc(x.name)}</b><span>${esc(x.code)} · v${x.version}${x.active ? '' : ' · switched off'}</span></button></li>`).join('')).join('')
+      <b>${esc(x.name)}</b><span>${esc(x.code)} · v${x.version}${x.printDoc ? (x.printUse === 'DEFAULT' ? ' · on the print button' : x.printUse === 'CHOICE' ? ' · a print choice' : ' · print design') : ''}${x.active ? '' : ' · switched off'}</span></button></li>`).join('')).join('')
       || '<li class="help" style="padding:8px">No designed report yet.</li>';
   }
   $('#lq').addEventListener('input', drawList);
@@ -180,6 +188,7 @@
   }
   function load(r) {
     doc = { id: r.id || null, code: r.code || '', name: r.name || '', description: r.description || '', category: r.category || 'MIS', roles: r.roles || [], active: r.active !== false, version: r.version || 0,
+      printUse: r.printUse || '',
       definition: normalise(r.definition || {}) };
     syncGroups();
     saved = r.id ? state() : '';
@@ -193,12 +202,20 @@
       <div class="field"><label for="n-name">Name</label><input id="n-name" maxlength="100" placeholder="e.g. Daily collection register"></div>
       <div class="field"><label for="n-cat">Kind</label><select id="n-cat">${Object.entries(CATS).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></div>
       <div class="field" style="grid-column:1/-1"><label for="n-src">Data</label><select id="n-src"><option value="">Choose…</option>${srcOptions('')}</select>
-        <span class="help">A built-in data view, a designed form's records, or a SQL query from Studio › SQL queries.</span></div>
+        <span class="help">A built-in data view, a designed form's records, a SQL query from Studio › SQL queries, or a print button's document (patient card, sticker, bill, wristband…).</span></div>
       <div class="field"><label for="n-page">Paper</label><select id="n-page">${Object.entries(LY.PAGE_NAMES).filter(([k]) => k !== 'Custom').map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></div>
       <div class="field"><label for="n-or">Orientation</label><select id="n-or"><option value="portrait">Portrait</option><option value="landscape">Landscape</option></select></div>
-      <div class="field" style="grid-column:1/-1"><label class="check"><input type="checkbox" id="n-quick" checked> Start with a list: the hospital heading, column headings and one line for each row, with page numbers</label></div></div>`;
+      <div class="field" style="grid-column:1/-1"><label class="check"><input type="checkbox" id="n-quick" checked> Start with a ready layout (a list with headings and page numbers; for a print button, its main details and lines)</label></div></div>`;
     const dlg = ui.dialog({ title: 'New report', body, wide: true, buttons: [{ label: 'Cancel', value: 'cancel' }, { label: 'Create', value: 'ok', primary: true }] });
     $('#n-cat', body).addEventListener('change', () => { const c = $('#n-cat', body).value; $('#n-page', body).value = c === 'LABEL' ? 'Label100x50' : 'A4'; $('#n-quick', body).checked = c === 'MIS'; });
+    $('#n-src', body).addEventListener('change', () => {
+      const s = sources.find((x) => x.key === $('#n-src', body).value); if (!s || !s.isDoc) return;
+      const pp = docPaper(s);
+      $('#n-page', body).value = pp.size === 'Custom' ? (s.doc === 'WRISTBAND' ? 'Wristband' : 'A4') : pp.size; $('#n-or', body).value = pp.orient;
+      $('#n-cat', body).value = /STICKER|WRISTBAND/.test(s.doc) ? 'LABEL' : 'PATIENT';
+      $('#n-quick', body).checked = true;
+      if (!$('#n-name', body).value.trim()) $('#n-name', body).value = s.name;
+    });
     dlg.beforeClose = (v) => {
       if (v !== 'ok') return true;
       const name = $('#n-name', body).value.trim(), s = sources.find((x) => x.key === $('#n-src', body).value);
@@ -207,9 +224,15 @@
       const lay = LY.blank();
       lay.page.size = $('#n-page', body).value; lay.page.orient = $('#n-or', body).value;
       if (lay.page.size.startsWith('Label') || lay.page.size === 'Wristband' || lay.page.size.startsWith('Thermal')) Object.assign(lay.page, { mt: 2, mr: 2, mb: 2, ml: 2 });
-      const def = { dataset: { source: s.key, columns: [], filters: [], params: [], sort: [], dateKey: s.usesDates ? '$dates' : (s.dateKey || null), defaultRange: 'today' }, layout: lay };
-      load({ name, category: $('#n-cat', body).value, definition: def });
-      if ($('#n-quick', body).checked) quickList(s.columns.slice(0, 6).map((c) => c.key));
+      const def = { dataset: { source: s.key, columns: [], filters: [], params: [], sort: [], dateKey: s.isDoc ? null : s.usesDates ? '$dates' : (s.dateKey || null), defaultRange: 'today' }, layout: lay };
+      if (s.isDoc) {
+        if (lay.page.size === 'Custom' || (s.doc === 'WRISTBAND' && lay.page.size === 'Wristband')) Object.assign(lay.page, docPaper(s).size === 'Custom' ? { w: docPaper(s).w, h: docPaper(s).h } : {});
+        lay.docTable = s.tables.length ? s.tables[0].key : null;
+        if (lay.page.size === 'Card') Object.assign(lay.page, { mt: 3, mr: 3, mb: 3, ml: 3 });
+      }
+      load({ name, category: $('#n-cat', body).value, definition: def, printUse: s.isDoc ? 'CHOICE' : '' });
+      if ($('#n-quick', body).checked && s.isDoc) docStarter(s);
+      else if ($('#n-quick', body).checked) quickList(s.columns.slice(0, 6).map((c) => c.key));
       else { const B = L().bands; B.reportHeader.items.push(txt(0, 0, printW(), 8, '{$hospital}', { fs: 14, b: true, al: 'center' }), txt(0, 8, printW(), 6, name, { fs: 11, al: 'center' })); B.pageHeader.h = 0; B.reportFooter.h = 0; draw(); }
       return true;
     };
@@ -239,12 +262,90 @@
     draw();
   }
 
+  /** A first layout for a print button's document: heading, its details in two columns (photo and barcode where they fit), its lines and totals. */
+  function docStarter(s) {
+    const B = L().bands, W = printW(), [, ph] = LY.paper(L().page);
+    const has = (k) => s.head.some((c) => c.key === k);
+    const fld = (k, x, y, w, h, st) => ({ id: uid(), t: 'field', x, y, w, h, field: k, s: st || {} });
+    B.pageHeader.h = 0; B.pageFooter.h = 0; B.reportFooter.h = 0; B.detail.h = 0;
+    const small = ph <= 60 || W < 80;   // card, sticker, wristband
+    if (small) {
+      B.reportHeader.items = [];
+      const photo = has('photo') && ph >= 40 && s.doc !== 'PATIENT_STICKER';
+      const x0 = photo ? 20 : 0, wd = W - x0;
+      if (s.doc === 'PATIENT_CARD') B.reportHeader.items.push(txt(0, 0, W, 5, '{$hospital}', { b: true, fs: 8, al: 'center' }));
+      const y0 = s.doc === 'PATIENT_CARD' ? 6 : 0;
+      if (photo) B.reportHeader.items.push({ id: uid(), t: 'image', x: 0, y: y0, w: 18, h: 22, field: 'photo', fit: 'cover', s: { bw: 0.5, bc: '#999' } });
+      const nameKey = has('name') ? 'name' : 'patientName';
+      B.reportHeader.items.push(fld(nameKey, x0, y0, wd, 5, { b: true, fs: s.doc === 'PATIENT_STICKER' ? 7 : 9, wrap: false }));
+      const second = s.doc === 'WRISTBAND' ? 'UHID {uhid} · IP {ipNo} · Bed {bedCode} · {ageSex}' : '{ageSex}' + (has('mobile') && s.doc !== 'PATIENT_STICKER' ? ' · {mobile}' : '');
+      B.reportHeader.items.push(txt(x0, y0 + 5, wd, 4, second, { fs: 7, wrap: false }));
+      const code = s.doc === 'WRISTBAND' ? 'ipNo' : 'uhid';
+      if (s.doc === 'WRISTBAND') {
+        B.reportHeader.items.push(txt(x0, y0 + 9.5, wd - 60, 4, 'Dr {doctor} · {admittedAt}', { fs: 7, wrap: false }));
+        B.reportHeader.items.push({ id: uid(), t: 'barcode', x: W - 58, y: 3, w: 56, h: 14, field: code, s: {} });
+      } else {
+        B.reportHeader.items.push({ id: uid(), t: 'barcode', x: x0, y: y0 + (s.doc === 'PATIENT_STICKER' ? 9 : 10), w: Math.min(wd, 50), h: s.doc === 'PATIENT_STICKER' ? 8 : 9, field: code, s: {} });
+        B.reportHeader.items.push(fld(code, x0, y0 + (s.doc === 'PATIENT_STICKER' ? 17.5 : 19.5), wd, 4, { fs: 7, b: true }));
+      }
+      // fit the page: a label is one page
+      const room = ph - (Number(L().page.mt) || 0) - (Number(L().page.mb) || 0);
+      B.reportHeader.h = Math.min(room, Math.max(...B.reportHeader.items.map((i) => i.y + i.h)) + 0.5);
+      draw(); return;
+    }
+    // A4 / A5 documents
+    B.reportHeader.items = [{ id: uid(), t: 'logo', x: 0, y: 0, w: 18, h: 14, s: {} }, txt(20, 0, W - 40, 7, '{$hospital}', { fs: W < 150 ? 11 : 13, b: true, al: 'center', wrap: false }),
+      txt(20, 7, W - 40, 5, '{$address}', { fs: 8, al: 'center' }), txt(0, 15, W, 6, s.name.toUpperCase(), { fs: 10, b: true, al: 'center', bg: '#eeeeee' })];
+    // the main details: short, plain ones (not amounts, pictures, notes or headings)
+    const fields = s.head.filter((c) => c.type === 'text' && !/\(|words|heading|title|remarks|note|cancel/i.test(c.label + ' ' + c.key)).slice(0, 12);
+    const colW = (W - 2) / 2;
+    fields.forEach((c, i) => {
+      const x = (i % 2) * (colW + 2), y = 23 + Math.floor(i / 2) * 5;
+      B.reportHeader.items.push(txt(x, y, 24, 5, c.label, { fs: 8, c: '#444', wrap: false }), fld(c.key, x + 25, y, colW - 25, 5, { fs: 8, b: true, wrap: false }));
+    });
+    let y = 23 + Math.ceil(fields.length / 2) * 5 + 2;
+    const t = s.tables.find((x) => x.key === L().docTable);
+    if (t) {
+      // the line's columns: its number, one description, and the amounts (quantity, rate, discount, amount)
+      const short = (c) => c.key.slice(t.key.length + 1);
+      const text = t.columns.filter((c) => c.type === 'text'), nums = t.columns.filter((c) => c.type !== 'text' && c.type !== 'image');
+      const pickNo = text.find((c) => /^(no|sn|sno|lineNo)$/i.test(short(c)));
+      const desc = text.find((c) => /name$/i.test(short(c)) && !/doctor/i.test(short(c))) || text.find((c) => c !== pickNo);
+      const pref = ['qty', 'rate', 'discount', 'amount'].map((k) => nums.find((c) => short(c).toLowerCase() === k)).filter(Boolean);
+      const amounts = pref.length >= 2 ? pref : nums.slice(-4);
+      const others = text.filter((c) => c !== pickNo && c !== desc).slice(0, Math.max(0, 6 - 2 - amounts.length));
+      const tc = [pickNo, desc, ...others, ...amounts].filter(Boolean), wsum = tc.reduce((a, c) => a + (c.type === 'text' ? 3 : 1), 0);
+      let x = 0;
+      B.pageHeader.h = 0;
+      tc.forEach((c) => {
+        const w = Math.floor(W * (c.type === 'text' ? 3 : 1) / wsum * 2) / 2, num = c.type === 'money' || c.type === 'number';
+        B.reportHeader.items.push(txt(x, y, w - 1, 5, c.label.split(' · ').pop(), { fs: 8, b: true, al: num ? 'right' : 'left' }));
+        B.detail.items.push(Object.assign(fld(c.key, x, 0.5, w - 1, 5, { fs: 8, al: num ? 'right' : 'left' }), num ? {} : { grow: true }));
+        x += w;
+      });
+      B.reportHeader.items.push({ id: uid(), t: 'line', x: 0, y: y + 5.5, w: W, h: 0, s: { bw: 1 } });
+      y += 6.5; B.detail.h = 6;
+      const money = tc.filter((c) => c.type === 'money').pop();
+      B.reportFooter.items = [{ id: uid(), t: 'line', x: 0, y: 0.5, w: W, h: 0, s: { bw: 1 } }];
+      if (money) B.reportFooter.items.push(txt(W - 80, 1.5, 48, 5, 'Total', { b: true, al: 'right' }), { id: uid(), t: 'expr', x: W - 32, y: 1.5, w: 32, h: 5, expr: `sum(${money.key})`, fmt: { type: 'money' }, s: { b: true, al: 'right' } });
+    }
+    B.reportHeader.h = y;
+    const tot = s.head.filter((c) => c.type === 'money').slice(0, 6);
+    let fy = (B.reportFooter.items.length ? 8 : 1);
+    tot.forEach((c) => { B.reportFooter.items.push(txt(W - 80, fy, 48, 5, c.label, { al: 'right', fs: 8 }), fld(c.key, W - 32, fy, 32, 5, { al: 'right', fs: 8, b: true })); fy += 5; });
+    if (has('netWords')) { B.reportFooter.items.push(fld('netWords', 0, fy + 1, W, 5, { i: true, fs: 8 })); fy += 6; }
+    B.reportFooter.items.push(txt(W - 60, fy + 10, 60, 5, 'Authorised signatory', { al: 'center', fs: 8 }), { id: uid(), t: 'line', x: W - 60, y: fy + 10, w: 60, h: 0, s: { bw: 0.5 } });
+    B.reportFooter.h = fy + 16;
+    B.pageFooter.h = 6; B.pageFooter.items = [txt(0, 1, W / 2, 4, 'Printed {$printedat} by {$printedby}', { fs: 6.5, c: '#555' }), { id: uid(), t: 'pageno', x: W / 2, y: 1, w: W / 2, h: 4, text: 'Page {=page()} of {=pages()}', s: { fs: 6.5, al: 'right', c: '#555' } }];
+    draw();
+  }
+
   /* ------------------------------------------------------------ the screen */
   function srcOptions(cur) {
-    const g = { view: [], form: [], sql: [] };
-    sources.forEach((s) => g[s.isQuery ? 'sql' : s.key.startsWith('form:') ? 'form' : 'view'].push(s));
+    const g = { doc: [], view: [], form: [], sql: [] };
+    sources.forEach((s) => g[s.isDoc ? 'doc' : s.isQuery ? 'sql' : s.key.startsWith('form:') ? 'form' : 'view'].push(s));
     const o = (s) => `<option value="${esc(s.key)}" ${s.key === cur ? 'selected' : ''}>${esc(s.name)}</option>`;
-    return [['view', 'Built-in data'], ['form', 'Designed forms'], ['sql', 'SQL queries']].filter(([k]) => g[k].length).map(([k, n]) => `<optgroup label="${n}">${g[k].map(o).join('')}</optgroup>`).join('');
+    return [['doc', 'Print buttons (one document: card, sticker, bill…)'], ['view', 'Built-in data'], ['form', 'Designed forms'], ['sql', 'SQL queries']].filter(([k]) => g[k].length).map(([k, n]) => `<optgroup label="${n}">${g[k].map(o).join('')}</optgroup>`).join('');
   }
   function shell() {
     $('#main').innerHTML = `
@@ -295,7 +396,7 @@
       <p class="help" style="margin:2px 0 8px">Drag onto a band, or click to add to the selected band.</p>
       <h4>Fields ${s ? '· ' + esc(s.name) : ''}</h4>
       ${s ? `<input type="search" id="fq" placeholder="Find a field" style="width:100%;margin-bottom:4px">
-        <div id="flist">${s.columns.map((c) => `<div class="fld" draggable="true" data-field="${esc(c.key)}" title="${esc(c.key)}"><input type="checkbox" class="fpick" value="${esc(c.key)}" aria-label="Pick ${esc(c.label)}">${esc(c.label)}<small>${esc(c.type)}</small></div>`).join('')}</div>
+        <div id="flist">${cols().map((c) => `<div class="fld" draggable="true" data-field="${esc(c.key)}" title="${esc(c.key)}"><input type="checkbox" class="fpick" value="${esc(c.key)}" aria-label="Pick ${esc(c.label)}">${esc(c.label)}<small>${esc(c.type)}</small></div>`).join('')}</div>
         <button type="button" class="btn btn-sm" id="as-table" style="margin-top:6px;width:100%">Ticked fields as table columns</button>
         <p class="help">Puts headings in the page header and the fields in the detail line, across the page. Replaces what is in those bands.</p>`
         : '<p class="help">Choose the data first (Data button).</p>'}`;
@@ -343,7 +444,8 @@
     if (s.br) st.push(`border-radius:${s.br * mmpx()}px`);
     if (['image', 'logo', 'barcode', 'qr'].includes(it.t)) {
       let inner = '';
-      if (it.t === 'image' && it.src) inner = `<img src="${esc(it.src)}" alt="" style="width:100%;height:100%;object-fit:${it.fit || 'contain'}">`;
+      if (it.t === 'image' && it.field) inner = `<span style="display:flex;align-items:center;justify-content:center;width:100%;height:100%;background:#eef2f5;color:#678;font-size:9px">${esc(label(it.field))}</span>`;
+      else if (it.t === 'image' && it.src) inner = `<img src="${esc(it.src)}" alt="" style="width:100%;height:100%;object-fit:${it.fit || 'contain'}">`;
       else if (it.t === 'logo' && H.brand && H.brand.logo && H.brand.logo()) inner = `<img src="${esc(H.brand.logo())}" alt="" style="width:100%;height:100%;object-fit:contain">`;
       else if (it.t === 'barcode') inner = H.print.barcodeSvg(it.field ? label(it.field) : (it.text || '12345'));
       else if (it.t === 'qr') inner = H.print.qrSvg(it.field ? label(it.field) : (it.text || 'QR'));
@@ -393,7 +495,8 @@
     const W = printW();
     const it = { id: uid(), t, x, y, w: 40, h: 5, s: {} };
     if (t === 'text') it.text = 'Text';
-    if (t === 'field') { it.t = 'field'; it.field = fieldKey; const c = cols().find((q) => q.key === fieldKey); if (c && (c.type === 'money' || c.type === 'number')) { it.s.al = 'right'; it.w = 22; } }
+    if (t === 'field' && (cols().find((q) => q.key === fieldKey) || {}).type === 'image') { it.t = 'image'; it.field = fieldKey; it.fit = 'cover'; it.w = 20; it.h = 24; }
+    else if (t === 'field') { it.t = 'field'; it.field = fieldKey; const c = cols().find((q) => q.key === fieldKey); if (c && (c.type === 'money' || c.type === 'number')) { it.s.al = 'right'; it.w = 22; } }
     if (t === 'expr') { it.expr = 'sum(' + ((cols().find((q) => q.type === 'money') || cols()[0] || { key: 'Amount' }).key) + ')'; it.s.al = 'right'; it.w = 25; }
     if (t === 'line') { it.w = Math.min(60, W - x); it.h = 0; it.s.bw = 1; }
     if (t === 'box') { it.w = 50; it.h = 15; it.s.bw = 1; }
@@ -588,7 +691,9 @@
       <div class="fnlist" id="fns">${LY.FUNCTIONS.map(([fx, d]) => `<div data-fx="${esc(fx.split(' · ')[0])}"><code>${esc(fx)}</code> ${esc(d)}</div>`).join('')}${cols().map((c) => `<div data-fx="${esc(/^[A-Za-z_]\w*$/.test(c.key) ? c.key : '[' + c.key + ']')}"><code>${esc(c.key)}</code> field</div>`).join('')}</div>`;
     if (it.t === 'barcode' || it.t === 'qr') content = `<div class="f"><label class="l" for="p-field">Value from field</label>${fieldSel('p-field', it.field, 'Use the text below')}</div>
       <div class="f"><label class="l" for="p-text">or text</label><input type="text" id="p-text" value="${esc(it.text || '')}" placeholder="e.g. {Uhid}"></div>`;
-    if (it.t === 'image') content = `<div class="f"><label class="l" for="p-img">Picture (PNG or JPG, up to 300 KB)</label><input type="file" id="p-img" accept="image/png,image/jpeg,image/svg+xml"></div>
+    if (it.t === 'image') content = `${cols().some((c) => c.type === 'image') ? `<div class="f"><label class="l" for="p-ifield">Picture from the data</label><select id="p-ifield"><option value="">No: a fixed picture</option>${cols().filter((c) => c.type === 'image').map((c) => `<option value="${esc(c.key)}" ${it.field === c.key ? 'selected' : ''}>${esc(c.label)}</option>`).join('')}</select>
+        <span class="help">e.g. the patient's photo. When there is none, the space stays empty (or tick “Leave out when empty”).</span></div>` : ''}
+      ${it.field ? `<label class="chk"><input type="checkbox" id="p-hide" ${it.hideIfEmpty ? 'checked' : ''}> Leave out when empty</label>` : `<div class="f"><label class="l" for="p-img">Picture (PNG or JPG, up to 300 KB)</label><input type="file" id="p-img" accept="image/png,image/jpeg,image/svg+xml"></div>`}
       <div class="f"><label class="l" for="p-fit">Fit</label><select id="p-fit"><option value="contain" ${it.fit !== 'cover' && it.fit !== 'fill' ? 'selected' : ''}>Whole picture</option><option value="cover" ${it.fit === 'cover' ? 'selected' : ''}>Fill, cut the edges</option><option value="fill" ${it.fit === 'fill' ? 'selected' : ''}>Stretch</option></select></div>`;
     const fmtSel = ['field', 'expr', 'text', 'now'].includes(it.t) ? `<div class="r2"><div class="f"><label class="l" for="p-fmt">Show as</label><select id="p-fmt">${FMTS.map(([k, v]) => `<option value="${k}" ${(it.fmt && it.fmt.type || 'auto') === k ? 'selected' : ''}>${v}</option>`).join('')}</select></div>
       <div class="f"><label class="l" for="p-dec">Decimals</label><input type="number" id="p-dec" min="0" max="6" value="${it.fmt && it.fmt.dec != null ? it.fmt.dec : ''}" placeholder="auto"></div></div>` : '';
@@ -629,6 +734,7 @@
     vis.addEventListener('input', () => { const m = $('#p-vmsg', host); const err = vis.value.trim() ? LY.check(vis.value, cols()) : null; m.className = 'msg ' + (err ? 'bad' : ''); m.textContent = err ? '✗ ' + err : ''; });
     vis.addEventListener('change', () => { push(); it.visible = vis.value.trim() || undefined; draw(); });
     ch('p-fit', (el) => { it.fit = el.value; });
+    ch('p-ifield', (el) => { if (el.value) { it.field = el.value; delete it.src; } else delete it.field; });
     const img = $('#p-img', host);
     if (img) img.addEventListener('change', () => {
       const file = img.files[0]; if (!file) return;
@@ -676,7 +782,10 @@
       const s = sources.find((x) => x.key === d.source);
       body.innerHTML = `<div class="field"><label for="d-src">Data</label><select id="d-src"><option value="">Choose…</option>${srcOptions(d.source)}</select>
           <span class="help">${s ? esc(s.description || '') : ''}${s && s.isQuery ? ' The SQL query’s own @parameters are asked when the report runs.' : ''}</span></div>
-        ${s ? `<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:8px">
+        ${s && s.isDoc ? `<div class="field" style="margin-top:8px"><label for="d-table">One line in the detail band for each</label><select id="d-table"><option value="">Nothing: one document, no lines</option>${s.tables.map((t) => `<option value="${esc(t.key)}" ${L().docTable === t.key ? 'selected' : ''}>${esc(t.label)}</option>`).join('')}</select>
+          <span class="help">${s.tables.length ? 'e.g. each service on a bill. The document’s own details can go in any band; totals with sum() add up the lines.' : 'This print has no lines.'}</span></div>
+          <p class="help">The screen that prints it gives the data: there are no dates or questions. Preview shows a sample, or a real ${esc((s.loadHint || 'record').toLowerCase())}.</p>`
+        : s ? `<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:8px">
           <div class="field"><label for="d-date">Date range on</label><select id="d-date" ${s.usesDates ? 'disabled' : ''}>${s.usesDates ? '<option>The query’s @from and @to</option>' : colOpts({ columns: s.columns.filter((c) => c.type === 'date' || c.type === 'datetime') }, d.dateKey, 'No date range (e.g. one bill, one patient)')}</select></div>
           <div class="field"><label for="d-range">Dates offered first</label><select id="d-range">${Object.entries(RANGES).map(([k, v]) => `<option value="${k}" ${d.defaultRange === k ? 'selected' : ''}>${v}</option>`).join('')}</select></div></div>
         <h4 style="margin:12px 0 4px">Ask when it runs</h4>
@@ -693,10 +802,13 @@
         <button type="button" class="btn btn-sm" id="d-addf">Add a filter</button>` : ''}`;
       $('#d-src', body).addEventListener('change', () => {
         const n = sources.find((x) => x.key === $('#d-src', body).value);
-        d.source = n ? n.key : ''; d.params = []; d.filters = []; d.sort = []; d.columns = []; d.dateKey = n ? (n.usesDates ? '$dates' : n.dateKey || null) : null;
+        d.source = n ? n.key : ''; d.params = []; d.filters = []; d.sort = []; d.columns = []; d.dateKey = n ? (n.isDoc ? null : n.usesDates ? '$dates' : n.dateKey || null) : null;
+        L().docTable = n && n.isDoc && n.tables.length ? n.tables[0].key : null;
+        if (!n || !n.isDoc) doc.printUse = '';
         drawBody();
       });
       if (!s) return;
+      if (s.isDoc) { $('#d-table', body).addEventListener('change', (ev) => { L().docTable = ev.target.value || null; }); return; }
       const dk = $('#d-date', body); if (dk && !s.usesDates) dk.addEventListener('change', () => { d.dateKey = dk.value || null; });
       $('#d-range', body).addEventListener('change', (e) => { d.defaultRange = e.target.value; });
       const rowsBind = (id, arr) => $$(`#${id} tr`, body).forEach((tr) => $$('[data-k]', tr).forEach((el) => el.addEventListener('change', () => {
@@ -783,11 +895,13 @@
     body.innerHTML = `<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
       <div class="field"><label for="st-cat">Kind</label><select id="st-cat">${Object.entries(CATS).map(([k, v]) => `<option value="${k}" ${doc.category === k ? 'selected' : ''}>${v}</option>`).join('')}</select></div>
       <div class="field"><label class="check" style="margin-top:24px"><input type="checkbox" id="st-act" ${doc.active ? 'checked' : ''}> In use (people can run it)</label></div>
+      ${isDoc() ? `<div class="field" style="grid-column:1/-1"><label for="st-pu">On the “${esc(src().name)}” print button</label><select id="st-pu">${Object.entries(PRINT_USE).map(([k, v]) => `<option value="${k}" ${doc.printUse === k ? 'selected' : ''}>${v}</option>`).join('')}</select>
+        <span class="help">Instead of the standard print: the button prints this design straight away. As a choice: the button asks which design to print (the standard print is always on the list). Only one design is printed instead of the standard print; choosing another makes the old one a choice.</span></div>` : ''}
       <div class="field" style="grid-column:1/-1"><label for="st-desc">What is it for?</label><textarea id="st-desc" maxlength="300" rows="2">${esc(doc.description || '')}</textarea></div>
       <div class="field" style="grid-column:1/-1"><label>Who may run it</label><div style="display:flex;flex-wrap:wrap;gap:2px 14px">${roles.map((r) => `<label class="check"><input type="checkbox" class="st-r" value="${esc(r.code)}" ${doc.roles.includes(r.code) ? 'checked' : ''}> ${esc(r.name)}</label>`).join('')}</div>
         <span class="help">None ticked: anyone who may see the data.</span></div></div>`;
     const dlg = ui.dialog({ title: 'Settings', body, wide: true, buttons: [{ label: 'Cancel', value: 'cancel' }, { label: 'Done', value: 'ok', primary: true }] });
-    dlg.result.then((v) => { if (v !== 'ok') return; doc.category = $('#st-cat', body).value; doc.active = $('#st-act', body).checked; doc.description = $('#st-desc', body).value.trim(); doc.roles = $$('.st-r:checked', body).map((x) => x.value); });
+    dlg.result.then((v) => { if (v !== 'ok') return; if ($('#st-pu', body)) doc.printUse = $('#st-pu', body).value; doc.category = $('#st-cat', body).value; doc.active = $('#st-act', body).checked; doc.description = $('#st-desc', body).value.trim(); doc.roles = $$('.st-r:checked', body).map((x) => x.value); });
   }
 
   /* ------------------------------------------------------------ preview, save, more */
@@ -819,11 +933,28 @@
   }
   async function preview() {
     if (!D().source) { ui.toast('Choose the data first.'); return; }
+    if (isDoc()) return previewDoc();
     const a = await askParams('Preview'); if (!a) return;
     let r;
     try { r = await api.post('/api/fx/layouts/preview', { definition: doc.definition, from: a.from, to: a.to, params: a.params }); }
     catch (e) { ui.toast(e.message, 'error'); return; }
     show(r.data, a.params);
+  }
+  /** Preview of a print button's design: with sample data or a real record. */
+  function previewDoc() {
+    const s = src(), D0 = H.print.DOCS[s.doc];
+    const body = document.createElement('div');
+    body.innerHTML = `<div class="field"><label for="pv-ref">${esc(D0.loadHint || 'Number')} (empty: sample data)</label><input id="pv-ref" autocomplete="off"></div>`;
+    const dlg = ui.dialog({ title: 'Preview', body, buttons: [{ label: 'Cancel', value: 'cancel' }, { label: 'Show', value: 'ok', primary: true }] });
+    setTimeout(() => $('#pv-ref', body).focus(), 30);
+    $('#pv-ref', body).addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); dlg.close('ok'); } });
+    dlg.result.then(async (v) => {
+      if (v !== 'ok') return;
+      const ref = $('#pv-ref', body).value.trim();
+      let data;
+      try { data = ref ? await D0.load(ref) : D0.sample(); } catch (e) { ui.toast(e.message, 'error'); return; }
+      show(H.print.layoutData(s.doc, data, L().docTable || null), {});
+    });
   }
   function show(data, params) {
     let out;
@@ -833,7 +964,7 @@
       <button type="button" class="btn btn-sm" id="pv-x">Download data (Excel)</button><button type="button" class="btn btn-sm btn-primary" id="pv-p">Print or save as PDF</button></div>
       <div class="pv-wrap">${out.pages.join('')}</div>`;
     ui.dialog({ title: 'Preview: ' + doc.name, body, wide: true });
-    const dlg = body.closest('dialog'); if (dlg) { dlg.style.maxWidth = '96vw'; dlg.style.width = Math.min(window.innerWidth * 0.96, out.width * 3.9 + 80) + 'px'; }
+    const dlg = body.closest('dialog'); if (dlg) { dlg.style.maxWidth = '96vw'; dlg.style.width = Math.min(window.innerWidth * 0.96, Math.max(560, out.width * 3.9 + 80)) + 'px'; }
     $('#pv-p', body).addEventListener('click', () => LY.print(doc.name, out));
     $('#pv-x', body).addEventListener('click', () => LY.csv(doc.name, data));
   }
@@ -848,10 +979,11 @@
     if (bad.length && !(await ui.confirm('Formula mistakes', `${bad.length} formula(s) have a mistake (first: ${bad[0]}). They will print as #error. Save anyway?`, 'Save anyway'))) return;
     const note = doc.id ? (await askNote()) : '';
     if (note === null) return;
-    const body = { name: doc.name, description: doc.description, category: doc.category, roles: doc.roles, active: doc.active, definition: doc.definition, note };
+    const body = { name: doc.name, description: doc.description, category: doc.category, roles: doc.roles, active: doc.active, definition: doc.definition, note, printUse: isDoc() ? doc.printUse || null : null };
     try {
       const r = doc.id ? await api.put('/api/fx/layouts?id=' + doc.id, body) : await api.post('/api/fx/layouts', body);
       load(r); ui.toast('Saved (version ' + r.version + ')'); loadList();
+      if (H.print && H.print.clearCache) H.print.clearCache();
     } catch (e) { ui.toast(e.message, 'error'); }
   }
   function askNote() {
@@ -867,8 +999,8 @@
   function more() {
     const body = document.createElement('div');
     body.innerHTML = `<div style="display:grid;gap:6px">
-      ${doc.id ? `<a class="btn" href="layout.html?code=${encodeURIComponent(doc.code)}" target="_blank" rel="noopener">Run this report (opens a new tab)</a>
-      <button type="button" class="btn" data-m="versions">Versions saved before</button>
+      ${doc.id && !isDoc() ? `<a class="btn" href="layout.html?code=${encodeURIComponent(doc.code)}" target="_blank" rel="noopener">Run this report (opens a new tab)</a>
+      ` : ''}${doc.id ? `<button type="button" class="btn" data-m="versions">Versions saved before</button>
       <button type="button" class="btn" data-m="copy">Make a copy</button>` : ''}
       <button type="button" class="btn" data-m="export">Export to a file (to move it to another HMIS)</button>
       <button type="button" class="btn" data-m="import">Import from a file</button></div>`;
@@ -921,6 +1053,8 @@
   /* ------------------------------------------------------------ start */
   (async () => {
     try { [sources, roles] = await Promise.all([api.get('/api/fx/layouts/sources'), api.get('/api/fx/roles').catch(() => [])]); } catch (e) { ui.toast(e.message, 'error'); }
+    // the print buttons' documents (change 078): their data comes from the screen that prints
+    if (H.print && H.print.layoutSource) sources = Object.keys(H.print.DOCS).map((k) => H.print.layoutSource(k)).concat(sources);
     await loadList();
     const id = Number(new URLSearchParams(location.search).get('id'));
     if (id) open(id);

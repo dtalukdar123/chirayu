@@ -214,9 +214,11 @@
       <div class="detail-actions">
         <a class="btn btn-primary btn-sm" href="patient-registration.html?uhid=${encodeURIComponent(p.uhid)}">Edit details</a>
         <button class="btn btn-sm" type="button" id="print-card">Print card</button>
+        <button class="btn btn-sm" type="button" id="print-sticker">Sticker</button>
         <a class="btn btn-sm" href="appointments.html?uhid=${encodeURIComponent(p.uhid)}">Book appointment</a>
       </div>`;
     $('#print-card').addEventListener('click', () => H.card.print(p));
+    $('#print-sticker').addEventListener('click', () => H.card.sticker(p));
     loadDocs(p.uhid);
     const url = new URL(location.href);
     url.searchParams.set('uhid', p.uhid);

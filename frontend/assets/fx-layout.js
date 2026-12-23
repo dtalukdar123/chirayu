@@ -11,10 +11,10 @@
   const PX_PER_MM = 96 / 25.4;
 
   const PAGES = {
-    A4: [210, 297], A5: [148, 210], A3: [297, 420], Letter: [216, 279], Legal: [216, 356],
+    Card: [85.6, 54], A4: [210, 297], A5: [148, 210], A3: [297, 420], Letter: [216, 279], Legal: [216, 356],
     Thermal80: [80, 200], Thermal58: [58, 150], Label100x50: [100, 50], Label75x50: [75, 50], Label50x25: [50, 25], Wristband: [254, 25], Custom: null
   };
-  const PAGE_NAMES = { A4: 'A4', A5: 'A5', A3: 'A3', Letter: 'Letter', Legal: 'Legal', Thermal80: 'Thermal roll 80 mm', Thermal58: 'Thermal roll 58 mm',
+  const PAGE_NAMES = { Card: 'Card 85.6 × 54 mm (ID card)', A4: 'A4', A5: 'A5', A3: 'A3', Letter: 'Letter', Legal: 'Legal', Thermal80: 'Thermal roll 80 mm', Thermal58: 'Thermal roll 58 mm',
     Label100x50: 'Label 100 × 50 mm', Label75x50: 'Label 75 × 50 mm', Label50x25: 'Label 50 × 25 mm', Wristband: 'Wristband 254 × 25 mm', Custom: 'Custom size' };
   const BAND_NAMES = { reportHeader: 'Report header (once, at the start)', pageHeader: 'Page header (top of every page)', groupHeader: 'Group header', detail: 'Detail (once for each row)',
     groupFooter: 'Group footer', reportFooter: 'Report footer (once, at the end)', pageFooter: 'Page footer (bottom of every page)' };
@@ -317,7 +317,15 @@
         return `<div class="li" style="left:${it.x}mm;top:${it.y}mm;width:${vert ? 0 : it.w}mm;height:${vert ? it.h : 0}mm;${vert ? `border-left:${bw}px ${d} ${c}` : `border-top:${bw}px ${d} ${c}`}"></div>`;
       }
       case 'box': return `<div class="li" style="${st}"></div>`;
-      case 'image': return it.src ? `<div class="li" style="${st}"><img src="${esc(it.src)}" alt="" style="width:100%;height:100%;object-fit:${it.fit || 'contain'}"></div>` : `<div class="li ph" style="${st}">Picture</div>`;
+      case 'image': {
+        // a picture from a field (e.g. the patient's photo), else the picture saved in the design
+        if (it.field) {
+          let v = ''; try { v = String(field(it.field, ctx) ?? ''); } catch { v = ''; }
+          if (!/^data:image\/(png|jpe?g|gif|webp|svg\+xml);base64,[A-Za-z0-9+/=]+$/i.test(v) && !/^https?:\/\/\S+$/i.test(v)) return it.hideIfEmpty ? '' : `<div class="li" style="${st}"></div>`;
+          return `<div class="li" style="${st}"><img src="${esc(v)}" alt="" style="width:100%;height:100%;object-fit:${it.fit || 'cover'}"></div>`;
+        }
+        return it.src ? `<div class="li" style="${st}"><img src="${esc(it.src)}" alt="" style="width:100%;height:100%;object-fit:${it.fit || 'contain'}"></div>` : `<div class="li ph" style="${st}">Picture</div>`;
+      }
       case 'logo': { const l = H.brand && H.brand.logo && H.brand.logo(); return l ? `<div class="li" style="${st}"><img src="${esc(l)}" alt="" style="width:100%;height:100%;object-fit:contain"></div>` : `<div class="li ph" style="${st}">Logo</div>`; }
       case 'barcode': { const v = itemValue(it, ctx); if (!v) return ''; return `<div class="li" style="${st}">${H.print && H.print.barcodeSvg ? H.print.barcodeSvg(v) : esc(v)}</div>`; }
       case 'qr': { const v = itemValue(it, ctx); if (!v) return ''; let svg; try { svg = H.print.qrSvg(v); } catch (e) { svg = esc('#' + e.message); } return `<div class="li" style="${st}">${svg}</div>`; }
@@ -438,6 +446,7 @@
     const place = (b, y) => `<div class="lb" style="top:${y}mm;left:${ml}mm;width:${pw - ml - mr}mm;height:${b.h}mm;${b.bg ? 'background:' + b.bg : ''}">${b.html}</div>`;
     function put(b, opt) {
       if (!b) return;
+      if (!(b.h > 0)) { if (opt && opt.row) cur.rows.push(opt.row); return; }   // an empty band never starts a new page
       if (cur.y + b.h > limit() + 0.01 && cur.y > bodyTop() + 0.01) {
         if (pages.length >= maxPages) throw new Error(`The report is longer than ${maxPages} pages. Narrow the choices.`);
         newPage();
@@ -505,6 +514,15 @@
     .lp .li.ph { border: 1px dashed #bbb; color: #999; font-size: 8pt; display: flex; align-items: center; justify-content: center; }`;
 
   /** The pages in a print window: Print, or Save as PDF from the print dialog. */
+  /** The whole page as HTML (autoPrint: prints itself when opened). */
+  function doc(title, r, autoPrint) {
+    const fontCss = `@font-face { font-family: 'Plus Jakarta Sans'; font-weight: 200 800; src: url('${new URL((document.body.dataset.root || '') + 'assets/fonts/plus-jakarta-sans-latin-wght-normal.woff2', location.href).href}') format('woff2'); }`;
+    return `<!doctype html><html><head><meta charset="utf-8"><title>${esc(title)}</title><style>${fontCss}
+      @page { size: ${r.width}mm ${r.height}mm; margin: 0; } html, body { margin: 0; padding: 0; } ${CSS}
+      .lp { page-break-after: always; break-after: page; } .lp:last-child { page-break-after: auto; break-after: auto; }
+      @media screen { body { background: #888; } .lp { margin: 10px auto; box-shadow: 0 2px 8px rgba(0,0,0,.3); } }
+      </style></head><body>${r.pages.join('')}${autoPrint ? '<script>document.fonts.ready.then(function(){setTimeout(function(){window.focus();window.print();},150);});<\/script>' : ''}</body></html>`;
+  }
   function print(title, r) {
     const w = window.open('', '_blank');
     if (!w) { H.ui.toast('Allow pop-ups for this site to print.', 'error'); return; }
@@ -537,5 +555,5 @@
     ['$hospital · $address · $phone · $gstin · $printedby · $printedat', 'Hospital and printing details']
   ];
 
-  H.layout = { PAGES, PAGE_NAMES, BAND_NAMES, blank, paper, render, print, csv, fmt, evaluate, check, compile, fill, CSS, FUNCTIONS, common, rowsOf };
+  H.layout = { PAGES, PAGE_NAMES, BAND_NAMES, blank, paper, render, print, doc, csv, fmt, evaluate, check, compile, fill, CSS, FUNCTIONS, common, rowsOf };
 })();

@@ -490,7 +490,8 @@
        ${a.upgradeConsent ? `<div class="note">Upgrade: the patient has chosen a ${esc(a.bedClassName || '')} bed above the covered class (${esc(a.entitledClassName || '')}) and agrees to pay the difference.</div>` : ''}
        <div class="sig"><div>Patient / attendant</div><div>Admission desk (${esc(a.createdBy)})</div></div>`);
   }
-  function printBand(a) {
+  function printBand(a) { return H.print.run('WRISTBAND', a, () => builtInBand(a)); }
+  function builtInBand(a) {
     printDoc('Wristband ' + a.ipNo, `@page{size:250mm 25mm;margin:0}body{width:250mm;height:25mm}.band{display:flex;align-items:center;gap:4mm;height:25mm;padding:0 6mm 0 40mm;box-sizing:border-box}
       .t{flex:1;min-width:0;font-size:9pt;line-height:1.25}.t b{font-size:11pt}.al{color:#000;font-weight:700;border:1.5px solid #000;padding:0 1.5mm;margin-left:2mm}svg{height:16mm;width:55mm;flex:none}`,
       `<div class="band"><div class="t"><b>${esc(a.name)}</b> · ${esc([ageText(a), sex(a)].filter(Boolean).join(' / '))}${a.dateOfBirth ? ' · DOB ' + esc(H.fmtDate(a.dateOfBirth)) : ''}

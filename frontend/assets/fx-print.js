@@ -78,7 +78,7 @@
     fields: [['uhid', 'UHID'], ['name', 'Patient name'], ['ageSex', 'Age / sex'], ['age', 'Age'], ['gender', 'Sex'], ['dob', 'Date of birth'],
       ['mobile', 'Mobile'], ['registeredOn', 'Registered on'], ['address', 'Address'], ['city', 'City'], ['district', 'District'], ['pin', 'PIN code'],
       ['bloodGroup', 'Blood group'], ['abhaNumber', 'ABHA number'], ['abhaAddress', 'ABHA address'], ['payer', 'Who pays'], ['payerName', 'Company / insurer / scheme'],
-      ['fatherName', "Father's name"], ['spouseName', "Spouse's name"], ['emergencyContact', 'Emergency contact'], ['vip', 'VIP']],
+      ['fatherName', "Father's name"], ['spouseName', "Spouse's name"], ['emergencyContact', 'Emergency contact'], ['vip', 'VIP'], ['photo', 'Photo', 'image']],
     tables: {},
     view(p) {
       const a = p.address || {}, py = p.payer || {};
@@ -93,7 +93,8 @@
           payer: py.type ? H.lookupName('PAYER_TYPE', py.type) : 'Self pay',
           payerName: py.payerName || (py.schemeCode ? H.lookupName('GOV_SCHEME', py.schemeCode) : ''),
           fatherName: p.fatherName || '', spouseName: p.spouseName || '',
-          emergencyContact: kin ? join(' · ', kin.name, kin.relation ? H.lookupName('RELATION', kin.relation) : '', kin.phone) : '', vip: p.isVip ? 'VIP' : ''
+          emergencyContact: kin ? join(' · ', kin.name, kin.relation ? H.lookupName('RELATION', kin.relation) : '', kin.phone) : '', vip: p.isVip ? 'VIP' : '',
+          photo: typeof p.photo === 'string' && p.photo.startsWith('data:image/') ? p.photo : ''
         },
         t: {}
       };
@@ -104,6 +105,9 @@
     loadHint: 'UHID',
     load: (ref) => H.api.get('/api/patients/record?uhid=' + encodeURIComponent(ref.trim().toUpperCase()))
   };
+
+  /* ---------------- patient sticker (label): the same values as the card (change 078) */
+  DOCS.PATIENT_STICKER = Object.assign({}, DOCS.PATIENT_CARD, { name: 'Patient sticker / label', page: { size: 'LABEL' } });
 
   /* ---------------- OP bill cum receipt */
   const BILL_TITLES = { CASH: 'OP BILL CUM RECEIPT', CREDIT: 'OP CREDIT BILL', FREE: 'OP FREE BILL' };
@@ -198,6 +202,13 @@
 
   DOCS.ADMISSION_SLIP = {
     name: 'Admission form / slip', page: { size: 'A5' }, fields: ADMISSION_FIELDS, tables: {},
+    view: (a) => ({ f: admissionFields(a), t: {} }),
+    sample: sampleAdmission, loadHint: 'IP number', load: loadAdmission
+  };
+
+  /* ---------------- wristband (change 078): the admission's values */
+  DOCS.WRISTBAND = {
+    name: 'IP wristband', page: { size: 'CUSTOM', width: 254, height: 25 }, fields: ADMISSION_FIELDS, tables: {},
     view: (a) => ({ f: admissionFields(a), t: {} }),
     sample: sampleAdmission, loadHint: 'IP number', load: loadAdmission
   };
@@ -793,8 +804,86 @@
     return f;
   }
 
-  /** Prints with the default template, or calls fallback() (the built-in print) when there is none or it fails. */
+  /* ================================================================ designed layouts on print buttons (change 078) */
+  // A document as data for the report layout designer: its fields, and the rows of one of its tables (bill lines, tests…).
+  // Table columns are named table_column (e.g. lines_amount) so they never clash with the document's own fields.
+  const LTYPE = { money: 'money', num: 'number', image: 'image' };
+  function layoutSource(doc) {
+    const d = DOCS[doc];
+    const head = d.fields.map(([k, l, t]) => ({ key: k, label: l, type: LTYPE[t] || 'text' }));
+    const tables = Object.entries(d.tables || {}).map(([tk, t]) => ({ key: tk, label: t.label,
+      columns: t.cols.map(([k, l, ty]) => ({ key: tk + '_' + k, label: t.label + ' · ' + l, type: LTYPE[ty] || 'text' })) }));
+    return { key: 'doc:' + doc, doc, isDoc: true, name: d.name, description: `What the “${d.name}” print button prints. Design it here, then in Settings choose to use it on the print button.`,
+      head, tables, columns: head.concat(...tables.map((t) => t.columns)), page: d.page, loadHint: d.loadHint };
+  }
+  /** { columns, rows } for HMIS.layout.render: one row for each row of `table` (the document's fields repeated on each), or one row when there is no table. */
+  function layoutData(doc, data, table) {
+    const v = view(doc, data), src = layoutSource(doc);
+    const t = src.tables.find((x) => x.key === table);
+    const columns = src.head.concat(t ? t.columns : []);
+    const val = (c, x) => (c.type === 'money' || c.type === 'number' ? (x == null || String(x).trim() === '' || isNaN(Number(String(x).replace(/,/g, ''))) ? null : Number(String(x).replace(/,/g, ''))) : x == null ? '' : x);
+    const headVals = src.head.map((c) => val(c, v.f[c.key]));
+    const lines = t ? (v.t[table] || []) : [];
+    const rows = lines.length ? lines.map((r) => headVals.concat(t.columns.map((c) => val(c, r[c.key.slice(table.length + 1)])))) : [headVals.concat(t ? t.columns.map(() => null) : [])];
+    return { columns, rows, count: lines.length || 1 };
+  }
+  const lcache = {};   // doc -> { at, list }
+  async function designedFor(doc) {
+    if (H.config.offline) return [];
+    const c = lcache[doc];
+    if (c && Date.now() - c.at < 60000) return c.list;
+    const list = (await H.api.get('/api/fx/layouts/prints?doc=' + encodeURIComponent(doc))) || [];
+    lcache[doc] = { at: Date.now(), list };
+    return list;
+  }
+  let layoutLoad = null;
+  function needLayout() {
+    if (H.layout) return Promise.resolve();
+    layoutLoad = layoutLoad || new Promise((res, rej) => { const s = document.createElement('script'); s.src = H.root() + 'assets/fx-layout.js'; s.onload = res; s.onerror = rej; document.head.appendChild(s); });
+    return layoutLoad;
+  }
+  /** Prints `data` with a designed layout ({ name, layout }). */
+  async function printLayout(lay, doc, data) {
+    await needLayout();
+    const L = lay.layout || {};
+    const out = H.layout.render(L, layoutData(doc, data, L.docTable || null), {});
+    return printHtml(H.layout.doc(lay.name, out));
+  }
+  /** Which design to print with, when the print button offers a choice. Resolves to a layout, 'STD' (the standard print) or null (cancelled). */
+  function choose(doc, list) {
+    return new Promise((resolve) => {
+      const body = document.createElement('div');
+      body.innerHTML = `<div style="display:grid;gap:6px">${list.map((x, i) => `<button type="button" class="btn${i === 0 ? ' btn-primary' : ''}" data-i="${i}">${esc(x.name)}</button>`).join('')}
+        <button type="button" class="btn btn-ghost" data-i="std">Standard print</button></div>`;
+      const dlg = H.ui.dialog({ title: 'Print ' + DOCS[doc].name.toLowerCase(), body, buttons: [{ label: 'Cancel', value: 'cancel' }] });
+      let picked = null;
+      body.addEventListener('click', (e) => { const b = e.target.closest('[data-i]'); if (!b) return; picked = b.dataset.i === 'std' ? 'STD' : list[Number(b.dataset.i)]; dlg.close('ok'); });
+      dlg.result.then(() => resolve(picked));
+      setTimeout(() => { const f = body.querySelector('button'); if (f) f.focus(); }, 30);
+    });
+  }
+
+  /** Prints with a designed layout (Studio › Report layout designer) when one is set for this print button; otherwise the default template;
+   *  otherwise calls fallback() (the built-in print). */
   async function run(doc, data, fallback) {
+    let list = [];
+    try { list = await designedFor(doc); } catch { list = []; }
+    if (list.length) {
+      const def = list.filter((x) => x.printUse === 'DEFAULT'), more = list.filter((x) => x.printUse !== 'DEFAULT');
+      const pick = more.length ? await choose(doc, def.concat(more)) : def[0];
+      if (pick === null) return undefined;
+      if (pick !== 'STD') {
+        try { return await printLayout(pick, doc, data); }
+        catch (e) {
+          if (H.ui && H.ui.toast) H.ui.toast(`The design "${pick.name}" could not be printed (${e.message}); printed the standard layout`, 'error');
+        }
+      }
+    }
+    return standard(doc, data, fallback);
+  }
+
+  /** Prints with the default template, or calls fallback() (the built-in print) when there is none or it fails. */
+  async function standard(doc, data, fallback) {
     let tpl = null;
     try { tpl = await defaultFor(doc); } catch { tpl = null; }
     if (!tpl || !tpl.definition) return fallback ? fallback() : undefined;
@@ -807,5 +896,5 @@
     }
   }
 
-  H.print = { DOCS, COMMON_FIELDS, PAGE_NAMES, FONTS, view, render, starter, run, api, printHtml, qrSvg, barcodeSvg, qrMatrix, words, labelOf, clearCache: () => { Object.keys(cache).forEach((k) => delete cache[k]); } };
+  H.print = { DOCS, COMMON_FIELDS, PAGE_NAMES, FONTS, view, render, starter, run, standard, layoutSource, layoutData, printLayout, api, printHtml, qrSvg, barcodeSvg, qrMatrix, words, labelOf, clearCache: () => { Object.keys(cache).forEach((k) => delete cache[k]); Object.keys(lcache).forEach((k) => delete lcache[k]); } };
 })();

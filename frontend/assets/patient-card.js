@@ -62,6 +62,27 @@
     window.print();
   }
 
+  /** Prints a patient sticker (label) with the designed layout or print template for stickers, else a built-in 50 × 25 mm label. */
+  function sticker(p) {
+    const H = window.HMIS;
+    return H.print ? H.print.run('PATIENT_STICKER', p, () => builtInSticker(p)) : builtInSticker(p);
+  }
+  function builtInSticker(p) {
+    const { esc, fullName, lookupName, ageFrom } = window.HMIS;
+    const age = ageFrom(p.dob);
+    const f = document.createElement('iframe');
+    f.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0';
+    document.body.appendChild(f);
+    f.contentDocument.open();
+    f.contentDocument.write(`<!doctype html><html><head><meta charset="utf-8"><title>Sticker ${esc(p.uhid)}</title><style>@page{size:50mm 25mm;margin:0}
+      body{margin:0;font:7pt/1.2 Arial,sans-serif;color:#000}.s{width:50mm;height:25mm;box-sizing:border-box;padding:1.5mm 2mm;overflow:hidden}
+      b{font-size:8pt;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}svg{width:46mm;height:8mm;display:block;margin:0.6mm 0}</style></head>
+      <body><div class="s"><b>${esc(fullName(p))}</b>${esc([age ? age.text : '', lookupName('GENDER', p.gender)].filter(Boolean).join(' / '))}
+      ${barcodeSvg(p.uhid, 40)}<div>${esc(p.uhid)}</div></div></body></html>`);
+    f.contentDocument.close();
+    setTimeout(() => { f.contentWindow.focus(); f.contentWindow.print(); setTimeout(() => f.remove(), 1500); }, 150);
+  }
+
   window.HMIS = window.HMIS || {};
-  window.HMIS.card = { barcodeSvg, print, encode };
+  window.HMIS.card = { barcodeSvg, print, sticker, encode };
 })();
