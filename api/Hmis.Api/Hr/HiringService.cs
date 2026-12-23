@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using Dapper;
 using Hmis.Api.Data;
+using Hmis.Api.Opd;
 using Hmis.Api.Patients;
 using Hmis.Api.Staff;
 using Microsoft.Data.SqlClient;
