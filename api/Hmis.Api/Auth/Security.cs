@@ -28,6 +28,7 @@ public static class Permissions
     public const string FxReportsDesign = "fx.reports.design";
     public const string FxReportsSql = "fx.reports.sql";
     public const string FxPrintsDesign = "fx.prints.design";
+    public const string FxLayoutsDesign = "fx.layouts.design";
     public const string FxDashboardsDesign = "fx.dashboards.design";
     public const string FxMessagesManage = "fx.messages.manage";
     public const string FxDataListsDesign = "fx.datalists.design";
@@ -84,7 +85,7 @@ public static class Permissions
           BillCreate, BillCancel, BillDiscountApprove, MastersBilling, FxFormsDesign, FxMenuDesign, FxReportsDesign, FxReportsSql, FxDataListsDesign, FxPrintsDesign, FxDashboardsDesign, FxMessagesManage,
           EmrView, EmrWrite, EmrMasters, LabCollect, LabResult, LabVerify, LabMasters, ScmMasters, ScmStockView, ScmOpening, IpdMasters, IpdAdmit,
           AssetsView, AssetsManage, MntWork, MntManage, ErDesk, ErClinical, ErManage, NurChart, NurView, NurManage, AbdmManage, IpBill, PhmIpIssue,
-          OpdView, BillView, IpBillView, IpdView, LabView, ErView, MntView, MastersView, RadView, RadWork, RadReport, RadMasters, BbView, BbDonor, BbMo, BbLab, BbIssue, BbMasters, EmrAllDoctors };
+          OpdView, BillView, IpBillView, IpdView, LabView, ErView, MntView, MastersView, RadView, RadWork, RadReport, RadMasters, BbView, BbDonor, BbMo, BbLab, BbIssue, BbMasters, EmrAllDoctors, FxLayoutsDesign };
 
     /// <summary>Policy: any radiology permission.</summary>
     public const string RadAny = "rad.any";
