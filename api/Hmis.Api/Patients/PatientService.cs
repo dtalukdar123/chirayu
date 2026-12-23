@@ -68,6 +68,16 @@ public sealed partial class PatientService
         }
     }
 
+    /// <summary>The checks registration makes, without saving (the patient import's "Check sheet", change 079).</summary>
+    public async Task<Dictionary<string, string[]>> CheckAsync(PatientDto p, string by)
+    {
+        Normalise(p);
+        var errors = Validate(p, isUpdate: false);
+        await using var c = await _db.OpenAsync();
+        await ValidateCodesAsync(c, p, errors, null, by);
+        return errors;
+    }
+
     // ------------------------------------------------------------------ update
     public async Task UpdateAsync(string uhid, PatientDto p, string by)
     {

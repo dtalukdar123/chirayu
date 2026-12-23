@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Patient import · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/tools.js"></script>
+<style>
+  .pi-steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }
+  .pi-steps .card h3 { margin: 0 0 6px; font-size: var(--fs-md); }
+  .pi-sum { display: flex; gap: 10px; flex-wrap: wrap; margin: 8px 0; }
+  .pi-sum div { border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; min-width: 120px; background: var(--surface); }
+  .pi-sum b { display: block; font-size: 20px; }
+  .pi-sum span { font-size: var(--fs-xs); color: var(--ink-2); }
+  .pi-bars { display: grid; grid-template-columns: 110px 260px 50px; gap: 3px 8px; align-items: center; font-size: var(--fs-sm); }
+  .pi-bars .bar { display: block; height: 10px; min-width: 2px; border-radius: 3px; background: var(--primary); }
+  .pi-res td.refused { color: var(--danger-ink); font-weight: 600; } .pi-res td.added, .pi-res td.will { color: var(--ok-ink); font-weight: 600; } .pi-res td.skipped { color: var(--ink-2); }
+  .pi-prog { height: 8px; background: var(--surface-2); border-radius: 4px; overflow: hidden; margin: 8px 0; } .pi-prog i { display: block; height: 100%; background: var(--primary); width: 0; transition: width .2s; }
+</style>
+</head>
+<body data-root="../" data-module="studio" data-title="Patient import">
+<main id="page">
+  <div class="page-head"><div><div class="crumbs"></div><h1 class="page-title">Patient import</h1></div></div>
+  <div class="page-body" id="body"></div>
+</main>
+<script>
+(async function () {
+  const H = HMIS;
+  const { $, $$, esc, api, ui } = H;
+  if (!H.shell.render()) return;
+  const s = H.auth.session();
+  if (!s || !(s.user.roles || []).includes('ADMIN')) {
+    $('#body').innerHTML = '<div class="card"><div class="empty"><strong>For the administrator only</strong>Patient import registers many patients at once, so only the HMIS administrator can use it.</div></div>';
+    return;
+  }
+  const CHUNK = 200;
+  let columns = [], rows = null, fileName = '', checked = false, busy = false, stop = false, last = null;
+  try { columns = await api.get('/api/patients/import/columns'); } catch (e) { ui.toast(e.message, 'error'); }
+
+  $('#body').innerHTML = `
+    <div class="pi-steps">
+      <section class="card"><h3>1. Get the sheet</h3>
+        <p class="help">One row for each patient, with the same details as the registration screen. Lists (title, gender, religion, state…) take the code or the name you see on the screen, e.g. <b>F</b> or <b>Female</b>. Give the date of birth (1985-04-23 or 23-04-1985) or the age in years.</p>
+        <button type="button" class="btn" id="tpl">Download the template (CSV)</button></section>
+      <section class="card"><h3>2. Choose the filled sheet</h3>
+        <p class="help">Save it from Excel as <b>CSV UTF-8</b>. Up to 20,000 rows.</p>
+        <input type="file" id="file" accept=".csv,text/csv"></section>
+      <section class="card"><h3>3. Check, then import</h3>
+        <p class="help">Check finds every mistake without saving. Import registers the patients with new UHIDs. A patient already registered (same name, date of birth and mobile) is skipped, so the same sheet can be uploaded again safely.</p>
+        <div style="display:flex;gap:8px"><button type="button" class="btn" id="check" disabled>Check sheet</button><button type="button" class="btn btn-primary" id="run" disabled>Import now</button></div></section>
+    </div>
+    <section class="card" id="view" hidden style="margin-top:12px"></section>`;
+
+  $('#tpl').addEventListener('click', () => H.tools.csv.download('patient-import-template.csv', columns.map((k) => ({ key: k, label: k })), [{
+    title: 'MRS', firstName: 'Sunita', lastName: 'Sharma', gender: 'F', dob: '1984-06-15', maritalStatus: 'M', bloodGroup: 'B+', nationality: 'IN', preferredLanguage: 'HI',
+    religion: 'HIN', occupation: 'HOME', education: 'SEC', mobile: '9829012345', commSms: 'Y', commWhatsapp: 'Y', spouseName: 'Ramesh Sharma',
+    addressLine1: '45, Shastri Nagar', locality: 'Shastri Nagar', city: 'Jaipur', district: 'Jaipur', stateCode: 'RJ', pin: '302016', countryCode: 'IN',
+    kinName: 'Ramesh Sharma', kinRelation: 'SPOUSE', kinPhone: '9829054321', payerType: 'CASH', referralSource: 'WALKIN' }]));
+
+  // what is in the sheet: how many, men and women, age groups, districts
+  const ageOf = (r) => {
+    if (r.dob) { const d = new Date(r.dob.replace(/^(\d{2})[-/.](\d{2})[-/.](\d{4})$/, '$3-$2-$1')); if (!isNaN(d)) return (Date.now() - d) / 31557600000; }
+    return r.ageYears !== '' && r.ageYears != null && !isNaN(Number(r.ageYears)) ? Number(r.ageYears) : null;
+  };
+  const GROUPS = [['Under 1', 0, 1], ['1–12', 1, 13], ['13–18', 13, 19], ['19–40', 19, 41], ['41–60', 41, 61], ['61 and above', 61, 999]];
+  function summary() {
+    const g = {}; rows.forEach((r) => { const k = String(r.gender || '?').toUpperCase(); const n = ({ M: 'Male', MALE: 'Male', F: 'Female', FEMALE: 'Female', T: 'Transgender', TRANSGENDER: 'Transgender', O: 'Other', OTHER: 'Other' })[k] || k; g[n] = (g[n] || 0) + 1; });
+    const ages = GROUPS.map(([n, lo, hi]) => [n, rows.filter((r) => { const a = ageOf(r); return a != null && a >= lo && a < hi; }).length]);
+    const dist = {}; rows.forEach((r) => { if (r.district) dist[r.district] = (dist[r.district] || 0) + 1; });
+    const top = Object.entries(dist).sort((a, b) => b[1] - a[1]).slice(0, 8);
+    const max = Math.max(1, ...ages.map((x) => x[1]));
+    const missing = columns.filter((c) => !Object.prototype.hasOwnProperty.call(rows[0] || {}, c));
+    const extra = Object.keys(rows[0] || {}).filter((c) => !columns.includes(c));
+    return `<h3 style="margin:0 0 4px">${esc(fileName)}</h3>
+      <div class="pi-sum"><div><b>${rows.length.toLocaleString('en-IN')}</b><span>patients in the sheet</span></div>${Object.entries(g).map(([k, v]) => `<div><b>${v.toLocaleString('en-IN')}</b><span>${esc(k)}</span></div>`).join('')}
+        <div><b>${Object.keys(dist).length}</b><span>districts</span></div></div>
+      <div style="display:flex;gap:30px;flex-wrap:wrap"><div><h4 style="margin:6px 0">Age groups</h4><div class="pi-bars">${ages.map(([n, v]) => `<span>${n}</span><span><span class="bar" style="width:${(v / max * 100).toFixed(1)}%"></span></span><span>${v}</span>`).join('')}</div></div>
+        <div><h4 style="margin:6px 0">Most patients from</h4><div class="help">${top.map(([d, v]) => `${esc(d)} ${v}`).join(' · ') || '—'}</div></div></div>
+      ${missing.length ? `<p class="help">Columns not in the sheet (left empty): ${esc(missing.join(', '))}</p>` : ''}
+      ${extra.length ? `<p class="help" style="color:var(--warn-ink)">Columns the import does not know (ignored): ${esc(extra.join(', '))}</p>` : ''}
+      <div id="prog"></div><div id="res"></div>`;
+  }
+
+  $('#file').addEventListener('change', async () => {
+    const f = $('#file').files[0]; if (!f) return;
+    if (f.size > 20 * 1024 * 1024) { ui.toast('The file is larger than 20 MB.', 'error'); return; }
+    const p = H.tools.csv.parse(await H.tools.csv.readFile(f));
+    if (!p.rows.length) { ui.toast('The sheet has no rows.', 'error'); return; }
+    if (p.rows.length > 20000) { ui.toast('Up to 20,000 rows at a time. Split the sheet.', 'error'); return; }
+    if (!p.headers.includes('firstName')) { ui.toast('The first row must hold the column names (download the template).', 'error'); return; }
+    rows = p.rows; fileName = f.name; checked = false; last = null;
+    $('#view').hidden = false; $('#view').innerHTML = summary();
+    $('#check').disabled = false; $('#run').disabled = true;
+  });
+
+  async function runAll(dry) {
+    const total = { added: 0, failed: 0, skipped: 0, rows: [] };
+    for (let i = 0; i < rows.length; i += CHUNK) {
+      if (stop) throw new Error(`Stopped after ${i.toLocaleString('en-IN')} rows`);
+      $('#prog').innerHTML = `<div class="help">${dry ? 'Checking' : 'Importing'} rows ${(i + 2).toLocaleString('en-IN')}–${(Math.min(i + CHUNK, rows.length) + 1).toLocaleString('en-IN')} of ${rows.length.toLocaleString('en-IN')}… <button type="button" class="btn btn-sm btn-ghost" id="stop">Stop</button></div>
+        <div class="pi-prog"><i style="width:${(i / rows.length * 100).toFixed(1)}%"></i></div>`;
+      $('#stop').onclick = () => { stop = true; };
+      const r = await api.post(`/api/patients/import?firstRow=${i + 2}`, { dryRun: dry, rows: rows.slice(i, i + CHUNK) });
+      total.added += r.added; total.failed += r.failed; total.skipped += r.rows.filter((x) => x.result === 'skipped').length; total.rows.push(...r.rows);
+    }
+    $('#prog').innerHTML = '';
+    return total;
+  }
+  function draw(t, dry) {
+    last = t;
+    const bad = t.rows.filter((x) => x.result !== 'added' && x.result !== 'will add');
+    $('#res').innerHTML = `<div class="pi-sum"><div><b style="color:var(--ok-ink)">${t.added.toLocaleString('en-IN')}</b><span>${dry ? 'ready to add' : 'registered'}</span></div>
+        <div><b>${t.skipped.toLocaleString('en-IN')}</b><span>skipped (already registered)</span></div><div><b style="color:${t.failed ? 'var(--danger-ink)' : 'inherit'}">${t.failed.toLocaleString('en-IN')}</b><span>with mistakes</span></div></div>
+      <div style="display:flex;gap:8px;margin-bottom:8px"><button type="button" class="btn btn-sm" id="dl">Download the result (Excel)</button></div>
+      ${bad.length ? `<table class="data pi-res"><thead><tr><th style="width:70px">Row</th><th>Patient</th><th style="width:110px">Result</th><th>Why</th></tr></thead><tbody>
+        ${bad.slice(0, 300).map((x) => `<tr><td>${x.row}</td><td>${esc(x.name || '')}${x.code ? ' · ' + esc(x.code) : ''}</td><td class="${x.result}">${esc(x.result)}</td><td>${esc(x.message || '')}</td></tr>`).join('')}</tbody></table>
+        ${bad.length > 300 ? `<p class="help">The first 300 of ${bad.length.toLocaleString('en-IN')}; download the result for all.</p>` : ''}` : `<p class="help">${dry ? 'No mistakes. Press Import now.' : 'All done.'}</p>`}`;
+    $('#dl').onclick = () => H.tools.csv.download(`patient-import-result-${H.today()}.csv`, [{ key: 'row', label: 'row' }, { key: 'code', label: 'uhid' }, { key: 'name', label: 'name' }, { key: 'result', label: 'result' }, { key: 'message', label: 'message' }], t.rows);
+  }
+  $('#check').addEventListener('click', async () => {
+    if (busy || !rows) return; busy = true; stop = false; $('#check').disabled = true; $('#run').disabled = true;
+    try { const t = await runAll(true); draw(t, true); checked = true; $('#run').disabled = !t.added; }
+    catch (e) { $('#prog').innerHTML = ''; ui.toast(e.message, 'error'); }
+    finally { busy = false; $('#check').disabled = false; }
+  });
+  $('#run').addEventListener('click', async () => {
+    if (busy || !rows || !checked) return;
+    if (!(await ui.confirm('Register the patients', `Register ${last ? last.added.toLocaleString('en-IN') : ''} patients with new UHIDs? This cannot be undone from here.`, 'Import now'))) return;
+    busy = true; stop = false; $('#check').disabled = true; $('#run').disabled = true;
+    try { const t = await runAll(false); draw(t, false); ui.toast(`${t.added} patients registered${t.failed ? ', ' + t.failed + ' with mistakes' : ''}`); }
+    catch (e) { $('#prog').innerHTML = ''; ui.toast(e.message, 'error'); }
+    finally { busy = false; $('#check').disabled = false; }
+  });
+})();
+</script>
+</body>
+</html>
