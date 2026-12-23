@@ -140,7 +140,7 @@
   // ---- lists the applicant fills in: qualifications, jobs, publications, references
   const LV = ['10th', '12th', 'Diploma', 'Graduation', 'Post-graduation', 'Super speciality', 'Fellowship', 'Doctorate (PhD)', 'Other'];
   const T = {
-    quals: { max: 12, html: () => `<div class="row3"><div><label>Level</label><select data-f="level">${LV.map((x) => `<option>${x}</option>`).join('')}</select></div>
+    quals: { max: 12, html: () => `<div class="row3"><div><label>Level</label><select data-f="level">${LV.map((x) => `<option ${x === 'Graduation' ? 'selected' : ''}>${x}</option>`).join('')}</select></div>
         <div><label>Qualification</label><input data-f="qualification" maxlength="150" placeholder="e.g. B.Sc Nursing, MBBS, MD"></div><div><label>Specialization</label><input data-f="specialization" maxlength="150"></div></div>
       <div class="row3"><div><label>Institution / university</label><input data-f="institution" maxlength="200"></div><div><label>Passing year</label><input data-f="passingYear" inputmode="numeric" maxlength="4"></div>
         <div><label>Marks / grade</label><input data-f="marks" maxlength="20"></div></div>` },
