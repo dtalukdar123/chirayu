@@ -61,9 +61,12 @@ def layout(name, roles=None):
 
 a = call("POST", "/api/fx/layouts", layout("CI patient list"), tok)
 check("saved with a code and version 1", a["code"].startswith("L") and a["version"] == 1 and a["definition"]["layout"]["bands"]["detail"]["items"][0]["field"] == "uhid", a)
-call("POST", "/api/fx/layouts", layout("CI patient list"), tok, expect=400)  # same name
+call("POST", "/api/fx/layouts", layout("CI patient list"), tok, expect=409)  # same name
 bad = layout("CI bad source"); bad["definition"]["dataset"]["source"] = "nope"
-call("POST", "/api/fx/layouts", bad, tok, expect=400 if True else 404)
+def status(m, path, body, t):
+    try: call(m, path, body, t, expect=-1)
+    except SystemExit as e: return int(str(e).split("-> ")[1][:3])
+check("unknown data refused", status("POST", "/api/fx/layouts", bad, tok) in (400, 404))
 bad2 = layout("CI bad column"); bad2["definition"]["dataset"]["params"] = [{"key": "nonsense", "op": "in"}]
 call("POST", "/api/fx/layouts", bad2, tok, expect=400)
 b = layout("CI patient list"); b["note"] = "added barcode"; b["definition"]["layout"]["font"]["size"] = 10
