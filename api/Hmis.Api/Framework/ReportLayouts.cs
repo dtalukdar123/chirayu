@@ -114,7 +114,7 @@ public sealed class LayoutService
         await using var c = await _db.OpenAsync();
         var rows = await c.QueryAsync<Row>(Sql + (all ? "" : " WHERE IsActive = 1") + " ORDER BY Category, Name");
         return rows.Select(r => { var d = Parse(r.Definition); return new LayoutListDto { Id = r.Id, Code = r.Code, Name = r.Name, Description = r.Description, Category = r.Category,
-            Source = d.Dataset.Source, Roles = SplitRoles(r.Roles), Version = r.Version, Active = r.Active, UpdatedAt = r.UpdatedAt, UpdatedBy = r.UpdatedBy }; });
+            Source = d.Dataset.Source, SourceName = ReportSources.Find(d.Dataset.Source ?? "")?.Name ?? (d.Dataset.Source ?? "").Replace("form:", "Form ").Replace("sql:", "SQL query "), Roles = SplitRoles(r.Roles), Version = r.Version, Active = r.Active, UpdatedAt = r.UpdatedAt, UpdatedBy = r.UpdatedBy }; });
     }
 
     public async Task<LayoutDto> OneAsync(int id)
