@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reviewer scopes · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<link rel="stylesheet" href="../assets/asset.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/hr-hiring.js"></script>
+<style> tr.off td { color: var(--ink-3, #8a959c) } .g3 { display:grid; grid-template-columns: 1fr 1fr; gap:10px } </style>
+</head>
+<body data-root="../" data-module="hrms" data-title="Reviewer scopes">
+<main id="page">
+  <div class="page-head"><div><div class="crumbs"></div><h1 class="page-title">Reviewer scopes</h1></div>
+    <div class="page-actions"><button class="btn btn-primary" type="button" id="add" hidden>Add a scope</button></div></div>
+  <div class="page-body">
+    <p class="help" style="margin-top:0">A user with the permission <b>review candidates in my assigned scope</b> sees the candidates that fit <b>any</b> of their scopes; a blank field fits everything.
+      HR and users with <b>review every candidate</b> see all candidates without a scope.</p>
+    <div class="table-wrap"><table class="data"><thead><tr><th>Reviewer</th><th>Position type</th><th>Department</th><th>Sub-department / speciality</th><th style="width:90px"></th></tr></thead><tbody id="rows"></tbody></table>
+      <div class="empty" id="empty" hidden><strong>No scopes yet</strong>Add one for each reviewer, e.g. the HOD of Medicine for Doctors in Medicine.</div></div>
+  </div>
+</main>
+<script>
+(async function () {
+  const H = HMIS;
+  const { $, esc, api, ui } = H;
+  if (!H.shell.render()) return;
+  const R = H.hiring;
+  const can = H.auth.can('hr.hiring.setup');
+  $('#add').hidden = !can;
+  let refs = { deps: [] }, list = [];
+  try { refs = await R.loadRefs(); } catch (e) { ui.toast(e.message, 'error'); }
+  const L = () => window.HMIS_LOOKUPS.lookups;
+  async function load() { try { list = await api.get('/api/hr/hiring/review/scopes'); } catch (e) { ui.toast(e.message, 'error'); list = []; } draw(); }
+  function draw() {
+    $('#rows').innerHTML = list.map((s) => `<tr class="${s.isActive ? '' : 'off'}"><td><strong>${esc(s.name || s.username)}</strong><span class="sub">${esc(s.username)}${s.isActive ? '' : ' · not in use'}</span></td>
+      <td>${esc(s.staffCategoryCode ? H.lookupName('STAFF_CAT', s.staffCategoryCode) : 'Any')}</td><td>${esc(s.department || 'Any')}</td><td>${esc(s.subDepartment || 'Any')}</td>
+      <td>${can ? `<button class="btn btn-sm" data-id="${s.id}">Change</button>` : ''}</td></tr>`).join('');
+    $('#empty').hidden = list.length > 0;
+  }
+  function edit(s) {
+    s = s || { isActive: true };
+    const f = document.createElement('div');
+    f.innerHTML = `<div class="g3"><div class="field"><label for="s-user">Reviewer (user)</label><input id="s-user" list="dl-u" value="${esc(s.username || '')}" autocomplete="off"><datalist id="dl-u"></datalist></div>
+      <div class="field"><label for="s-cat">Position type</label><select id="s-cat">${R.opts(L().STAFF_CAT || [], s.staffCategoryCode, 'code', 'name', 'Any')}</select></div>
+      <div class="field"><label for="s-dep">Department</label><select id="s-dep">${R.opts(refs.deps, s.departmentId, 'id', 'name', 'Any')}</select></div>
+      <div class="field"><label for="s-sub">Sub-department / speciality</label><input id="s-sub" maxlength="120" value="${esc(s.subDepartment || '')}" placeholder="blank = any"></div>
+      <div class="field"><label><input id="s-on" type="checkbox" ${s.isActive ? 'checked' : ''}> In use</label></div></div>`;
+    const d = ui.dialog({ title: s.id ? 'Change the scope' : 'Add a scope', body: f, wide: true, buttons: [{ label: 'Cancel', value: 'cancel' }, { label: 'Save', value: 'ok', primary: true }] });
+    d.beforeClose = async (v) => {
+      if (v !== 'ok') return true;
+      try {
+        list = await api.post('/api/hr/hiring/review/scopes' + (s.id ? '?id=' + s.id : ''), { username: $('#s-user', f).value.trim(), staffCategoryCode: $('#s-cat', f).value || null,
+          departmentId: $('#s-dep', f).value ? Number($('#s-dep', f).value) : null, subDepartment: $('#s-sub', f).value.trim() || null, isActive: $('#s-on', f).checked });
+        draw(); ui.toast('Saved'); return true;
+      } catch (e) { ui.toast(e.message, 'error'); return false; }
+    };
+    let t = null;
+    $('#s-user', f).addEventListener('input', () => {
+      clearTimeout(t);
+      t = setTimeout(async () => {
+        try { const us = await api.get('/api/hr/hiring/users?q=' + encodeURIComponent($('#s-user', f).value.trim())); $('#dl-u', f).innerHTML = us.map((u) => `<option value="${esc(u.username)}">${esc(u.name || '')}</option>`).join(''); } catch (e) { /* type it */ }
+      }, 250);
+    });
+  }
+  $('#rows').addEventListener('click', (e) => { const b = e.target.closest('button[data-id]'); if (b) edit(list.find((x) => String(x.id) === b.dataset.id)); });
+  $('#add').addEventListener('click', () => edit(null));
+  load();
+})();
+</script>
+</body>
+</html>

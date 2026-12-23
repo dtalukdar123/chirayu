@@ -130,7 +130,7 @@ public sealed partial class HiringService
                o.StaffCategoryCode, o.EmploymentTypeCode, o.Positions, o.Location, o.Description, o.Requirements, o.SalaryText, o.ClosesOn,
                o.IsPublished AS Published, o.Status, o.CreatedAt,
                (SELECT COUNT(*) FROM hr.Application a WHERE a.OpeningId = o.OpeningId) AS Applications,
-               (SELECT COUNT(*) FROM hr.Application a WHERE a.OpeningId = o.OpeningId AND a.Stage IN ('APPLIED', 'SHORTLISTED', 'INTERVIEW', 'SELECTED', 'OFFERED', 'ACCEPTED', 'ON_HOLD')) AS InProcess,
+               (SELECT COUNT(*) FROM hr.Application a WHERE a.OpeningId = o.OpeningId AND a.Stage IN ('APPLIED', 'SHORTLISTED', 'TO_INTERVIEW', 'INTERVIEW', 'SELECTED', 'OFFERED', 'ACCEPTED', 'ON_HOLD')) AS InProcess,
                (SELECT COUNT(*) FROM hr.Application a WHERE a.OpeningId = o.OpeningId AND a.Stage = 'JOINED') AS Joined
           FROM hr.Opening o JOIN core.Department d ON d.DepartmentId = o.DepartmentId
           LEFT JOIN hr.Requisition r ON r.RequisitionId = o.RequisitionId
@@ -211,9 +211,12 @@ public sealed partial class HiringService
         SELECT a.ApplicationId AS Id, a.AppNo, a.OpeningId, o.Code AS OpeningCode, o.Title AS OpeningTitle, d.Name AS Department, a.CandidateId,
                c.Name, c.GenderCode AS Gender, c.Mobile, c.Email, c.City, c.Qualification, c.ExperienceYears, c.ExpectedCtc, a.Source, a.Stage, a.StageAt,
                CAST(a.Rating AS int) AS Rating, CAST(CASE WHEN a.ResumeData IS NULL THEN 0 ELSE 1 END AS bit) AS HasResume,
-               n.Round AS NextRound, n.ScheduledAt AS NextAt, a.OfferJoiningDate, a.JoinedOn, a.CreatedAt
+               n.Round AS NextRound, n.ScheduledAt AS NextAt, a.OfferJoiningDate, a.JoinedOn, a.CreatedAt,
+               o.DepartmentId, o.StaffCategoryCode, COALESCE(sc.Name, N'Not specified') AS PositionType, a.SubDepartment, COALESCE(c.CurDistrict, c.PermDistrict) AS District,
+               c.CurrentlyWorking, a.ReviewedByName, a.ReviewedAt
           FROM hr.Application a JOIN hr.Candidate c ON c.CandidateId = a.CandidateId JOIN hr.Opening o ON o.OpeningId = a.OpeningId
           JOIN core.Department d ON d.DepartmentId = o.DepartmentId
+          LEFT JOIN core.LookupValue sc ON sc.TypeCode = 'STAFF_CAT' AND sc.Code = o.StaffCategoryCode
           OUTER APPLY (SELECT TOP 1 i.Round, i.ScheduledAt FROM hr.Interview i WHERE i.ApplicationId = a.ApplicationId AND i.Result = 'PENDING' ORDER BY i.ScheduledAt) n";
 
     public async Task<IEnumerable<ApplicationRow>> ApplicationsAsync(int? openingId, string? stage, string? q, HrCaller who)
@@ -222,7 +225,7 @@ public sealed partial class HiringService
         await using var c = await _db.OpenAsync();
         var where = new List<string> { "a.FacilityId = @f" };
         if (openingId is not null) where.Add("a.OpeningId = @openingId");
-        if (!string.IsNullOrWhiteSpace(stage)) where.Add(stage == "ACTIVE" ? "a.Stage IN ('APPLIED', 'SHORTLISTED', 'INTERVIEW', 'SELECTED', 'OFFERED', 'ACCEPTED', 'ON_HOLD')" : "a.Stage = @stage");
+        if (!string.IsNullOrWhiteSpace(stage)) where.Add(stage == "ACTIVE" ? "a.Stage IN ('APPLIED', 'SHORTLISTED', 'TO_INTERVIEW', 'INTERVIEW', 'SELECTED', 'OFFERED', 'ACCEPTED', 'ON_HOLD')" : "a.Stage = @stage");
         if (!string.IsNullOrWhiteSpace(q)) where.Add("(c.Name LIKE @like OR c.Mobile LIKE @like OR a.AppNo LIKE @like OR c.Email LIKE @like)");
         return await c.QueryAsync<ApplicationRow>(AppSql + " WHERE " + string.Join(" AND ", where) + " ORDER BY a.StageAt DESC",
             new { f = who.FacilityId, openingId, stage, like = "%" + (q ?? "").Trim() + "%" });
@@ -232,7 +235,8 @@ public sealed partial class HiringService
     {
         await using var c = await _db.OpenAsync();
         var mine = await c.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM hr.Interview WHERE ApplicationId = @id AND InterviewerUser = @u", new { id, u = who.Username });
-        if (!(who.Hr || who.Approver || who.Can("hr.hiring.view") || mine > 0)) throw new Forbidden("You have no access to this candidate.");
+        if (!(who.Hr || who.Approver || who.Can("hr.hiring.view") || mine > 0 || await InReviewScopeAsync(c, null, id, who)))
+            throw new Forbidden("You have no access to this candidate.");
         return await LoadAsync(c, null, id, who.FacilityId);
     }
     private static async Task<ApplicationDto> LoadAsync(SqlConnection c, SqlTransaction? tx, int id, int fac)
@@ -273,6 +277,13 @@ public sealed partial class HiringService
         (byte[] Data, string Type)? resume = null;
         if (!string.IsNullOrWhiteSpace(b.Resume)) resume = File(b.Resume, MaxResume, "resume");
         else if (publicPage) throw Invalid("resume", "Attach your CV (PDF or Word, up to 3 MB)");
+        var file = CleanFile(b);
+        (byte[] Data, string Type)? photo = null;
+        if (!string.IsNullOrWhiteSpace(b.Photo))
+        {
+            photo = File(b.Photo, 500_000, "photo");
+            if (photo.Value.Type is not ("image/jpeg" or "image/png")) throw Invalid("photo", "The photograph must be a JPG or PNG picture");
+        }
         var source = publicPage ? "ONLINE" : (b.Source ?? "WALKIN").Trim().ToUpperInvariant();
         if (source is not ("ONLINE" or "WALKIN" or "REFERRAL" or "CONSULTANT" or "CAMPUS" or "OTHER")) throw Invalid("source", "Choose where the candidate came from");
 
@@ -311,6 +322,10 @@ public sealed partial class HiringService
             OUTPUT INSERTED.ApplicationId VALUES (@f, @no, @o, @cand, @source, @ref, 'APPLIED', @rn, @rt, @rd, @key, @by)",
             new { f = op.FacilityId, no, o = op.Id, cand, source, @ref = Clean(b.ReferredBy, 120), rn = resume is null ? null : SafeName(b.ResumeName, resume.Value.Type, "CV"),
                   rt = resume?.Type, rd = resume?.Data, key, by }, tx);
+        await SaveFileAsync(c, tx, cand.Value, id, file);
+        if (photo is { } ph)
+            await c.ExecuteAsync(@"INSERT hr.ApplicationDoc (ApplicationId, DocTypeCode, FileName, ContentType, Data, UploadedBy, Status)
+                VALUES (@id, 'PHOTO', @name, @type, @data, @by, 'RECEIVED')", new { id, name = SafeName(b.PhotoName, ph.Type, "Photo"), type = ph.Type, data = ph.Data, by }, tx);
         await LogAsync(c, tx, id, by, publicPage ? "Applied on the careers page" : "Added by HR", source == "REFERRAL" ? "Referred by " + Clean(b.ReferredBy, 120) : null);
         await tx.CommitAsync();
         return (no, id);
@@ -330,7 +345,7 @@ public sealed partial class HiringService
     {
         if (!who.Hr) throw new Forbidden("Only HR moves candidates between stages.");
         var to = (b.Stage ?? "").Trim().ToUpperInvariant();
-        if (to is not ("APPLIED" or "SHORTLISTED" or "ON_HOLD" or "REJECTED" or "WITHDRAWN" or "SELECTED")) throw Invalid("stage", "Choose a stage");
+        if (to is not ("APPLIED" or "SHORTLISTED" or "TO_INTERVIEW" or "ON_HOLD" or "DATABANK" or "REJECTED" or "WITHDRAWN" or "SELECTED")) throw Invalid("stage", "Choose a stage");
         if (b.Rating is < 1 or > 5) throw Invalid("rating", "Rate from 1 to 5");
         await using var c = await _db.OpenAsync();
         await using var tx = (SqlTransaction)await c.BeginTransactionAsync();
@@ -338,10 +353,10 @@ public sealed partial class HiringService
         var from = a.Row.Stage;
         if (from is "JOINED") throw new Forbidden("This candidate has joined.");
         if (to == "SELECTED" && !(who.Approver || who.Admin)) throw new Forbidden("Only the approver (CEO) selects without an interview.");
-        if (to is "REJECTED" or "WITHDRAWN" or "ON_HOLD" && Clean(b.Note, 1000) is null) throw Invalid("note", "Write the reason");
+        if (to is "REJECTED" or "WITHDRAWN" or "ON_HOLD" or "DATABANK" && Clean(b.Note, 1000) is null) throw Invalid("note", "Write the reason");
         if (from is "OFFERED" or "ACCEPTED" && to is not ("WITHDRAWN" or "REJECTED")) throw new Forbidden("The offer is out: the candidate can only withdraw or be rejected now.");
         await c.ExecuteAsync(@"UPDATE hr.Application SET Stage = @to, StageAt = CASE WHEN Stage = @to THEN StageAt ELSE SYSUTCDATETIME() END, Rating = COALESCE(@rating, Rating),
-                ScreenNote = CASE WHEN @to IN ('APPLIED', 'SHORTLISTED') AND @note IS NOT NULL THEN @note ELSE ScreenNote END, UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @u
+                ScreenNote = CASE WHEN @to IN ('APPLIED', 'SHORTLISTED', 'TO_INTERVIEW') AND @note IS NOT NULL THEN @note ELSE ScreenNote END, UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @u
             WHERE ApplicationId = @id", new { to, rating = b.Rating, note = Clean(b.Note, 1000), u = who.Username, id }, tx);
         // a candidate taken off the process has no interviews waiting
         if (to is "REJECTED" or "WITHDRAWN") await c.ExecuteAsync("UPDATE hr.Interview SET Result = 'NO_SHOW', Remarks = COALESCE(Remarks, N'Cancelled: candidate ' + LOWER(@to)), DoneBy = @u, DoneAt = SYSUTCDATETIME() WHERE ApplicationId = @id AND Result = 'PENDING'", new { id, to, u = who.Username }, tx);
@@ -352,7 +367,7 @@ public sealed partial class HiringService
     }
     private static string Stage(string s) => s switch
     {
-        "APPLIED" => "Applied", "SHORTLISTED" => "Shortlisted", "INTERVIEW" => "Interview", "SELECTED" => "Selected", "OFFERED" => "LOI issued", "ACCEPTED" => "Offer accepted",
+        "APPLIED" => "Applied", "SHORTLISTED" => "Shortlisted", "TO_INTERVIEW" => "To be interviewed", "DATABANK" => "Databank", "INTERVIEW" => "Interview", "SELECTED" => "Selected", "OFFERED" => "LOI issued", "ACCEPTED" => "Offer accepted",
         "JOINED" => "Joined", "ON_HOLD" => "On hold", "REJECTED" => "Not selected", "DECLINED" => "Offer declined", "WITHDRAWN" => "Withdrawn", _ => s
     };
 
@@ -371,7 +386,7 @@ public sealed partial class HiringService
         await using var tx = (SqlTransaction)await c.BeginTransactionAsync();
         var appId = b.ApplicationId ?? 0;
         var a = await LoadAsync(c, tx, appId, who.FacilityId);
-        if (a.Row.Stage is not ("APPLIED" or "SHORTLISTED" or "INTERVIEW" or "ON_HOLD")) throw new Forbidden("Interviews are for candidates still in the process.");
+        if (a.Row.Stage is not ("APPLIED" or "SHORTLISTED" or "TO_INTERVIEW" or "INTERVIEW" or "ON_HOLD")) throw new Forbidden("Interviews are for candidates still in the process.");
         // HOD → HR → CEO: a round needs the one before it passed
         var idx = Array.IndexOf(Rounds, round);
         if (idx > 0 && !a.Interviews.Any(i => i.Round == Rounds[idx - 1] && i.Result == "PASS")) throw Invalid("round", $"The {Rounds[idx - 1]} round comes first");
@@ -549,7 +564,7 @@ public sealed partial class HiringService
             "SELECT d.ApplicationId, d.Data, d.ContentType, d.FileName FROM hr.ApplicationDoc d JOIN hr.Application a ON a.ApplicationId = d.ApplicationId WHERE d.DocId = @docId AND a.FacilityId = @f",
             new { docId, f = who.FacilityId });
         if (r.Data is null) throw new NotFound("No such document");
-        if (!(who.Hr || who.Approver || who.Can("hr.hiring.view"))) throw new Forbidden("You have no access to this document.");
+        if (!(who.Hr || who.Approver || who.Can("hr.hiring.view") || await InReviewScopeAsync(c, null, r.AppId, who))) throw new Forbidden("You have no access to this document.");
         return (r.Data, r.Type, r.Name);
     }
 

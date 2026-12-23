@@ -7,9 +7,9 @@
   const { $, $$, esc, api, ui } = H;
 
   const STAGES = {
-    APPLIED: ['Applied', 'gray'], SHORTLISTED: ['Shortlisted', 'blue'], INTERVIEW: ['Interview', 'purple'], SELECTED: ['Selected', 'teal'],
+    APPLIED: ['Applied', 'gray'], SHORTLISTED: ['Shortlisted', 'blue'], TO_INTERVIEW: ['To be interviewed', 'blue'], INTERVIEW: ['Interview', 'purple'], SELECTED: ['Selected', 'teal'],
     OFFERED: ['LOI issued', 'amber'], ACCEPTED: ['Offer accepted', 'green'], JOINED: ['Joined', 'green'], ON_HOLD: ['On hold', 'amber'],
-    REJECTED: ['Not selected', 'red'], DECLINED: ['Offer declined', 'red'], WITHDRAWN: ['Withdrawn', 'gray']
+    REJECTED: ['Not selected', 'red'], DECLINED: ['Offer declined', 'red'], WITHDRAWN: ['Withdrawn', 'gray'], DATABANK: ['Databank', 'gray']
   };
   const REQ = { SAVED: ['Saved', 'gray'], PENDING: ['Waiting for approval', 'amber'], RETURNED: ['Returned for correction', 'purple'], APPROVED: ['Approved', 'green'], REJECTED: ['Rejected', 'red'], FILLED: ['Filled', 'teal'], WITHDRAWN: ['Withdrawn', 'gray'] };
   const SOURCES = { ONLINE: 'Careers page', WALKIN: 'Walk-in', REFERRAL: 'Referral', CONSULTANT: 'Consultant', CAMPUS: 'Campus', OTHER: 'Other' };
@@ -114,9 +114,11 @@
         <div class="hr-acts">
           ${r.hasResume ? '<button type="button" class="btn" id="cv">Open the CV</button>' : '<span class="help">No CV attached.</span>'}
           <span style="flex:1"></span>
-          ${isHr() && ['APPLIED', 'ON_HOLD'].includes(r.stage) ? '<button type="button" class="btn btn-primary" data-st="SHORTLISTED">Shortlist</button>' : ''}
-          ${isHr() && ['APPLIED', 'SHORTLISTED', 'INTERVIEW'].includes(r.stage) ? '<button type="button" class="btn" data-st="ON_HOLD">Put on hold</button>' : ''}
-          ${isHr() && ['SHORTLISTED', 'ON_HOLD'].includes(r.stage) ? '<button type="button" class="btn" data-st="APPLIED">Back to applied</button>' : ''}
+          ${isHr() && ['APPLIED', 'ON_HOLD', 'DATABANK'].includes(r.stage) ? '<button type="button" class="btn btn-primary" data-st="SHORTLISTED">Shortlist</button>' : ''}
+          ${isHr() && ['APPLIED', 'SHORTLISTED', 'ON_HOLD'].includes(r.stage) ? '<button type="button" class="btn" data-st="TO_INTERVIEW">To be interviewed</button>' : ''}
+          ${can('hr.hiring.review') || can('hr.hiring.reviewall') || isHr() ? `<a class="btn" href="${document.body.dataset.root || ''}hr/review-one.html?id=${r.id}">Full file &amp; review</a>` : ''}
+          ${isHr() && ['APPLIED', 'SHORTLISTED', 'TO_INTERVIEW', 'INTERVIEW'].includes(r.stage) ? '<button type="button" class="btn" data-st="ON_HOLD">Put on hold</button>' : ''}
+          ${isHr() && ['SHORTLISTED', 'TO_INTERVIEW', 'ON_HOLD', 'DATABANK'].includes(r.stage) ? '<button type="button" class="btn" data-st="APPLIED">Back to applied</button>' : ''}
           ${isHr() && !['JOINED', 'REJECTED', 'WITHDRAWN', 'DECLINED'].includes(r.stage) ? '<button type="button" class="btn" data-st="REJECTED">Not selected</button><button type="button" class="btn" data-st="WITHDRAWN">Withdrew</button>' : ''}
           ${isHr() ? '<button type="button" class="btn" data-st="RATE">Rate / note</button>' : ''}
         </div>`;
@@ -141,7 +143,7 @@
       const done = (rd) => a.interviews.some((i) => i.round === rd && i.result === 'PASS');
       const waiting = (rd) => a.interviews.some((i) => i.round === rd && i.result === 'PENDING');
       const nextRound = ['HOD', 'HR', 'CEO'].find((rd, i) => !done(rd) && !waiting(rd) && (i === 0 || done(['HOD', 'HR', 'CEO'][i - 1])));
-      const open = ['APPLIED', 'SHORTLISTED', 'INTERVIEW', 'ON_HOLD'].includes(a.row.stage);
+      const open = ['APPLIED', 'SHORTLISTED', 'TO_INTERVIEW', 'INTERVIEW', 'ON_HOLD'].includes(a.row.stage);
       p.innerHTML = `<p class="help" style="margin-top:0">Rounds go HOD → HR → CEO. Passing the CEO round selects the candidate.</p>
         ${a.interviews.map((i) => {
           let sc = {}; try { sc = i.scores ? JSON.parse(i.scores) : {}; } catch (e) { sc = {}; }

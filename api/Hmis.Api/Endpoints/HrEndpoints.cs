@@ -37,7 +37,7 @@ public static class HrEndpoints
     private static bool TooMany(HttpContext http, int perHour)
     {
         // one count for applications, another for the candidate page
-        var ip = (perHour <= 10 ? "apply|" : "page|") + (http.Connection.RemoteIpAddress?.ToString() ?? "?");
+        var ip = (perHour <= 30 ? "apply|" : "page|") + (http.Connection.RemoteIpAddress?.ToString() ?? "?");
         var now = DateTime.UtcNow;
         var v = Hits.AddOrUpdate(ip, _ => (now, 1), (_, o) => now - o.Start > TimeSpan.FromHours(1) ? (now, 1) : (o.Start, o.Count + 1));
         if (Hits.Count > 20000) foreach (var k in Hits.Where(x => now - x.Value.Start > TimeSpan.FromHours(1)).Select(x => x.Key).ToList()) Hits.TryRemove(k, out _);
@@ -63,6 +63,18 @@ public static class HrEndpoints
         g.MapPost("/requisitions/withdraw", (int id, MrfAct b, HiringService s, HttpContext http) => Run(async () => Results.Ok(await s.WithdrawRequisitionAsync(id, b, Caller(http.User)))));
         g.MapPost("/requisitions/route", (MrfRouteAsk b, HiringService s, HttpContext http) => Run(async () => Results.Ok(await s.PreviewRouteAsync(b, Caller(http.User)))));
         g.MapGet("/requisitions/employees", (string? q, int? departmentId, HiringService s, HttpContext http) => Run(async () => Results.Ok(await s.ExitEmployeesAsync(q, departmentId, Caller(http.User)))));
+        // candidate review (change 083)
+        g.MapGet("/review/tree", (HiringService s, HttpContext http) => Run(async () => Results.Ok(await s.ReviewTreeAsync(Caller(http.User)))));
+        g.MapGet("/review/list", (int? openingId, string? category, int? departmentId, string? stage, string? q, HiringService s, HttpContext http) =>
+            Run(async () => Results.Ok(await s.ReviewListAsync(openingId, category, departmentId, stage, q, Caller(http.User)))));
+        g.MapGet("/review/file", (int id, HiringService s, HttpContext http) => Run(async () => Results.Ok(await s.ReviewFileAsync(id, Caller(http.User)))));
+        g.MapPost("/review/save", (int id, ReviewInput b, HiringService s, HttpContext http) => Run(async () => Results.Ok(await s.SaveReviewAsync(id, b, Caller(http.User)))));
+        g.MapPost("/review/bulk", (BulkReviewInput b, HiringService s, HttpContext http) => Run(async () => Results.Ok(await s.BulkReviewAsync(b, Caller(http.User)))));
+        g.MapGet("/review/targets", (HiringService s, HttpContext http) => Run(async () => Results.Ok(await s.MoveTargetsAsync(Caller(http.User)))));
+        g.MapPost("/review/move", (int id, MoveInput b, HiringService s, HttpContext http) => Run(async () => Results.Ok(await s.MoveApplicationAsync(id, b, Caller(http.User)))));
+        g.MapGet("/review/subdepartments", (HiringService s, HttpContext http) => Run(async () => Results.Ok(await s.SubDepartmentsAsync(Caller(http.User)))));
+        g.MapGet("/review/scopes", (HiringService s, HttpContext http) => Run(async () => Results.Ok(await s.ScopesAsync(Caller(http.User)))));
+        g.MapPost("/review/scopes", (int? id, ScopeEdit b, HiringService s, HttpContext http) => Run(async () => Results.Ok(await s.SaveScopeAsync(id, b, Caller(http.User)))));
         g.MapGet("/mrf-matrix", (HiringService s, HttpContext http) => Run(async () => Results.Ok(await s.MatrixAsync(Caller(http.User)))));
         g.MapPost("/mrf-matrix/authority", (MrfAuthorityEdit b, HiringService s, HttpContext http) => Run(async () => Results.Ok(await s.SaveAuthorityAsync(b, Caller(http.User)))));
         g.MapPost("/mrf-matrix/approver", (int? id, MrfApproverEdit b, HiringService s, HttpContext http) => Run(async () => Results.Ok(await s.SaveApproverAsync(id, b, Caller(http.User)))));
@@ -101,7 +113,7 @@ public static class HrEndpoints
         app.MapGet("/api/public/careers", (HiringService s) => Run(async () => Results.Ok(await s.PublicOpeningsAsync()))).AllowAnonymous();
         app.MapPost("/api/public/careers/apply", (ApplyInput b, HiringService s, HttpContext http) => Run(async () =>
         {
-            if (TooMany(http, 10)) return Busy();
+            if (TooMany(http, 30)) return Busy();
             var (no, _) = await s.ApplyAsync(b, true, null);
             return Results.Ok(new { appNo = no });
         })).AllowAnonymous().DisableAntiforgery();

@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Application review · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<link rel="stylesheet" href="../assets/asset.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/hr-hiring.js"></script>
+<style>
+  .ro { display:grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap:14px; align-items:start }
+  @media (max-width: 1100px) { .ro { grid-template-columns: 1fr } }
+  .ro-cv { border:1px solid var(--line); border-radius:12px; background:var(--surface, #fff); position:sticky; top:10px; height: calc(100vh - 140px); display:flex; flex-direction:column; overflow:hidden }
+  .ro-cv .bar { display:flex; gap:8px; align-items:center; padding:8px 10px; border-bottom:1px solid var(--line) } .ro-cv .bar b { flex:1 }
+  .ro-cv iframe, .ro-cv .pic { flex:1; border:0; width:100%; background:#f4f6f7 } .ro-cv .pic { overflow:auto; text-align:center } .ro-cv .pic img { max-width:100% }
+  .ro-cv .none { flex:1; display:grid; place-items:center; color:var(--ink-2); text-align:center; padding:20px }
+  .card { border:1px solid var(--line); border-radius:12px; background:var(--surface, #fff); padding:12px 14px; margin-bottom:12px }
+  .card h3 { margin:0 0 8px; font-size:14px; text-transform:uppercase; letter-spacing:.03em; color:var(--ink-2) }
+  .ro-top { display:flex; gap:12px; align-items:flex-start } .ro-top img { width:76px; height:92px; object-fit:cover; border-radius:8px; border:1px solid var(--line) }
+  .ro-top .ph { width:76px; height:92px; border-radius:8px; border:1px dashed var(--line); display:grid; place-items:center; font-size:10px; color:var(--ink-2); text-align:center }
+  .ro-top h2 { margin:0; font-size:19px } .ro-top .sub2 { color:var(--ink-2); font-size:var(--fs-sm) }
+  .kv { display:grid; grid-template-columns: 170px 1fr; gap:4px 12px; font-size:var(--fs-sm) } .kv dt { color:var(--ink-2) } .kv dd { margin:0 }
+  .ro-form { background:#f6fbfa; border-color:#b9ded8 }
+  .ro-form .g { display:grid; grid-template-columns: 1fr 1fr; gap:10px }
+  table.mini { width:100%; border-collapse:collapse; font-size:var(--fs-sm) } table.mini th, table.mini td { border-bottom:1px solid var(--line); padding:5px 6px; text-align:left; vertical-align:top }
+  table.mini th { color:var(--ink-2); font-weight:600; font-size:var(--fs-xs) }
+  .hist { font-size:var(--fs-sm) } .hist div { padding:6px 0; border-bottom:1px dotted var(--line) } .hist .w { color:var(--ink-2); font-size:var(--fs-xs) }
+  .ro-nav { display:flex; gap:6px; align-items:center }
+</style>
+</head>
+<body data-root="../" data-module="hrms" data-title="Application review">
+<main id="page">
+  <div class="page-head"><div><div class="crumbs"></div><h1 class="page-title">Application review</h1></div>
+    <div class="page-actions ro-nav"><span class="help" id="pos"></span><button class="btn" type="button" id="prev">‹ Previous</button><button class="btn" type="button" id="next">Next ›</button>
+      <a class="btn" href="review.html">Back to the list</a></div></div>
+  <div class="page-body">
+    <div class="ro" id="ro"><p class="help">Loading…</p></div>
+  </div>
+</main>
+<script>
+(async function () {
+  const H = HMIS;
+  const { $, esc, api, ui } = H;
+  if (!H.shell.render()) return;
+  const R = H.hiring;
+  const id = Number(new URLSearchParams(location.search).get('id'));
+  const REVIEW = [['APPLIED', 'Pending review'], ['SHORTLISTED', 'Shortlisted'], ['TO_INTERVIEW', 'To be interviewed'], ['ON_HOLD', 'On hold'], ['DATABANK', 'Databank'], ['WITHDRAWN', 'Withdrawn'], ['REJECTED', 'Not suitable']];
+  let list = []; try { list = JSON.parse(sessionStorage.getItem('hr.review.list') || '[]'); } catch (e) { list = []; }
+  const at = list.indexOf(id);
+  $('#pos').textContent = at >= 0 ? `${at + 1} of ${list.length}` : '';
+  $('#prev').disabled = at <= 0; $('#next').disabled = at < 0 || at >= list.length - 1;
+  $('#prev').addEventListener('click', () => { location.href = 'review-one.html?id=' + list[at - 1]; });
+  $('#next').addEventListener('click', () => { location.href = 'review-one.html?id=' + list[at + 1]; });
+  try { await R.loadRefs(); } catch (e) { /* names of lists only */ }
+  let subs = [];
+  api.get('/api/hr/hiring/review/subdepartments').then((x) => { subs = x; const d = $('#dl-sub'); if (d) d.innerHTML = subs.map((s) => `<option value="${esc(s)}">`).join(''); }).catch(() => {});
+
+  const blank = '<span class="muted">—</span>';
+  const v = (x) => (x == null || String(x).trim() === '' ? blank : esc(String(x)));
+  const kv = (rows) => `<dl class="kv">${rows.map(([k, x]) => `<dt>${esc(k)}</dt><dd>${x}</dd>`).join('')}</dl>`;
+  const mon = (m) => { if (!m) return ''; const [y, mm] = m.split('-'); return new Date(Number(y), Number(mm) - 1, 1).toLocaleDateString('en-IN', { month: 'short', year: 'numeric' }); };
+  const months = (a, b) => { if (!a) return 0; const [y1, m1] = a.split('-').map(Number); const t = b || new Date().toISOString().slice(0, 7); const [y2, m2] = t.split('-').map(Number); return Math.max(0, (y2 - y1) * 12 + (m2 - m1) + 1); };
+  const dur = (n) => (n ? `${Math.floor(n / 12) ? Math.floor(n / 12) + ' y ' : ''}${n % 12 ? (n % 12) + ' m' : ''}`.trim() : '');
+  let F = null, cvUrl = null;
+
+  async function blobUrl(url) {
+    const s = H.auth.session();
+    const r = await fetch(H.config.apiBase.replace(/\/$/, '') + url, { headers: s && s.token ? { Authorization: 'Bearer ' + s.token } : {} });
+    if (!r.ok) throw new Error('not available');
+    const b = await r.blob();
+    return { url: URL.createObjectURL(b), type: b.type };
+  }
+
+  async function load(have) {
+    try { F = have || await api.get('/api/hr/hiring/review/file?id=' + id); } catch (e) { $('#ro').innerHTML = `<div class="card"><b>This application is not available to you.</b><p class="help">${esc(e.message)}</p></div>`; return; }
+    const a = F.app, r = a.row, f = F.file;
+    const photo = (a.docs || []).find((d) => d.docType === 'PHOTO');
+    const totalM = F.experience.reduce((n, x) => n + months(x.fromMonth, x.isCurrent ? null : x.toMonth), 0);
+    const later = !F.canSetStatus;
+    $('#ro').innerHTML = `
+      <section class="ro-cv"><div class="bar"><b>CV — ${esc(a.resumeName || 'not attached')}</b>${r.hasResume ? '<button class="btn btn-sm" type="button" id="cv-open">Open in a new tab</button>' : ''}</div><div id="cv" class="none">${r.hasResume ? 'Loading the CV…' : 'No CV was attached.'}</div></section>
+      <section>
+        <div class="card"><div class="ro-top"><div id="photo">${photo ? '' : '<div class="ph">PHOTO<br>not given</div>'}</div>
+          <div style="flex:1"><h2>${esc(r.name)}</h2><div class="sub2">${esc(r.appNo)} · applied ${esc(H.fmtDate(r.createdAt))} · ${esc((R.SOURCES[r.source] || r.source))}</div>
+            <div style="margin-top:6px">${R.tag(R.STAGES, r.stage)} ${r.reviewedByName ? `<span class="help">last reviewed by ${esc(r.reviewedByName)}, ${esc(H.fmtDateTime(r.reviewedAt))}</span>` : '<span class="help">not reviewed yet</span>'}</div>
+            <div style="margin-top:8px"><b>${esc(r.openingTitle)}</b> <span class="help">${esc(r.positionType || '')} › ${esc(r.department)} · ${esc(r.openingCode)}</span>
+              ${F.canMove ? '<button class="btn btn-sm" type="button" id="move" style="margin-left:6px">Correct the post</button>' : ''}</div></div></div></div>
+
+        <div class="card ro-form"><h3>Review</h3>
+          <div class="g"><div class="field"><label for="r-st">Review status</label><select id="r-st" ${later ? 'disabled' : ''}>${later ? `<option>${esc((R.STAGES[r.stage] || [r.stage])[0])}</option>` : REVIEW.map(([k, n]) => `<option value="${k}" ${k === r.stage ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>
+              ${later ? '<span class="help">Past screening: interviews and the offer move it on.</span>' : ''}</div>
+            <div class="field"><label for="r-sub">Sub-department / speciality</label><input id="r-sub" list="dl-sub" maxlength="120" value="${esc(r.subDepartment || '')}"><datalist id="dl-sub">${subs.map((s) => `<option value="${esc(s)}">`).join('')}</datalist></div></div>
+          <div class="field"><label for="r-cmt">Reviewer comments</label><textarea id="r-cmt" rows="3" maxlength="2000" placeholder="Enter review comments…">${esc(F.reviewComments || '')}</textarea></div>
+          <div style="display:flex;gap:8px;align-items:center"><button class="btn btn-primary" type="button" id="save">Save review</button>
+            ${at >= 0 && at < list.length - 1 ? '<button class="btn" type="button" id="save-next">Save &amp; next</button>' : ''}<span class="help" id="saved"></span></div></div>
+
+        <div class="card"><h3>Personal information</h3>${kv([['Mobile', v(r.mobile)], ['Email', v(r.email)], ['Gender', v(r.gender ? H.lookupName('GENDER', r.gender) : '')], ['Date of birth', v(a.dob ? H.fmtDate(a.dob) : '')],
+          ['Category', v(f.category)], ['Current address', v([f.curAddress, f.curCity, f.curDistrict, f.curState, f.curPincode].filter(Boolean).join(', '))],
+          ['Permanent address', v([f.permAddress, f.permCity, f.permDistrict, f.permState, f.permPincode].filter(Boolean).join(', '))],
+          ['Currently working', v(f.currentlyWorking == null ? '' : f.currentlyWorking ? 'Yes' : 'No')], ['Present employer', v(a.currentEmployer)],
+          ['Present CTC', v(a.currentCtc != null ? R.money(a.currentCtc) + ' a year' : '')], ['Expected CTC', v(r.expectedCtc != null ? R.money(r.expectedCtc) + ' a year' : '')], ['Notice period', v(a.noticeDays != null ? a.noticeDays + ' days' : '')],
+          ['Registration no.', v(f.registrationNo)], ['HPR ID', v(f.hprId)], ['Member of association', v(f.association)], ['Referred by', v(a.referredBy)]])}</div>
+
+        <div class="card"><h3>Educational qualifications</h3>${F.qualifications.length ? `<table class="mini"><thead><tr><th>Level</th><th>Qualification</th><th>Specialization</th><th>Institution</th><th>Year</th><th>Marks</th></tr></thead><tbody>
+          ${F.qualifications.map((q) => `<tr><td>${v(q.level)}</td><td>${v(q.qualification)}</td><td>${v(q.specialization)}</td><td>${v(q.institution)}</td><td>${v(q.passingYear)}</td><td>${v(q.marks)}</td></tr>`).join('')}</tbody></table>`
+          : `<p class="help">${r.qualification ? esc(r.qualification) : 'Not given.'}</p>`}</div>
+
+        <div class="card"><h3>Professional experience ${totalM ? `<span style="text-transform:none;letter-spacing:0">· ${esc(dur(totalM))} in these jobs</span>` : r.experienceYears != null ? `<span style="text-transform:none;letter-spacing:0">· ${esc(String(r.experienceYears))} years (as stated)</span>` : ''}</h3>
+          ${F.experience.length ? `<table class="mini"><thead><tr><th>Employer</th><th>Designation</th><th>From</th><th>To</th><th>Duration</th></tr></thead><tbody>
+          ${F.experience.map((x) => `<tr><td>${v(x.employer)}${x.duties ? `<div class="help">${esc(x.duties)}</div>` : ''}</td><td>${v(x.designation)}</td><td>${v(mon(x.fromMonth))}</td><td>${x.isCurrent ? 'Present' : v(mon(x.toMonth))}</td><td>${esc(dur(months(x.fromMonth, x.isCurrent ? null : x.toMonth)))}</td></tr>`).join('')}</tbody></table>` : '<p class="help">Not given.</p>'}</div>
+
+        <div class="card"><h3>Publications ${f.totalPublications != null ? `<span style="text-transform:none;letter-spacing:0">· ${f.totalPublications} in all</span>` : ''}</h3>
+          ${F.publications.length ? `<table class="mini"><thead><tr><th>Title</th><th>Journal / conference</th><th>Year</th><th>Authorship</th><th>Indexed in</th></tr></thead><tbody>
+          ${F.publications.map((p) => `<tr><td>${v(p.title)}${p.pmid ? `<div class="help">PMID ${esc(p.pmid)}</div>` : ''}</td><td>${v(p.journal)}</td><td>${v(p.pubYear)}</td><td>${v(p.authorship)}</td><td>${v(p.indexedIn)}</td></tr>`).join('')}</tbody></table>` : '<p class="help">None listed.</p>'}
+          ${f.patents ? `<p class="help">Patents: ${esc(f.patents)}</p>` : ''}</div>
+
+        <div class="card"><h3>References</h3>${F.references.length ? `<table class="mini"><thead><tr><th>Name</th><th>Designation</th><th>Organisation</th><th>Contact</th><th>Email</th></tr></thead><tbody>
+          ${F.references.map((x) => `<tr><td>${v(x.name)}</td><td>${v(x.designation)}</td><td>${v(x.organization)}</td><td>${v(x.contact)}</td><td>${v(x.email)}</td></tr>`).join('')}</tbody></table>` : '<p class="help">None given.</p>'}</div>
+
+        <div class="card"><h3>Supporting documents</h3>${(a.docs || []).length ? `<table class="mini"><thead><tr><th>Document</th><th>File</th><th>Status</th><th></th></tr></thead><tbody>
+          ${a.docs.map((d) => `<tr><td>${v(H.lookupName('HR_DOC', d.docType))}</td><td>${v(d.fileName)}</td><td>${v(d.status)}</td><td><button class="btn btn-sm" type="button" data-doc="${d.id}">Open</button></td></tr>`).join('')}</tbody></table>` : '<p class="help">No documents yet.</p>'}</div>
+
+        <div class="card"><h3>Review history</h3><div class="hist">${F.reviews.length ? F.reviews.map((x) => `<div>${R.tag(R.STAGES, x.stage)} ${x.subDepartment ? `· ${esc(x.subDepartment)}` : ''}
+          <div class="w">${esc(x.action)} by ${esc(x.reviewerName || x.reviewedBy)} · ${esc(H.fmtDateTime(x.reviewedAt))}${x.changedFields ? ` · changed: ${esc(x.changedFields)}` : ''}</div>${x.comments ? `<div>“${esc(x.comments)}”</div>` : ''}</div>`).join('') : '<p class="help">Not reviewed yet.</p>'}</div></div>
+        ${F.corrections.length ? `<div class="card"><h3>Earlier corrections of the post</h3><div class="hist">${F.corrections.map((x) => `<div>${esc(x.action)}<div class="w">${esc(x.doneBy)} · ${esc(H.fmtDateTime(x.at))}${x.note ? ` — ${esc(x.note)}` : ''}</div></div>`).join('')}</div></div>` : ''}
+      </section>`;
+    if (photo) blobUrl(`/api/hr/hiring/docs/file?id=${photo.id}&view=true`).then((x) => { $('#photo').innerHTML = `<img src="${x.url}" alt="Photograph">`; }).catch(() => {});
+    if (r.hasResume) {
+      try {
+        const x = await blobUrl(`/api/hr/hiring/resume?id=${r.id}&view=true`); cvUrl = x.url;
+        const box = $('#cv');
+        if (x.type === 'application/pdf') box.outerHTML = `<iframe id="cv" src="${x.url}" title="Candidate's CV"></iframe>`;
+        else if (x.type.startsWith('image/')) box.outerHTML = `<div id="cv" class="pic"><img src="${x.url}" alt="CV"></div>`;
+        else box.innerHTML = 'This CV is a Word file: it cannot be shown here.<br><button class="btn btn-sm" type="button" id="cv-dl" style="margin-top:8px">Download it</button>';
+      } catch (e) { $('#cv').textContent = 'The CV could not be loaded.'; }
+    }
+  }
+
+  async function save(goNext) {
+    const st = $('#r-st').disabled ? F.app.row.stage : $('#r-st').value;
+    try {
+      const x = await api.post('/api/hr/hiring/review/save?id=' + id, { stage: st, subDepartment: $('#r-sub').value.trim() || null, comments: $('#r-cmt').value.trim() || null });
+      ui.toast(x.message);
+      if (goNext) { location.href = 'review-one.html?id=' + list[at + 1]; return; }
+      await load(x.file);
+    } catch (e) { ui.toast(e.message, 'error'); }
+  }
+  async function move() {
+    let targets = [];
+    try { targets = await api.get('/api/hr/hiring/review/targets'); } catch (e) { ui.toast(e.message, 'error'); return; }
+    targets = targets.filter((t) => t.id !== F.app.row.openingId);
+    const f = document.createElement('div');
+    f.innerHTML = `<p class="help" style="margin-top:0">Now: <b>${esc(F.app.row.openingTitle)}</b> (${esc(F.app.row.department)})</p>
+      <div class="field"><label for="m-to">Move to</label><select id="m-to"><option value="">Choose…</option>${targets.map((t) => `<option value="${t.id}">${esc(t.title)} — ${esc(t.department)} (${esc(t.positionType)}) · ${esc(t.code)}${t.status === 'HOLD' ? ' · on hold' : ''}</option>`).join('')}</select></div>
+      <div class="field"><label for="m-why">Reason</label><input id="m-why" maxlength="500" placeholder="e.g. applicant selected the wrong department"></div>`;
+    const d = ui.dialog({ title: 'Correct the post applied for', body: f, buttons: [{ label: 'Cancel', value: 'cancel' }, { label: 'Move', value: 'ok', primary: true }] });
+    d.beforeClose = async (val) => {
+      if (val !== 'ok') return true;
+      try {
+        const x = await api.post('/api/hr/hiring/review/move?id=' + id, { openingId: Number($('#m-to', f).value) || null, reason: $('#m-why', f).value.trim() || null });
+        ui.toast('The post is corrected');
+        if (x.reviews) await load(x); else { ui.toast('The new post is outside your review scope', 'info'); location.href = 'review.html'; }
+        return true;
+      } catch (e) { ui.toast(e.message, 'error'); return false; }
+    };
+  }
+  document.addEventListener('click', (e) => {
+    const t = e.target;
+    if (t.closest('#save')) save(false);
+    else if (t.closest('#save-next')) save(true);
+    else if (t.closest('#move')) move();
+    else if (t.closest('#cv-open')) R.openFile(`/api/hr/hiring/resume?id=${id}&view=true`);
+    else if (t.closest('#cv-dl')) R.openFile(`/api/hr/hiring/resume?id=${id}`);
+    else if (t.closest('[data-doc]')) R.openFile(`/api/hr/hiring/docs/file?id=${t.closest('[data-doc]').dataset.doc}&view=true`);
+  });
+  await load();
+})();
+</script>
+</body>
+</html>
