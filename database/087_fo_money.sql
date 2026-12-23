@@ -34,14 +34,14 @@ BEGIN
         RefundId      bigint         NULL,
         Remarks       nvarchar(250)  NULL,
         At            datetime2(3)   NOT NULL CONSTRAINT DF_BillAdvance_At DEFAULT (sysutcdatetime()),
-        By            varchar(50)    NOT NULL,
+        DoneBy        varchar(50)    NOT NULL,
         Status        varchar(10)    NOT NULL CONSTRAINT DF_BillAdvance_Status DEFAULT ('OK') CONSTRAINT CK_BillAdvance_Status CHECK (Status IN ('OK', 'CANCELLED')),
         CancelReason  nvarchar(200)  NULL,
         CancelledAt   datetime2(3)   NULL,
         CancelledBy   varchar(50)    NULL
     );
     CREATE INDEX IX_BillAdvance_Patient ON bill.Advance (PatientId, Status) INCLUDE (Amount, Kind);
-    CREATE INDEX IX_BillAdvance_Day ON bill.Advance (FacilityId, At) INCLUDE (Kind, Amount, Mode, Status, By);
+    CREATE INDEX IX_BillAdvance_Day ON bill.Advance (FacilityId, At) INCLUDE (Kind, Amount, Mode, Status, DoneBy);
 END
 GO
 

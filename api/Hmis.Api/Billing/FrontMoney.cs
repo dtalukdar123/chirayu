@@ -94,7 +94,7 @@ public sealed class FrontMoneyService
         var p = await PatientAsync(c, null, uhid, who);
         var balance = await BalanceAsync(c, null, p.Id); var held = await HeldAsync(c, null, p.Id);
         var ledger = await c.QueryAsync(@"SELECT AdvanceId AS id, Kind AS kind, Amount AS amount, DocNo AS docNo, Mode AS mode, Reference AS reference, Purpose AS purpose,
-                Remarks AS remarks, At AS at, [By] AS [by], Status AS status, CancelReason AS cancelReason, CancelledBy AS cancelledBy, CancelledAt AS cancelledAt
+                Remarks AS remarks, At AS at, DoneBy AS [by], Status AS status, CancelReason AS cancelReason, CancelledBy AS cancelledBy, CancelledAt AS cancelledAt
               FROM bill.Advance WHERE PatientId = @pid ORDER BY At DESC, AdvanceId DESC", new { pid = p.Id });
         var dueBills = await c.QueryAsync(@"SELECT BillId AS id, BillNo AS billNo, BillDate AS billDate, NetAmount AS netAmount, PaidAmount AS paidAmount, DueAmount AS dueAmount
               FROM bill.Bill WHERE PatientId = @pid AND Status = 'FINAL' AND BillKind = 'OP' AND DueAmount > 0 ORDER BY BillDate", new { pid = p.Id });
@@ -115,7 +115,7 @@ public sealed class FrontMoneyService
         await using var tx = (SqlTransaction)await c.BeginTransactionAsync();
         var p = await PatientAsync(c, tx, b.Uhid, who);
         var no = $"ADV/{Fy}/{await NextNumber(c, tx, p.FacilityId, "ADVANCE"):D6}";
-        var id = await c.ExecuteScalarAsync<long>(@"INSERT bill.Advance (FacilityId, PatientId, Kind, Amount, DocNo, Mode, Reference, Purpose, Remarks, [By])
+        var id = await c.ExecuteScalarAsync<long>(@"INSERT bill.Advance (FacilityId, PatientId, Kind, Amount, DocNo, Mode, Reference, Purpose, Remarks, DoneBy)
             OUTPUT INSERTED.AdvanceId VALUES (@f, @p, 'RECEIPT', @amount, @no, @mode, @ref, @purpose, @rem, @u)",
             new { f = p.FacilityId, p = p.Id, amount, no, mode = b.Mode!.ToUpperInvariant(), @ref = Clean(b.Reference, 60), purpose, rem = Clean(b.Remarks, 250), u = who.Username }, tx);
         await Audit(c, tx, "Advance", no, "C", new { uhid = p.Uhid, amount, mode = b.Mode, purpose }, who.Username);
@@ -160,7 +160,7 @@ public sealed class FrontMoneyService
         var rct = $"RCT/{Fy}/{await NextNumber(c, tx, p.FacilityId, "RECEIPT"):D6}";
         await c.ExecuteAsync(@"INSERT bill.Payment (BillId, ReceiptNo, Mode, Amount, Reference, ReceivedBy) VALUES (@bill, @rct, 'ADVANCE', @amount, N'From the advance', @u);
             UPDATE bill.Bill SET PaidAmount = PaidAmount + @amount, DueAmount = DueAmount - @amount WHERE BillId = @bill;
-            INSERT bill.Advance (FacilityId, PatientId, Kind, Amount, DocNo, BillId, Remarks, [By]) VALUES (@f, @p, 'APPLY', -@amount, @billNo, @bill, @rct, @u);",
+            INSERT bill.Advance (FacilityId, PatientId, Kind, Amount, DocNo, BillId, Remarks, DoneBy) VALUES (@f, @p, 'APPLY', -@amount, @billNo, @bill, @rct, @u);",
             new { bill = bill.Id, rct, amount, u = who.Username, f = p.FacilityId, p = p.Id, billNo = bill.BillNo }, tx);
         await Audit(c, tx, "Bill", bill.BillNo, "U", new { fromAdvance = amount, receiptNo = rct }, who.Username, "Paid from the advance");
         await tx.CommitAsync();
@@ -182,7 +182,7 @@ public sealed class FrontMoneyService
         if (amount > free) throw Invalid("amount", $"Only ₹{free:0.00} of the advance can be moved");
         var dep = $"DEP/{Fy}/{await NextNumber(c, tx, p.FacilityId, "DEPOSIT"):D6}";
         await c.ExecuteAsync(@"INSERT ipd.Deposit (AdmissionId, ReceiptNo, Mode, Amount, Reference, ReceivedBy) VALUES (@a, @dep, 'ADVANCE', @amount, 'From the OP advance', @u);
-            INSERT bill.Advance (FacilityId, PatientId, Kind, Amount, DocNo, AdmissionId, Remarks, [By]) VALUES (@f, @p, 'TRANSFER', -@amount, @dep, @a, @ip, @u);",
+            INSERT bill.Advance (FacilityId, PatientId, Kind, Amount, DocNo, AdmissionId, Remarks, DoneBy) VALUES (@f, @p, 'TRANSFER', -@amount, @dep, @a, @ip, @u);",
             new { a = adm.Id, dep, amount, u = who.Username, f = p.FacilityId, p = p.Id, ip = adm.IpNo }, tx);
         await Audit(c, tx, "Advance", dep, "C", new { uhid = p.Uhid, ipNo = adm.IpNo, amount }, who.Username, "Moved to the admission");
         await tx.CommitAsync();
@@ -196,7 +196,7 @@ public sealed class FrontMoneyService
         var d = (day ?? DateOnly.FromDateTime(NowIst)).ToDateTime(TimeOnly.MinValue);
         q = Clean(q, 40);
         var rows = await c.QueryAsync(@"SELECT a.AdvanceId AS id, a.Kind AS kind, a.Amount AS amount, a.DocNo AS docNo, a.Mode AS mode, a.Reference AS reference, a.Purpose AS purpose,
-                a.At AS at, a.[By] AS [by], a.Status AS status, p.Uhid AS uhid, CONCAT(p.FirstName, ' ' + p.LastName) AS name
+                a.At AS at, a.DoneBy AS [by], a.Status AS status, p.Uhid AS uhid, CONCAT(p.FirstName, ' ' + p.LastName) AS name
               FROM bill.Advance a JOIN pat.Patient p ON p.PatientId = a.PatientId
              WHERE (@all = 1 OR a.FacilityId = @f) AND a.At >= DATEADD(minute, -330, @d) AND a.At < DATEADD(minute, -330, DATEADD(day, 1, @d))
                AND (@q IS NULL OR p.Uhid LIKE '%' + @q + '%' OR p.SearchName LIKE '%' + UPPER(@q) + '%' OR a.DocNo LIKE '%' + @q + '%')
@@ -236,7 +236,7 @@ public sealed class FrontMoneyService
         var adv = byMode.Where(x => x.Mode == "ADVANCE").Sum(x => x.Amount);
         var cash = byMode.Where(x => x.Mode != "ADVANCE").Sum(x => x.Amount);
         if (adv > 0)
-            await c.ExecuteAsync("INSERT bill.Advance (FacilityId, PatientId, Kind, Amount, DocNo, BillId, Remarks, [By]) VALUES (@f, @p, 'RETURN', @adv, @no, @billId, N'Bill cancelled', @by)",
+            await c.ExecuteAsync("INSERT bill.Advance (FacilityId, PatientId, Kind, Amount, DocNo, BillId, Remarks, DoneBy) VALUES (@f, @p, 'RETURN', @adv, @no, @billId, N'Bill cancelled', @by)",
                 new { f = b.FacilityId, p = b.PatientId, adv, no = b.BillNo, billId, by }, tx);
         if (cash > 0)
         {
@@ -354,7 +354,7 @@ public sealed class FrontMoneyService
         if (b.ToAdvance == true)
         {
             if (r.Source != "BILL") throw Invalid("toAdvance", "Advance money is already in the advance");
-            await c.ExecuteAsync(@"INSERT bill.Advance (FacilityId, PatientId, Kind, Amount, DocNo, BillId, RefundId, Remarks, [By]) VALUES (@f, @p, 'RETURN', @a, @no, @bill, @id, N'Kept as advance', @u);
+            await c.ExecuteAsync(@"INSERT bill.Advance (FacilityId, PatientId, Kind, Amount, DocNo, BillId, RefundId, Remarks, DoneBy) VALUES (@f, @p, 'RETURN', @a, @no, @bill, @id, N'Kept as advance', @u);
                 UPDATE bill.Refund SET Status = 'ADVANCE', RefundNo = @no, PaidAt = SYSUTCDATETIME(), PaidBy = @u WHERE RefundId = @id;",
                 new { f = r.FacilityId, p = r.PatientId, a = r.Amount, no, bill = r.BillId, id, u = who.Username }, tx);
         }
@@ -365,7 +365,7 @@ public sealed class FrontMoneyService
             {
                 await c.ExecuteAsync("SELECT PatientId FROM pat.Patient WITH (UPDLOCK) WHERE PatientId = @id", new { id = r.PatientId }, tx);
                 if (await BalanceAsync(c, tx, r.PatientId) < r.Amount) throw Invalid("id", "The advance no longer holds this much; turn the refund down and ask again");
-                await c.ExecuteAsync("INSERT bill.Advance (FacilityId, PatientId, Kind, Amount, DocNo, RefundId, Remarks, [By]) VALUES (@f, @p, 'REFUND', -@a, @no, @id, N'Refunded', @u)",
+                await c.ExecuteAsync("INSERT bill.Advance (FacilityId, PatientId, Kind, Amount, DocNo, RefundId, Remarks, DoneBy) VALUES (@f, @p, 'REFUND', -@a, @no, @id, N'Refunded', @u)",
                     new { f = r.FacilityId, p = r.PatientId, a = r.Amount, no, id, u = who.Username }, tx);
             }
             else await c.ExecuteAsync("UPDATE bill.Bill SET RefundAmount = RefundAmount + @a WHERE BillId = @bill", new { a = r.Amount, bill = r.BillId }, tx);
