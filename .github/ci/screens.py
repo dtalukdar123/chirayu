@@ -50,7 +50,8 @@ with sync_playwright() as p:
         pg.click("#run"); pg.wait_for_timeout(800); pg.locator("dialog[open] button:has-text('Import now')").click(); pg.wait_for_timeout(8000)
         shot(pg, "4-imported")
         go("front-office/patient-search.html?q=Shekhawat", "5-search", 3000)
-\n    step("pages", pages)
+
+    step("pages", pages)
     b.close()
 
 print("page errors:", errors if errors else "none")
