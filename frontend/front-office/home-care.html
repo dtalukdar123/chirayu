@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Home care booking · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/opd-offline.js"></script>
+<script src="../assets/opd.js"></script>
+<style>
+  .sub { display: block; color: var(--ink-3); font-size: var(--fs-xs); }
+  .hv-cols { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; align-items: start; } @media (max-width: 1100px) { .hv-cols { grid-template-columns: 1fr 1fr; } }
+  .hv-col { background: #f6f8f9; border-radius: 12px; padding: 8px; min-height: 120px; }
+  .hv-col h3 { margin: 0 0 8px; font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: var(--ink-3); display: flex; justify-content: space-between; }
+  .hv { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; margin-bottom: 8px; font-size: var(--fs-sm); }
+  .hv b { display: block; } .hv .acts { display: flex; gap: 5px; flex-wrap: wrap; margin-top: 6px; }
+  .hv-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 0 12px; } .hv-grid .wide { grid-column: 1 / -1; }
+</style>
+</head>
+<body data-root="../" data-module="front-office" data-title="Home care booking">
+<main id="page">
+  <div class="page-head"><div><div class="crumbs"></div><h1 class="page-title">Home care booking</h1></div>
+    <div class="page-actions"><button class="btn btn-sm" id="print">Print the run sheet</button><button class="btn btn-primary btn-sm" id="book">Book a home visit</button></div></div>
+  <div class="page-body">
+    <div class="am-bar" style="margin-bottom:8px"><input type="date" id="date" style="width:auto"><input type="search" id="q" placeholder="Visit, UHID, name, phone or PIN (any day)" style="max-width:300px">
+      <label class="help"><input type="checkbox" id="mine"> Only my visits</label></div>
+    <div class="hv-cols" id="cols"></div>
+  </div>
+</main>
+<script>
+(function () {
+  const H = HMIS;
+  const { $, $$, esc, api, ui } = H;
+  if (!H.shell.render()) return;
+  const canDesk = H.auth.can('opd.book') || H.auth.can('patient.register');
+  const me = H.auth.session()?.user?.username;
+  const COLS = [['BOOKED', 'To assign'], ['ASSIGNED', 'Assigned'], ['ON_THE_WAY', 'On the way'], ['DONE', 'Done']];
+  const today = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+  const params = new URLSearchParams(location.search);
+  const t5 = (t) => (t ? String(t).slice(0, 5) : '');
+  let data = null;
+  $('#date').value = today;
+  if (!canDesk) $('#book').hidden = true;
+
+  async function load() {
+    const s = new URLSearchParams({ date: $('#date').value }); if ($('#q').value.trim()) s.set('q', $('#q').value.trim()); if ($('#mine').checked) s.set('mine', '1');
+    try { data = await api.get('/api/fo/home?' + s.toString()); } catch (e) { ui.toast(e.message, 'error'); return; }
+    const svc = (c) => (data.services.find((x) => x.code === c) || { name: c }).name;
+    const card = (h) => `<div class="hv"><b>${esc(h.name)}</b><span class="sub">${esc(h.uhid)} · ${esc(h.visitNo)}${$('#q').value.trim() ? ' · ' + esc(H.fmtDate(String(h.visitDate).slice(0, 10))) : ''}</span>
+        <div><b style="display:inline">${esc(svc(h.service))}</b>${h.details ? ' · ' + esc(h.details) : ''}</div>
+        <div class="sub">${h.timeFrom ? esc(t5(h.timeFrom)) + (h.timeTo ? '–' + esc(t5(h.timeTo)) : '') + ' · ' : ''}${esc(h.address)}${h.pin ? ' ' + esc(h.pin) : ''}${h.landmark ? ' · near ' + esc(h.landmark) : ''}</div>
+        <div class="sub">${esc(h.contactName || h.name)} · ${esc(h.contactPhone)}${h.charges != null ? ' · ₹' + esc(h.charges) : ''}</div>
+        ${h.assignedName ? `<div class="sub">With: <b style="display:inline">${esc(h.assignedName)}</b></div>` : ''}${h.outcome ? `<div class="sub">${esc(h.outcome)}</div>` : ''}${h.cancelReason ? `<div class="sub">Cancelled: ${esc(h.cancelReason)}</div>` : ''}
+        <div class="acts">${h.status === 'BOOKED' || h.status === 'ASSIGNED' ? (canDesk ? `<button class="btn btn-sm" data-assign="${h.id}">${h.assignedTo ? 'Reassign' : 'Assign'}</button>` : '') : ''}
+          ${h.status === 'ASSIGNED' && (canDesk || h.assignedTo === me) ? `<button class="btn btn-sm" data-go="${h.id}">On the way</button>` : ''}
+          ${['ASSIGNED', 'ON_THE_WAY'].includes(h.status) && (canDesk || h.assignedTo === me) ? `<button class="btn btn-sm btn-primary" data-done="${h.id}">Done</button>` : ''}
+          ${!['DONE', 'CANCELLED'].includes(h.status) && canDesk ? `<button class="btn btn-sm btn-ghost" data-cancel="${h.id}">Cancel</button>` : ''}
+          <a class="btn btn-sm btn-ghost" href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(h.address + ' ' + (h.pin || ''))}" target="_blank" rel="noopener">Map</a></div></div>`;
+    const rows = data.rows;
+    $('#cols').innerHTML = COLS.map(([st, title]) => { const xs = rows.filter((h) => h.status === st); return `<div class="hv-col"><h3><span>${title}</span><span>${xs.length}</span></h3>${xs.map(card).join('') || '<p class="help">None</p>'}</div>`; }).join('')
+      + (rows.some((h) => h.status === 'CANCELLED') ? `<div class="hv-col" style="grid-column:1/-1;opacity:.75"><h3><span>Cancelled</span><span>${rows.filter((h) => h.status === 'CANCELLED').length}</span></h3>${rows.filter((h) => h.status === 'CANCELLED').map(card).join('')}</div>` : '');
+  }
+  const upd = async (id, body) => { try { await api.post('/api/fo/home/update?id=' + id, body); load(); return true; } catch (e) { ui.toast(e.message, 'error'); return false; } };
+  const ask = (title, label, field, extra) => (id) => {
+    const f = document.createElement('div'); f.innerHTML = `<div class="field"><label for="a">${label}</label>${field}</div>`;
+    const d = ui.dialog({ title, body: f, buttons: [{ label: 'Back', value: 'cancel' }, { label: 'Save', value: 'ok', primary: true }] });
+    d.beforeClose = async (v) => (v !== 'ok' ? true : upd(id, extra($('#a', f).value.trim())));
+  };
+  $('#cols').addEventListener('click', (e) => {
+    const b = e.target.closest('button'); if (!b) return;
+    if (b.dataset.assign) ask('Assign the visit', 'Who goes', `<select id="a">${data.staff.map((s) => `<option value="${esc(s.username)}">${esc(s.name)}</option>`).join('')}</select>`, (v) => ({ status: 'ASSIGNED', assignedTo: v }))(b.dataset.assign);
+    if (b.dataset.go) upd(b.dataset.go, { status: 'ON_THE_WAY' });
+    if (b.dataset.done) ask('Visit done', 'What was done', '<input id="a" maxlength="300" placeholder="e.g. 3 samples collected, sent to lab">', (v) => ({ status: 'DONE', outcome: v }))(b.dataset.done);
+    if (b.dataset.cancel) ask('Cancel the visit', 'Reason', '<input id="a" maxlength="150">', (v) => ({ status: 'CANCELLED', reason: v }))(b.dataset.cancel);
+  });
+  ['#date', '#mine'].forEach((s) => $(s).addEventListener('change', load)); $('#q').addEventListener('input', H.debounce(load, 300));
+
+  $('#book').addEventListener('click', () => {
+    const f = document.createElement('div');
+    f.innerHTML = `<div id="bp"></div><div class="hv-grid">
+      <div class="field"><label for="hs">Service</label><select id="hs">${data.services.map((s) => `<option value="${s.code}">${esc(s.name)}</option>`).join('')}</select></div>
+      <div class="field"><label for="hd">Date</label><input id="hd" type="date" min="${today}" value="${$('#date').value >= today ? $('#date').value : today}"></div>
+      <div class="field"><label for="hf">From</label><input id="hf" type="time" value="09:00"></div><div class="field"><label for="ht">To</label><input id="ht" type="time" value="11:00"></div>
+      <div class="field wide"><label for="hx">What is to be done</label><input id="hx" maxlength="300" placeholder="e.g. CBC, LFT, HbA1c; or IV antibiotic"></div>
+      <div class="field wide"><label for="ha">Address <span class="help">(blank = the patient's address)</span></label><input id="ha" maxlength="300"></div>
+      <div class="field"><label for="hp">PIN</label><input id="hp" inputmode="numeric" maxlength="6"></div><div class="field"><label for="hl">Landmark</label><input id="hl" maxlength="120"></div>
+      <div class="field"><label for="hc">Contact person</label><input id="hc" maxlength="100"></div><div class="field"><label for="hph">Contact phone <span class="help">(blank = patient's)</span></label><input id="hph" inputmode="numeric" maxlength="10"></div>
+      <div class="field"><label for="hch">Charges (₹)</label><input id="hch" type="number" min="0"></div></div>`;
+    const d = ui.dialog({ title: 'Book a home visit', body: f, wide: true, buttons: [{ label: 'Cancel', value: 'cancel' }, { label: 'Book', value: 'ok', primary: true }] });
+    const pp = H.opd.patientPicker($('#bp', f), { label: 'Patient' });
+    d.beforeClose = async (v) => {
+      if (v !== 'ok') return true;
+      const val = (s) => $(s, f).value.trim() || null;
+      try { const r = await api.post('/api/fo/home/book', { uhid: pp.value ? pp.value.uhid : null, service: val('#hs'), details: val('#hx'), address: val('#ha'), pin: val('#hp'), landmark: val('#hl'),
+          contactName: val('#hc'), contactPhone: val('#hph'), date: val('#hd'), from: val('#hf'), to: val('#ht'), charges: val('#hch') == null ? null : Number(val('#hch')) });
+        ui.toast(`Booked: ${r.visitNo}`); $('#date').value = val('#hd'); load(); return true; } catch (e) { ui.toast(e.message, 'error'); return false; }
+    };
+  });
+  $('#print').addEventListener('click', () => {
+    const svc = (c) => (data.services.find((x) => x.code === c) || { name: c }).name;
+    const xs = data.rows.filter((h) => !['DONE', 'CANCELLED'].includes(h.status));
+    const w = window.open('', '_blank'); if (!w) return;
+    w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Home visits ${esc($('#date').value)}</title><style>@page{size:A4 landscape;margin:8mm}body{font:9.5pt Arial,sans-serif}table{width:100%;border-collapse:collapse}td,th{border:1px solid #999;padding:4px;text-align:left;vertical-align:top}</style></head><body>
+      <h3 style="margin:0 0 6px">${esc(H.config.hospitalName)} — home visits, ${esc($('#date').value)}</h3><table><thead><tr><th>#</th><th>Time</th><th>Patient</th><th>Service</th><th>Address</th><th>Contact</th><th>With</th><th>Done / remarks</th></tr></thead><tbody>
+      ${xs.map((h, i) => `<tr><td>${i + 1}</td><td>${esc(t5(h.timeFrom))}${h.timeTo ? '–' + esc(t5(h.timeTo)) : ''}</td><td>${esc(h.name)}<br>${esc(h.uhid)}</td><td>${esc(svc(h.service))}<br>${esc(h.details || '')}</td>
+        <td>${esc(h.address)} ${esc(h.pin || '')}${h.landmark ? '<br>near ' + esc(h.landmark) : ''}</td><td>${esc(h.contactName || '')} ${esc(h.contactPhone)}</td><td>${esc(h.assignedName || '')}</td><td style="width:18%"></td></tr>`).join('')}</tbody></table>
+      <script>window.onload=function(){window.print()}<\/script></body></html>`);
+    w.document.close();
+  });
+  if (params.get('mine') === '1') $('#mine').checked = true;
+  load();
+})();
+</script>
+</body>
+</html>

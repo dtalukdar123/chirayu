@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Registration queue · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<style>
+  .rq { display: grid; grid-template-columns: 330px minmax(0, 1fr); gap: 12px; align-items: start; } @media (max-width: 1000px) { .rq { grid-template-columns: 1fr; } }
+  .rq-kpi { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; } .rq-kpi div { border: 1px solid var(--line); border-radius: 10px; padding: 6px 12px; background: var(--surface); }
+  .rq-kpi b { display: block; font-size: 18px; } .rq-kpi span { font-size: var(--fs-xs); color: var(--ink-3); }
+  .tok { font-size: 18px; font-weight: 800; font-variant-numeric: tabular-nums; }
+  .sub { display: block; color: var(--ink-3); font-size: var(--fs-xs); }
+  .rq-now { border: 2px solid var(--primary); border-radius: 12px; padding: 10px 12px; margin-bottom: 10px; }
+  .rq-now .tok { font-size: 32px; }
+  tr.CALLED td { background: color-mix(in srgb, var(--primary) 8%, transparent); }
+  tr.DONE td, tr.NOSHOW td, tr.CANCELLED td { color: var(--ink-3); }
+  .pri { color: #b45309; font-weight: 700; }
+</style>
+</head>
+<body data-root="../" data-module="front-office" data-title="Registration queue">
+<main id="page">
+  <div class="page-head"><div><div class="crumbs"></div><h1 class="page-title">Registration queue</h1></div>
+    <div class="page-actions"><a class="btn btn-sm" href="../queue/registration-display.html" target="_blank" rel="noopener">Open the hall display</a></div></div>
+  <div class="page-body">
+    <div class="rq">
+      <div>
+        <div class="card"><h3 style="margin:0 0 8px">Give a token</h3>
+          <div class="field"><label for="t-p">Came for</label><select id="t-p"></select></div>
+          <div class="field"><label for="t-n">Name <span class="help">(optional)</span></label><input id="t-n" maxlength="120"></div>
+          <div class="field"><label for="t-m">Mobile <span class="help">(optional)</span></label><input id="t-m" inputmode="numeric" maxlength="10"></div>
+          <label class="help"><input type="checkbox" id="t-pri"> Priority: senior citizen, disabled, pregnant or unwell</label>
+          <div class="field" id="t-pn-f" hidden><label for="t-pn">Priority because</label><input id="t-pn" maxlength="60"></div>
+          <button class="btn btn-primary" id="t-go" style="width:100%;margin-top:8px">Give token and print</button></div>
+        <div class="card" style="margin-top:12px"><h3 style="margin:0 0 8px">My counter</h3>
+          <div class="field"><label for="ctr">Counter</label><input id="ctr" maxlength="20" placeholder="e.g. 1"></div>
+          <div class="field"><label for="c-p">Call next</label><select id="c-p"><option value="">Any purpose</option></select></div>
+          <div id="now"></div>
+          <button class="btn btn-primary" id="next" style="width:100%">Call the next token</button></div>
+      </div>
+      <div>
+        <div class="rq-kpi" id="kpi"></div>
+        <div class="am-bar" style="margin-bottom:8px"><div class="seg" id="view"><label><input type="radio" name="v" value="open" checked><span>Waiting and called</span></label><label><input type="radio" name="v" value="all"><span>All today</span></label></div></div>
+        <div class="card"><div class="table-wrap"><table class="data"><thead><tr><th>Token</th><th>For</th><th>Name</th><th>Taken</th><th>Status</th><th style="width:260px"></th></tr></thead><tbody id="rows"></tbody></table>
+          <div class="empty" id="empty" hidden><strong>No one is waiting</strong></div></div></div>
+      </div>
+    </div>
+  </div>
+</main>
+<script>
+(function () {
+  const H = HMIS;
+  const { $, $$, esc, api, ui } = H;
+  if (!H.shell.render()) return;
+  const canDesk = H.auth.can('patient.register') || H.auth.can('opd.book');
+  const ST = { WAITING: 'Waiting', CALLED: 'Called', DONE: 'Done', NOSHOW: 'Did not come', CANCELLED: 'Cancelled' };
+  const mins = (iso) => Math.max(0, Math.round((Date.now() - new Date(iso)) / 60000));
+  let q = null;
+  $('#ctr').value = H.store.get('hmis.regCounter', '');
+  $('#ctr').addEventListener('change', () => H.store.set('hmis.regCounter', $('#ctr').value.trim()));
+  $('#t-pri').addEventListener('change', () => { $('#t-pn-f').hidden = !$('#t-pri').checked; });
+
+  async function load() {
+    try { q = await api.get('/api/fo/tokens'); } catch (e) { ui.toast(e.message, 'error'); return; }
+    if (!$('#t-p').options.length) {
+      $('#t-p').innerHTML = q.purposes.map((p) => `<option value="${p.code}">${esc(p.name)} (${p.prefix})</option>`).join('');
+      $('#c-p').insertAdjacentHTML('beforeend', q.purposes.map((p) => `<option value="${p.code}">${esc(p.name)}</option>`).join(''));
+    }
+    const byP = {}; q.rows.filter((r) => r.status === 'WAITING').forEach((r) => { byP[r.purpose] = (byP[r.purpose] || 0) + 1; });
+    $('#kpi').innerHTML = `<div><b>${q.stats.waiting}</b><span>waiting</span></div>${q.purposes.map((p) => `<div><b>${byP[p.code] || 0}</b><span>${esc(p.name)}</span></div>`).join('')}
+      <div><b>${q.stats.served}</b><span>served today</span></div><div><b>${q.stats.avgWait} min</b><span>average wait to be called</span></div>`;
+    const open = $('input[name=v]:checked').value === 'open';
+    const rows = q.rows.filter((r) => !open || r.status === 'WAITING' || r.status === 'CALLED');
+    const pname = (c) => (q.purposes.find((p) => p.code === c) || { name: c }).name;
+    $('#rows').innerHTML = rows.map((r) => `<tr class="${r.status}"><td><span class="tok">${esc(r.token)}</span>${r.priority ? `<span class="sub pri">Priority${r.priorityNote ? ': ' + esc(r.priorityNote) : ''}</span>` : ''}</td>
+      <td>${esc(pname(r.purpose))}</td><td>${esc(r.name || '—')}${r.mobile ? `<span class="sub">${esc(r.mobile)}</span>` : ''}${r.uhid ? `<span class="sub">${esc(r.uhid)}</span>` : ''}</td>
+      <td>${esc(new Date(r.createdAt).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' }))}${r.status === 'WAITING' ? `<span class="sub">${mins(r.createdAt)} min waiting</span>` : ''}</td>
+      <td>${esc(ST[r.status])}${r.counter ? `<span class="sub">Counter ${esc(r.counter)}${r.callCount > 1 ? ` · called ${r.callCount}×` : ''}</span>` : ''}</td>
+      <td style="text-align:right">${canDesk && ['WAITING', 'CALLED', 'NOSHOW'].includes(r.status) ? `<button class="btn btn-sm" data-call="${r.id}">${r.status === 'WAITING' ? 'Call' : 'Call again'}</button>` : ''}
+        ${canDesk && r.status === 'CALLED' ? ` <button class="btn btn-sm btn-primary" data-done="${r.id}">Done</button> <button class="btn btn-sm btn-ghost" data-nos="${r.id}">Did not come</button>` : ''}</td></tr>`).join('');
+    $('#empty').hidden = rows.length > 0;
+    const mine = q.rows.filter((r) => r.status === 'CALLED' && r.counter && r.counter === $('#ctr').value.trim()).pop();
+    $('#now').innerHTML = mine ? `<div class="rq-now"><span class="help">At your counter</span><div class="tok">${esc(mine.token)}</div><span class="help">${esc(pname(mine.purpose))}${mine.name ? ' · ' + esc(mine.name) : ''}</span>
+      <div style="display:flex;gap:6px;margin-top:8px;flex-wrap:wrap">${mine.purpose === 'NEW' ? `<a class="btn btn-sm btn-primary" href="patient-registration.html?firstName=${encodeURIComponent(mine.name || '')}&mobile=${encodeURIComponent(mine.mobile || '')}" target="_blank" rel="noopener">Register</a>` : ''}
+      <button class="btn btn-sm" data-done="${mine.id}">Done</button><button class="btn btn-sm btn-ghost" data-call="${mine.id}">Call again</button></div></div>` : '';
+  }
+  $('#view').addEventListener('change', load);
+  $('#t-go').addEventListener('click', async () => {
+    try {
+      const r = await api.post('/api/fo/token', { purpose: $('#t-p').value, name: $('#t-n').value.trim() || null, mobile: $('#t-m').value.trim() || null, priority: $('#t-pri').checked, priorityNote: $('#t-pn').value.trim() || null });
+      printToken(r); ['#t-n', '#t-m', '#t-pn'].forEach((s) => { $(s).value = ''; }); $('#t-pri').checked = false; $('#t-pn-f').hidden = true; load();
+    } catch (e) { ui.toast(e.message, 'error'); }
+  });
+  async function call(id) {
+    const ctr = $('#ctr').value.trim(); if (!ctr) { ui.toast('Type your counter number first', 'error'); $('#ctr').focus(); return; }
+    H.store.set('hmis.regCounter', ctr);
+    try { const r = await api.post('/api/fo/token/call', { counter: ctr, tokenId: id || null, purpose: id ? null : $('#c-p').value || null }); ui.toast(`${r.token} called to counter ${r.counter}`); load(); }
+    catch (e) { ui.toast(e.message, 'error'); }
+  }
+  $('#next').addEventListener('click', () => call(null));
+  document.addEventListener('click', async (e) => {
+    const c = e.target.closest('[data-call]'), d = e.target.closest('[data-done]'), n = e.target.closest('[data-nos]');
+    if (c) call(Number(c.dataset.call));
+    if (d) {
+      const f = document.createElement('div'); f.innerHTML = '<div class="field"><label for="du">UHID <span class="help">(of the patient registered or found; optional)</span></label><input id="du" maxlength="20"></div>';
+      const dl = ui.dialog({ title: 'Done', body: f, buttons: [{ label: 'Cancel', value: 'cancel' }, { label: 'Done', value: 'ok', primary: true }] });
+      dl.beforeClose = async (v) => { if (v !== 'ok') return true; try { await api.post('/api/fo/token/done?id=' + d.dataset.done, { status: 'DONE', uhid: $('#du', f).value.trim() || null }); load(); return true; } catch (ex) { ui.toast(ex.message, 'error'); return false; } };
+    }
+    if (n) { try { await api.post('/api/fo/token/done?id=' + n.dataset.nos, { status: 'NOSHOW' }); load(); } catch (ex) { ui.toast(ex.message, 'error'); } }
+  });
+  function printToken(r) {
+    const w = window.open('', '_blank', 'width=360,height=420'); if (!w) { ui.toast(`Token ${r.token}`); return; }
+    w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>${esc(r.token)}</title><style>@page{size:80mm 100mm;margin:4mm}body{font:11pt Arial,sans-serif;text-align:center}h1{font-size:44pt;margin:6px 0}</style></head><body>
+      <b>${esc(H.config.hospitalName)}</b><br>${esc(r.purpose)}<h1>${esc(r.token)}</h1>${r.ahead} ahead of you<br><small>${esc(new Date(r.at).toLocaleString('en-IN'))}</small><br><br><small>Please wait for your number on the screen.</small>
+      <script>window.onload=function(){window.print()}<\/script></body></html>`);
+    w.document.close();
+  }
+  if (!canDesk) { $('#next').disabled = true; }
+  load(); setInterval(() => { if (document.visibilityState === 'visible') load(); }, 10000);
+})();
+</script>
+</body>
+</html>
