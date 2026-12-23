@@ -105,13 +105,12 @@ check("documents of the kept record", len(docs["documents"]) == 1)
 call("POST", f"/api/patients/records/merge/undo?id={m['mergeId']}", {}, tok, expect=400)
 u = call("POST", f"/api/patients/records/merge/undo?id={m['mergeId']}", {"reason": "Different people after all"}, tok)
 check("undone", u["back"] >= 3 and u["stuck"] == 0, u)
-check("rows back", sql(f"SELECT COUNT(*) FROM opd.Appointment WHERE PatientId = {did} AND CreatedBy = 'ci'")[0] == "2"
-      and sql(f"SELECT COUNT(*) FROM pat.PatientDocument WHERE PatientId = {did}")[0] == "1"
-      and sql(f"SELECT CONCAT(ISNULL(AbhaNumber, '-'), '|', ISNULL(CAST(MergedIntoPatientId AS varchar), '-')) FROM pat.Patient WHERE Uhid = '{D}'")[0] == "91234567890123|-"
-      and sql(f"SELECT ISNULL(AbhaNumber, '-') FROM pat.Patient WHERE Uhid = '{K}'")[0] == "-")
+back = [sql(f"SELECT COUNT(*) FROM opd.Appointment WHERE PatientId = {did} AND CreatedBy = 'ci'")[0], sql(f"SELECT COUNT(*) FROM pat.PatientDocument WHERE PatientId = {did}")[0],
+        sql(f"SELECT CONCAT(ISNULL(AbhaNumber, '-'), '|', ISNULL(CAST(MergedIntoPatientId AS varchar), '-')) FROM pat.Patient WHERE Uhid = '{D}'")[0], sql(f"SELECT ISNULL(AbhaNumber, '-') FROM pat.Patient WHERE Uhid = '{K}'")[0]]
+check("rows back", back == ["2", "1", "91234567890123|-", "-"], back)
 h = call("GET", "/api/patients/records/merges", token=merger)
 check("history", h[0]["status"] == "UNDONE" and h[0]["undoReason"] == "Different people after all", h[:1])
-call("POST", "/api/patients/records/duplicates/not", {"a": K, "b": D}, merger)
+call("POST", "/api/patients/records/duplicates/not", {"a": K, "b": D}, merger, expect=204)
 dl = call("GET", "/api/patients/records/duplicates", token=merger)
 check("set aside", not [p for p in dl["pairs"] if {p["a"]["uhid"], p["b"]["uhid"]} == {K, D}] and dl["dismissed"] == 1)
 # merge again for the screens, then the death and family tests on K
@@ -129,7 +128,7 @@ call("POST", "/api/patients/records/family/link", {"uhid": K, "relatedUhid": F, 
 fk = call("GET", f"/api/patients/records/family?uhid={K}", token=desk)
 ff = call("GET", f"/api/patients/records/family?uhid={F}", token=desk)
 check("both sides", fk["members"][0]["relation"] == "FATHER" and fk["members"][0]["member"]["uhid"] == F and ff["members"][0]["member"]["uhid"] == K, (fk["members"], ff["members"]))
-call("POST", f"/api/patients/records/family/unlink?key={lk['pairKey']}", {}, desk)
+call("POST", f"/api/patients/records/family/unlink?key={lk['pairKey']}", {}, desk, expect=204)
 check("unlinked", call("GET", f"/api/patients/records/family?uhid={F}", token=desk)["members"] == [])
 call("POST", "/api/patients/records/family/link", {"uhid": K, "relatedUhid": F, "relation": "FATHER"}, desk)
 
@@ -147,7 +146,7 @@ call("POST", "/api/patients/records/death", {"uhid": K, "diedAt": now.isoformat(
 reg = call("GET", "/api/patients/records/deaths", token=desk)
 check("register", reg[0]["uhid"] == K and reg[0]["certificateNo"] == "DC-17", reg[:1])
 call("POST", f"/api/patients/records/death/reverse?id={dd['id']}", {"reason": "wrong patient"}, desk, expect=403)
-call("POST", f"/api/patients/records/death/reverse?id={dd['id']}", {"reason": "Wrong patient picked"}, tok)
+call("POST", f"/api/patients/records/death/reverse?id={dd['id']}", {"reason": "Wrong patient picked"}, tok, expect=204)
 check("reversed", sql(f"SELECT IsDeceased FROM pat.Patient WHERE Uhid = '{K}'")[0] == "0" and call("GET", "/api/patients/records/deaths", token=desk) == [])
 dd = call("POST", "/api/patients/records/death", {"uhid": K, "diedAt": (now - datetime.timedelta(hours=1)).isoformat(), "place": "IN_HOSPITAL", "cause": "Sepsis", "certifiedBy": "Dr Mehta"}, desk)
 s = call("GET", f"/api/patients/search?q={K}", token=desk)
