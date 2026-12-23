@@ -22,8 +22,8 @@
   .sub { display: block; color: var(--ink-3); font-size: var(--fs-xs); }
   .pd-view { min-height: 520px; display: flex; flex-direction: column; }
   .pd-view iframe, .pd-view img { flex: 1; width: 100%; min-height: 480px; border: 1px solid var(--line); border-radius: 8px; object-fit: contain; background: #f3f4f6; }
-  .pd-up { display: grid; grid-template-columns: 1fr 1fr 150px auto; gap: 8px; align-items: end; }
-  @media (max-width: 900px) { .pd-up { grid-template-columns: 1fr; } }
+  .pd-up { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: flex-end; }
+  .pd-up .field { flex: 1 1 200px; margin: 0; } .pd-up .field.sm { flex: 0 1 170px; } .pd-up .field.go { flex: 0 0 auto; }
 </style>
 </head>
 <body data-root="../" data-module="front-office" data-title="Patient documents">
@@ -36,8 +36,8 @@
         <div id="up" hidden><div class="pd-up" style="margin-top:8px">
           <div class="field"><label for="u-type">Document type</label><select id="u-type"></select></div>
           <div class="field"><label for="u-name">Name</label><input id="u-name" maxlength="150" placeholder="e.g. Aadhaar, front side"></div>
-          <div class="field"><label for="u-date">Report date <span class="help">(optional)</span></label><input type="date" id="u-date"></div>
-          <div class="field"><input type="file" id="u-file" accept=".pdf,.jpg,.jpeg,.png" multiple hidden><button class="btn btn-primary" id="u-go">Choose files and upload</button></div>
+          <div class="field sm"><label for="u-date">Report date <span class="help">(optional)</span></label><input type="date" id="u-date"></div>
+          <div class="field go"><input type="file" id="u-file" accept=".pdf,.jpg,.jpeg,.png" multiple hidden><button class="btn btn-primary" id="u-go">Choose files and upload</button></div>
         </div><p class="help" style="margin:4px 0 0">PDF, JPG or PNG, up to 10 MB each. Several files can go at once with the same type.</p></div></div>
       <div class="pd" id="pd" hidden><div class="card pd-list" id="list"></div><div class="card pd-view" id="view"><p class="help">Pick a document to see it here.</p></div></div>
     </section>
@@ -76,7 +76,7 @@
     const byType = {}; live.forEach((d) => { (byType[d.docType] = byType[d.docType] || []).push(d); });
     const item = (d) => `<div class="pd-doc ${d.isDeleted ? 'gone' : ''} ${sel === d.id ? 'on' : ''}" data-id="${d.id}"><span class="t"><b>${esc(d.documentName)}</b>
         <span class="sub">${esc(d.fileName)} · ${esc(H.fmtSize(d.sizeBytes))} · ${esc(H.fmtDateTime(d.uploadedAt))} by ${esc(d.uploadedBy)}${d.reportDate ? ' · report of ' + esc(H.fmtDate(d.reportDate)) : ''}${d.fromUhid ? ' · from ' + esc(d.fromUhid) : ''}</span>
-        ${d.isDeleted ? `<span class="sub">Removed by ${esc(d.deletedBy || '')} · ${esc(H.fmtDateTime(d.deletedAt))}${d.deleteReason ? ': ' + esc(d.deleteReason) : ''}</span>` : ''}</span></div>`;
+        ${d.isDeleted ? `<span class="sub" style="color:var(--danger)">Removed by ${esc(d.deletedBy || '')} · ${esc(H.fmtDateTime(d.deletedAt))}${d.deleteReason ? ': ' + esc(d.deleteReason) : ''}</span>` : ''}</span></div>`;
     $('#list').innerHTML = `<b>${esc(cur.patient.name)}</b> <span class="help">${esc(cur.patient.uhid)} · ${live.length} document(s)</span>
       ${Object.keys(byType).map((t) => `<div class="grp">${esc(T(t))} (${byType[t].length})</div>${byType[t].map(item).join('')}`).join('') || '<p class="help">No documents attached yet.</p>'}
       ${gone.length ? `<details style="margin-top:10px"><summary class="help">Removed (${gone.length})</summary>${gone.map(item).join('')}</details>` : ''}`;
@@ -88,7 +88,7 @@
     $$('.pd-doc', $('#list')).forEach((y) => y.classList.toggle('on', y === x));
     if (url) URL.revokeObjectURL(url);
     $('#view').innerHTML = '<p class="help">Loading…</p>';
-    try { url = await api.fileUrl('/api/patients/documents/file?id=' + d.id); } catch (ex) { $('#view').innerHTML = `<p class="help">${esc(ex.message)}</p>`; return; }
+    try { url = await api.fileUrl('/api/patients/documents/file?id=' + d.id + (d.isDeleted ? '&removed=1' : '')); } catch (ex) { $('#view').innerHTML = `<p class="help">${esc(ex.message)}</p>`; return; }
     $('#view').innerHTML = `<div style="display:flex;gap:8px;align-items:center;margin-bottom:8px"><b style="flex:1">${esc(T(d.docType))} · ${esc(d.documentName)}</b>
         <a class="btn btn-sm" href="${url}" target="_blank" rel="noopener">Open in a new tab</a>${canDel && !d.isDeleted ? '<button class="btn btn-sm btn-ghost" id="del">Remove</button>' : ''}</div>
       ${d.contentType === 'application/pdf' ? `<iframe src="${url}" title="${esc(d.documentName)}"></iframe>` : `<img src="${url}" alt="${esc(d.documentName)}">`}`;

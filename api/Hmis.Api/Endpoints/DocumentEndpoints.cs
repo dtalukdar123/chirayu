@@ -129,11 +129,12 @@ public static class DocumentEndpoints
         .RequireAuthorization(Permissions.DocumentsUpload)   // front desk, and doctors during the consultation
         .DisableAntiforgery();   // the API uses bearer tokens, not cookies, so cross-site form posts cannot act as the user
 
-        g.MapGet("/file", async (long id, Db db) =>
+        // removed=1 (change 086): a removed document, for the history on the Patient documents screen
+        g.MapGet("/file", async (long id, string? removed, Db db) =>
         {
             await using var c = await db.OpenAsync();
             var f = await c.QuerySingleOrDefaultAsync<DocumentFile>(
-                "SELECT FileName, ContentType, Content FROM pat.PatientDocument WHERE DocumentId = @id AND IsDeleted = 0", new { id });
+                "SELECT FileName, ContentType, Content FROM pat.PatientDocument WHERE DocumentId = @id AND (IsDeleted = 0 OR @removed = 1)", new { id, removed = removed is "1" ? 1 : 0 });
             return f is null
                 ? Results.Problem(title: "Document not found", statusCode: 404)
                 : Results.File(f.Content, f.ContentType);   // shown in the browser, not downloaded
