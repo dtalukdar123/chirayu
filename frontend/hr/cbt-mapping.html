@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CBT exam mapping · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<link rel="stylesheet" href="../assets/asset.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/hr-hiring.js"></script>
+<script src="../assets/hr-cbt.js"></script>
+<style> tr.off td { color: var(--ink-3, #8a959c) } </style>
+</head>
+<body data-root="../" data-module="hrms" data-title="CBT exam mapping">
+<main id="page">
+  <div class="page-head"><div><div class="crumbs"></div><h1 class="page-title">CBT exam mapping</h1></div>
+    <div class="page-actions"><button class="btn btn-primary" type="button" id="add">Add a mapping</button></div></div>
+  <div class="page-body">
+    <p class="help" style="margin-top:0">A mapping says which exam a candidate takes. All its conditions must fit the candidate (a blank condition fits everyone); when several fit, the most specific wins:
+      an experience band first, then a designation, a sub-department, a department and a position type. "CBT required" also locks the interviews until the candidate clears it.</p>
+    <div class="cbt-card"><div class="table-wrap"><table class="data"><thead><tr><th>Position type</th><th>Department</th><th>Sub-department</th><th>Designation</th><th>Experience</th><th>Exam</th><th>Required</th><th></th></tr></thead><tbody id="rows"></tbody></table>
+      <div class="empty" id="empty" hidden><strong>No mappings yet</strong>Without a mapping, no CBT is required and the common exam link refuses candidates.</div></div></div>
+    <div class="cbt-card"><h3>Who gets which exam now</h3><p class="help" style="margin-top:0">Candidates still in the hiring process, by job opening. Check this before exam day: candidates with "no exam" are refused on the common link.</p>
+      <div class="table-wrap"><table class="data"><thead><tr><th>Post</th><th>Department</th><th>Position type</th><th>Candidates</th><th>Exam</th><th>Not required</th><th>No exam</th></tr></thead><tbody id="cov"></tbody></table></div></div>
+  </div>
+</main>
+<script>
+(async function () {
+  const H = HMIS;
+  const { $, esc, api, ui } = H;
+  if (!H.shell.render()) return;
+  const R = H.hiring;
+  const can = H.auth.can('hr.cbt.manage');
+  $('#add').hidden = !can;
+  let refs = { deps: [] }, list = [], exams = [];
+  try { refs = await R.loadRefs(); } catch (e) { ui.toast(e.message, 'error'); }
+  try { exams = (await api.get('/api/hr/cbt/exams')).filter((e) => e.isActive); } catch (e) { /* the list of exams only */ }
+  const L = () => window.HMIS_LOOKUPS.lookups;
+  const band = (m) => (m.minExperience == null && m.maxExperience == null ? 'Any' : `${m.minExperience > 0 ? 'more than ' + m.minExperience : '0'}${m.maxExperience != null ? ' up to ' + m.maxExperience : ' and above'} years`);
+  async function load() {
+    try { list = await api.get('/api/hr/cbt/mappings'); } catch (e) { ui.toast(e.message, 'error'); list = []; }
+    $('#rows').innerHTML = list.map((m) => `<tr class="${m.isActive ? '' : 'off'}"><td>${esc(m.staffCategoryCode ? H.lookupName('STAFF_CAT', m.staffCategoryCode) : 'Any')}</td><td>${esc(m.department || 'Any')}</td>
+      <td>${esc(m.subDepartment || 'Any')}</td><td>${esc(m.designationCode ? H.lookupName('DESIGNATION', m.designationCode) : 'All designations')}</td><td>${esc(band(m))}</td><td>${esc(m.examName)}</td>
+      <td>${m.cbtRequired ? 'Yes' : 'No'}${m.isActive ? '' : '<span class="sub">not in use</span>'}</td><td>${can ? `<button class="btn btn-sm" data-id="${m.id}">Change</button>` : ''}</td></tr>`).join('');
+    $('#empty').hidden = list.length > 0;
+    try {
+      const cov = await api.get('/api/hr/cbt/coverage');
+      $('#cov').innerHTML = cov.map((x) => `<tr><td>${esc(x.post)}</td><td>${esc(x.department)}</td><td>${esc(x.positionType)}</td><td>${x.candidates}</td>
+        <td>${x.exams.map((e) => `${esc(e.exam)} (${e.count})`).join('<br>') || '—'}</td><td>${x.notRequired || ''}</td><td>${x.noExam ? `<b style="color:#a12a1f">${x.noExam}</b>` : ''}</td></tr>`).join('') || '<tr><td colspan="7" class="help">No candidates in the process.</td></tr>';
+    } catch (e) { /* coverage is a help only */ }
+  }
+  function edit(m) {
+    m = m || { cbtRequired: true, isActive: true };
+    const f = document.createElement('div');
+    f.innerHTML = `<div class="cbt-g"><div class="field"><label for="m-cat">Position type</label><select id="m-cat">${R.opts(L().STAFF_CAT || [], m.staffCategoryCode, 'code', 'name', 'Any')}</select></div>
+      <div class="field"><label for="m-dep">Department</label><select id="m-dep">${R.opts(refs.deps, m.departmentId, 'id', 'name', 'Any')}</select></div>
+      <div class="field"><label for="m-sub">Sub-department</label><input id="m-sub" maxlength="120" value="${esc(m.subDepartment || '')}" placeholder="blank = any"></div>
+      <div class="field"><label for="m-des">Designation</label><select id="m-des">${R.opts(L().DESIGNATION || [], m.designationCode, 'code', 'name', 'All designations')}</select></div>
+      <div class="field"><label for="m-lo">Experience more than, years</label><input id="m-lo" type="number" min="0" step="0.5" value="${m.minExperience ?? ''}" placeholder="blank = 0"></div>
+      <div class="field"><label for="m-hi">Experience up to, years</label><input id="m-hi" type="number" min="0" step="0.5" value="${m.maxExperience ?? ''}" placeholder="blank = no limit"></div>
+      <div class="field"><label for="m-ex">Exam</label><select id="m-ex"><option value="">Choose…</option>${exams.map((e) => `<option value="${e.id}" ${e.id === m.examId ? 'selected' : ''}>${esc(e.name)}</option>`).join('')}</select></div>
+      <div class="field"><label><input type="checkbox" id="m-req" ${m.cbtRequired ? 'checked' : ''}> CBT required</label><label><input type="checkbox" id="m-on" ${m.isActive ? 'checked' : ''}> In use</label></div></div>`;
+    const d = ui.dialog({ title: m.id ? 'Change the mapping' : 'Add a mapping', body: f, wide: true, buttons: [{ label: 'Cancel', value: 'cancel' }, { label: 'Save', value: 'ok', primary: true }] });
+    d.beforeClose = async (v) => {
+      if (v !== 'ok') return true;
+      const n = (id) => ($(id, f).value === '' ? null : Number($(id, f).value));
+      try {
+        list = await api.post('/api/hr/cbt/mappings' + (m.id ? '?id=' + m.id : ''), { staffCategoryCode: $('#m-cat', f).value || null, departmentId: n('#m-dep'), subDepartment: $('#m-sub', f).value.trim() || null,
+          designationCode: $('#m-des', f).value || null, minExperience: n('#m-lo'), maxExperience: n('#m-hi'), examId: n('#m-ex'), cbtRequired: $('#m-req', f).checked, isActive: $('#m-on', f).checked });
+        ui.toast('Saved'); load(); return true;
+      } catch (e) { ui.toast(e.message, 'error'); return false; }
+    };
+  }
+  $('#rows').addEventListener('click', (e) => { const b = e.target.closest('button[data-id]'); if (b) edit(list.find((x) => String(x.id) === b.dataset.id)); });
+  $('#add').addEventListener('click', () => edit(null));
+  load();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CBT exam day · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<link rel="stylesheet" href="../assets/asset.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/hr-hiring.js"></script>
+<script src="../assets/hr-cbt.js"></script>
+<style>
+  .ed-sw { display:flex; gap:10px; align-items:center; padding:8px 0; border-bottom:1px solid var(--line) } .ed-sw b { flex:1 } .ed-sw input[readonly] { width:420px; max-width:45vw }
+  .toggle { position:relative; width:46px; height:26px; flex:none } .toggle input { opacity:0; width:0; height:0 }
+  .toggle span { position:absolute; inset:0; background:#c9d3d8; border-radius:99px; cursor:pointer; transition:.15s } .toggle span::after { content:''; position:absolute; left:3px; top:3px; width:20px; height:20px; border-radius:50%; background:#fff; transition:.15s }
+  .toggle input:checked + span { background:#1c8a5a } .toggle input:checked + span::after { left:23px }
+  tr.r td { vertical-align:middle }
+</style>
+</head>
+<body data-root="../" data-module="hrms" data-title="CBT exam day">
+<main id="page">
+  <div class="page-head"><div><div class="crumbs"></div><h1 class="page-title">CBT exam day</h1></div>
+    <div class="page-actions"><a class="btn" href="cbt-monitor.html">Live monitor</a></div></div>
+  <div class="page-body">
+    <div class="am-bar"><div class="seg" id="tabs">
+      <label><input type="radio" name="tab" value="calls" checked><span>Call candidates</span></label>
+      <label><input type="radio" name="tab" value="links"><span>Exam links and sessions</span></label>
+      <label><input type="radio" name="tab" value="locks"><span>Login locks <b id="n-locks"></b></span></label></div></div>
+    <section id="t-calls">
+      <div class="cbt-card"><h3>Candidates to call <span class="help" style="text-transform:none;letter-spacing:0">— in screening, their post requires a CBT, not cleared yet</span></h3>
+        <div style="display:flex;gap:8px;align-items:center;margin-bottom:8px"><input id="tc-q" type="search" placeholder="Find" style="max-width:240px"><span class="spacer" style="flex:1"></span>
+          <span class="help" id="tc-n"></span><button class="btn btn-primary btn-sm" id="tc-call" disabled>Call the selected…</button></div>
+        <div class="table-wrap"><table class="data"><thead><tr><th style="width:28px"><input type="checkbox" id="tc-all"></th><th>Candidate</th><th>Post</th><th>Exam</th><th>CBT</th><th>Called for</th><th></th></tr></thead><tbody id="tc-rows"></tbody></table></div></div>
+      <div class="cbt-card"><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px"><h3 style="margin:0;flex:1">Calls for <input type="date" id="day" style="width:auto"></h3>
+          <button class="btn btn-sm" data-st="ARRIVED">Arrived</button><button class="btn btn-sm" data-st="ABSENT">Absent</button><button class="btn btn-sm" data-st="CANCELLED">Cancel the call</button>
+          <button class="btn btn-sm btn-ghost" data-st="CALLED">Undo</button><button class="btn btn-sm" id="print">Print call letters</button></div>
+        <div class="table-wrap"><table class="data"><thead><tr><th style="width:28px"><input type="checkbox" id="cl-all"></th><th>Candidate</th><th>Exam</th><th>Session · time</th><th>Venue</th><th>Status</th><th>Exam</th><th></th></tr></thead><tbody id="cl-rows"></tbody></table>
+          <div class="empty" id="cl-empty" hidden><strong>No calls for this day</strong>Call candidates from the list above.</div></div></div>
+    </section>
+    <section id="t-links" hidden>
+      <div class="cbt-card"><h3>Exam links</h3><p class="help" style="margin-top:0">On exam day, switch on the link of each exam that runs (several can run at once). Candidates open it in the lab and type their application number.
+          The common link gives each candidate the exam mapped to their post. Switch the links off when the exam is over.</p><div id="sw"></div></div>
+      <div class="cbt-card"><h3>Sessions</h3><p class="help" style="margin-top:0">On a day with sessions, the exam links let candidates in only while a session is running, and their time ends with the session at the latest. A day without sessions is not restricted.</p>
+        <div id="now" class="help"></div>
+        <div class="table-wrap"><table class="data"><thead><tr><th>Date</th><th>Session</th><th>From</th><th>To</th><th></th></tr></thead><tbody id="ss-rows"></tbody></table></div>
+        <div class="cbt-g" style="margin-top:8px;grid-template-columns:repeat(5, minmax(0,1fr))"><div class="field"><label for="ss-d">Date</label><input type="date" id="ss-d"></div>
+          <div class="field"><label for="ss-n">Name</label><input id="ss-n" maxlength="60" placeholder="Morning"></div><div class="field"><label for="ss-s">From</label><input type="time" id="ss-s" value="09:30"></div>
+          <div class="field"><label for="ss-e">To</label><input type="time" id="ss-e" value="11:00"></div><div class="field"><label>&nbsp;</label><button class="btn btn-primary" id="ss-add">Add the session</button></div></div></div>
+    </section>
+    <section id="t-locks" hidden>
+      <div class="cbt-card"><h3>Paused locations</h3><p class="help" style="margin-top:0" id="lk-help"></p>
+        <div class="table-wrap"><table class="data"><thead><tr><th>Internet address</th><th>Wrong numbers (15 min)</th><th>Last</th><th>State</th><th></th></tr></thead><tbody id="lk-rows"></tbody></table></div>
+        <div style="margin-top:8px"><button class="btn btn-sm" id="lk-all">Unlock all</button></div></div>
+      <div class="cbt-card"><h3>Wrong application numbers (24 hours)</h3><div class="table-wrap"><table class="data"><thead><tr><th>Time</th><th>Address</th><th>Typed</th><th>Link</th></tr></thead><tbody id="lg-rows"></tbody></table></div></div>
+    </section>
+  </div>
+</main>
+<script>
+(async function () {
+  const H = HMIS;
+  const { $, $$, esc, api, ui } = H;
+  if (!H.shell.render()) return;
+  const C = H.cbt;
+  const today = () => new Date(Date.now() + 19800000).toISOString().slice(0, 10);
+  $('#day').value = today(); $('#ss-d').value = today();
+  let board = { toCall: [], calls: [] }, exams = [], links = null;
+  const selTo = new Set(), selCall = new Set();
+  try { exams = (await api.get('/api/hr/cbt/exams')).filter((e) => e.isActive); } catch (e) { /* names only */ }
+
+  // ------------------------------------------------------------ calls
+  async function loadCalls() {
+    try { board = await api.get('/api/hr/cbt/calls?day=' + $('#day').value); } catch (e) { ui.toast(e.message, 'error'); return; }
+    selTo.clear(); selCall.clear(); drawTo(); drawCalls();
+  }
+  function drawTo() {
+    const f = $('#tc-q').value.trim().toLowerCase();
+    const xs = board.toCall.filter((x) => !f || (x.name + ' ' + x.appNo + ' ' + x.post + ' ' + (x.exam || '')).toLowerCase().includes(f));
+    $('#tc-n').textContent = `${xs.length} candidate(s)`;
+    $('#tc-rows').innerHTML = xs.map((x) => `<tr class="r"><td><input type="checkbox" data-tc="${x.id}" ${selTo.has(x.id) ? 'checked' : ''}></td><td><b>${esc(x.name)}</b><span class="sub">${esc(x.appNo)} · ${esc(x.mobile)}</span></td>
+      <td>${esc(x.post)}<span class="sub">${esc(x.department)}</span></td><td>${esc(x.exam || '—')}</td><td>${C.tagOf(x.cbt, C.STATUS[x.cbt])}${x.attempts ? `<span class="sub">${x.attempts} attempt(s)</span>` : ''}</td>
+      <td>${x.call ? `${esc(H.fmtDate(x.call.examDate))} ${esc(x.call.reportingTime || '')}<span class="sub">${esc((C.CALL[x.call.status] || [x.call.status])[0])}</span>` : '—'}</td>
+      <td><button class="btn btn-sm" data-link="${x.id}">Send exam link</button></td></tr>`).join('') || '<tr><td colspan="7" class="help">Nobody to call: no candidate in screening needs a CBT, or the posts are not mapped to an exam.</td></tr>';
+    $('#tc-call').disabled = selTo.size === 0;
+  }
+  function drawCalls() {
+    $('#cl-rows').innerHTML = board.calls.map((x) => `<tr class="r"><td><input type="checkbox" data-cl="${x.id}" ${selCall.has(x.id) ? 'checked' : ''}></td><td><b>${esc(x.name)}</b><span class="sub">${esc(x.appNo)} · ${esc(x.mobile)}</span></td>
+      <td>${esc(x.exam)}</td><td>${esc(x.sessionName || '')} ${esc(x.reportingTime || '')}</td><td>${esc(x.venue || '')}</td><td>${C.tag(C.CALL, x.status)}${x.arrivedAt ? `<span class="sub">${esc(H.fmtDateTime(x.arrivedAt))}</span>` : ''}</td>
+      <td>${x.attempt ? C.tag(C.ATT, x.attempt) : '—'}</td><td><a class="btn btn-sm" target="_blank" rel="noopener" href="${esc(C.wa(x.mobile, letterText(x)))}">WhatsApp</a></td></tr>`).join('');
+    $('#cl-empty').hidden = board.calls.length > 0;
+  }
+  const letterText = (x) => `Dear ${x.name}, you are called for the computer based test (${x.exam}) for your application ${x.appNo} at ${H.config.hospitalName}. Date: ${H.fmtDate(x.examDate)}${x.sessionName ? ', ' + x.sessionName : ''}${x.reportingTime ? ', report by ' + x.reportingTime : ''}${x.venue ? '. Venue: ' + x.venue : ''}. Bring this message, your application number and a photo ID.`;
+  $('#tc-q').addEventListener('input', drawTo);
+  $('#tc-rows').addEventListener('click', (e) => {
+    const ck = e.target.closest('[data-tc]'); if (ck) { const id = Number(ck.dataset.tc); if (ck.checked) selTo.add(id); else selTo.delete(id); $('#tc-call').disabled = selTo.size === 0; return; }
+    const l = e.target.closest('[data-link]'); if (l) { const x = board.toCall.find((y) => String(y.id) === l.dataset.link); C.sendLink({ id: x.id, name: x.name, appNo: x.appNo, mobile: x.mobile }); }
+  });
+  $('#tc-all').addEventListener('change', () => { $$('#tc-rows [data-tc]').forEach((x) => { x.checked = $('#tc-all').checked; const id = Number(x.dataset.tc); if (x.checked) selTo.add(id); else selTo.delete(id); }); $('#tc-call').disabled = selTo.size === 0; });
+  $('#cl-rows').addEventListener('change', (e) => { const ck = e.target.closest('[data-cl]'); if (ck) { const id = Number(ck.dataset.cl); if (ck.checked) selCall.add(id); else selCall.delete(id); } });
+  $('#cl-all').addEventListener('change', () => { $$('#cl-rows [data-cl]').forEach((x) => { x.checked = $('#cl-all').checked; const id = Number(x.dataset.cl); if (x.checked) selCall.add(id); else selCall.delete(id); }); });
+  $('#day').addEventListener('change', loadCalls);
+  $('#tc-call').addEventListener('click', async () => {
+    let sessions = []; try { sessions = (await api.get('/api/hr/cbt/links')).sessions; } catch (e) { /* free text */ }
+    const f = document.createElement('div');
+    f.innerHTML = `<p class="help" style="margin-top:0">${selTo.size} candidate(s). Each gets the exam mapped to their post unless you choose one. A candidate already called is moved to this date.</p>
+      <div class="cbt-g"><div class="field"><label for="c-ex">Exam</label><select id="c-ex"><option value="">The mapped exam</option>${exams.map((e) => `<option value="${e.id}">${esc(e.name)}</option>`).join('')}</select></div>
+      <div class="field"><label for="c-d">Date</label><input type="date" id="c-d" value="${esc($('#day').value)}"></div>
+      <div class="field"><label for="c-s">Session</label><input id="c-s" list="dl-s" maxlength="60"><datalist id="dl-s">${[...new Set(sessions.map((s) => s.name))].map((n) => `<option value="${esc(n)}">`).join('')}</datalist></div>
+      <div class="field"><label for="c-t">Reporting time</label><input type="time" id="c-t" value="09:00"></div>
+      <div class="field" style="grid-column: span 2"><label for="c-v">Venue</label><input id="c-v" maxlength="200" placeholder="e.g. Computer lab, 2nd floor, academic block"></div>
+      <div class="field full"><label for="c-r">Remarks</label><input id="c-r" maxlength="500"></div></div>`;
+    const d = ui.dialog({ title: 'Call for the CBT', body: f, wide: true, buttons: [{ label: 'Cancel', value: 'cancel' }, { label: 'Call', value: 'ok', primary: true }] });
+    d.beforeClose = async (v) => {
+      if (v !== 'ok') return true;
+      try {
+        const r = await api.post('/api/hr/cbt/calls', { applicationIds: [...selTo], examId: $('#c-ex', f).value ? Number($('#c-ex', f).value) : null, examDate: $('#c-d', f).value || null,
+          sessionName: $('#c-s', f).value.trim() || null, reportingTime: $('#c-t', f).value || null, venue: $('#c-v', f).value.trim() || null, remarks: $('#c-r', f).value.trim() || null });
+        ui.toast(r.message); $('#day').value = $('#c-d', f).value; loadCalls(); return true;
+      } catch (e) { ui.toast(e.message, 'error'); return false; }
+    };
+  });
+  $('#t-calls').addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-st]'); if (!b) return;
+    if (!selCall.size) return ui.toast('Select the calls first', 'error');
+    try { const r = await api.post('/api/hr/cbt/calls/status', { ids: [...selCall], status: b.dataset.st }); ui.toast(`${r.updated} updated${r.skipped ? `, ${r.skipped} not changed` : ''}`); loadCalls(); }
+    catch (ex) { ui.toast(ex.message, 'error'); }
+  });
+  $('#print').addEventListener('click', () => {
+    const xs = board.calls.filter((x) => (selCall.size ? selCall.has(x.id) : x.status !== 'CANCELLED'));
+    if (!xs.length) return ui.toast('No calls to print', 'error');
+    const unit = H.brand.unit() || {}, logo = H.brand.logo();
+    const w = window.open('', '_blank'); if (!w) return ui.toast('Allow pop-ups to print', 'error');
+    w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Call letters</title><style>@page{size:A4;margin:16mm}body{font:11pt/1.5 Arial,sans-serif;color:#111;margin:0}
+      .l{page-break-after:always}.l:last-child{page-break-after:auto}.h{display:flex;gap:12px;align-items:center;border-bottom:2px solid #111;padding-bottom:8px;margin-bottom:14px}.h img{height:48px}
+      h1{font-size:15pt;text-align:center;margin:14px 0}table{border-collapse:collapse;width:100%;margin:10px 0}td{border:1px solid #777;padding:6px 8px}td.k{width:34%;background:#f2f2f2}ol{padding-left:18px}</style></head><body>
+      ${xs.map((x) => `<div class="l"><div class="h">${logo ? `<img src="${esc(logo)}">` : ''}<div><b style="font-size:13pt">${esc(H.config.hospitalName)}</b><br>${esc(unit.address || '')}<br>Human Resources Department</div></div>
+        <div style="text-align:right">Date: ${esc(H.fmtDate(new Date().toISOString()))}</div><h1>CALL LETTER — COMPUTER BASED TEST</h1>
+        <p>Dear ${esc(x.name)},</p><p>With reference to your application for the post of <b>${esc(x.post || '')}</b>, you are called for the computer based test as below.</p>
+        <table><tr><td class="k">Application number</td><td><b>${esc(x.appNo)}</b></td></tr><tr><td class="k">Examination</td><td>${esc(x.exam)}</td></tr><tr><td class="k">Date</td><td>${esc(H.fmtDate(x.examDate))}</td></tr>
+          <tr><td class="k">Session / reporting time</td><td>${esc([x.sessionName, x.reportingTime].filter(Boolean).join(' · '))}</td></tr><tr><td class="k">Venue</td><td>${esc(x.venue || '')}</td></tr></table>
+        <ol><li>Report at the venue at the reporting time with this letter and a photo identity card.</li><li>You will type your application number on the computer to start the test.</li>
+          <li>Mobile phones and other devices are not allowed in the examination hall.</li><li>Candidates who come late may not be allowed.</li></ol>
+        <p style="margin-top:40px">For ${esc(H.config.hospitalName)}<br><br>Authorised signatory, HR</p></div>`).join('')}
+      <script>window.onload=function(){setTimeout(function(){window.print()},200)}<\/script></body></html>`);
+    w.document.close();
+  });
+
+  // ------------------------------------------------------------ links and sessions
+  async function loadLinks(have) {
+    try { links = have || await api.get('/api/hr/cbt/links'); } catch (e) { ui.toast(e.message, 'error'); return; }
+    const row = (k, name, on, url) => `<div class="ed-sw"><label class="toggle"><input type="checkbox" data-sw="${k}" ${on ? 'checked' : ''}><span></span></label><b>${esc(name)}</b>
+      <input readonly value="${esc(url)}"><button class="btn btn-sm" data-copy="${esc(url)}">Copy</button><a class="btn btn-sm" target="_blank" rel="noopener" href="${esc(url)}">Open</a></div>`;
+    $('#sw').innerHTML = row('common', 'Common link (the exam mapped to each candidate)', links.common, C.link('exam.html'))
+      + links.exams.map((e) => row(e.id, e.name, e.on, C.link('exam.html?exam=' + encodeURIComponent(e.code)))).join('');
+    const n = links.now;
+    $('#now').innerHTML = n.enforced ? (n.active ? `Today: <b>${esc(n.active)}</b> is running until ${esc(String(n.activeEnd).slice(0, 5))}.` : n.next ? `Today: no session running; <b>${esc(n.next)}</b> starts at ${esc(String(n.nextStart).slice(0, 5))}.` : "Today's sessions are over: the links do not let anyone in.") : 'No sessions today: the links are not restricted by time.';
+    $('#ss-rows').innerHTML = links.sessions.map((s) => `<tr><td>${esc(H.fmtDate(s.examDate))}</td><td>${esc(s.name)}</td><td>${esc(String(s.startTime).slice(0, 5))}</td><td>${esc(String(s.endTime).slice(0, 5))}</td>
+      <td><button class="btn btn-sm btn-ghost" data-del="${s.id}">Remove</button></td></tr>`).join('') || '<tr><td colspan="5" class="help">No sessions.</td></tr>';
+  }
+  $('#sw').addEventListener('change', async (e) => {
+    const t = e.target.closest('[data-sw]'); if (!t) return;
+    try { loadLinks(t.dataset.sw === 'common' ? await api.post('/api/hr/cbt/links/common', { on: t.checked }) : await api.post('/api/hr/cbt/exam/link?id=' + t.dataset.sw, { on: t.checked })); ui.toast(t.checked ? 'Switched on' : 'Switched off'); }
+    catch (ex) { t.checked = !t.checked; ui.toast(ex.message, 'error'); }
+  });
+  $('#sw').addEventListener('click', async (e) => { const b = e.target.closest('[data-copy]'); if (b) { try { await navigator.clipboard.writeText(b.dataset.copy); ui.toast('Copied'); } catch (ex) { /* select it */ } } });
+  $('#ss-rows').addEventListener('click', async (e) => { const b = e.target.closest('[data-del]'); if (!b) return; try { loadLinks(await api.post('/api/hr/cbt/sessions/delete?id=' + b.dataset.del, {})); } catch (ex) { ui.toast(ex.message, 'error'); } });
+  $('#ss-add').addEventListener('click', async () => {
+    try { loadLinks(await api.post('/api/hr/cbt/sessions', { examDate: $('#ss-d').value || null, name: $('#ss-n').value.trim() || null, startTime: $('#ss-s').value, endTime: $('#ss-e').value })); ui.toast('Session added'); $('#ss-n').value = ''; }
+    catch (ex) { ui.toast(ex.message, 'error'); }
+  });
+
+  // ------------------------------------------------------------ locks
+  async function loadLocks(have) {
+    let x; try { x = have || await api.get('/api/hr/cbt/locks'); } catch (e) { ui.toast(e.message, 'error'); return; }
+    $('#lk-help').textContent = `${x.limit} wrong application numbers from one internet address within ${x.windowMinutes} minutes pause it (all computers behind one internet connection share an address).`;
+    const locked = x.locations.filter((l) => l.locked).length;
+    $('#n-locks').textContent = locked ? String(locked) : '';
+    $('#lk-rows').innerHTML = x.locations.map((l) => `<tr><td>${esc(l.ip)}</td><td>${l.misses}</td><td>${esc(H.fmtDateTime(l.lastAt))}</td><td>${l.locked ? C.tagOf('Paused', 'red') : C.tagOf('Open', 'green')}</td>
+      <td><button class="btn btn-sm" data-ip="${esc(l.ip)}">Unlock</button></td></tr>`).join('') || '<tr><td colspan="5" class="help">Nothing paused.</td></tr>';
+    $('#lg-rows').innerHTML = x.log.map((l) => `<tr><td>${esc(H.fmtDateTime(l.at))}</td><td>${esc(l.ip)}</td><td>${esc(l.typedNo)}</td><td>${esc(l.exam)}${l.cleared ? ' <span class="help">(unlocked)</span>' : ''}</td></tr>`).join('') || '<tr><td colspan="4" class="help">None.</td></tr>';
+  }
+  $('#lk-rows').addEventListener('click', async (e) => { const b = e.target.closest('[data-ip]'); if (!b) return; try { loadLocks(await api.post('/api/hr/cbt/locks/unlock', { ips: [b.dataset.ip] })); ui.toast('Unlocked'); } catch (ex) { ui.toast(ex.message, 'error'); } });
+  $('#lk-all').addEventListener('click', async () => { try { loadLocks(await api.post('/api/hr/cbt/locks/unlock', { all: true })); ui.toast('All unlocked'); } catch (ex) { ui.toast(ex.message, 'error'); } });
+
+  function show(t) { $('#t-calls').hidden = t !== 'calls'; $('#t-links').hidden = t !== 'links'; $('#t-locks').hidden = t !== 'locks'; if (t === 'links') loadLinks(); if (t === 'locks') loadLocks(); if (t === 'calls') loadCalls(); }
+  $('#tabs').addEventListener('change', () => show($('input[name="tab"]:checked').value));
+  const t0 = new URLSearchParams(location.search).get('tab'); if (t0) { const x = $(`input[name="tab"][value="${t0}"]`); if (x) x.checked = true; }
+  show($('input[name="tab"]:checked').value); loadLocks();
+})();
+</script>
+</body>
+</html>

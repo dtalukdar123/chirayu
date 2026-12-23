@@ -11,6 +11,7 @@
 <script src="../assets/lookups.js"></script>
 <script src="../assets/hmis.js"></script>
 <script src="../assets/hr-hiring.js"></script>
+<script src="../assets/hr-cbt.js"></script>
 <style>
   .ro { display:grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap:14px; align-items:start }
   @media (max-width: 1100px) { .ro { grid-template-columns: 1fr } }
@@ -98,6 +99,8 @@
           <div style="display:flex;gap:8px;align-items:center"><button class="btn btn-primary" type="button" id="save">Save review</button>
             ${at >= 0 && at < list.length - 1 ? '<button class="btn" type="button" id="save-next">Save &amp; next</button>' : ''}<span class="help" id="saved"></span></div></div>
 
+        <div class="card" id="cbt"><h3>Computer based test</h3><p class="help">Loading…</p></div>
+
         <div class="card"><h3>Personal information</h3>${kv([['Mobile', v(r.mobile)], ['Email', v(r.email)], ['Gender', v(r.gender ? H.lookupName('GENDER', r.gender) : '')], ['Date of birth', v(a.dob ? H.fmtDate(a.dob) : '')],
           ['Category', v(f.category)], ['Current address', v([f.curAddress, f.curCity, f.curDistrict, f.curState, f.curPincode].filter(Boolean).join(', '))],
           ['Permanent address', v([f.permAddress, f.permCity, f.permDistrict, f.permState, f.permPincode].filter(Boolean).join(', '))],
@@ -128,6 +131,17 @@
           <div class="w">${esc(x.action)} by ${esc(x.reviewerName || x.reviewedBy)} · ${esc(H.fmtDateTime(x.reviewedAt))}${x.changedFields ? ` · changed: ${esc(x.changedFields)}` : ''}</div>${x.comments ? `<div>“${esc(x.comments)}”</div>` : ''}</div>`).join('') : '<p class="help">Not reviewed yet.</p>'}</div></div>
         ${F.corrections.length ? `<div class="card"><h3>Earlier corrections of the post</h3><div class="hist">${F.corrections.map((x) => `<div>${esc(x.action)}<div class="w">${esc(x.doneBy)} · ${esc(H.fmtDateTime(x.at))}${x.note ? ` — ${esc(x.note)}` : ''}</div></div>`).join('')}</div></div>` : ''}
       </section>`;
+    H.cbt.status(r.id).then((s) => {
+      const box = $('#cbt'); if (!box) return;
+      const hr = H.auth.can('hr.cbt.manage');
+      const last = (s.attempts || []).find((x) => x.status !== 'VOIDED');
+      box.innerHTML = '<h3>Computer based test</h3>' + H.cbt.statusHtml(s)
+        + (hr && s.examId && s.status !== 'Cleared' ? `<div style="display:flex;gap:6px;margin-top:8px"><button class="btn btn-sm" type="button" id="cbt-link">Send the exam link</button>
+            ${last && last.status === 'COMPLETED' ? '<button class="btn btn-sm" type="button" id="cbt-again">Allow another attempt</button>' : ''}</div>` : '');
+      const app = { id: r.id, name: r.name, appNo: r.appNo, mobile: r.mobile };
+      if ($('#cbt-link')) $('#cbt-link').addEventListener('click', () => H.cbt.sendLink(app));
+      if ($('#cbt-again')) $('#cbt-again').addEventListener('click', () => H.cbt.reattempt(app, () => load()));
+    }).catch(() => { const box = $('#cbt'); if (box) box.remove(); });
     if (photo) blobUrl(`/api/hr/hiring/docs/file?id=${photo.id}&view=true`).then((x) => { $('#photo').innerHTML = `<img src="${x.url}" alt="Photograph">`; }).catch(() => {});
     if (r.hasResume) {
       try {

@@ -128,6 +128,11 @@ public sealed class TaskBoardService
                WHERE a.RequisitionId = r.RequisitionId AND a.Cycle = r.Cycle AND a.Status = 'PENDING')"),
         ["hr.myreq"] = new(new[] { "hr.hiring.request", "hr.hiring.manage" }, "SELECT COUNT(*) FROM hr.Requisition WHERE FacilityId = @f AND RaisedBy = @u AND Status = 'RETURNED'"),
         ["hr.new"] = new(new[] { "hr.hiring.manage", "hr.hiring.reviewall" }, "SELECT COUNT(*) FROM hr.Application WHERE FacilityId = @f AND Stage = 'APPLIED'"),
+        // CBT (change 084): writing the exam now; psychometric profiles waiting for review
+        ["hr.cbtlive"] = new(new[] { "hr.cbt.manage", "hr.cbt.view" }, @"SELECT COUNT(*) FROM hr.CbtAttempt t JOIN hr.Application a ON a.ApplicationId = t.ApplicationId
+              WHERE a.FacilityId = @f AND t.Status IN ('IN_PROGRESS', 'SUBMITTING') AND DATEADD(minute, t.DurationMinutes, t.StartedAt) > @now"),
+        ["hr.psych"] = new(new[] { "hr.cbt.psych" }, @"SELECT COUNT(*) FROM hr.CbtAttempt t JOIN hr.Application a ON a.ApplicationId = t.ApplicationId
+              WHERE a.FacilityId = @f AND t.Status = 'COMPLETED' AND t.Psych IS NOT NULL AND ISNULL(t.PsyStatus, 'REOPENED') <> 'REVIEWED'"),
         // candidate review (change 083): pending review within my assigned scope
         ["hr.review"] = new(new[] { "hr.hiring.review" }, @"SELECT COUNT(*) FROM hr.Application a JOIN hr.Opening o ON o.OpeningId = a.OpeningId WHERE a.FacilityId = @f AND a.Stage = 'APPLIED'
               AND EXISTS (SELECT 1 FROM hr.ReviewScope s WHERE s.FacilityId = a.FacilityId AND s.Username = @u AND s.IsActive = 1
