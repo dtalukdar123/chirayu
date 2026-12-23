@@ -209,7 +209,7 @@ public sealed partial class ReportService
         null => e, "count" => $"COUNT({e})", "sum" => $"SUM({e})", "avg" => $"AVG(CAST({e} AS decimal(18,4)))", "min" => $"MIN({e})", _ => $"MAX({e})"
     };
 
-    private static ReportDef Check(ReportDef d, Source s)
+    private static ReportDef Check(ReportDef d, Source s, int maxCols = 40)
     {
         var e = new Dictionary<string, string[]>();
         void Err(string k, string m) { if (!e.ContainsKey(k)) e[k] = new[] { m }; }
@@ -228,7 +228,7 @@ public sealed partial class ReportService
             d.Pivot = null;   // an empty pivot section means "no pivot"
         var pivot = d.Pivot is not null;
         if (d.Columns.Count == 0 && !pivot) Err("columns", "Choose at least one column");
-        if (d.Columns.Count > 40) Err("columns", "A report can show at most 40 columns");
+        if (d.Columns.Count > maxCols) Err("columns", $"A report can show at most {maxCols} columns");
         var seen = new HashSet<string>();
         foreach (var col in d.Columns)
         {

@@ -67,7 +67,7 @@ public sealed partial class ReportService
         def.Groups = new(); def.Pivot = null; def.Drill = null; def.Totals = false; def.GroupDetail = null;
         foreach (var col in def.Columns) { col.Agg = null; col.Bucket = null; col.Total = null; }
         if (def.Columns.Count == 0) def.Columns = src.Source.Columns.Select(x => new ReportColDef { Key = x.Key }).ToList();
-        return (Check(def, src.Source), ToDto(src.Source));
+        return (Check(def, src.Source, 400), ToDto(src.Source));   // a layout gets every column of its data
     }
 
     /// <summary>Pick-list values for a question of a layout being run (the layout's data was checked by the caller).</summary>
