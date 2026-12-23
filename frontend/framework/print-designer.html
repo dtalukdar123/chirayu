@@ -114,7 +114,7 @@
   H.shell.isDirty = () => !!tpl && state() !== saved;
   const doc = () => P.DOCS[tpl.docType];
   const fieldOpts = (blank) => (blank ? `<option value="">${esc(blank)}</option>` : '') +
-    `<optgroup label="${esc(doc().name)}">${doc().fields.map(([k, l]) => `<option value="${k}">${esc(l)}</option>`).join('')}</optgroup>` +
+    `<optgroup label="${esc(doc().name)}">${doc().fields.filter((f) => f[2] !== 'image').map(([k, l]) => `<option value="${k}">${esc(l)}</option>`).join('')}</optgroup>` +
     `<optgroup label="Hospital and printing">${P.COMMON_FIELDS.map(([k, l]) => `<option value="${k}">${esc(l)}</option>`).join('')}</optgroup>`;
   const tableCols = (src) => ((doc().tables[src] || { cols: [] }).cols);
 

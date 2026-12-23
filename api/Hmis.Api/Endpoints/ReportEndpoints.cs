@@ -73,6 +73,7 @@ public static class ReportEndpoints
         // change 077: report layouts (page designer)
         var l = app.MapGroup("/api/fx/layouts").RequireAuthorization();
         l.MapGet("/library", (LayoutService s, HttpContext http) => Run(http, async who => Results.Ok(await s.LibraryAsync(who))));
+        l.MapGet("/prints", (string? doc, LayoutService s, HttpContext http) => Run(http, async who => Results.Ok(await s.PrintsAsync(doc, who))));   // change 078
         l.MapGet("/run-info", (string? code, LayoutService s, HttpContext http) => Run(http, async who => Results.Ok(await s.RunInfoAsync(code, who))));
         l.MapPost("/run", (string? code, ReportRunInput body, LayoutService s, HttpContext http) => Run(http, async who => Results.Ok(await s.RunAsync(code, body, who))));
         l.MapGet("/values", (string? code, string? key, string? q, DateOnly? from, DateOnly? to, LayoutService s, HttpContext http) =>

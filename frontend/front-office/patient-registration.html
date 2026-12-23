@@ -40,6 +40,7 @@
       </div>
       <div class="done-actions">
         <button class="btn btn-primary" type="button" id="done-print"></button>
+        <button class="btn" type="button" id="done-sticker">Print sticker</button>
         <a class="btn" id="done-open" href="#">Open patient record</a>
         <button class="btn" type="button" id="done-new">Register another patient</button>
         <button class="btn" type="button" disabled title="Arrives with the appointments module in phase 1">Book appointment</button>
@@ -1367,6 +1368,7 @@
     $('#done-print').textContent = 'Print registration card';
     $('#done-open').href = 'patient-search.html?uhid=' + encodeURIComponent(p.uhid);
     $('#done-print').onclick = () => H.card.print(p);
+    $('#done-sticker').onclick = () => H.card.sticker(p);
     $('#done-new').onclick = () => { location.href = 'patient-registration.html'; };
     window.scrollTo(0, 0);
     $('#done-print').focus();
