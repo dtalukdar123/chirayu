@@ -102,6 +102,8 @@ call("GET", f"/api/fx/layouts/values?code={a['code']}&key=uhid", token=tok, expe
 # roles and permissions
 u = call("POST", "/api/users", {"username": "lyuser", "displayName": "Layout User", "linkType": "NONE", "roles": ["DOCTOR"], "active": True}, tok)
 lt = call("POST", "/api/auth/login", {"username": "lyuser", "password": u["temporaryPassword"]})["token"]
+import secrets
+lt = call("POST", "/api/auth/change-password", {"currentPassword": u["temporaryPassword"], "newPassword": "Ci" + secrets.token_urlsafe(10) + "9!"}, lt)["token"]
 call("GET", "/api/fx/layouts", token=lt, expect=403)
 call("POST", "/api/fx/layouts/preview", {"definition": b["definition"]}, lt, expect=403)
 roles_ok = sql("SELECT COUNT(*) FROM sec.RolePermission WHERE PermissionCode = 'fx.layouts.design'")
