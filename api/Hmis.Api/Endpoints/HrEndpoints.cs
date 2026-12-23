@@ -36,7 +36,8 @@ public static class HrEndpoints
     private static readonly ConcurrentDictionary<string, (DateTime Start, int Count)> Hits = new();
     private static bool TooMany(HttpContext http, int perHour)
     {
-        var ip = http.Connection.RemoteIpAddress?.ToString() ?? "?";
+        // one count for applications, another for the candidate page
+        var ip = (perHour <= 10 ? "apply|" : "page|") + (http.Connection.RemoteIpAddress?.ToString() ?? "?");
         var now = DateTime.UtcNow;
         var v = Hits.AddOrUpdate(ip, _ => (now, 1), (_, o) => now - o.Start > TimeSpan.FromHours(1) ? (now, 1) : (o.Start, o.Count + 1));
         if (Hits.Count > 20000) foreach (var k in Hits.Where(x => now - x.Value.Start > TimeSpan.FromHours(1)).Select(x => x.Key).ToList()) Hits.TryRemove(k, out _);
