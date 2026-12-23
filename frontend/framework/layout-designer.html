@@ -13,6 +13,7 @@
 <script src="../assets/fx-layout.js"></script>
 <style>
   .ld { flex: 1; display: grid; grid-template-columns: 230px minmax(0, 1fr); gap: 10px; min-height: 0; }
+  .ld.compact { grid-template-columns: minmax(0, 1fr); } .ld.compact .ld-list { display: none; }
   .ld-list { display: flex; flex-direction: column; min-height: 0; padding: 8px; }
   .ld-list ul { list-style: none; margin: 6px 0 0; padding: 0; overflow: auto; flex: 1; }
   .ld-list li button { width: 100%; text-align: left; border: 0; background: none; padding: 6px 8px; border-radius: 8px; cursor: pointer; font: inherit; display: grid; gap: 1px; }
@@ -35,7 +36,7 @@
   .ld-canvas { overflow: auto; background: #e9edf0; position: relative; }
   .ld-paper { margin: 16px auto 40px; background: #fff; box-shadow: 0 2px 10px rgba(0,0,0,.18); position: relative; }
   .ld-band { position: relative; border-top: 1px dashed #9fb3c0; }
-  .ld-band .bl { position: absolute; right: 100%; top: 0; width: 150px; margin-right: 6px; font-size: 10px; color: #4b5d68; text-align: right; line-height: 1.2; cursor: pointer; padding-top: 2px; }
+  .ld-band .bl { position: absolute; right: 100%; top: 0; width: 100px; margin-right: 6px; font-size: 10px; color: #4b5d68; text-align: right; line-height: 1.2; cursor: pointer; padding-top: 2px; }
   .ld-band .bl:hover, .ld-band.sel .bl { color: var(--primary); font-weight: 700; }
   .ld-band .bh { position: absolute; left: 0; right: 0; bottom: -3px; height: 6px; cursor: ns-resize; z-index: 5; }
   .ld-band .bh:hover { background: rgba(11,93,99,.25); }
@@ -182,6 +183,7 @@
     syncGroups();
     saved = r.id ? state() : '';
     sel = []; selBand = null; undo.length = 0; redo.length = 0;
+    $('.ld').classList.add('compact');
     shell(); drawList();
   }
   function newReport() {
@@ -246,6 +248,7 @@
   function shell() {
     $('#main').innerHTML = `
       <div class="ld-bar">
+        <button type="button" class="btn btn-sm" id="b-list" title="Show or hide the list of reports">☰ Reports</button>
         <input class="nm" id="nm" maxlength="100" value="${esc(doc.name)}" aria-label="Report name">
         <span class="help">${doc.code ? esc(doc.code) + ' · version ' + doc.version : 'not saved yet'}</span>
         <span class="sep"></span>
@@ -268,6 +271,7 @@
         <div class="ld-props" id="props"></div>
       </div>`;
     $('#nm').addEventListener('input', () => { doc.name = $('#nm').value; });
+    $('#b-list').addEventListener('click', () => { $('.ld').classList.toggle('compact'); zoom = Number(localStorage.getItem('hmis.ld.zoom') || 0); draw(); });
     $('#b-data').addEventListener('click', dataDialog);
     $('#b-groups').addEventListener('click', groupsDialog);
     $('#b-page').addEventListener('click', pageDialog);
@@ -355,7 +359,7 @@
   function draw() {
     if (!doc) return;
     const [pw, ph] = LY.paper(L().page), pg = L().page;
-    if (!zoom) { const cw = $('#canvas').clientWidth - 200; zoom = Math.max(0.6, Math.min(2.4, Math.floor(cw / (pw * 96 / 25.4) * 10) / 10)) || 1; }
+    if (!zoom) { const cw = $('#canvas').clientWidth - 150; zoom = Math.max(0.6, Math.min(2.4, Math.floor(cw / (pw * 96 / 25.4) * 10) / 10)) || 1; }
     const ml = Number(pg.ml) || 0, mt = Number(pg.mt) || 0, W = pw - ml - (Number(pg.mr) || 0);
     $('#zl').textContent = Math.round(zoom / 1.4 * 100) + '%';
     const c = $('#canvas');
@@ -369,7 +373,7 @@
         <div class="ar" data-area="${b.path}" style="${grid ? `background-size:${mmpx() * 5}px ${mmpx() * 5}px` : ''}">${(b.band.items || []).map((it) => itemEl(it, b.path)).join('')}</div>
         <div class="bh" data-bh="${b.path}" title="Drag to change the height"></div></div>`;
     }).join('');
-    c.innerHTML = `<div class="ld-paper" id="paper" style="width:${pw * mmpx()}px;min-height:${ph * mmpx()}px;padding:${mt * mmpx()}px 0 0 ${ml * mmpx()}px;margin:16px 24px 40px 170px">
+    c.innerHTML = `<div class="ld-paper" id="paper" style="width:${pw * mmpx()}px;min-height:${ph * mmpx()}px;padding:${mt * mmpx()}px 0 0 ${ml * mmpx()}px;margin:16px 24px 40px 120px">
       <div style="width:${W * mmpx()}px">${htmlBands}</div></div>`;
     c.scrollLeft = keep[0]; c.scrollTop = keep[1];
     props();

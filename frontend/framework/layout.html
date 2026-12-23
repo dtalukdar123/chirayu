@@ -96,6 +96,8 @@
   setRange(url.get('range') || info.defaultRange || 'today');
   if (/^\d{4}-\d{2}-\d{2}$/.test(url.get('from') || '')) $('#d-from').value = url.get('from');
   if (/^\d{4}-\d{2}-\d{2}$/.test(url.get('to') || '')) $('#d-to').value = url.get('to');
+  if (url.get('from') || url.get('to')) $$('#presets .btn').forEach((b) => b.classList.remove('on'));
+  ['#d-from', '#d-to'].forEach((s) => $(s).addEventListener('input', () => $$('#presets .btn').forEach((b) => b.classList.remove('on'))));
 
   // questions (the same way as Studio reports)
   let lookups = null;
