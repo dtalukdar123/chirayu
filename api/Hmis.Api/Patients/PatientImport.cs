@@ -24,7 +24,8 @@ public sealed class PatientImportService
         "title", "firstName", "middleName", "lastName", "gender", "dob", "ageYears", "maritalStatus", "bloodGroup", "nationality", "preferredLanguage",
         "religion", "occupation", "education", "mobile", "altPhone", "email", "commSms", "commWhatsapp", "fatherName", "motherName", "spouseName",
         "addressLine1", "addressLine2", "locality", "city", "district", "stateCode", "pin", "countryCode",
-        "kinName", "kinRelation", "kinPhone", "payerType", "schemeCode", "memberId", "freeReason", "referralSource", "referredBy", "isVip", "remarks"
+        "kinName", "kinRelation", "kinPhone", "payerType", "schemeCode", "memberId", "freeReason", "referralSource", "referredBy", "isVip", "remarks",
+        "registeredAt"   // change 080: when the patient was registered (IST), e.g. 2026-12-01 09:15; empty = now
     };
 
     private static readonly (string Col, string Type)[] Lists =
@@ -53,7 +54,8 @@ public sealed class PatientImportService
         foreach (var t in payerTypes) { payerOf.TryAdd(t.Code, t.Code); payerOf.TryAdd(t.Name.Trim(), t.Code); }
 
         var results = new List<ImportRow>();
-        var parsed = new List<(int Row, PatientDto P, List<string> Err)>();
+        var parsed = new List<(int Row, PatientDto P, List<string> Err, DateTime? At)>();
+        var nowIst = DateTime.UtcNow.AddMinutes(330);
         for (var i = 0; i < rows.Count; i++)
         {
             var r = new Dictionary<string, string?>(rows[i], StringComparer.OrdinalIgnoreCase);
@@ -101,7 +103,22 @@ public sealed class PatientImportService
             var pt = S("payerType") ?? "CASH";
             if (!payerOf.TryGetValue(pt, out var ptc)) { err.Add($"payerType: “{pt}” is not a payer type"); ptc = "CASH"; }
             p.Payer = new PayerDto { Type = ptc, SchemeCode = L("schemeCode"), MemberId = S("memberId"), Reason = S("freeReason") };
-            parsed.Add((firstRow + i, p, err));
+            // registration time (IST) for patients registered earlier; stored in UTC like every registration
+            DateTime? atUtc = null;
+            if (S("registeredAt") is { } ra)
+            {
+                if (DateTime.TryParseExact(ra, new[] { "yyyy-MM-dd HH:mm", "yyyy-MM-dd HH:mm:ss", "yyyy-MM-ddTHH:mm", "yyyy-MM-ddTHH:mm:ss", "dd-MM-yyyy HH:mm", "dd/MM/yyyy HH:mm", "yyyy-MM-dd", "dd-MM-yyyy", "dd/MM/yyyy" },
+                        CultureInfo.InvariantCulture, DateTimeStyles.None, out var ist))
+                {
+                    if (ist.TimeOfDay == TimeSpan.Zero && ra.Length <= 10) ist = ist.AddHours(10);   // a date alone: 10 in the morning
+                    if (ist > nowIst) err.Add("registeredAt: cannot be in the future");
+                    else if (ist.Year < 2000) err.Add("registeredAt: before the year 2000");
+                    else if (p.Dob is { } bd && DateOnly.FromDateTime(ist) < bd) err.Add("registeredAt: before the date of birth");
+                    else atUtc = DateTime.SpecifyKind(ist.AddMinutes(-330), DateTimeKind.Utc);
+                }
+                else err.Add($"registeredAt: “{ra}” is not a date and time (use 2026-12-01 09:15)");
+            }
+            parsed.Add((firstRow + i, p, err, atUtc));
         }
 
         // already registered (same first name, last name, date of birth and mobile) or repeated in the sheet
@@ -113,7 +130,7 @@ public sealed class PatientImportService
                 existing.TryAdd(Key(x.FirstName, x.LastName, x.Dob is { } d ? DateOnly.FromDateTime(d) : null, x.Mobile), x.Uhid);
         var seen = new HashSet<string>();
 
-        foreach (var (row, p, err) in parsed)
+        foreach (var (row, p, err, at) in parsed)
         {
             var name = string.Join(' ', new[] { p.FirstName, p.MiddleName, p.LastName }.Where(s => !string.IsNullOrWhiteSpace(s)));
             var key = Key(p.FirstName, p.LastName, p.Dob, new string((p.Mobile ?? "").Where(char.IsDigit).ToArray()));
@@ -129,7 +146,7 @@ public sealed class PatientImportService
                 }
                 else
                 {
-                    var (uhid, _) = await _svc.RegisterAsync(p, by, facilityId);
+                    var (uhid, _) = await _svc.RegisterAsync(p, by, facilityId, at);
                     results.Add(new ImportRow(row, uhid, name, "added", null));
                 }
             }

@@ -44,6 +44,7 @@ builder.Services.AddSingleton<TokenService>();
 builder.Services.AddSingleton<IdHasher>();
 builder.Services.AddScoped<PatientService>();
 builder.Services.AddScoped<PatientImportService>();   // change 079
+builder.Services.AddScoped<Hmis.Api.Admin.DataResetService>();   // change 080
 builder.Services.AddScoped<Hmis.Api.Geo.GeoService>();
 builder.Services.AddScoped<AuthService>();
 builder.Services.AddScoped<OpdService>();

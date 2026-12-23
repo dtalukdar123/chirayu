@@ -33,7 +33,8 @@ public sealed partial class PatientService
     private static readonly JsonSerializerOptions AuditJson = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase, DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull };
 
     // ------------------------------------------------------------------ register
-    public async Task<(string Uhid, DateTime RegisteredAt)> RegisterAsync(PatientDto p, string by, int facilityId)
+    /// <param name="registeredAtUtc">Only for the administrator's patient import (change 080): the registration time to record instead of now.</param>
+    public async Task<(string Uhid, DateTime RegisteredAt)> RegisterAsync(PatientDto p, string by, int facilityId, DateTime? registeredAtUtc = null)
     {
         Normalise(p);
         var errors = Validate(p, isUpdate: false);
@@ -51,6 +52,11 @@ public sealed partial class PatientService
             var uhid = args.Get<string>("@Uhid");
 
             var row = await c.QuerySingleAsync<(long PatientId, DateTime CreatedAt)>(InsertPatientSql, Columns(p, uhid, facilityId, by), tx);
+            if (registeredAtUtc is { } at)
+            {
+                await c.ExecuteAsync("UPDATE pat.Patient SET CreatedAt = @at WHERE PatientId = @id", new { at, id = row.PatientId }, tx);
+                row.CreatedAt = at;
+            }
             await SaveChildrenAsync(c, tx, row.PatientId, p, by, keepIdentifiers: Array.Empty<string>());
             await AuditAsync(c, tx, uhid, 'C', null, null, ForAudit(p), by, facilityId);
             await tx.CommitAsync();

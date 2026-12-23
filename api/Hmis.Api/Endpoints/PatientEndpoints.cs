@@ -3,6 +3,8 @@ using Hmis.Api.Patients;
 
 namespace Hmis.Api.Endpoints;
 
+public sealed record DataResetInput(string? Confirm);
+
 public static class PatientEndpoints
 {
     public static void MapPatientEndpoints(this IEndpointRouteBuilder app)
@@ -52,6 +54,19 @@ public static class PatientEndpoints
                 return Results.Ok(await svc.ImportAsync(body, firstRow ?? 2, http.User.Username(), fac));
             }
             catch (ValidationFailed v) { return Results.ValidationProblem(v.Errors, title: v.Message); }
+        }).RequireAuthorization(p => p.RequireClaim("role", "ADMIN"));
+
+        // change 080: clear patient data (Studio › Clear patient data), administrators only
+        app.MapGet("/api/admin/data-reset/plan", async (Hmis.Api.Admin.DataResetService svc) =>
+        {
+            try { return Results.Ok(await svc.PlanAsync()); }
+            catch (InvalidOperationException e) { return Results.Problem(title: e.Message, statusCode: 409); }
+        }).RequireAuthorization(p => p.RequireClaim("role", "ADMIN"));
+        app.MapPost("/api/admin/data-reset", async (DataResetInput body, Hmis.Api.Admin.DataResetService svc, HttpContext http) =>
+        {
+            try { return Results.Ok(await svc.RunAsync(body.Confirm, http.User.Username())); }
+            catch (ValidationFailed v) { return Results.ValidationProblem(v.Errors, title: v.Message); }
+            catch (InvalidOperationException e) { return Results.Problem(title: e.Message, statusCode: 409); }
         }).RequireAuthorization(p => p.RequireClaim("role", "ADMIN"));
 
         g.MapPut("/record", async (string uhid, PatientDto body, PatientService svc, HttpContext http) =>
