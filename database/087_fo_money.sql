@@ -128,7 +128,7 @@ BEGIN
         EstimateLineId bigint IDENTITY(1,1) NOT NULL CONSTRAINT PK_BillEstimateLine PRIMARY KEY,
         EstimateId    bigint         NOT NULL CONSTRAINT FK_BillEstimateLine_Estimate REFERENCES bill.Estimate (EstimateId) ON DELETE CASCADE,
         [LineNo]      smallint       NOT NULL,
-        Section       varchar(12)    NOT NULL,         -- STAY, PROCEDURE, DOCTOR, INVESTIGATION, MEDICINE, OTHER
+        Section       varchar(15)    NOT NULL,         -- STAY, PROCEDURE, DOCTOR, INVESTIGATION, MEDICINE, OTHER
         ServiceId     int            NULL CONSTRAINT FK_BillEstimateLine_Service REFERENCES bill.Service (ServiceId),
         Name          nvarchar(200)  NOT NULL,
         Qty           decimal(9,2)   NOT NULL CONSTRAINT CK_BillEstimateLine_Qty CHECK (Qty > 0),
