@@ -491,14 +491,14 @@ public sealed partial class ReportService
     /// Runs a design held elsewhere (a dashboard tile, dashboards v2). design = true: the designer's own check (SQL queries need fx.reports.sql);
     /// false: a viewer, whose access was already checked on the dashboard; built-in views and forms still check their own permissions.
     /// </summary>
-    public async Task<ReportResult> RunDefinitionAsync(ReportDef def, DateOnly? from, DateOnly? to, Dictionary<string, JsonElement>? pars, int limit, Caller who, bool design)
+    public async Task<ReportResult> RunDefinitionAsync(ReportDef def, DateOnly? from, DateOnly? to, Dictionary<string, JsonElement>? pars, int limit, Caller who, bool design, int maxCols = 40)
     {
         await using var c = await _db.OpenAsync();
         var src = await ResolveAsync(c, def.Source ?? "");
         if (!CanRead(src.Source, src.FormRoles, who, design)) throw new Forbidden("Your role cannot read this data.");
         foreach (var col in def.Columns.Where(x => x.Key == "*" && x.Agg == "count")) col.Key = src.Source.Columns[0].Key;   // counting rows
-        var d = Check(def, src.Source);
-        return await ExecuteAsync(c, d, src.Source, from, to, pars, Math.Clamp(limit, 1, MaxRows), who.FacilityId);
+        var d = Check(def, src.Source, maxCols);
+        return await ExecuteAsync(c, d, src.Source, from, to, pars, Math.Clamp(limit, 1, Math.Max(MaxRows, limit)), who.FacilityId);
     }
 
     private static IEnumerable<string> Strings(JsonElement e) => e.ValueKind switch

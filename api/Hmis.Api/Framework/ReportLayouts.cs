@@ -203,7 +203,7 @@ public sealed class LayoutService
     {
         if (b.Definition is null) throw Invalid("definition", "The design is missing");
         var (ds, _) = await _rep.DatasetAsync(b.Definition.Dataset, who, true);
-        var data = await _rep.RunDefinitionAsync(ds, b.From, b.To, b.Params, 1000, who, true);
+        var data = await _rep.RunDefinitionAsync(ds, b.From, b.To, b.Params, 1000, who, true, 400);
         return new LayoutRunResult("", "Preview", b.Definition.Layout, data);
     }
 
@@ -242,7 +242,7 @@ public sealed class LayoutService
     {
         var (r, d) = await RunnableAsync(code, who);
         var (ds, _) = await _rep.DatasetAsync(d.Dataset, who, false);
-        var data = await _rep.RunDefinitionAsync(ds, b.From, b.To, b.Params, Math.Clamp(b.Limit ?? MaxRows, 1, MaxRows), who, false);
+        var data = await _rep.RunDefinitionAsync(ds, b.From, b.To, b.Params, Math.Clamp(b.Limit ?? MaxRows, 1, MaxRows), who, false, 400);
         return new LayoutRunResult(r.Code, r.Name, d.Layout, data);
     }
 }
