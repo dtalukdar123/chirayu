@@ -107,7 +107,7 @@ u = call("POST", f"/api/patients/records/merge/undo?id={m['mergeId']}", {"reason
 check("undone", u["back"] >= 3 and u["stuck"] == 0, u)
 back = [sql(f"SELECT COUNT(*) FROM opd.Appointment WHERE PatientId = {did} AND CreatedBy = 'ci'")[0], sql(f"SELECT COUNT(*) FROM pat.PatientDocument WHERE PatientId = {did}")[0],
         sql(f"SELECT CONCAT(ISNULL(AbhaNumber, '-'), '|', ISNULL(CAST(MergedIntoPatientId AS varchar), '-')) FROM pat.Patient WHERE Uhid = '{D}'")[0], sql(f"SELECT ISNULL(AbhaNumber, '-') FROM pat.Patient WHERE Uhid = '{K}'")[0]]
-check("rows back", back == ["2", "1", "91234567890123|-", "-"], back)
+check("rows back", [x.strip() for x in back] == ["2", "1", "91234567890123|-", "-"], back)
 h = call("GET", "/api/patients/records/merges", token=merger)
 check("history", h[0]["status"] == "UNDONE" and h[0]["undoReason"] == "Different people after all", h[:1])
 call("POST", "/api/patients/records/duplicates/not", {"a": K, "b": D}, merger, expect=204)

@@ -345,7 +345,7 @@ public sealed class PatientRecordsService
         await using var c = await _db.OpenAsync();
         var p = await BriefAsync(c, null, uhid, "uhid", resolve: true);
         var today = DateOnly.FromDateTime(NowIst).ToDateTime(TimeOnly.MinValue);
-        var admissions = await c.QueryAsync(@"SELECT TOP 5 a.AdmissionId AS id, a.IpNo AS ipNo, a.Status AS status, a.AdmittedAt AS admittedAt, d.Name AS doctor
+        var admissions = await c.QueryAsync(@"SELECT TOP 5 a.AdmissionId AS id, a.IpNo AS ipNo, a.Status AS status, a.AdmittedAt AS admittedAt, d.FullName AS doctor
               FROM ipd.Admission a LEFT JOIN opd.Doctor d ON d.DoctorId = a.DoctorId WHERE a.PatientId = @id ORDER BY a.AdmittedAt DESC", new { id = p.Id });
         var er = await c.QueryAsync("SELECT TOP 5 ErVisitId AS id, ErNo AS erNo, ArrivedAt AS arrivedAt FROM er.Visit WHERE PatientId = @id ORDER BY ArrivedAt DESC", new { id = p.Id });
         var appts = await c.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM opd.Appointment WHERE PatientId = @id AND Status = 'BOOKED' AND ApptDate >= @today", new { id = p.Id, today });
