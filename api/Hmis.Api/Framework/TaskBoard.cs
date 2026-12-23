@@ -128,6 +128,10 @@ public sealed class TaskBoardService
                WHERE a.RequisitionId = r.RequisitionId AND a.Cycle = r.Cycle AND a.Status = 'PENDING')"),
         ["hr.myreq"] = new(new[] { "hr.hiring.request", "hr.hiring.manage" }, "SELECT COUNT(*) FROM hr.Requisition WHERE FacilityId = @f AND RaisedBy = @u AND Status = 'RETURNED'"),
         ["hr.new"] = new(new[] { "hr.hiring.manage", "hr.hiring.reviewall" }, "SELECT COUNT(*) FROM hr.Application WHERE FacilityId = @f AND Stage = 'APPLIED'"),
+        // front desk (change 088): registration tokens waiting, today's check-ups not arrived, home visits today not done
+        ["fo.regq"] = new(new[] { "opd.book", "patient.register" }, "SELECT COUNT(*) FROM opd.RegToken WHERE FacilityId = @f AND TokenDate = @today AND Status = 'WAITING'"),
+        ["fo.checkups"] = new(new[] { "opd.book", "patient.register" }, "SELECT COUNT(*) FROM opd.CheckupBooking WHERE FacilityId = @f AND BookDate = @today AND Status IN ('BOOKED', 'ARRIVED')"),
+        ["fo.homecare"] = new(new[] { "opd.book", "patient.register", "opd.view" }, "SELECT COUNT(*) FROM opd.HomeVisit WHERE FacilityId = @f AND VisitDate <= @today AND Status IN ('BOOKED', 'ASSIGNED', 'ON_THE_WAY')"),
         // refunds (change 087): waiting for my approval (my role is in the matrix row of the amount, or I am an administrator), approved and to be paid
         ["fo.refunds"] = new(new[] { "bill.view", "bill.create", "bill.discount.approve", "masters.billing" }, @"SELECT COUNT(*) FROM bill.Refund r
              WHERE r.FacilityId = @f AND r.Status = 'PENDING' AND r.RequestedBy <> @u

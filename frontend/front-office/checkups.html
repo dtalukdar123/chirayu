@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Health check-up booking · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/opd-offline.js"></script>
+<script src="../assets/opd.js"></script>
+<style>
+  .sub { display: block; color: var(--ink-3); font-size: var(--fs-xs); }
+  .n { text-align: right; font-variant-numeric: tabular-nums; }
+  .hc { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 12px; align-items: start; } @media (max-width: 1100px) { .hc { grid-template-columns: 1fr; } }
+  tr.r { cursor: pointer; } tr.sel td { background: color-mix(in srgb, var(--primary) 8%, transparent); }
+  .bar { height: 6px; background: #e5e7eb; border-radius: 3px; overflow: hidden; margin-top: 3px; } .bar i { display: block; height: 100%; background: var(--ok); }
+  .step { display: flex; gap: 8px; align-items: center; padding: 6px 8px; border: 1px solid var(--line); border-radius: 10px; margin-bottom: 5px; }
+  .step.DONE { background: #f0fdf4; } .step.SKIPPED { background: #f8fafc; color: var(--ink-3); }
+  .step .t { flex: 1; } .pk { border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; margin-bottom: 8px; background: var(--surface); }
+  .items-ed { display: grid; grid-template-columns: 1fr 200px auto; gap: 6px; align-items: center; margin-bottom: 4px; }
+  .pkg-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 0 12px; }
+</style>
+</head>
+<body data-root="../" data-module="front-office" data-title="Health check-up booking">
+<main id="page">
+  <div class="page-head"><div><div class="crumbs"></div><h1 class="page-title">Health check-up booking</h1></div>
+    <div class="page-actions"><div class="seg" id="tabs"><label><input type="radio" name="tab" value="day" checked><span>Day list</span></label><label><input type="radio" name="tab" value="pkg"><span>Packages</span></label></div>
+      <button class="btn btn-primary btn-sm" id="book">Book a check-up</button></div></div>
+  <div class="page-body">
+    <section id="p-day">
+      <div class="am-bar" style="margin-bottom:8px"><input type="date" id="date" style="width:auto"><input type="search" id="q" placeholder="Booking, UHID, name or mobile (any day)" style="max-width:300px"><span id="counts" class="help" style="margin-left:auto"></span></div>
+      <div class="hc"><div class="card"><div class="table-wrap"><table class="data"><thead><tr><th>Booking</th><th>Patient</th><th>Package</th><th>Status</th></tr></thead><tbody id="rows"></tbody></table>
+          <div class="empty" id="empty" hidden><strong>No check-ups booked</strong></div></div></div>
+        <div class="card" id="one"><p class="help">Pick a booking to see its checks.</p></div></div>
+    </section>
+    <section id="p-pkg" hidden><div id="pkgs"></div></section>
+  </div>
+</main>
+<script>
+(function () {
+  const H = HMIS;
+  const { $, $$, esc, api, ui } = H;
+  if (!H.shell.render()) return;
+  const canDesk = H.auth.can('opd.book') || H.auth.can('patient.register');
+  const canPkg = H.auth.can('masters.billing');
+  const rs = (n) => '₹' + Number(n || 0).toLocaleString('en-IN');
+  const ST = { BOOKED: 'Booked', ARRIVED: 'In progress', COMPLETED: 'Completed', CANCELLED: 'Cancelled', NOSHOW: 'Did not come' };
+  const G = { A: 'Everyone', M: 'Men', F: 'Women' };
+  const today = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+  const params = new URLSearchParams(location.search);
+  let pkgs = [], rows = [], cur = null;
+  $('#date').value = today;
+  if (!canDesk) $('#book').hidden = true;
+
+  function tab(t) { $$('input[name=tab]').forEach((x) => { x.checked = x.value === t; }); $('#p-day').hidden = t !== 'day'; $('#p-pkg').hidden = t !== 'pkg'; if (t === 'pkg') drawPkgs(); else load(); }
+  $('#tabs').addEventListener('change', () => tab($('input[name=tab]:checked').value));
+
+  async function loadPkgs() { pkgs = await api.get('/api/fo/checkup/packages' + (canPkg ? '?all=1' : '')); }
+  async function load() {
+    let r; try { r = await api.get(`/api/fo/checkups?date=${$('#date').value}&q=${encodeURIComponent($('#q').value.trim())}`); } catch (e) { ui.toast(e.message, 'error'); return; }
+    rows = r.rows;
+    $('#rows').innerHTML = rows.map((b) => `<tr class="r ${cur === b.id ? 'sel' : ''}" data-id="${b.id}"><td><b>${esc(b.bookingNo)}</b><span class="sub">${esc(H.fmtDate(String(b.bookDate).slice(0, 10)))}${b.arriveTime ? ' · ' + esc(String(b.arriveTime).slice(0, 5)) : ''}</span></td>
+      <td>${esc(b.name)}<span class="sub">${esc(b.uhid || 'not registered')}${b.mobile ? ' · ' + esc(b.mobile) : ''}${b.company ? ' · ' + esc(b.company) : ''}</span></td>
+      <td>${esc(b.package)}${b.fasting ? '<span class="sub">Fasting</span>' : ''}</td>
+      <td><span class="tag">${esc(ST[b.status])}</span>${b.steps ? `<div class="bar"><i style="width:${Math.round(b.stepsDone * 100 / b.steps)}%"></i></div><span class="sub">${b.stepsDone} of ${b.steps} checks</span>` : ''}</td></tr>`).join('');
+    $('#empty').hidden = rows.length > 0;
+    $('#counts').textContent = r.counts.map((c) => { const p = pkgs.find((x) => x.id === c.packageId); return p ? `${p.name}: ${c.booked}${p.dailyLimit ? '/' + p.dailyLimit : ''}` : ''; }).filter(Boolean).join(' · ');
+    if (cur) one(cur);
+  }
+  $('#rows').addEventListener('click', (e) => { const t = e.target.closest('tr[data-id]'); if (t) one(Number(t.dataset.id)); });
+  $('#date').addEventListener('change', () => { cur = null; $('#one').innerHTML = '<p class="help">Pick a booking to see its checks.</p>'; load(); });
+  $('#q').addEventListener('input', H.debounce(load, 300));
+
+  async function one(id) {
+    cur = id; $$('#rows tr').forEach((t) => t.classList.toggle('sel', t.dataset.id === String(id)));
+    let x; try { x = await api.get('/api/fo/checkup?id=' + id); } catch (e) { ui.toast(e.message, 'error'); return; }
+    const b = x.booking, isToday = String(b.bookDate).slice(0, 10) === today;
+    $('#one').innerHTML = `<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><b style="flex:1;font-size:15px">${esc(b.name)}</b><span class="tag">${esc(ST[b.status])}</span></div>
+      <div class="help">${esc(b.bookingNo)} · ${esc(b.package)} · ${esc(H.fmtDate(String(b.bookDate).slice(0, 10)))}${b.remarks ? ' · ' + esc(b.remarks) : ''}${b.cancelReason ? ' · ' + esc(b.cancelReason) : ''}</div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;margin:10px 0">${canDesk && b.status === 'BOOKED' && isToday ? '<button class="btn btn-sm btn-primary" id="arr">Arrived</button>' : ''}
+        ${canDesk && b.status === 'ARRIVED' ? '<button class="btn btn-sm btn-primary" id="done">Complete</button>' : ''}
+        ${canDesk && b.status === 'BOOKED' ? '<button class="btn btn-sm" id="cancel">Cancel</button>' : ''}${canDesk && b.status === 'BOOKED' && String(b.bookDate).slice(0, 10) <= today ? '<button class="btn btn-sm btn-ghost" id="nos">Did not come</button>' : ''}
+        ${b.uhid ? `<a class="btn btn-sm" href="op-bill.html?uhid=${encodeURIComponent(b.uhid)}" target="_blank" rel="noopener">Bill</a>` : ''}<button class="btn btn-sm" id="slip">Print the checklist</button></div>
+      ${x.steps.length ? x.steps.map((s) => `<div class="step ${s.status}"><span class="t"><b>${esc(s.name)}</b><span class="sub">${esc(s.station || '')}${s.doneBy ? ` · ${esc(s.status === 'DONE' ? 'done' : 'skipped')} by ${esc(s.doneBy)} ${esc(H.fmtDateTime(s.doneAt))}` : ''}${s.note ? ' · ' + esc(s.note) : ''}</span></span>
+          ${b.status === 'ARRIVED' ? (s.status === 'PENDING' ? `<button class="btn btn-sm" data-step="${s.id}" data-st="DONE">Done</button><button class="btn btn-sm btn-ghost" data-step="${s.id}" data-st="SKIPPED">Skip</button>` : `<button class="btn btn-sm btn-ghost" data-step="${s.id}" data-st="PENDING">Undo</button>`) : ''}</div>`).join('')
+        : `<h4 style="margin:6px 0">In the package</h4>${x.items.map((i) => `<div class="step"><span class="t">${esc(i.name)}<span class="sub">${esc(i.station || '')}</span></span></div>`).join('')}`}`;
+    const act = async (url, body) => { try { await api.post(url, body || {}); load(); } catch (e) { ui.toast(e.message, 'error'); } };
+    if ($('#arr')) $('#arr').addEventListener('click', async () => {
+      if (b.uhid) return act('/api/fo/checkup/arrive?id=' + id, {});
+      const f = document.createElement('div'); f.innerHTML = `<p class="help" style="margin-top:0">${esc(b.name)} is not registered yet. <a href="patient-registration.html?firstName=${encodeURIComponent(b.name)}&mobile=${encodeURIComponent(b.mobile || '')}" target="_blank" rel="noopener">Register now</a>, then give the UHID.</p><div class="field"><label for="au">UHID</label><input id="au"></div>`;
+      const d = ui.dialog({ title: 'Arrived', body: f, buttons: [{ label: 'Cancel', value: 'cancel' }, { label: 'Arrived', value: 'ok', primary: true }] });
+      d.beforeClose = async (v) => { if (v !== 'ok') return true; try { await api.post('/api/fo/checkup/arrive?id=' + id, { uhid: $('#au', f).value.trim() }); load(); return true; } catch (e) { ui.toast(e.message, 'error'); return false; } };
+    });
+    if ($('#done')) $('#done').addEventListener('click', () => act('/api/fo/checkup/complete?id=' + id));
+    if ($('#nos')) $('#nos').addEventListener('click', () => act('/api/fo/checkup/noshow?id=' + id));
+    if ($('#cancel')) $('#cancel').addEventListener('click', () => { const f = document.createElement('div'); f.innerHTML = '<div class="field"><label for="cr">Reason</label><input id="cr" maxlength="150"></div>';
+      const d = ui.dialog({ title: 'Cancel the booking', body: f, buttons: [{ label: 'Back', value: 'cancel' }, { label: 'Cancel the booking', value: 'ok', primary: true }] });
+      d.beforeClose = async (v) => { if (v !== 'ok') return true; try { await api.post('/api/fo/checkup/cancel?id=' + id, { reason: $('#cr', f).value.trim() }); load(); return true; } catch (e) { ui.toast(e.message, 'error'); return false; } }; });
+    $('#slip').addEventListener('click', () => slip(x));
+    $$('[data-step]', $('#one')).forEach((btn) => btn.addEventListener('click', async () => {
+      let note = null;
+      if (btn.dataset.st === 'SKIPPED') { note = prompt('Why is this check skipped?'); if (!note) return; }
+      try { await api.post('/api/fo/checkup/step?id=' + id, { stepId: Number(btn.dataset.step), status: btn.dataset.st, note }); load(); } catch (e) { ui.toast(e.message, 'error'); }
+    }));
+  }
+  function slip(x) {
+    const b = x.booking, list = x.steps.length ? x.steps : x.items, w = window.open('', '_blank'); if (!w) return;
+    w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>${esc(b.bookingNo)}</title><style>@page{size:A5;margin:10mm}body{font:10.5pt Arial,sans-serif}table{width:100%;border-collapse:collapse}td,th{border:1px solid #999;padding:5px;text-align:left}</style></head><body>
+      <h3 style="margin:0">${esc(H.config.hospitalName)}</h3><p>Health check-up: <b>${esc(b.package)}</b><br>${esc(b.name)} ${b.uhid ? '(' + esc(b.uhid) + ')' : ''} · ${esc(b.bookingNo)} · ${esc(H.fmtDate(String(b.bookDate).slice(0, 10)))}${b.fasting ? '<br><b>Come fasting (8–10 hours, water allowed).</b>' : ''}</p>
+      <table><thead><tr><th>#</th><th>Check</th><th>Where</th><th>Done</th></tr></thead><tbody>${list.map((s, i) => `<tr><td>${i + 1}</td><td>${esc(s.name)}</td><td>${esc(s.station || '')}</td><td>${s.status === 'DONE' ? '✓' : ''}</td></tr>`).join('')}</tbody></table>
+      <script>window.onload=function(){window.print()}<\/script></body></html>`);
+    w.document.close();
+  }
+
+  $('#book').addEventListener('click', () => {
+    const f = document.createElement('div');
+    f.innerHTML = `<div id="bp"></div><div class="pkg-grid"><div class="field"><label for="bn">Name <span class="help">(if not registered)</span></label><input id="bn" maxlength="120"></div>
+      <div class="field"><label for="bm">Mobile</label><input id="bm" inputmode="numeric" maxlength="10"></div></div>
+      <div class="field"><label for="bk">Package</label><select id="bk">${pkgs.filter((p) => p.setUp && p.active).map((p) => `<option value="${p.id}">${esc(p.name)} · ${rs(p.price)}${p.forGender !== 'A' ? ' · ' + G[p.forGender] : ''}</option>`).join('')}</select></div>
+      <div class="pkg-grid"><div class="field"><label for="bd">Date</label><input id="bd" type="date" min="${today}" value="${$('#date').value >= today ? $('#date').value : today}"></div>
+      <div class="field"><label for="bt">Arrival time</label><input id="bt" type="time" value="08:00"></div>
+      <div class="field"><label for="bc">Company or camp</label><input id="bc" maxlength="120"></div></div>
+      <div class="field"><label for="br">Remarks</label><input id="br" maxlength="250"></div>`;
+    const d = ui.dialog({ title: 'Book a health check-up', body: f, wide: true, buttons: [{ label: 'Cancel', value: 'cancel' }, { label: 'Book', value: 'ok', primary: true }] });
+    const pp = H.opd.patientPicker($('#bp', f), { label: 'Patient' });
+    d.beforeClose = async (v) => {
+      if (v !== 'ok') return true;
+      try {
+        const r = await api.post('/api/fo/checkup/book', { uhid: pp.value ? pp.value.uhid : null, name: $('#bn', f).value.trim() || null, mobile: $('#bm', f).value.trim() || null, packageId: Number($('#bk', f).value),
+          date: $('#bd', f).value, arriveTime: $('#bt', f).value || null, company: $('#bc', f).value.trim() || null, remarks: $('#br', f).value.trim() || null });
+        ui.toast(`Booked: ${r.bookingNo}`); $('#date').value = $('#bd', f).value; cur = r.id; load(); return true;
+      } catch (e) { ui.toast(e.message, 'error'); return false; }
+    };
+  });
+
+  function drawPkgs() {
+    $('#pkgs').innerHTML = (canPkg ? '<button class="btn btn-sm btn-primary" id="newpk" style="margin-bottom:10px">New package</button>' : '')
+      + pkgs.map((p) => `<div class="pk"><div style="display:flex;gap:8px;align-items:center"><b style="flex:1">${esc(p.name)} <span class="help">${esc(p.code)}</span></b><b>${rs(p.price)}</b>${canPkg ? `<button class="btn btn-sm btn-ghost" data-pk="${p.id}">${p.setUp ? 'Change' : 'Set up'}</button>` : ''}</div>
+        ${p.setUp ? `<div class="help">${G[p.forGender]}${p.minAge != null || p.maxAge != null ? ` · ages ${p.minAge ?? 0}–${p.maxAge ?? 'any'}` : ''}${p.fasting ? ' · fasting' : ''}${p.dailyLimit ? ` · ${p.dailyLimit} a day` : ''}${p.description ? ' · ' + esc(p.description) : ''}</div>
+          <div class="help" style="margin-top:4px">${p.items.map((i) => esc(i.name)).join(' · ')}</div>` : '<div class="help">Not set up for booking yet: add its checks.</div>'}</div>`).join('');
+    if ($('#newpk')) $('#newpk').addEventListener('click', () => editPkg(null));
+    $$('[data-pk]').forEach((b) => b.addEventListener('click', () => editPkg(pkgs.find((p) => String(p.id) === b.dataset.pk))));
+  }
+  function editPkg(p) {
+    const f = document.createElement('div');
+    const items = p && p.items.length ? p.items.slice() : [{ name: '', station: '' }];
+    f.innerHTML = `<div class="pkg-grid"><div class="field"><label for="pn">Name</label><input id="pn" maxlength="150" value="${esc(p ? p.name : '')}"></div>
+      <div class="field"><label for="pp">Price (₹)</label><input id="pp" type="number" min="1" value="${p ? p.price : ''}"></div>
+      <div class="field"><label for="pg">For</label><select id="pg">${Object.entries(G).map(([k, v]) => `<option value="${k}" ${p && p.forGender === k ? 'selected' : ''}>${v}</option>`).join('')}</select></div>
+      <div class="field"><label for="plo">Age from</label><input id="plo" type="number" min="0" max="120" value="${p && p.minAge != null ? p.minAge : ''}"></div>
+      <div class="field"><label for="phi">Age to</label><input id="phi" type="number" min="0" max="120" value="${p && p.maxAge != null ? p.maxAge : ''}"></div>
+      <div class="field"><label for="pl">Bookings a day</label><input id="pl" type="number" min="1" value="${p && p.dailyLimit ? p.dailyLimit : ''}"></div></div>
+      <label class="help"><input type="checkbox" id="pf" ${p && p.fasting ? 'checked' : ''}> Fasting needed</label>
+      <div class="field"><label for="pd">Description</label><input id="pd" maxlength="500" value="${esc(p && p.description ? p.description : '')}"></div>
+      <h4 style="margin:8px 0 4px">Checks <span class="help">(the order they are done in)</span></h4><div id="its"></div><button class="btn btn-sm" id="addit">Add a check</button>`;
+    const drawIt = () => { $('#its', f).innerHTML = items.map((i, n) => `<div class="items-ed" data-n="${n}"><input class="in" value="${esc(i.name || '')}" placeholder="e.g. Fasting blood sugar"><input class="is" value="${esc(i.station || '')}" placeholder="Where: sample room, X-ray"><button class="btn btn-sm btn-ghost rm">✕</button></div>`).join(''); };
+    const readIt = () => $$('.items-ed', f).map((r) => ({ name: $('.in', r).value.trim(), station: $('.is', r).value.trim() || null }));
+    drawIt();
+    $('#addit', f).addEventListener('click', () => { const r = readIt(); items.length = 0; items.push(...r, { name: '', station: '' }); drawIt(); });
+    $('#its', f).addEventListener('click', (e) => { const b = e.target.closest('.rm'); if (b) { const r = readIt(); r.splice(Number(b.closest('.items-ed').dataset.n), 1); items.length = 0; items.push(...r); drawIt(); } });
+    const d = ui.dialog({ title: p ? 'Change the package' : 'New health check-up package', body: f, wide: true, buttons: [{ label: 'Cancel', value: 'cancel' }, { label: 'Save', value: 'ok', primary: true }] });
+    d.beforeClose = async (v) => {
+      if (v !== 'ok') return true;
+      const num = (s) => ($(s, f).value === '' ? null : Number($(s, f).value));
+      try { await api.post('/api/fo/checkup/packages', { serviceId: p ? p.id : null, name: $('#pn', f).value.trim(), price: num('#pp'), forGender: $('#pg', f).value, minAge: num('#plo'), maxAge: num('#phi'),
+          fasting: $('#pf', f).checked, dailyLimit: num('#pl'), description: $('#pd', f).value.trim() || null, items: readIt() });
+        ui.toast('Saved'); await loadPkgs(); drawPkgs(); return true; } catch (e) { ui.toast(e.message, 'error'); return false; }
+    };
+  }
+
+  loadPkgs().then(() => tab(params.get('tab') || 'day')).catch((e) => ui.toast(e.message, 'error'));
+})();
+</script>
+</body>
+</html>

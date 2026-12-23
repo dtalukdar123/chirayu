@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Doctor roster · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<style>
+  .ro { overflow: auto; }
+  .ro table { border-collapse: separate; border-spacing: 0; width: 100%; min-width: 900px; font-size: var(--fs-sm); }
+  .ro th, .ro td { border-bottom: 1px solid var(--line); border-right: 1px solid var(--line); padding: 5px 6px; vertical-align: top; }
+  .ro thead th { position: sticky; top: 0; background: var(--surface); z-index: 2; text-align: left; }
+  .ro th.doc { position: sticky; left: 0; background: var(--surface); z-index: 1; min-width: 190px; }
+  .ro thead th.doc { z-index: 3; }
+  .ro th.today { background: color-mix(in srgb, var(--primary) 10%, var(--surface)); }
+  .ro .dep td { background: #f3f6f7; font-weight: 700; font-size: 11px; letter-spacing: .04em; text-transform: uppercase; color: var(--ink-3); position: sticky; left: 0; }
+  .ro td.cell { min-width: 110px; cursor: default; }
+  .ro td.cell.edit { cursor: pointer; } .ro td.cell.edit:hover { background: color-mix(in srgb, var(--primary) 5%, transparent); }
+  .chip { display: block; border-radius: 6px; padding: 1px 5px; margin-bottom: 3px; font-size: 11.5px; line-height: 1.35; }
+  .chip.opd { background: #e0f2f1; color: #0b5d63; }
+  .chip.leave { background: #fee2e2; color: #991b1b; font-weight: 600; }
+  .chip.duty { background: #ede9fe; color: #5b21b6; } .chip.duty.NIGHT, .chip.duty.ON_CALL { background: #e0e7ff; color: #3730a3; } .chip.duty.EMERGENCY { background: #ffedd5; color: #9a3412; }
+  .chip .x { float: right; cursor: pointer; margin-left: 4px; opacity: .6; } .chip .x:hover { opacity: 1; }
+  .sub { display: block; color: var(--ink-3); font-size: var(--fs-xs); }
+</style>
+</head>
+<body data-root="../" data-module="front-office" data-title="Doctor roster">
+<main id="page">
+  <div class="page-head"><div><div class="crumbs"></div><h1 class="page-title">Doctor roster</h1></div>
+    <div class="page-actions"><button class="btn btn-sm" id="print">Print</button></div></div>
+  <div class="page-body">
+    <div class="am-bar" style="margin-bottom:8px">
+      <button class="btn btn-sm" id="prev" aria-label="Earlier">‹</button><input type="date" id="from" style="width:auto"><button class="btn btn-sm" id="next" aria-label="Later">›</button>
+      <div class="seg" id="span"><label><input type="radio" name="span" value="7" checked><span>Week</span></label><label><input type="radio" name="span" value="14"><span>2 weeks</span></label></div>
+      <select id="dep" style="width:auto"><option value="">Every department</option></select><input type="search" id="q" placeholder="Doctor" style="max-width:200px">
+      <span class="help" style="margin-left:auto"><span class="chip opd" style="display:inline">OPD</span> <span class="chip duty" style="display:inline">Duty</span> <span class="chip leave" style="display:inline">Leave</span></span></div>
+    <div class="card ro" id="grid"></div>
+    <p class="help">OPD sessions come from Doctor schedules and leave from Block schedule. Duties (on call, emergency, OT, ward round, night) are added here: click a day.</p>
+  </div>
+</main>
+<script>
+(function () {
+  const H = HMIS;
+  const { $, $$, esc, api, ui } = H;
+  if (!H.shell.render()) return;
+  const canEdit = H.auth.can('opd.masters');
+  const KIND = { ON_CALL: 'On call', EMERGENCY: 'Emergency', OT: 'OT', WARD_ROUND: 'Ward round', NIGHT: 'Night duty', OTHER: 'Other' };
+  const iso = (d) => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+  const monday = (d) => { const x = new Date(d); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return x; };
+  let data = null;
+  $('#from').value = iso(monday(new Date()));
+
+  async function load() {
+    const s = new URLSearchParams({ from: $('#from').value, days: $('input[name=span]:checked').value });
+    if ($('#dep').value) s.set('departmentId', $('#dep').value); if ($('#q').value.trim()) s.set('q', $('#q').value.trim());
+    try { data = await api.get('/api/fo/roster?' + s.toString()); } catch (e) { ui.toast(e.message, 'error'); return; }
+    if ($('#dep').options.length === 1) $('#dep').insertAdjacentHTML('beforeend', data.departments.map((d) => `<option value="${d.id}">${esc(d.name)}</option>`).join(''));
+    const days = data.doctors.length ? data.doctors[0].days.map((d) => d.date) : Array.from({ length: data.days }, (_, i) => { const x = new Date($('#from').value); x.setDate(x.getDate() + i); return iso(x); });
+    const today = iso(new Date());
+    let dep = null;
+    const body = data.doctors.map((d) => {
+      const head = d.department !== dep ? `<tr class="dep"><td colspan="${days.length + 1}">${esc(d.department)}</td></tr>` : ''; dep = d.department;
+      return head + `<tr><th class="doc">Dr ${esc(d.name)}${d.room ? `<span class="sub">Room ${esc(d.room)}</span>` : ''}</th>${d.days.map((x) => `<td class="cell ${canEdit ? 'edit' : ''}" data-doc="${d.id}" data-date="${x.date}">
+        ${x.leave ? `<span class="chip leave">${esc(x.leave)}</span>` : ''}${x.leave ? '' : x.sessions.map((s) => `<span class="chip opd">OPD ${esc(s.start)}–${esc(s.end)}${s.room ? ' · ' + esc(s.room) : ''}</span>`).join('')}
+        ${x.duties.map((u) => `<span class="chip duty ${u.kind}" title="Added by ${esc(u.by)}">${canEdit ? `<span class="x" data-del="${u.id}" title="Remove">✕</span>` : ''}${esc(KIND[u.kind])}${u.start ? ' ' + esc(u.start) + (u.end ? '–' + esc(u.end) : '') : ''}${u.note ? `<br>${esc(u.note)}` : ''}</span>`).join('')}</td>`).join('')}</tr>`;
+    }).join('');
+    $('#grid').innerHTML = `<table><thead><tr><th class="doc">Doctor</th>${days.map((d) => { const x = new Date(d); return `<th class="${d === today ? 'today' : ''}">${x.toLocaleDateString('en-IN', { weekday: 'short' })}<span class="sub">${x.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}</span></th>`; }).join('')}</tr></thead>
+      <tbody>${body || `<tr><td colspan="${days.length + 1}" class="help">No doctors.</td></tr>`}</tbody></table>`;
+  }
+  $('#grid').addEventListener('click', async (e) => {
+    const del = e.target.closest('[data-del]');
+    if (del) { e.stopPropagation(); if (!(await ui.confirm('Remove this duty?', '', 'Remove'))) return; try { await api.post('/api/fo/roster/duty/remove?id=' + del.dataset.del, {}); load(); } catch (ex) { ui.toast(ex.message, 'error'); } return; }
+    const cell = e.target.closest('td.cell.edit'); if (!cell) return;
+    const doc = data.doctors.find((d) => String(d.id) === cell.dataset.doc);
+    const f = document.createElement('div');
+    f.innerHTML = `<p style="margin-top:0">Dr ${esc(doc.name)} · ${esc(new Date(cell.dataset.date).toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long' }))}</p>
+      <div class="field"><label for="k">Duty</label><select id="k">${Object.entries(KIND).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></div>
+      <div style="display:flex;gap:10px"><div class="field" style="flex:1"><label for="s">From</label><input id="s" type="time"></div><div class="field" style="flex:1"><label for="en">To</label><input id="en" type="time"></div></div>
+      <div class="field"><label for="n">Note</label><input id="n" maxlength="150" placeholder="e.g. OT 2, cardiac cases"></div>
+      <div class="field"><label for="r">Repeat for days</label><input id="r" type="number" min="1" max="31" value="1"></div>`;
+    const d = ui.dialog({ title: 'Add a duty', body: f, buttons: [{ label: 'Cancel', value: 'cancel' }, { label: 'Add', value: 'ok', primary: true }] });
+    d.beforeClose = async (v) => {
+      if (v !== 'ok') return true;
+      try { const r = await api.post('/api/fo/roster/duty', { doctorId: doc.id, date: cell.dataset.date, kind: $('#k', f).value, start: $('#s', f).value || null, end: $('#en', f).value || null, note: $('#n', f).value.trim() || null, repeatDays: Number($('#r', f).value) || 1 });
+        ui.toast(r.made ? `${r.made} duty day(s) added` : 'Already on the roster'); load(); return true; } catch (ex) { ui.toast(ex.message, 'error'); return false; }
+    };
+  });
+  const shift = (n) => { const x = new Date($('#from').value); x.setDate(x.getDate() + n * Number($('input[name=span]:checked').value)); $('#from').value = iso(x); load(); };
+  $('#prev').addEventListener('click', () => shift(-1)); $('#next').addEventListener('click', () => shift(1));
+  ['#from', '#dep'].forEach((s) => $(s).addEventListener('change', load)); $('#span').addEventListener('change', load); $('#q').addEventListener('input', H.debounce(load, 300));
+  $('#print').addEventListener('click', () => {
+    const w = window.open('', '_blank'); if (!w) return;
+    w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Doctor roster</title><style>@page{size:A4 landscape;margin:8mm}body{font:8.5pt Arial,sans-serif}table{border-collapse:collapse;width:100%}td,th{border:1px solid #999;padding:3px;vertical-align:top;text-align:left}.chip{display:block}.x{display:none}.sub{display:block;color:#555}.dep td{background:#eee;font-weight:bold}.leave{color:#b91c1c;font-weight:bold}</style></head><body>
+      <h3 style="margin:0 0 6px">${esc(H.config.hospitalName)} — doctor roster from ${esc($('#from').value)}</h3>${$('#grid').innerHTML}<script>window.onload=function(){window.print()}<\/script></body></html>`);
+    w.document.close();
+  });
+  load();
+})();
+</script>
+</body>
+</html>
