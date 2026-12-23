@@ -60,7 +60,7 @@ s = call("POST", "/api/fx/layouts", lay("CI sticker", "PATIENT_STICKER", "DEFAUL
 call("POST", "/api/fx/layouts", lay("CI bad doc", "NOPE", "DEFAULT"), tok, expect=400)
 call("POST", "/api/fx/layouts", lay("CI bad use", "OP_BILL", "ALWAYS"), tok, expect=400)
 n = call("POST", "/api/fx/layouts", lay("CI not yet", "WRISTBAND", None), tok)
-check("not on the button yet", n["printUse"] is None)
+check("not on the button yet", n.get("printUse") is None)
 pr = call("GET", "/api/fx/layouts/prints?doc=PATIENT_CARD", token=tok)
 check("prints: default first, then the choice", [x["code"] for x in pr] == [b["code"], a["code"]] and pr[0]["printUse"] == "DEFAULT" and pr[0]["layout"]["page"]["size"] == "Card", [(x["code"], x["printUse"]) for x in pr])
 check("not-yet design not on the button", call("GET", "/api/fx/layouts/prints?doc=WRISTBAND", token=tok) == [])
