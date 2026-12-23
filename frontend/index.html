@@ -217,8 +217,8 @@
         ${screens.length > 6 ? `<div class="home-filter field" style="grid-column:auto"><label class="visually-hidden" for="tileq">Filter screens</label>${icon('search')}<input id="tileq" type="search" placeholder="Filter screens" autocomplete="off"></div>` : ''}
       </div>
       <div class="bp-body" style="--dc:${d.color}">
-        ${tasks.length ? `<section class="bp-band" id="task-band"><h2>Waiting for you <span class="bp-note" id="upd"></span></h2><div class="bp-grid" id="tasks">
-          ${tasks.map((t) => `<a class="tk k-${t.kind} wait" href="${esc(t.href)}" data-k="${esc(t.key)}"><span class="tk-go">${icon('chev')}</span>${pic(t.name, m) ? `<span class="tk-art">${pic(t.name, m)}</span>` : ''}
+        ${tasks.length ? `<section class="bp-band compact" id="task-band"><h2>Waiting for you <span class="bp-note" id="upd"></span></h2><div class="bp-grid" id="tasks">
+          ${tasks.map((t) => `<a class="tk k-${t.kind} wait" href="${esc(t.href)}" data-k="${esc(t.key)}" title="${esc(t.name + (t.hint ? ' — ' + t.hint : ''))}"><span class="tk-go">${icon('chev')}</span>${pic(t.name, m) ? `<span class="tk-art">${pic(t.name, m)}</span>` : ''}
             <span><span class="tk-name">${esc(t.name)}</span>${t.hint ? `<span class="tk-hint" style="display:block">${esc(t.hint)}</span>` : ''}</span><span class="tk-n">…</span></a>`).join('')}
           </div></section>` : ''}
         <section class="bp-band grow"><h2>${tasks.length ? 'Screens' : 'Open a screen'}</h2>${boxed ? `<div class="bp-groups" id="screens">
@@ -236,17 +236,6 @@
       if (tg) {
         const tv = $$('.tk', tg).filter((x) => !x.hidden);
         band.hidden = loaded && !tv.length;
-        // Tasks take about half the height, less when there are few screens' worth of room needed.
-        const body = $('.bp-body', page).clientHeight;
-        band.style.height = band.hidden ? '' : Math.round(body * (st.length > 12 ? 0.42 : 0.5)) + 'px';
-        if (!band.hidden) {
-          const tb = fit(tg, tv.length, 2.1, 96, 400);
-          if (tb) {
-            tv.forEach((x) => x.classList.toggle('short', tb.th < 150 || tb.tw < 240));
-            // Few tasks: the band is only as tall as its tiles, so the screens sit right under them.
-            if (tb.capped) band.style.height = (Math.ceil(tv.length / tb.c) * (Math.floor(tb.th) + 10) + 40) + 'px';
-          }
-        }
       }
       if (boxed) { $$('.bp-grp', sg).forEach((g) => { g.hidden = !$$('.st', g).some((x) => !x.hidden); }); return; }
       const b = fit(sg, st.length, 3.2, 52, 360);
@@ -271,7 +260,8 @@
         el.classList.remove('wait');
         el.classList.toggle('has', n > 0);
         el.classList.toggle('clear', clear);
-        $('.tk-n', el).innerHTML = clear ? `0<small>${icon('check')} all clear</small>` : esc(n.toLocaleString('en-IN'));
+        $('.tk-n', el).innerHTML = clear ? `0<small>${icon('check')}</small>` : esc(n.toLocaleString('en-IN'));
+        el.title = `${t.name}: ${clear ? 'nothing waiting' : n.toLocaleString('en-IN')}${t.hint ? ' — ' + t.hint : ''}`;
         el.setAttribute('aria-label', `${t.name}: ${clear ? 'nothing waiting' : n}`);
       });
       // Urgent and pending work first, then how things stand.
