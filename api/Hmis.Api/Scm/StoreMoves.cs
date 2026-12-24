@@ -1,5 +1,7 @@
 using System.Data;
 using Dapper;
+using Hmis.Api.Opd;
+using Hmis.Api.Patients;
 using Microsoft.Data.SqlClient;
 
 namespace Hmis.Api.Scm;
