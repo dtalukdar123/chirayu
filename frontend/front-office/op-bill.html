@@ -195,7 +195,7 @@
             <div class="tot" id="totals"></div>
             <div id="split"></div>
           </section>
-          <section class="card" id="plan-card" hidden>
+          <section class="card" id="plan-card" style="display:none">
             <label class="check" style="font-weight:600"><input type="checkbox" id="plan-on" checked> Use health plan <span id="plan-name"></span></label>
             <select id="plan-sel" hidden style="margin-top:4px"></select>
             <div class="hint" id="plan-hint"></div>
@@ -247,7 +247,7 @@
   async function loadPlans(uhid) {
     hp = []; walletTouched = false; $('#plan-w').value = '';
     try { hp = (await api.get('/api/plans/for-patient?uhid=' + encodeURIComponent(uhid))).plans; } catch { hp = []; }
-    $('#plan-card').hidden = !hp.length;
+    $('#plan-card').style.display = hp.length ? '' : 'none';
     $('#plan-sel').innerHTML = hp.map((p) => `<option value="${p.enrolment.id}">${esc(p.enrolment.planName)} · ${esc(p.enrolment.enrolmentNo)}</option>`).join('');
     $('#plan-sel').hidden = hp.length < 2;
     $('#plan-on').checked = hp.length > 0;
@@ -259,7 +259,7 @@
     $('#plan-name').textContent = p ? `${p.enrolment.planName} (${p.enrolment.enrolmentNo})` : '';
     if (on) { lines.forEach((l) => { l.disc = null; }); $('#all-pct').value = ''; }
     ['#all-pct', '#d-code', '#d-reason'].forEach((s) => { $(s).disabled = on || !patient; });
-    $('#disc-card').hidden = on;   // the plan sets the discount
+    $('#disc-card').style.display = on ? 'none' : '';   // the plan sets the discount
   }
   $('#plan-on').addEventListener('change', () => { planMode(); requote(); });
   $('#plan-sel').addEventListener('change', () => { walletTouched = false; planMode(); requote(); });
@@ -729,7 +729,7 @@
   function reset() {
     if (location.search) history.replaceState(null, '', location.pathname);
     patient = null; ctx = null; lines = []; quote = null; quoteError = ''; request = null; clearInterval(pollTimer); payTouched = false; picked = null;
-    hp = []; walletTouched = false; $('#plan-card').hidden = true; $('#plan-w').value = ''; $('#disc-card').hidden = false;
+    hp = []; walletTouched = false; $('#plan-card').style.display = 'none'; $('#plan-w').value = ''; $('#disc-card').style.display = '';
     picker.clear(); $('#pt-pick').hidden = false; $('#pt-card').hidden = true; $('#pending').hidden = true;
     $('#tariff').value = ''; $('#tariff').disabled = true;
     ['#add-q', '#add-doc', '#add-qty', '#add-btn', '#all-pct', '#d-code', '#d-reason', '#cons-doc', '#cons-add'].forEach((s) => { $(s).disabled = true; });
