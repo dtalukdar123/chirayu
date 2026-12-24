@@ -87,7 +87,7 @@ public sealed partial class IpBillingService
         var head = await c.QuerySingleOrDefaultAsync(RxHeadSql + " WHERE e.EncounterId = @encounterId AND v.FacilityId = @facilityId", new { encounterId, facilityId })
             ?? throw new NotFound("Prescription not found");
         var meds = await c.QueryAsync($@"
-            SELECT m.[LineNo] AS lineNo, m.DrugName AS drugName, m.Generic AS generic, m.Dose AS dose, m.FrequencyCode AS frequency, m.RouteCode AS route, m.Days AS days,
+            SELECT m.[LineNo] AS [lineNo], m.DrugName AS drugName, m.Generic AS generic, m.Dose AS dose, m.FrequencyCode AS frequency, m.RouteCode AS route, m.Days AS days,
                    m.Qty AS qty, m.InstructionCode AS instruction, m.Remarks AS remarks, m.DrugId AS drugId,
                    it.ItemId AS itemId, it.Name AS itemName, it.ScheduleCode AS schedule, it.GstPercent AS gstPercent, it.MaxDiscount AS maxDiscount, it.Stock AS stock, it.Rate AS rate
               FROM emr.EncounterMedicine m
@@ -377,7 +377,7 @@ public sealed partial class IpBillingService
               LEFT JOIN core.Payer py ON py.PayerId = b.PayerId LEFT JOIN pat.PatientLetter l ON l.LetterId = b.LetterId
               LEFT JOIN emr.Encounter e ON e.EncounterId = si.EncounterId LEFT JOIN opd.Doctor d ON d.DoctorId = e.DoctorId
              WHERE b.BillId = @billId AND b.FacilityId = @facilityId", new { billId, facilityId }) ?? throw new NotFound("Pharmacy sale not found");
-        var lines = await c.QueryAsync(@"SELECT l.SaleLineId AS id, l.[LineNo] AS lineNo, l.ItemId AS itemId, l.ItemName AS itemName, NULLIF(bt.BatchNo, '') AS batchNo, bt.ExpiryDate AS expiry,
+        var lines = await c.QueryAsync(@"SELECT l.SaleLineId AS id, l.[LineNo] AS [lineNo], l.ItemId AS itemId, l.ItemName AS itemName, NULLIF(bt.BatchNo, '') AS batchNo, bt.ExpiryDate AS expiry,
                    l.Qty AS qty, l.ReturnedQty AS returnedQty, l.UnitMrp AS mrp, l.UnitRate AS rate, l.DiscountPercent AS discountPercent, l.GstPercent AS gstPercent,
                    l.Amount AS amount, l.ScheduleCode AS schedule
               FROM phm.SaleLine l JOIN scm.StockBatch bt ON bt.BatchId = l.BatchId WHERE l.BillId = @billId ORDER BY l.[LineNo]", new { billId });
