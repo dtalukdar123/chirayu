@@ -194,6 +194,11 @@ public sealed class TaskBoardService
         ["nur.high"] = new(Nur, $"SELECT COUNT(*) FROM ipd.Admission a {LastVitals} WHERE a.AdmissionId IN ({MyInpatients}) AND (lv.News2 >= 5 OR lv.News2Red = 1)"),
         ["nur.tests"] = new(Nur, $"SELECT COUNT(*) FROM nur.[Order] o WHERE o.AdmissionId IN ({MyInpatients}) AND o.Status = 'ORDERED'"),
         ["nur.patients"] = new(Nur, $"SELECT COUNT(*) FROM ipd.Admission a WHERE a.AdmissionId IN ({MyInpatients})"),
+        // change 092: what the pharmacy issued and the ward has not received; patients with no diet set; returns the pharmacy has to check
+        ["nur.receive"] = new(Nur, $@"SELECT COUNT(*) FROM ipd.PharmacyIndent i WHERE i.AdmissionId IN ({MyInpatients}) AND EXISTS (SELECT 1 FROM ipd.PharmacyIssue x JOIN ipd.PharmacyIndentLine l ON l.LineId = x.LineId
+              WHERE l.IndentId = i.IndentId AND (i.ReceivedAt IS NULL OR x.IssuedAt > i.ReceivedAt))"),
+        ["nur.nodiet"] = new(Nur, $"SELECT COUNT(*) FROM ipd.Admission a WHERE a.AdmissionId IN ({MyInpatients}) AND NOT EXISTS (SELECT 1 FROM nur.DietOrder d WHERE d.AdmissionId = a.AdmissionId AND d.EndAt IS NULL)"),
+        ["phm.returns"] = new(new[] { "phm.ipissue" }, "SELECT COUNT(*) FROM ipd.PharmacyReturn WHERE FacilityId = @f AND Status = 'REQUESTED'"),
         ["nur.forms"] = new(Nur, $@"SELECT COUNT(*) FROM ipd.Admission a
             JOIN nur.FormSetting s ON s.FacilityId = a.FacilityId AND s.IsEnabled = 1 AND s.Due IN ('admission', 'every') AND s.Hours IS NOT NULL
             OUTER APPLY (SELECT MAX(x.At) AS LastAt FROM (SELECT e.At FROM nur.FormEntry e WHERE e.AdmissionId = a.AdmissionId AND e.FormCode = s.FormCode AND e.StruckAt IS NULL

@@ -16,7 +16,7 @@ namespace Hmis.Api.Nursing;
 /// in all of them (ipd.UserNursingAccess.AllStations). Doctors (emr.write) order and write progress notes for any in-patient.
 /// Nothing is deleted: a wrong entry is struck off with a reason by the person who made it, within 24 hours.
 /// </summary>
-public sealed class NursingService
+public sealed partial class NursingService
 {
     public static readonly string[] IoIn = { "ORAL", "IV", "RT_FEED", "BLOOD", "OTHER_IN" };
     public static readonly string[] IoOut = { "URINE", "DRAIN", "VOMIT", "STOOL", "RT_ASPIRATE", "OTHER_OUT" };

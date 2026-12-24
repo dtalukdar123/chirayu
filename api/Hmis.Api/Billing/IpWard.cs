@@ -289,7 +289,10 @@ public sealed partial class IpBillingService
     {
         var l = await c.QuerySingleAsync<(int Qty, int IssuedQty, decimal UnitRate, decimal DiscountPercent, string Status, long? IpChargeId, string ItemName)>(
             "SELECT Qty, IssuedQty, UnitRate, DiscountPercent, Status, IpChargeId, ItemName FROM ipd.PharmacyIndentLine WHERE LineId = @lineId", new { lineId }, tx);
-        var issuedValue = await c.ExecuteScalarAsync<decimal>("SELECT ISNULL(SUM(Qty * UnitRate), 0) FROM ipd.PharmacyIssue WHERE LineId = @lineId", new { lineId }, tx);
+        // what came back to the pharmacy (change 092) is not charged
+        var (issuedValue, returned) = await c.QuerySingleAsync<(decimal, int)>(
+            "SELECT ISNULL(SUM((Qty - ReturnedQty) * UnitRate), 0), ISNULL(SUM(ReturnedQty), 0) FROM ipd.PharmacyIssue WHERE LineId = @lineId", new { lineId }, tx);
+        var chargeQty = l.Qty - returned;
         var gross = l.Status == "CANCELLED" ? 0 : R2(issuedValue + (l.Qty - l.IssuedQty) * l.UnitRate);
         var off = R2(gross * l.DiscountPercent / 100);
         await c.ExecuteAsync("UPDATE ipd.PharmacyIndentLine SET Amount = @net WHERE LineId = @lineId", new { lineId, net = gross - off }, tx);
@@ -297,18 +300,18 @@ public sealed partial class IpBillingService
         var ch = await c.QuerySingleAsync<(string Status, long? BillId, decimal GrossAmount, int Qty)>(
             "SELECT Status, BillId, GrossAmount, Qty FROM bill.IpCharge WITH (UPDLOCK) WHERE IpChargeId = @chargeId", new { chargeId }, tx);
         if (ch.Status != "ACTIVE") return;   // taken off by billing: stays off
-        if (l.Status == "CANCELLED")
+        if (l.Status == "CANCELLED" || chargeQty <= 0)
         {
             if (ch.BillId is not null) throw new OpdConflict($"{l.ItemName} is already on the final bill. Ask billing to cancel the final bill first.");
-            await c.ExecuteAsync(@"UPDATE bill.IpCharge SET Status = 'CANCELLED', CancelReason = 'Pharmacy request line taken off', CancelledAt = sysutcdatetime(), CancelledBy = @by
-                 WHERE IpChargeId = @chargeId", new { chargeId, by }, tx);
+            await c.ExecuteAsync(@"UPDATE bill.IpCharge SET Status = 'CANCELLED', CancelReason = @why, CancelledAt = sysutcdatetime(), CancelledBy = @by
+                 WHERE IpChargeId = @chargeId", new { chargeId, by, why = l.Status == "CANCELLED" ? "Pharmacy request line taken off" : "All returned to the pharmacy" }, tx);
             return;
         }
-        if (ch.GrossAmount == gross - off && ch.Qty == l.Qty) return;
+        if (ch.GrossAmount == gross - off && ch.Qty == chargeQty) return;
         if (ch.BillId is not null) throw new OpdConflict($"{l.ItemName} is already on the final bill. Ask billing to cancel the final bill first.");
-        var unit = R2(gross / l.Qty);
+        var unit = R2(gross / chargeQty);
         await c.ExecuteAsync(@"UPDATE bill.IpCharge SET Qty = @qty, UnitPrice = @unit, BasePrice = @unit, GrossAmount = @net, DiscountAmount = @off WHERE IpChargeId = @chargeId",
-            new { chargeId, qty = l.Qty, unit, net = gross - off, off }, tx);
+            new { chargeId, qty = chargeQty, unit, net = gross - off, off }, tx);
     }
 
     private static async Task SetIndentStatus(SqlConnection c, SqlTransaction tx, long indentId, string by)

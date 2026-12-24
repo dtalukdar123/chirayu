@@ -94,6 +94,16 @@ public static class NursingEndpoints
             return Results.Ok(await b.CancelIndentLineAsync(id, body.Text, me.FacilityId, me.Username));
         }));
         g.MapPost("/ack", (long admissionId, NursingService s, HttpContext h) => Run(h, async me => Results.Ok(await s.AcknowledgeAsync(me, admissionId))));
+        // ward work (change 092): drug requests and receiving, returns to the pharmacy, diet
+        g.MapGet("/requests", (int? stationId, string? status, int? days, NursingService s, HttpContext h) => Run(h, async me => Results.Ok(await s.RequestsAsync(me, stationId, status, days ?? 3))));
+        g.MapPost("/requests/receive", (long id, NursingService s, HttpContext h) => Run(h, async me => { await s.ReceiveAsync(me, id); return Results.NoContent(); }));
+        g.MapGet("/returnable", (long admissionId, NursingService s, HttpContext h) => Run(h, async me => Results.Ok(await s.ReturnableAsync(me, admissionId))));
+        g.MapGet("/returns", (int? stationId, string? status, NursingService s, HttpContext h) => Run(h, async me => Results.Ok(await s.ReturnsAsync(me, stationId, status))));
+        g.MapPost("/returns", (Hmis.Api.Billing.ReturnRequestIn body, NursingService s, HttpContext h) => Run(h, async me => Results.Ok(await s.RequestReturnAsync(me, body))));
+        g.MapPost("/returns/withdraw", (long id, NursingService s, HttpContext h) => Run(h, async me => { await s.WithdrawReturnAsync(me, id); return Results.NoContent(); }));
+        g.MapGet("/diet", (int? stationId, NursingService s, HttpContext h) => Run(h, async me => Results.Ok(await s.DietBoardAsync(me, stationId))));
+        g.MapPost("/diet", (DietInput body, NursingService s, HttpContext h) => Run(h, async me => Results.Ok(await s.SetDietAsync(me, body))));
+        g.MapGet("/diet/history", (long admissionId, NursingService s, HttpContext h) => Run(h, async me => Results.Ok(await s.DietHistoryAsync(me, admissionId))));
 
         g.MapGet("/io", (long admissionId, DateOnly? date, NursingService s, HttpContext h) => Run(h, async me => Results.Ok(await s.IoAsync(me, admissionId, date))));
         g.MapPost("/io", (NurIoInput body, NursingService s, HttpContext h) => Run(h, async me => Results.Ok(await s.AddIoAsync(me, body))));

@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Diet status · Nursing · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<style>
+  .dt-kpi { display: flex; gap: 8px; flex-wrap: wrap; margin: 0 0 10px; }
+  .dt-kpi div { border: 1px solid var(--line); border-radius: 10px; padding: 6px 12px; background: var(--surface); min-width: 100px; }
+  .dt-kpi b { display: block; font-size: 17px; } .dt-kpi span { font-size: var(--fs-xs); color: var(--ink-3); }
+  .dt-kpi div.none { border-color: #f5c2c0; }
+  .sub { display: block; color: var(--ink-3); font-size: var(--fs-xs); }
+  .diet { display: inline-block; padding: 2px 10px; border-radius: 10px; font-weight: 700; font-size: var(--fs-sm); background: #eef7ee; color: #2f7a35; }
+  .diet.NPO { background: #fdecec; color: #b42318; } .diet.none { background: #f1f1f1; color: #777; font-weight: 600; }
+  .alg { color: #B42318; }
+</style>
+</head>
+<body data-root="../" data-module="nursing" data-title="Diet status">
+<main id="page">
+  <div class="page-head"><div><div class="crumbs"></div><h1 class="page-title">Diet status</h1></div>
+    <div class="page-actions"><select id="station" style="width:auto"></select><button class="btn" id="print">Print diet list</button></div></div>
+  <div class="page-body">
+    <div class="dt-kpi" id="kpi"></div>
+    <div class="card"><div class="table-wrap"><table class="data"><thead><tr><th>Bed</th><th>Patient</th><th>Diagnosis</th><th>Diet now</th><th>Notes</th><th></th></tr></thead><tbody id="rows"></tbody></table>
+      <div class="empty" id="empty" hidden><strong>No patients</strong>Nobody is admitted in this station.</div></div></div>
+  </div>
+</main>
+<script>
+(function () {
+  const H = HMIS;
+  const { $, esc, api, ui } = H;
+  if (!H.shell.render()) return;
+  let d = null;
+  const local = (iso) => { const t = new Date(iso); return new Date(t.getTime() - t.getTimezoneOffset() * 60000).toISOString().slice(0, 16); };
+
+  async function load() {
+    const st = $('#station').value;
+    try { d = await api.get('/api/nursing/diet' + (st ? '?stationId=' + st : '')); } catch (e) { ui.toast(e.message, 'error'); return; }
+    $('#kpi').innerHTML = d.counts.map((c) => `<div class="${c.code ? '' : 'none'}"><b>${c.count}</b><span>${esc(c.name)}</span></div>`).join('') || '';
+    $('#rows').innerHTML = d.patients.map((p) => {
+      const age = p.dob ? H.ageFrom(p.dob) : null;
+      const npoLeft = p.dietCode === 'NPO' && p.npoUntil ? ` until ${esc(H.fmtDateTime(p.npoUntil))}` : '';
+      return `<tr><td><b>${esc(p.bedCode || '—')}</b><span class="sub">${esc(p.wardName || '')}</span></td>
+        <td>${esc(p.name)}<span class="sub">${esc([p.gender ? H.lookupName('GENDER', p.gender) : '', age ? age.text : ''].filter(Boolean).join(', '))} · ${esc(p.ipNo)}</span>
+          ${p.allergies ? `<span class="sub alg">Allergies: ${esc(p.allergies)}</span>` : ''}${p.conditions ? `<span class="sub">${esc(p.conditions)}</span>` : ''}</td>
+        <td>${esc(p.diagnosis || '')}<span class="sub">Dr ${esc(p.doctorName || '')}</span></td>
+        <td>${p.dietCode ? `<span class="diet ${esc(p.dietCode)}">${esc(p.dietName || p.dietCode)}${npoLeft}</span><span class="sub">since ${esc(H.fmtDateTime(p.dietSince))} · ${esc(p.dietBy)}</span>` : '<span class="diet none">Not set</span>'}</td>
+        <td>${esc(p.dietNotes || '')}</td>
+        <td>${d.canSet ? `<button class="btn btn-sm" data-set="${p.admissionId}">Change</button>` : ''} <button class="btn btn-sm btn-ghost" data-hist="${p.admissionId}">History</button></td></tr>`;
+    }).join('');
+    $('#empty').hidden = d.patients.length > 0;
+  }
+  $('#rows').addEventListener('click', async (e) => {
+    const s = e.target.closest('[data-set]'), h = e.target.closest('[data-hist]');
+    if (s) setDiet(d.patients.find((p) => String(p.admissionId) === s.dataset.set));
+    if (h) {
+      const p = d.patients.find((x) => String(x.admissionId) === h.dataset.hist);
+      let list; try { list = await api.get('/api/nursing/diet/history?admissionId=' + p.admissionId); } catch (ex) { ui.toast(ex.message, 'error'); return; }
+      const body = document.createElement('div');
+      body.innerHTML = list.length ? `<table class="mini" style="width:100%"><tbody>${list.map((x) => `<tr><td><b>${esc(x.dietName || x.dietCode)}</b>${x.notes ? `<span class="sub">${esc(x.notes)}</span>` : ''}</td>
+        <td>${esc(H.fmtDateTime(x.startAt))} · ${esc(x.orderedBy)}</td><td>${x.endAt ? 'to ' + esc(H.fmtDateTime(x.endAt)) : '<b>now</b>'}</td></tr>`).join('')}</tbody></table>` : '<p class="help">No diet set yet.</p>';
+      ui.dialog({ title: 'Diet history · ' + p.name, body, buttons: [{ label: 'Close', value: 'cancel' }] });
+    }
+  });
+  function setDiet(p) {
+    const f = document.createElement('div');
+    f.innerHTML = `<div class="field"><label for="dc">Diet</label><select id="dc">${d.types.map((t) => `<option value="${esc(t.code)}" ${t.code === p.dietCode ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}</select></div>
+      <div class="field" id="npo-f"><label for="npo">Nil by mouth until (if known)</label><input id="npo" type="datetime-local" value="${p.npoUntil ? local(p.npoUntil) : ''}"></div>
+      <div class="field"><label for="dn">Notes for the kitchen</label><input id="dn" maxlength="300" value="${esc(p.dietNotes || '')}" placeholder="e.g. 1800 kcal; no egg; small frequent meals"></div>
+      ${p.allergies ? `<p class="help alg">Allergies: ${esc(p.allergies)}</p>` : ''}`;
+    const sync = () => { $('#npo-f', f).hidden = $('#dc', f).value !== 'NPO'; };
+    $('#dc', f).addEventListener('change', sync); sync();
+    const dlg = ui.dialog({ title: 'Diet · ' + p.name, body: f, buttons: [{ label: 'Cancel', value: 'cancel' }, { label: 'Save', value: 'ok', primary: true }] });
+    dlg.beforeClose = async (v) => {
+      if (v !== 'ok') return true;
+      const npo = $('#npo', f).value;
+      try { await api.post('/api/nursing/diet', { admissionId: p.admissionId, dietCode: $('#dc', f).value, notes: $('#dn', f).value.trim() || null, npoUntil: npo ? new Date(npo).toISOString() : null }); ui.toast('Diet saved'); load(); return true; }
+      catch (ex) { ui.toast(ex.message, 'error'); return false; }
+    };
+  }
+  $('#print').addEventListener('click', () => {
+    const w = window.open('', '_blank'); if (!w) return;
+    w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Diet list</title><style>body{font:10pt Arial}table{width:100%;border-collapse:collapse}td,th{border:1px solid #999;padding:4px;text-align:left}</style></head><body>
+      <h3>${esc(H.config.hospitalName)} · Diet list · ${esc($('#station').selectedOptions[0] ? $('#station').selectedOptions[0].text : '')} · ${esc(new Date().toLocaleString('en-IN'))}</h3>
+      <p>${d.counts.map((c) => `${esc(c.name)}: <b>${c.count}</b>`).join(' · ')}</p>
+      <table><tr><th>Bed</th><th>Patient</th><th>Diet</th><th>Notes</th><th>Allergies</th></tr>${d.patients.map((p) => `<tr><td>${esc(p.bedCode || '')}</td><td>${esc(p.name)}</td><td>${esc(p.dietName || 'Not set')}</td><td>${esc(p.dietNotes || '')}</td><td>${esc(p.allergies || '')}</td></tr>`).join('')}</table>
+      <script>window.onload=function(){window.print()}<\/script></body></html>`);
+    w.document.close();
+  });
+  $('#station').addEventListener('change', load);
+  (async () => {
+    try { const s = await api.get('/api/nursing/stations'); $('#station').innerHTML = (s.length > 1 ? '<option value="">All my stations</option>' : '') + s.map((x) => `<option value="${x.id}">${esc(x.name)}</option>`).join(''); } catch { /* */ }
+    load();
+  })();
+})();
+</script>
+</body>
+</html>
