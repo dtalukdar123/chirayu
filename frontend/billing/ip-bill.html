@@ -450,6 +450,14 @@
       <div class="fb-sec" id="fb-ref-w" hidden><div class="row2"><div class="field"><label for="fb-rm">Refund by</label><select id="fb-rm">${B.MODES.map((m) => `<option value="${m.code}">${m.name}</option>`).join('')}</select></div>
         <div class="field"><label for="fb-rr">Refund reference</label><input id="fb-rr" maxlength="60" placeholder="Cheque, UPI or UTR (not for cash)"></div></div></div>
       <div class="err" id="fb-err" role="alert" style="color:var(--danger)"></div>`;
+    // change 093: what the payer pre-authorised, to guide the payer's share and the claim number
+    if (x.billType === 'CREDIT') api.get('/api/ipd/preauth/for-admission?admissionId=' + acc.admissionId).then((r) => {
+      const pa = r && r.preAuth; if (!pa) return;
+      const claim = $('#fb-claim', body); if (claim && !claim.value) claim.value = pa.payerRef || pa.preAuthNo;
+      const note = document.createElement('div'); note.className = 'help';
+      note.innerHTML = `Pre-authorisation ${esc(pa.preAuthNo)}: <b>${money(pa.approvedAmount)}</b> approved (${esc(String(pa.status).toLowerCase())})${pa.payerRef ? ' · payer ref ' + esc(pa.payerRef) : ''}`;
+      const p2 = $('#fb-p', body); if (p2) p2.closest('.row2').after(note);
+    }).catch(() => {});
     const pay = B.paymentEditor($('#fb-pay', body), { onChange: () => calc() });
     let pv, over = false;
     if (appr) $('#fb-dr', body).value = appr.reason || '';

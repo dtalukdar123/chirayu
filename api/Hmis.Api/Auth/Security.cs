@@ -45,6 +45,7 @@ public static class Permissions
     public const string ScmOpening = "scm.opening";
     public const string IpdMasters = "ipd.masters";
     public const string IpdAdmit = "ipd.admit";
+    public const string IpdPreAuth = "ipd.preauth";   // change 093
     public const string AssetsView = "assets.view";
     public const string AssetsManage = "assets.manage";
     public const string MntWork = "mnt.work";
@@ -83,7 +84,7 @@ public static class Permissions
     public static readonly string[] All =
         { PatientView, PatientRegister, PatientEdit, MastersLookups, MastersFacilities, AdminUsers, OpdBook, OpdQueue, OpdMasters, MastersEmployees,
           BillCreate, BillCancel, BillDiscountApprove, MastersBilling, FxFormsDesign, FxMenuDesign, FxReportsDesign, FxReportsSql, FxDataListsDesign, FxPrintsDesign, FxDashboardsDesign, FxMessagesManage,
-          EmrView, EmrWrite, EmrMasters, LabCollect, LabResult, LabVerify, LabMasters, ScmMasters, ScmStockView, ScmOpening, IpdMasters, IpdAdmit,
+          EmrView, EmrWrite, EmrMasters, LabCollect, LabResult, LabVerify, LabMasters, ScmMasters, ScmStockView, ScmOpening, IpdMasters, IpdAdmit, IpdPreAuth,
           AssetsView, AssetsManage, MntWork, MntManage, ErDesk, ErClinical, ErManage, NurChart, NurView, NurManage, AbdmManage, IpBill, PhmIpIssue,
           OpdView, BillView, IpBillView, IpdView, LabView, ErView, MntView, MastersView, RadView, RadWork, RadReport, RadMasters, BbView, BbDonor, BbMo, BbLab, BbIssue, BbMasters, EmrAllDoctors, FxLayoutsDesign };
 

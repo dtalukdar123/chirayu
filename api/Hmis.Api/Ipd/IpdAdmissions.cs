@@ -50,18 +50,22 @@ public sealed partial class IpdService
           JOIN ipd.BedType bt ON bt.BedTypeId = bd.BedTypeId
           LEFT JOIN core.LookupValue wc ON wc.TypeCode = 'WARD_CLASS' AND wc.Code = bt.WardClassCode
          WHERE bd.FacilityId = @facilityId AND bd.Status = 'ACTIVE'
-           AND NOT EXISTS (SELECT 1 FROM ipd.AdmissionBed ab WHERE ab.BedId = bd.BedId AND ab.ToAt IS NULL)";
+           AND NOT EXISTS (SELECT 1 FROM ipd.AdmissionBed ab WHERE ab.BedId = bd.BedId AND ab.ToAt IS NULL)
+           AND NOT EXISTS (SELECT 1 FROM ipd.BedRetention rt WHERE rt.BedId = bd.BedId AND rt.ReleasedAt IS NULL)
+           AND NOT EXISTS (SELECT 1 FROM ipd.BedBooking bb WHERE bb.BedId = bd.BedId AND bb.Status = 'BOOKED'
+                            AND SYSUTCDATETIME() >= DATEADD(hour, -4, bb.ExpectedAt) AND SYSUTCDATETIME() < DATEADD(hour, 6, bb.ExpectedAt))";   // change 093: held beds
 
     /// <summary>Free beds, optionally only those a patient of this gender may go to, or of one ward or class.</summary>
-    public async Task<IEnumerable<FreeBedDto>> FreeBedsAsync(int facilityId, string? gender, int? wardId, string? wardClass)
+    public async Task<IEnumerable<FreeBedDto>> FreeBedsAsync(int facilityId, string? gender, int? wardId, string? wardClass, long? bookingId = null)
     {
         await using var c = await _db.OpenAsync();
         var g = Upper(gender, 1);
-        return await c.QueryAsync<FreeBedDto>(FreeBedSql + @"
+        var sql = bookingId is null ? FreeBedSql : FreeBedSql.Replace("bb.Status = 'BOOKED'", "bb.Status = 'BOOKED' AND bb.BookingId <> @bookingId");   // the bed held for this booking counts as free for it
+        return await c.QueryAsync<FreeBedDto>(sql + @"
            AND (@wardId IS NULL OR w.WardId = @wardId) AND (@wardClass IS NULL OR bt.WardClassCode = @wardClass)
            AND (@g IS NULL OR w.GenderPolicy = 'ANY' OR (w.GenderPolicy = 'MALE' AND @g = 'M') OR (w.GenderPolicy = 'FEMALE' AND @g = 'F'))
          ORDER BY w.SortOrder, w.Name, r.SortOrder, bd.SortOrder, bd.Code",
-            new { facilityId, wardId, wardClass = Upper(wardClass, 20), g });
+            new { facilityId, wardId, wardClass = Upper(wardClass, 20), g, bookingId });
     }
 
     // ================================================================== the patient, as the desk sees them before admitting
@@ -179,6 +183,16 @@ public sealed partial class IpdService
                 visitId ??= adv.VisitId;
             }
 
+            // a bed booking the admission answers (change 093): closed here, so the bed it held is free for this patient
+            if (r.BookingId is { } bookingId)
+            {
+                var bk = await c.QuerySingleOrDefaultAsync<(long PatientId, string Status)>(
+                    "SELECT PatientId, Status FROM ipd.BedBooking WITH (UPDLOCK) WHERE BookingId = @bookingId AND FacilityId = @facilityId", new { bookingId, facilityId }, tx);
+                if (bk.Status is null || bk.PatientId != p.PatientId) throw Invalid("bookingId", "That bed booking is not for this patient");
+                if (bk.Status != "BOOKED") throw new OpdConflict("That bed booking is already closed");
+                await c.ExecuteAsync("UPDATE ipd.BedBooking SET Status = 'ADMITTED', ClosedAt = SYSUTCDATETIME(), ClosedBy = @by WHERE BookingId = @bookingId", new { bookingId, by }, tx);
+            }
+
             // the bed: locked so that two desks cannot take it at once
             var bed = await c.QuerySingleOrDefaultAsync<FreeBedDto>(FreeBedSql.Replace("FROM ipd.Bed bd", "FROM ipd.Bed bd WITH (UPDLOCK, HOLDLOCK)") + " AND bd.BedId = @bedId",
                 new { facilityId, bedId }, tx);
@@ -222,6 +236,11 @@ public sealed partial class IpdService
                     attendant, relation, attMobile, days = r.ExpectedDays, remarks = Clean(r.Remarks, 300), by
                 }, tx);
             await c.ExecuteAsync("INSERT ipd.AdmissionBed (AdmissionId, BedId, FromAt, Reason, CreatedBy) VALUES (@id, @bedId, @now, 'ADMIT', @by)", new { id, bedId, now, by }, tx);
+            if (r.BookingId is { } bkId)
+            {
+                await c.ExecuteAsync("UPDATE ipd.BedBooking SET AdmissionId = @id WHERE BookingId = @bkId", new { id, bkId }, tx);
+                await c.ExecuteAsync("UPDATE ipd.PreAuth SET AdmissionId = @id WHERE BookingId = @bkId AND AdmissionId IS NULL", new { id, bkId }, tx);
+            }
             if (r.AdviceId is { } aid)
                 await c.ExecuteAsync("UPDATE emr.AdmissionAdvice SET Status = 'ADMITTED', AdmissionId = @id WHERE AdviceId = @aid", new { id, aid }, tx);
             if (dep is { } d) await InsertDeposit(c, tx, facilityId, id, d, by);
@@ -317,6 +336,8 @@ public sealed partial class IpdService
                 throw new OpdConflict("Cancel (hand back) the deposits first");
             await c.ExecuteAsync("UPDATE ipd.Admission SET Status = 'CANCELLED', CancelReason = @why, UpdatedAt = sysutcdatetime(), UpdatedBy = @by WHERE AdmissionId = @id", new { id, why, by }, tx);
             await c.ExecuteAsync("UPDATE ipd.AdmissionBed SET ToAt = sysutcdatetime() WHERE AdmissionId = @id AND ToAt IS NULL", new { id }, tx);
+            await c.ExecuteAsync(@"UPDATE ipd.BedRetention SET ReleasedAt = sysutcdatetime(), ReleasedBy = @by, ReleaseReason = N'Admission cancelled' WHERE AdmissionId = @id AND ReleasedAt IS NULL",
+                new { id, by }, tx);   // change 093
             if (a.AdviceId is { } aid) await c.ExecuteAsync("UPDATE emr.AdmissionAdvice SET Status = 'OPEN', AdmissionId = NULL WHERE AdviceId = @aid", new { aid }, tx);
             await Audit(c, tx, "ipd.Admission", a.IpNo, "U", new { a.Status }, new { what = "admission cancelled", status = "CANCELLED", why }, by);
             await tx.CommitAsync();

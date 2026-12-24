@@ -21,9 +21,12 @@
         <select id="tr-bed" ${beds.length ? '' : 'disabled'}><option value="">Choose a free bed</option>${wards.map((w) => `<optgroup label="${esc(w)}">${beds.filter((b) => b.wardName === w).map((b) =>
           `<option value="${b.bedId}">${esc(b.code)}${b.roomNo ? ' · room ' + esc(b.roomNo) : ''} · ${esc(b.bedTypeName)}${b.wardClassName ? ' (' + esc(b.wardClassName) + ')' : ''}</option>`).join('')}</optgroup>`).join('')}</select></div>
       <div class="field"><label for="tr-why">Why</label><input id="tr-why" maxlength="200" placeholder="Doctor's advice, patient's request, upgrade, isolation …"></div>
+      <label class="check"><input type="checkbox" id="tr-keep"> Keep bed ${esc(a.bedCode || '')} for the patient's return (ICU, OT, dialysis …)</label>
+      <div class="field" id="tr-keep-w" hidden><label for="tr-keep-why">Why it is kept</label><input id="tr-keep-why" maxlength="200" placeholder="e.g. Shifted to ICU after surgery; back in 2 days"></div>
       <label class="check" id="tr-consent-w" hidden><input type="checkbox" id="tr-consent"> The patient has signed the consent to pay the difference for a higher class</label>
-      <p class="help" style="margin-top:8px">The bed charge follows the bed held at midnight. The old bed is free at once.</p>
+      <p class="help" style="margin-top:8px">The bed charge follows the bed held at midnight. The old bed is free at once, unless it is kept (Release retained bed frees it).</p>
       <div class="err" id="tr-err" role="alert" style="color:var(--danger)"></div>`;
+    $('#tr-keep', body).addEventListener('change', (ev) => { $('#tr-keep-w', body).hidden = !ev.target.checked; });
     const d = ui.dialog({ title: 'Move to another bed', body, buttons: [{ label: 'Cancel', value: 'cancel' }, { label: 'Move patient', value: 'ok', primary: true }] });
     let result = null;
     d.beforeClose = async (v) => {
@@ -32,7 +35,9 @@
       if (!bedId) { $('#tr-err', body).textContent = 'Choose the new bed'; return false; }
       if (!reason) { $('#tr-err', body).textContent = 'Say why the patient is moved'; return false; }
       try {
-        result = await api.post('/api/ipd/admissions/transfer?id=' + a.id, { bedId, reason, upgradeConsent: $('#tr-consent', body).checked });
+        const keep = $('#tr-keep', body).checked;
+        result = await api.post('/api/ipd/admissions/transfer?id=' + a.id, { bedId, reason, upgradeConsent: $('#tr-consent', body).checked,
+          retainBed: keep, retainReason: keep ? $('#tr-keep-why', body).value.trim() : null });
         ui.toast(`Moved to bed ${result.bedCode}`);
         return true;
       } catch (e) {

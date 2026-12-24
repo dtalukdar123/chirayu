@@ -6,7 +6,7 @@ using Microsoft.Data.SqlClient;
 
 namespace Hmis.Api.Ipd;
 
-public sealed record TransferRequest(int? BedId, string? Reason, bool? UpgradeConsent);
+public sealed record TransferRequest(int? BedId, string? Reason, bool? UpgradeConsent, bool? RetainBed = null, string? RetainReason = null);
 
 /// <summary>
 /// Bed transfer (change 049): moves an admitted patient to another free bed. The old bed is freed at once.
@@ -34,6 +34,10 @@ public sealed partial class IpdService
             var cur = await c.QuerySingleOrDefaultAsync<(long Id, int BedId, string Code)>(@"SELECT ab.AdmissionBedId, ab.BedId, bd.Code FROM ipd.AdmissionBed ab WITH (UPDLOCK)
                   JOIN ipd.Bed bd ON bd.BedId = ab.BedId WHERE ab.AdmissionId = @admissionId AND ab.ToAt IS NULL", new { admissionId }, tx);
             if (cur.BedId == bedId) throw Invalid("bedId", "The patient is already in that bed");
+            // change 093: back to a bed kept for this patient frees the hold; keeping the bed being left needs a reason
+            await c.ExecuteAsync(@"UPDATE ipd.BedRetention SET ReleasedAt = SYSUTCDATETIME(), ReleasedBy = @by, ReleaseReason = N'Patient back in the bed'
+                  WHERE BedId = @bedId AND AdmissionId = @admissionId AND ReleasedAt IS NULL", new { bedId, admissionId, by }, tx);
+            var retainWhy = r.RetainBed == true ? Clean(r.RetainReason, 200) ?? throw Invalid("retainReason", "Say why the bed is kept (to ICU, to OT, for dialysis …)") : null;
             var bed = await c.QuerySingleOrDefaultAsync<FreeBedDto>(FreeBedSql.Replace("FROM ipd.Bed bd", "FROM ipd.Bed bd WITH (UPDLOCK, HOLDLOCK)") + " AND bd.BedId = @bedId",
                 new { facilityId, bedId }, tx) ?? throw new OpdConflict("That bed is no longer free. Choose another.");
             if (bed.IsTransit) throw Invalid("bedId", $"{bed.BedTypeName} is only for the first hours after arrival; move the patient to a ward bed");
@@ -51,8 +55,10 @@ public sealed partial class IpdService
             var now = DateTime.UtcNow;
             await c.ExecuteAsync("UPDATE ipd.AdmissionBed SET ToAt = @now WHERE AdmissionBedId = @id", new { now, id = cur.Id }, tx);
             await c.ExecuteAsync("INSERT ipd.AdmissionBed (AdmissionId, BedId, FromAt, Reason, CreatedBy) VALUES (@admissionId, @bedId, @now, 'TRANSFER', @by)", new { admissionId, bedId, now, by }, tx);
+            if (retainWhy is not null)
+                await c.ExecuteAsync("INSERT ipd.BedRetention (BedId, AdmissionId, Reason, FromAt, RetainedBy) VALUES (@old, @admissionId, @retainWhy, @now, @by)", new { old = cur.BedId, admissionId, retainWhy, now, by }, tx);
             if (consent != a.UpgradeConsent) await c.ExecuteAsync("UPDATE ipd.Admission SET UpgradeConsent = 1 WHERE AdmissionId = @admissionId", new { admissionId }, tx);
-            await Audit(c, tx, "ipd.Admission", a.IpNo, "U", new { bed = cur.Code }, new { what = "bed transfer", bed = bed.Code, why }, by);
+            await Audit(c, tx, "ipd.Admission", a.IpNo, "U", new { bed = cur.Code }, new { what = "bed transfer", bed = bed.Code, why, retained = retainWhy is not null ? cur.Code : null }, by);
             await tx.CommitAsync();
         }
         catch (SqlException e) when (e.Number is 2601 or 2627)

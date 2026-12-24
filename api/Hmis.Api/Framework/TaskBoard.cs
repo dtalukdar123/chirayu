@@ -194,6 +194,11 @@ public sealed class TaskBoardService
         ["nur.high"] = new(Nur, $"SELECT COUNT(*) FROM ipd.Admission a {LastVitals} WHERE a.AdmissionId IN ({MyInpatients}) AND (lv.News2 >= 5 OR lv.News2Red = 1)"),
         ["nur.tests"] = new(Nur, $"SELECT COUNT(*) FROM nur.[Order] o WHERE o.AdmissionId IN ({MyInpatients}) AND o.Status = 'ORDERED'"),
         ["nur.patients"] = new(Nur, $"SELECT COUNT(*) FROM ipd.Admission a WHERE a.AdmissionId IN ({MyInpatients})"),
+        // change 093: bed bookings due in the next day, bookings overdue, beds kept for patients, pre-authorisations waiting on the payer for 4 hours or with a query
+        ["adt.bookings"] = new(new[] { "ipd.admit" }, "SELECT COUNT(*) FROM ipd.BedBooking WHERE FacilityId = @f AND Status = 'BOOKED' AND ExpectedAt >= DATEADD(hour, -6, @now) AND ExpectedAt < DATEADD(hour, 24, @now)"),
+        ["adt.overdue"] = new(new[] { "ipd.admit" }, "SELECT COUNT(*) FROM ipd.BedBooking WHERE FacilityId = @f AND Status = 'BOOKED' AND ExpectedAt < DATEADD(hour, -6, @now)"),
+        ["adt.retained"] = new(new[] { "ipd.admit" }, "SELECT COUNT(*) FROM ipd.BedRetention r JOIN ipd.Bed b ON b.BedId = r.BedId WHERE b.FacilityId = @f AND r.ReleasedAt IS NULL"),
+        ["adt.preauth"] = new(new[] { "ipd.preauth" }, "SELECT COUNT(*) FROM ipd.PreAuth WHERE FacilityId = @f AND (Status = 'QUERY' OR (Status IN ('SENT', 'ENHANCEMENT') AND LastEventAt < DATEADD(hour, -4, @now)))"),
         // change 092: what the pharmacy issued and the ward has not received; patients with no diet set; returns the pharmacy has to check
         ["nur.receive"] = new(Nur, $@"SELECT COUNT(*) FROM ipd.PharmacyIndent i WHERE i.AdmissionId IN ({MyInpatients}) AND EXISTS (SELECT 1 FROM ipd.PharmacyIssue x JOIN ipd.PharmacyIndentLine l ON l.LineId = x.LineId
               WHERE l.IndentId = i.IndentId AND (i.ReceivedAt IS NULL OR x.IssuedAt > i.ReceivedAt))"),
