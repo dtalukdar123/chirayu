@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Goods receipt (GRN) · Stores and Purchase · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/billing.js"></script>
+<script src="../assets/scm-moves.js"></script>
+<script src="../assets/scm-purchase.js"></script>
+<style>
+  td input.b { width: 110px; } td input.e { width: 130px; } td input.r { width: 84px; text-align: right; } td input.p { width: 60px; text-align: right; }
+  .diff { font-weight: 600; } .diff.bad { color: #b42318; } .diff.ok { color: #1b7a3d; }
+</style>
+</head>
+<body data-root="../" data-module="inventory" data-title="Goods receipt (GRN)">
+<main id="page">
+  <div class="page-head"><div><div class="crumbs"></div><h1 class="page-title">Goods receipt (GRN)</h1></div></div>
+  <div class="page-body">
+    <div class="seg" id="tabs" style="margin-bottom:10px"><label><input type="radio" name="tab" value="po" checked><span>Orders to receive</span></label><label><input type="radio" name="tab" value="grns"><span>GRNs (30 days)</span></label></div>
+    <div class="mv"><section class="card"><div class="mv-list" id="list"></div></section>
+      <section class="card" id="det"><div class="empty"><strong>Pick an approved order</strong>Enter the vendor's invoice, then each item's batch, expiry, quantity and MRP as on the invoice.</div></section></div>
+  </div>
+</main>
+<script>
+(function () {
+  const H = HMIS, M = H.scmMoves, P = H.scmPurchase;
+  const { $, $$, esc, api, ui } = H;
+  if (!H.shell.render()) return;
+  const params = new URLSearchParams(location.search);
+  let po = null, rows = [], dirty = false;
+  const tab = () => $('input[name=tab]:checked').value;
+  $('#tabs').addEventListener('change', load);
+  async function load() {
+    try {
+      if (tab() === 'po') {
+        const list = await api.get('/api/scm/purchase-orders?status=toreceive');
+        $('#list').innerHTML = list.map((o) => `<button class="mv-i" data-po="${o.id}"><b>${esc(o.poNo)}</b> ${P.tag(o.status)}<span style="float:right" class="n">${M.money(o.netAmount)}</span>
+          <span class="sub">${esc(o.vendorName)} · to ${esc(o.storeName)}${o.deliveryBy ? ' · by ' + esc(H.fmtDate(o.deliveryBy)) : ''}</span></button>`).join('') || '<p class="help">No approved orders waiting.</p>';
+      } else {
+        const list = await api.get('/api/scm/grns');
+        $('#list').innerHTML = list.map((g) => `<button class="mv-i" data-grn="${g.id}"><b>${esc(g.grnNo)}</b><span style="float:right" class="n">${M.money(g.netAmount)}</span>
+          <span class="sub">${esc(g.vendorName)} · invoice ${esc(g.invoiceNo)} · ${esc(g.poNo)}</span><span class="sub">${esc(H.fmtDateTime(g.receivedAt))} · ${esc(g.receivedBy)} · ${esc(g.storeName)}</span></button>`).join('') || '<p class="help">No GRNs.</p>';
+      }
+    } catch (e) { ui.toast(e.message, 'error'); }
+  }
+  $('#list').addEventListener('click', (e) => { const b = e.target.closest('.mv-i'); if (!b) return; $$('.mv-i').forEach((x) => x.classList.toggle('on', x === b)); if (b.dataset.po) openPo(Number(b.dataset.po)); else openGrn(Number(b.dataset.grn)); });
+
+  async function openGrn(id) {
+    let g; try { g = await api.get('/api/scm/grn?id=' + id); } catch (e) { ui.toast(e.message, 'error'); return; }
+    const h = g.head;
+    $('#det').innerHTML = `<div style="display:flex;gap:8px;align-items:center"><h3 style="margin:0">${esc(h.grnNo)}</h3><span style="flex:1"></span><button class="btn btn-sm" id="print">Print GRN</button></div>
+      <p class="help">${esc(h.vendorName)} · invoice ${esc(h.invoiceNo)} of ${esc(H.fmtDate(h.invoiceDate))} (${M.money(h.invoiceAmount)}) · <a href="purchase-orders.html?id=${h.poId}">${esc(h.poNo)}</a> · ${esc(h.storeName)} · ${esc(H.fmtDateTime(h.receivedAt))} by ${esc(h.receivedBy)}</p>
+      <div class="table-wrap"><table class="data"><thead><tr><th>Item</th><th>Batch</th><th>Expiry</th><th class="n">Qty + free</th><th class="n">Rate</th><th class="n">MRP</th><th class="n">Amount</th><th class="n">Cost / unit</th></tr></thead><tbody>
+      ${g.lines.map((l) => `<tr><td>${esc(l.itemName)}</td><td>${esc(l.batchNo || '—')}</td><td>${l.expiry ? esc(M.exp(l.expiry)) : ''}</td><td class="n">${M.qty(l.qty)}${l.freeQty ? ' + ' + M.qty(l.freeQty) : ''}</td>
+        <td class="n">${M.money(l.rate)}</td><td class="n">${M.money(l.mrpPerPack)}</td><td class="n">${M.money(l.amount)}</td><td class="n">${M.money(l.unitCost)}</td></tr>`).join('')}</tbody></table></div>
+      <p style="text-align:right">Net ${M.money(h.netAmount)} · invoice ${M.money(h.invoiceAmount)}${Math.abs(h.invoiceAmount - h.netAmount) >= 0.01 ? ` · <span class="diff bad">difference ${M.money(h.invoiceAmount - h.netAmount)}</span>` : ''}</p>`;
+    $('#print').addEventListener('click', () => P.printGrn(g));
+  }
+
+  async function openPo(id) {
+    if (dirty && !confirm('Leave without saving this GRN?')) return;
+    try { po = await api.get('/api/scm/purchase-order?id=' + id); } catch (e) { ui.toast(e.message, 'error'); return; }
+    dirty = false;
+    rows = po.lines.map((l) => ({ l, qty: Math.max(0, l.qty - l.receivedQty), free: Math.max(0, l.freeQty - l.receivedFree), batch: '', expiry: '', rate: l.rate, disc: l.discountPercent, mrp: l.lastMrp || '' }));
+    const h = po.head;
+    $('#det').innerHTML = `<h3 style="margin:0">${esc(h.poNo)} · ${esc(h.vendorName)}</h3><p class="help">Deliver to ${esc(h.storeName)}${h.paymentTerms ? ' · ' + esc(h.paymentTerms) : ''}</p>
+      <div class="fields"><div class="field w4"><label for="inv">Invoice no.</label><input id="inv" maxlength="40" class="upper"></div><div class="field w3"><label for="invd">Invoice date</label><input id="invd" type="date" max="${H.today()}"></div>
+        <div class="field w3"><label for="inva">Invoice amount ₹</label><input id="inva" type="number" min="0" step="0.01"></div><div class="field w12"><label for="grem">Remarks</label><input id="grem" maxlength="300"></div></div>
+      <div class="table-wrap"><table class="data"><thead><tr><th>Item</th><th class="n">Still to come</th><th class="n">Qty</th><th class="n">Free</th><th>Batch</th><th>Expiry</th><th class="n">Rate / pack</th><th class="n">Disc %</th><th class="n">MRP / pack</th><th class="n">Amount</th></tr></thead><tbody id="gl">
+      ${rows.map((r, i) => { const left = r.l.qty - r.l.receivedQty; return `<tr data-i="${i}"><td><b>${esc(r.l.itemName)}</b><span class="sub">${esc(r.l.purchaseUom)} of ${r.l.packSize} · GST ${Number(r.l.gstPercent)}%</span></td>
+        <td class="n">${M.qty(left)}${r.l.freeQty - r.l.receivedFree > 0 ? ` +${M.qty(r.l.freeQty - r.l.receivedFree)}` : ''}</td>
+        <td class="n"><input class="p" data-k="qty" type="number" min="0" max="${left}" step="any" value="${r.qty}"></td><td class="n"><input class="p" data-k="free" type="number" min="0" step="any" value="${r.free || ''}"></td>
+        <td><input class="b upper" data-k="batch" maxlength="40" ${r.l.batchControl ? '' : 'placeholder="optional"'}></td><td><input class="e" data-k="expiry" type="date" min="${H.today()}" ${r.l.expiryControl ? '' : 'title="optional"'}></td>
+        <td class="n"><input class="r" data-k="rate" type="number" min="0" step="0.01" value="${r.rate}"></td><td class="n"><input class="p" data-k="disc" type="number" min="0" max="100" step="0.5" value="${r.disc || ''}"></td>
+        <td class="n"><input class="r" data-k="mrp" type="number" min="0" step="0.01" value="${r.mrp}" ${r.l.saleable ? '' : 'placeholder="optional"'}></td><td class="n amt"></td></tr>`; }).join('')}</tbody></table></div>
+      <p style="text-align:right" id="gt"></p>
+      <div style="display:flex;justify-content:flex-end;gap:8px"><button class="btn btn-primary" id="post">Receive into stock and print GRN</button></div>`;
+    const amount = (r) => { const g = Math.round((Number(r.qty) || 0) * (Number(r.rate) || 0) * 100) / 100; const t = g - Math.round(g * (Number(r.disc) || 0)) / 100; return t + Math.round(t * r.l.gstPercent) / 100; };
+    const total = () => {
+      let s = 0; $$('#gl tr').forEach((tr) => { const r = rows[Number(tr.dataset.i)]; const a = amount(r); s += a; $('.amt', tr).textContent = M.money(a); });
+      const net = Math.round(s), inv = Number($('#inva').value) || 0, d = inv - net;
+      $('#gt').innerHTML = `GRN value <b>${M.money(net)}</b>${inv ? ` · invoice ${M.money(inv)} · <span class="diff ${Math.abs(d) < 1 ? 'ok' : 'bad'}">${Math.abs(d) < 1 ? 'matches' : 'difference ' + M.money(d)}</span>` : ''}`;
+    };
+    $('#gl').addEventListener('input', (e) => { const r = rows[Number(e.target.closest('tr').dataset.i)]; r[e.target.dataset.k] = e.target.value; dirty = true; total(); });
+    $('#inva').addEventListener('input', total);
+    total();
+    $('#post').addEventListener('click', async () => {
+      const lines = rows.filter((r) => Number(r.qty) > 0 || Number(r.free) > 0).map((r) => ({ poLineNum: r.l.lineNum, batchNo: r.batch.trim() || null, expiry: r.expiry || null, qty: Number(r.qty) || 0,
+        freeQty: Number(r.free) || 0, rate: Number(r.rate), discountPercent: Number(r.disc) || 0, mrpPerPack: r.mrp === '' ? null : Number(r.mrp) }));
+      try {
+        const g = await api.post('/api/scm/grns', { poId: h.id, invoiceNo: $('#inv').value.trim(), invoiceDate: $('#invd').value || null, invoiceAmount: Number($('#inva').value) || 0, remarks: $('#grem').value.trim() || null, lines });
+        dirty = false; ui.toast(`${g.head.grnNo}: stock received into ${g.head.storeName}`); P.printGrn(g); await load(); openGrn(g.head.id);
+      } catch (e) { ui.toast(e.message, 'error'); }
+    });
+  }
+  H.shell.isDirty = () => dirty;
+  (async () => {
+    await P.init();
+    if (params.get('id')) { $('input[name=tab][value=grns]').checked = true; await load(); openGrn(Number(params.get('id'))); }
+    else { await load(); if (params.get('po')) openPo(Number(params.get('po'))); }
+  })();
+})();
+</script>
+</body>
+</html>

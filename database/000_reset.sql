@@ -162,6 +162,16 @@ DROP TABLE IF EXISTS ipd.NursingStation;
 DROP TABLE IF EXISTS ipd.Floor;
 DROP TABLE IF EXISTS ipd.Building;
 -- Laboratory (change 018); refers to bills, doctor's orders and patients
+-- Purchase (change 097)
+DROP TABLE IF EXISTS scm.PurchaseReturnLine;
+DROP TABLE IF EXISTS scm.PurchaseReturn;
+DROP TABLE IF EXISTS scm.GrnLine;
+DROP TABLE IF EXISTS scm.Grn;
+DROP TABLE IF EXISTS scm.PoApproval;
+DROP TABLE IF EXISTS scm.PurchaseOrderLine;
+DROP TABLE IF EXISTS scm.PurchaseOrder;
+DROP TABLE IF EXISTS scm.PurchaseRequestLine;
+DROP TABLE IF EXISTS scm.PurchaseRequest;
 -- Store movements (change 096)
 DROP TABLE IF EXISTS scm.StockCountLine;
 DROP TABLE IF EXISTS scm.StockCount;

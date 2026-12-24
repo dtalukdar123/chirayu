@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Purchase request · Stores and Purchase · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/scm-moves.js"></script>
+</head>
+<body data-root="../" data-module="inventory" data-title="Purchase request">
+<main id="page">
+  <div class="page-head"><div><div class="crumbs"></div><h1 class="page-title">Purchase request</h1></div>
+    <div class="page-actions"><label class="help" for="store">For store</label><select id="store" style="width:auto"></select></div></div>
+  <div class="page-body">
+    <div class="seg" id="tabs" style="margin-bottom:10px"><label><input type="radio" name="tab" value="new" checked><span>New request</span></label><label><input type="radio" name="tab" value="list"><span>Requests</span></label></div>
+    <section class="card" id="new-view">
+      <div class="fields">
+        <div class="field w2"><label for="prio">Priority</label><select id="prio"><option value="NORMAL">Normal</option><option value="URGENT">Urgent</option></select></div>
+        <div class="field w2"><label for="need">Needed by</label><input id="need" type="date"></div>
+        <div class="field w8"><label for="rem">Remarks</label><input id="rem" maxlength="300"></div>
+        <div class="field w12 mv-find"><label for="q">Add item</label><input id="q" type="search" autocomplete="off" placeholder="Type at least 2 letters"><div class="mv-hits" id="hits" hidden></div></div>
+      </div>
+      <div class="table-wrap"><table class="data"><thead><tr><th>Item</th><th class="n">Stock</th><th class="n">Reorder at</th><th class="n">Last rate / pack</th><th class="n">Qty (packs)</th><th>Note</th><th></th></tr></thead><tbody id="lines"></tbody></table>
+        <div class="empty" id="empty"><strong>No items yet</strong>Quantities are in purchase packs (strip, box, bottle).</div></div>
+      <div style="display:flex;justify-content:flex-end;margin-top:10px"><button class="btn btn-primary" id="send">Send to Purchase</button></div>
+    </section>
+    <div id="list-view" hidden>
+      <div class="mv-bar"><div class="seg" id="st"><label><input type="radio" name="st" value="open" checked><span>Open</span></label><label><input type="radio" name="st" value="done"><span>Finished</span></label><label><input type="radio" name="st" value="all"><span>All (90 days)</span></label></div>
+        <label class="check" id="allf" hidden><input type="checkbox" id="allstores"> All stores</label></div>
+      <div class="mv"><section class="card"><div class="mv-list" id="list"></div></section><section class="card" id="det"><div class="empty"><strong>Pick a request</strong></div></section></div>
+    </div>
+  </div>
+</main>
+<script>
+(function () {
+  const H = HMIS, M = H.scmMoves;
+  const { $, $$, esc, api, ui } = H;
+  if (!H.shell.render()) return;
+  const PS = { SUBMITTED: 'Waiting', PARTIAL: 'Part ordered', ORDERED: 'Ordered', CLOSED: 'Closed', CANCELLED: 'Cancelled' };
+  const ptag = (s) => `<span class="mv-st ${s === 'ORDERED' ? 'RECEIVED' : s}">${esc(PS[s] || s)}</span>`;
+  let lines = [], cur = null;
+  const store = () => Number($('#store').value) || null;
+  const purchase = H.auth.can('scm.po');
+  $('#allf').hidden = !purchase;
+  const tab = () => $('input[name=tab]:checked').value;
+  $('#tabs').addEventListener('change', () => { $('#new-view').hidden = tab() !== 'new'; $('#list-view').hidden = tab() !== 'list'; if (tab() === 'list') load(); });
+  $('#st').addEventListener('change', load); $('#allstores').addEventListener('change', load);
+  M.finder($('#q'), $('#hits'), (q) => api.get(`/api/scm/purchase-items?storeId=${store()}&q=${encodeURIComponent(q)}`),
+    (h) => `<div><b>${esc(h.name)}</b><span class="sub">${esc(h.generic || h.code)} · ${esc(h.purchaseUom)} of ${h.packSize} ${esc(h.issueUom)}</span></div><div class="n"><span class="sub">stock ${M.qty(h.stock)} ${esc(h.issueUom)}</span>${h.lastRate != null ? `<span class="sub">last ${M.money(h.lastRate)}</span>` : ''}</div>`,
+    (h) => {
+      if (lines.some((l) => l.itemId === h.id)) return;
+      const need = h.maxLevel ? Math.max(0, Math.ceil((Number(h.maxLevel) - Number(h.stock)) / h.packSize)) : '';
+      lines.push({ itemId: h.id, name: h.name, pack: `${h.purchaseUom} of ${h.packSize} ${h.issueUom}`, stock: h.stock, issueUom: h.issueUom, reorder: h.reorderLevel, lastRate: h.lastRate, qty: need || '', remarks: '' });
+      draw(); const el = $$('#lines input.q').at(-1); if (el) el.focus();
+    });
+  function draw() {
+    $('#empty').hidden = lines.length > 0;
+    $('#lines').innerHTML = lines.map((l, i) => `<tr data-i="${i}"><td><b>${esc(l.name)}</b><span class="sub">${esc(l.pack)}</span></td><td class="n">${M.qty(l.stock)} ${esc(l.issueUom)}</td>
+      <td class="n">${l.reorder != null ? M.qty(l.reorder) : ''}</td><td class="n">${l.lastRate != null ? M.money(l.lastRate) : ''}</td>
+      <td class="n"><input class="q" type="number" min="0" step="any" value="${l.qty}" aria-label="Packs"></td><td><input class="nt" maxlength="200" value="${esc(l.remarks)}" aria-label="Note"></td>
+      <td><button class="btn btn-ghost btn-sm" data-del aria-label="Remove">${H.icon('trash')}</button></td></tr>`).join('');
+  }
+  $('#lines').addEventListener('input', (e) => { const l = lines[Number(e.target.closest('tr').dataset.i)]; if (e.target.classList.contains('q')) l.qty = e.target.value; else l.remarks = e.target.value; });
+  $('#lines').addEventListener('click', (e) => { if (e.target.closest('[data-del]')) { lines.splice(Number(e.target.closest('tr').dataset.i), 1); draw(); } });
+  $('#send').addEventListener('click', async () => {
+    try {
+      const r = await api.post('/api/scm/purchase-requests', { storeId: store(), priority: $('#prio').value, neededBy: $('#need').value || null, remarks: $('#rem').value.trim() || null,
+        lines: lines.map((l) => ({ itemId: l.itemId, qty: Number(l.qty) || 0, remarks: l.remarks.trim() || null })) });
+      ui.toast(`${r.head.prNo} sent to Purchase`); lines = []; draw(); $('#rem').value = '';
+      $('input[name=tab][value=list]').checked = true; $('#tabs').dispatchEvent(new Event('change')); open(r.head.id);
+    } catch (e) { ui.toast(e.message, 'error'); }
+  });
+  H.shell.isDirty = () => lines.length > 0;
+  async function load() {
+    const all = purchase && $('#allstores').checked;
+    try {
+      const rows = await api.get(`/api/scm/purchase-requests?status=${$('input[name=st]:checked').value}${all ? '' : '&storeId=' + store()}`);
+      $('#list').innerHTML = rows.map((r) => `<button class="mv-i ${r.priority === 'URGENT' ? 'urgent' : ''} ${cur && cur.head.id === r.id ? 'on' : ''}" data-id="${r.id}"><b>${esc(r.prNo)}</b> ${ptag(r.status)}
+        <span class="sub">${esc(r.storeName)} · ${r.lineCount} item${r.lineCount === 1 ? '' : 's'}${r.neededBy ? ' · needed by ' + esc(H.fmtDate(r.neededBy)) : ''}</span><span class="sub">${esc(H.fmtDateTime(r.createdAt))} · ${esc(r.createdBy)}</span></button>`).join('')
+        || '<p class="help">No requests.</p>';
+    } catch (e) { ui.toast(e.message, 'error'); }
+  }
+  $('#list').addEventListener('click', (e) => { const b = e.target.closest('[data-id]'); if (b) open(Number(b.dataset.id)); });
+  async function open(id) {
+    try { cur = await api.get('/api/scm/purchase-request?id=' + id); } catch (e) { ui.toast(e.message, 'error'); return; }
+    $$('.mv-i').forEach((b) => b.classList.toggle('on', Number(b.dataset.id) === id));
+    const h = cur.head, isOpen = ['SUBMITTED', 'PARTIAL'].includes(h.status);
+    $('#det').innerHTML = `<div style="display:flex;gap:8px;align-items:center"><h3 style="margin:0">${esc(h.prNo)}</h3>${ptag(h.status)}${h.priority === 'URGENT' ? '<span class="mv-st SHORT">Urgent</span>' : ''}<span style="flex:1"></span>
+        ${isOpen && purchase ? `<a class="btn btn-primary btn-sm" href="purchase-orders.html?pr=${h.id}">Make a PO from this</a>` : ''}</div>
+      <p class="help" style="margin:4px 0 8px">${esc(h.storeName)} · ${esc(H.fmtDateTime(h.createdAt))} by ${esc(h.createdBy)}${h.remarks ? '<br>' + esc(h.remarks) : ''}${h.closedAt ? `<br>${esc(PS[h.status])} by ${esc(h.closedBy)}: ${esc(h.closeReason || '')}` : ''}</p>
+      <div class="table-wrap"><table class="data"><thead><tr><th>Item</th><th class="n">Asked (packs)</th><th class="n">On order</th><th class="n">Stock</th></tr></thead><tbody>
+      ${cur.lines.map((l) => `<tr><td><b>${esc(l.itemName)}</b><span class="sub">${esc(l.purchaseUom)} of ${l.packSize}${l.remarks ? ' · ' + esc(l.remarks) : ''}</span></td><td class="n">${M.qty(l.qty)}</td><td class="n">${M.qty(l.orderedQty)}</td><td class="n">${M.qty(l.stock)}</td></tr>`).join('')}</tbody></table></div>
+      ${cur.orders.length ? `<p class="help">Orders: ${cur.orders.map((o) => `<a href="purchase-orders.html?id=${o.id}">${esc(o.poNo)}</a> (${esc(o.vendorName)}, ${esc(o.status.toLowerCase())})`).join(' · ')}</p>` : ''}
+      ${isOpen ? `<div style="display:flex;gap:8px;align-items:flex-end;margin-top:10px"><div class="field" style="flex:1;margin:0"><label for="why">Reason</label><input id="why" maxlength="200"></div>
+        ${h.status === 'SUBMITTED' && !cur.orders.length ? '<button class="btn btn-danger" id="cancel">Cancel request</button>' : ''}<button class="btn" id="close">Close: no more needed</button></div>` : ''}`;
+    const act = async (p) => { try { await api.post(`/api/scm/purchase-request/${p}?id=${h.id}`, { reason: $('#why').value.trim() }); await load(); open(h.id); } catch (e) { ui.toast(e.message, 'error'); } };
+    if ($('#cancel')) $('#cancel').addEventListener('click', () => act('cancel'));
+    if ($('#close')) $('#close').addEventListener('click', () => act('close'));
+  }
+  (async () => { await M.storePicker($('#store'), () => { lines = []; draw(); cur = null; if (tab() === 'list') load(); }); draw(); })();
+})();
+</script>
+</body>
+</html>

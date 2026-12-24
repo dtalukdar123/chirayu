@@ -178,5 +178,52 @@ public static class ScmEndpoints
             Run(http, async (fac, by) => { await svc.CancelCountAsync(id, body.Reason, fac, by, AllStores(http)); return Results.NoContent(); })).RequireAuthorization(Permissions.ScmCount);
     }
 
+    /// <summary>Change 097: purchase requests, purchase orders and approval, goods receipt, purchase returns.</summary>
+    public static void MapPurchaseEndpoints(this IEndpointRouteBuilder app)
+    {
+        var g = app.MapGroup("/api/scm").RequireAuthorization(Permissions.ScmAny);
+        g.MapGet("/purchase-setup", (ScmService svc, HttpContext http) => Run(http, async (fac, _) => Results.Ok(await svc.PurchaseSetupAsync(fac))));
+        g.MapGet("/purchase-items", (int storeId, string? q, ScmService svc, HttpContext http) => Run(http, async (fac, _) => Results.Ok(await svc.PurchaseItemsAsync(storeId, q, fac))));
+        g.MapGet("/purchase-requests", (int? storeId, string? status, ScmService svc, HttpContext http) => Run(http, async (fac, by) =>
+        {
+            if (!Has(http, Permissions.ScmPo, Permissions.ScmPoApprove))
+            {
+                if (storeId is not { } sid) return Results.Problem(title: "Choose the store", statusCode: 400);
+                await svc.CheckAccessAsync(sid, fac, by, AllStores(http));
+            }
+            return Results.Ok(await svc.PrsAsync(storeId, status, fac));
+        }));
+        g.MapGet("/purchase-request", (long id, ScmService svc, HttpContext http) => Run(http, async (fac, _) => Results.Ok(await svc.PrAsync(id, fac))));
+        g.MapPost("/purchase-requests", (ScmService.PrIn body, ScmService svc, HttpContext http) =>
+            Run(http, async (fac, by) => Results.Ok(await svc.CreatePrAsync(body, fac, by, AllStores(http))))).RequireAuthorization(Permissions.ScmPr);
+        g.MapPost("/purchase-request/cancel", (long id, ScmService.ReasonIn body, ScmService svc, HttpContext http) =>
+            Run(http, async (fac, by) => { await svc.EndPrAsync(id, true, body.Reason, fac, by, AllStores(http), Has(http, Permissions.ScmPo)); return Results.NoContent(); })).RequireAuthorization(Permissions.ScmPr);
+        g.MapPost("/purchase-request/close", (long id, ScmService.ReasonIn body, ScmService svc, HttpContext http) =>
+            !Has(http, Permissions.ScmPr, Permissions.ScmPo) ? Task.FromResult(Results.Forbid())
+            : Run(http, async (fac, by) => { await svc.EndPrAsync(id, false, body.Reason, fac, by, AllStores(http), Has(http, Permissions.ScmPo)); return Results.NoContent(); }));
+
+        g.MapGet("/purchase-orders", (string? status, int? storeId, string? q, ScmService svc, HttpContext http) => Run(http, async (fac, by) => Results.Ok(await svc.PosAsync(status, storeId, q, fac, by))));
+        g.MapGet("/purchase-order", (long id, ScmService svc, HttpContext http) => Run(http, async (fac, by) => Results.Ok(await svc.PoAsync(id, fac, by))));
+        g.MapPost("/purchase-orders", (ScmService.PoIn body, ScmService svc, HttpContext http) =>
+            Run(http, async (fac, by) => Results.Ok(await svc.SavePoAsync(body, fac, by)))).RequireAuthorization(Permissions.ScmPo);
+        g.MapPost("/purchase-order/submit", (long id, ScmService svc, HttpContext http) =>
+            Run(http, async (fac, by) => Results.Ok(await svc.SubmitPoAsync(id, fac, by)))).RequireAuthorization(Permissions.ScmPo);
+        g.MapPost("/purchase-order/decide", (long id, ScmService.DecisionIn body, ScmService svc, HttpContext http) =>
+            Run(http, async (fac, by) => Results.Ok(await svc.DecidePoAsync(id, body, fac, by)))).RequireAuthorization(Permissions.ScmPoApprove);
+        g.MapPost("/purchase-order/cancel", (long id, ScmService.ReasonIn body, ScmService svc, HttpContext http) =>
+            Run(http, async (fac, by) => { await svc.EndPoAsync(id, true, body.Reason, fac, by); return Results.NoContent(); })).RequireAuthorization(Permissions.ScmPo);
+        g.MapPost("/purchase-order/close", (long id, ScmService.ReasonIn body, ScmService svc, HttpContext http) =>
+            Run(http, async (fac, by) => { await svc.EndPoAsync(id, false, body.Reason, fac, by); return Results.NoContent(); })).RequireAuthorization(Permissions.ScmPo);
+
+        g.MapGet("/grns", (int? storeId, DateOnly? from, DateOnly? to, string? q, ScmService svc, HttpContext http) => Run(http, async (fac, _) => Results.Ok(await svc.GrnsAsync(storeId, from, to, q, fac))));
+        g.MapGet("/grn", (long id, ScmService svc, HttpContext http) => Run(http, async (fac, _) => Results.Ok(await svc.GrnOneAsync(id, fac))));
+        g.MapPost("/grns", (ScmService.GrnIn body, ScmService svc, HttpContext http) =>
+            Run(http, async (fac, by) => Results.Ok(await svc.CreateGrnAsync(body, fac, by, AllStores(http))))).RequireAuthorization(Permissions.ScmGrn);
+        g.MapGet("/purchase-returns", (int? storeId, ScmService svc, HttpContext http) => Run(http, async (fac, _) => Results.Ok(await svc.PurchaseReturnsAsync(storeId, fac))));
+        g.MapGet("/purchase-return", (long id, ScmService svc, HttpContext http) => Run(http, async (fac, _) => Results.Ok(await svc.PurchaseReturnAsync(id, fac))));
+        g.MapPost("/purchase-returns", (ScmService.PurchaseReturnIn body, ScmService svc, HttpContext http) =>
+            Run(http, async (fac, by) => Results.Ok(await svc.CreatePurchaseReturnAsync(body, fac, by, AllStores(http))))).RequireAuthorization(Permissions.ScmGrn);
+    }
+
     private static bool Has(HttpContext http, params string[] perms) => http.User.HasClaim("role", "ADMIN") || perms.Any(p => http.User.HasClaim("perm", p));
 }

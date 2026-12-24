@@ -104,6 +104,15 @@ public sealed class TaskBoardService
         ["ph.expiring"] = new(Scm, Expiring("s.StoreType = 'PHARMACY'", false)),
         ["ph.expired"] = new(Scm, Expiring("s.StoreType = 'PHARMACY'", true)),
         // change 096: indents to issue, stock to receive, counts open — in the stores this user works in (all stores for the administrator and masters)
+        // change 097: POs waiting for my level, requests to order, POs to receive
+        ["inv.toapprove"] = new(new[] { "scm.po.approve" }, @"SELECT COUNT(*) FROM scm.PurchaseOrder o
+              CROSS APPLY (SELECT TOP 1 l.RoleCode FROM scm.PoApprovalLevel l WHERE l.FacilityId = o.FacilityId AND l.IsActive = 1 AND l.FromAmount <= o.NetAmount
+                             AND NOT EXISTS (SELECT 1 FROM scm.PoApproval a WHERE a.PoId = o.PoId AND a.LevelNo = l.LevelNo AND a.Decision = 'APPROVED' AND a.Superseded = 0)
+                            ORDER BY l.LevelNo) nx
+             WHERE o.FacilityId = @f AND o.Status = 'PENDING'
+               AND EXISTS (SELECT 1 FROM sec.UserRole ur JOIN sec.Role r ON r.RoleId = ur.RoleId JOIN sec.AppUser u ON u.UserId = ur.UserId WHERE u.Username = @u AND r.Code IN (nx.RoleCode, 'ADMIN'))"),
+        ["inv.prs"] = new(new[] { "scm.po" }, "SELECT COUNT(*) FROM scm.PurchaseRequest WHERE FacilityId = @f AND Status IN ('SUBMITTED', 'PARTIAL')"),
+        ["inv.toget"] = new(new[] { "scm.grn" }, $"SELECT COUNT(*) FROM scm.PurchaseOrder o WHERE o.FacilityId = @f AND o.Status IN ('APPROVED', 'PARTIAL') AND o.StoreId IN ({MyStores})"),
         ["inv.toissue"] = new(new[] { "scm.issue" }, $"SELECT COUNT(*) FROM scm.Indent d WHERE d.FacilityId = @f AND d.Status IN ('SUBMITTED', 'PARTIAL') AND d.ToStoreId IN ({MyStores})"),
         ["inv.toreceive"] = new(new[] { "scm.issue" }, $"SELECT COUNT(*) FROM scm.Transfer x WHERE x.FacilityId = @f AND x.Status = 'SENT' AND x.ToStoreId IN ({MyStores})"),
         ["inv.counts"] = new(new[] { "scm.count", "scm.adjust" }, $"SELECT COUNT(*) FROM scm.StockCount k WHERE k.FacilityId = @f AND k.Status = 'OPEN' AND k.StoreId IN ({MyStores})"),

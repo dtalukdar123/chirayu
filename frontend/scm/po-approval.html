@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PO approval · Stores and Purchase · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/scm-moves.js"></script>
+<script src="../assets/scm-purchase.js"></script>
+</head>
+<body data-root="../" data-module="inventory" data-title="PO approval">
+<main id="page">
+  <div class="page-head"><div><div class="crumbs"></div><h1 class="page-title">PO approval</h1></div></div>
+  <div class="page-body">
+    <p class="help" style="margin:0 0 10px" id="lv"></p>
+    <div class="mv"><section class="card"><div class="mv-list" id="list"></div></section>
+      <section class="card" id="det"><div class="empty"><strong>Pick a purchase order</strong>Orders waiting at your level. A rejected order goes back to Purchase as a draft with your reason.</div></section></div>
+  </div>
+</main>
+<script>
+(function () {
+  const H = HMIS, M = H.scmMoves, P = H.scmPurchase;
+  const { $, $$, esc, api, ui } = H;
+  if (!H.shell.render()) return;
+  let cur = null;
+  async function load() {
+    try {
+      const rows = await api.get('/api/scm/purchase-orders?status=toapprove');
+      $('#list').innerHTML = rows.map((o) => `<button class="mv-i ${cur && cur.head.id === o.id ? 'on' : ''}" data-id="${o.id}"><b>${esc(o.poNo)}</b><span style="float:right" class="n"><b>${M.money(o.netAmount)}</b></span>
+        <span class="sub">${esc(o.vendorName)} · to ${esc(o.storeName)} · ${o.lineCount} item${o.lineCount === 1 ? '' : 's'}</span><span class="sub">sent ${esc(H.fmtDateTime(o.submittedAt))} by ${esc(o.createdBy)}</span></button>`).join('')
+        || '<p class="help">Nothing waiting for you.</p>';
+    } catch (e) { ui.toast(e.message, 'error'); }
+  }
+  $('#list').addEventListener('click', (e) => { const b = e.target.closest('[data-id]'); if (b) open(Number(b.dataset.id)); });
+  async function open(id) {
+    try { cur = await api.get('/api/scm/purchase-order?id=' + id); } catch (e) { ui.toast(e.message, 'error'); return; }
+    $$('.mv-i').forEach((b) => b.classList.toggle('on', Number(b.dataset.id) === id));
+    $('#det').innerHTML = P.poView(cur) + `<div class="table-wrap" style="margin-top:6px"><table class="data"><thead><tr><th>Item</th><th class="n">Stock now</th><th class="n">Last MRP / pack</th></tr></thead><tbody>
+      ${cur.lines.map((l) => `<tr><td>${esc(l.itemName)}</td><td class="n">${M.qty(l.stock)} ${esc(l.issueUom)}</td><td class="n">${l.lastMrp != null ? M.money(l.lastMrp) : ''}</td></tr>`).join('')}</tbody></table></div>
+      ${cur.canApprove ? `<div style="display:flex;gap:8px;align-items:flex-end;margin-top:10px"><div class="field" style="flex:1;margin:0"><label for="note">Note (needed to reject)</label><input id="note" maxlength="300"></div>
+        <button class="btn" id="print">Print</button><button class="btn btn-danger" id="rej">Reject</button><button class="btn btn-primary" id="ok">Approve as ${esc(cur.waitingFor)}</button></div>` : `<p class="help">${cur.waitingFor ? 'Waiting for ' + esc(cur.waitingFor) + '.' : ''}</p>`}`;
+    if (!cur.canApprove) return;
+    $('#print').addEventListener('click', () => P.printPo(cur));
+    const go = async (approve) => {
+      try { const r = await api.post('/api/scm/purchase-order/decide?id=' + cur.head.id, { approve, note: $('#note').value.trim() || null });
+        ui.toast(!approve ? 'Sent back to Purchase' : r.head.status === 'APPROVED' ? `${r.head.poNo} approved` : `Approved; now with ${r.waitingFor}`); cur = null; await load();
+        $('#det').innerHTML = '<div class="empty"><strong>Done</strong>Pick the next order.</div>'; }
+      catch (e) { ui.toast(e.message, 'error'); }
+    };
+    $('#ok').addEventListener('click', () => go(true));
+    $('#rej').addEventListener('click', () => go(false));
+  }
+  (async () => {
+    await P.init();
+    $('#lv').textContent = P.levels.length ? 'Approval levels: ' + P.levels.map((l) => `${l.name} from ${M.money(l.fromAmount)}`).join(' · ') : 'No approval levels are set: orders are approved when sent. Set them in Item groups, categories and PO approval.';
+    await load(); const id = new URLSearchParams(location.search).get('id'); if (id) open(Number(id));
+  })();
+})();
+</script>
+</body>
+</html>
