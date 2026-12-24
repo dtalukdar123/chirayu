@@ -41,6 +41,10 @@ public sealed partial class IpdService
           OUTER APPLY (SELECT TOP 1 x.PayerType, x.PayerId FROM pat.PatientPayer x WHERE x.PatientId = p.PatientId AND x.IsActive = 1 ORDER BY x.IsDefault DESC, x.PatientPayerId DESC) pp
           LEFT JOIN core.Payer py ON py.PayerId = pp.PayerId";
 
+    /// <summary>Rows with camelCase names, as the screens read them.</summary>
+    private static Dictionary<string, object?> Camel(object row) =>
+        ((IDictionary<string, object?>)row).ToDictionary(k => char.ToLowerInvariant(k.Key[0]) + k.Key[1..], k => k.Value);
+
     public async Task<object> BookingsAsync(int facilityId, string? state, string? q)
     {
         await using var c = await _db.OpenAsync();
@@ -63,13 +67,14 @@ public sealed partial class IpdService
                 SUM(CASE WHEN Status = 'BOOKED' AND ExpectedAt >= DATEADD(day, 1, @todayUtc) AND ExpectedAt < DATEADD(day, 2, @todayUtc) THEN 1 ELSE 0 END) AS tomorrow,
                 SUM(CASE WHEN Status = 'BOOKED' AND ExpectedAt < DATEADD(hour, -6, SYSUTCDATETIME()) THEN 1 ELSE 0 END) AS overdue
               FROM ipd.BedBooking WHERE FacilityId = @facilityId", new { facilityId, todayUtc });
-        return new { items = rows, counts };
+        return new { items = rows.Select(r => Camel(r)), counts };
     }
 
     public async Task<object> BookingAsync(int facilityId, long id)
     {
         await using var c = await _db.OpenAsync();
-        return await c.QuerySingleOrDefaultAsync(BookingSql + " WHERE b.BookingId = @id AND b.FacilityId = @facilityId", new { id, facilityId }) ?? throw new NotFound("Booking not found");
+        object row = await c.QuerySingleOrDefaultAsync(BookingSql + " WHERE b.BookingId = @id AND b.FacilityId = @facilityId", new { id, facilityId }) ?? throw new NotFound("Booking not found");
+        return Camel(row);
     }
 
     /// <summary>Beds by type: how many, in use now, held (booked or retained), free now, and booked for the day asked.</summary>
