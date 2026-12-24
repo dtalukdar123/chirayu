@@ -309,7 +309,8 @@ t('hr.joining', 'Joining in the next 7 days', 'hr/joining.html', 'info')],
         t('ph.low', 'Items below reorder level', 'scm/stock.html?m=pharmacy', 'todo')],
       groups: [
         { name: 'Pharmacy', screens: [s('OP sale', 'pharmacy/op-sale.html'), s('Sales and returns', 'pharmacy/sales.html'), s('Pickup queue', 'pharmacy/pickup-queue.html'), s('IP issue', 'scm/ip-issue.html?m=pharmacy'), s('IP return', 'pharmacy/ip-return.html'), s('Prescription review', 'pharmacy/rx-review.html'), s('Schedule H1 register', 'pharmacy/sales.html?tab=h1')] },
-        { name: 'Stock', screens: [s('Stock enquiry', 'scm/stock.html?m=pharmacy'), s('Opening stock', 'scm/opening.html?m=pharmacy')] },
+        { name: 'Stock', screens: [s('Stock enquiry', 'scm/stock.html?m=pharmacy'), s('Opening stock', 'scm/opening.html?m=pharmacy'), s('Indent to the main store', 'scm/indents.html?m=pharmacy'),
+          s('Receive issued stock', 'scm/receive.html?m=pharmacy'), s('Return to the main store', 'scm/dept-return.html?m=pharmacy'), s('Physical stock verification', 'scm/stock-count.html?m=pharmacy')] },
         { name: 'Masters', screens: [s('Stores', 'admin/stores.html?m=pharmacy'), s('Item master', 'admin/items.html?m=pharmacy'), s('Vendors', 'admin/vendors.html?m=pharmacy'), s('Item groups, categories and PO approval', 'admin/scm-setup.html?m=pharmacy')] }
       ]
     },
@@ -317,12 +318,15 @@ t('hr.joining', 'Joining in the next 7 days', 'hr/joining.html', 'info')],
       id: 'inventory', name: 'Stores and Purchase', domain: 'supply', icon: 'box', phase: 1,
       summary: 'Stock, indents, purchase orders, GRN',
       tasks: [
+        t('inv.toissue', 'Indents to issue', 'scm/issue.html', 'todo'),
+        t('inv.toreceive', 'Stock sent to my store, to receive', 'scm/receive.html', 'todo'),
+        t('inv.counts', 'Stock counts open', 'scm/stock-count.html', 'todo'),
         t('inv.expired', 'Expired batches in stock', 'scm/stock.html', 'alert'),
         t('inv.expiring', 'Batches expiring in 90 days', 'scm/stock.html', 'todo'),
         t('inv.low', 'Items below reorder level', 'scm/stock.html', 'todo')],
       groups: [
         { name: 'Stock', screens: [s('Stock enquiry', 'scm/stock.html'), s('Opening stock', 'scm/opening.html')] },
-        { name: 'Stores', screens: [s('Indent', null, 1), s('Issue against indent', null, 1), s('Receive issued stock', null, 1), s('Department return', null, 1), s('Physical stock verification', null, 1)] },
+        { name: 'Stores', screens: [s('Indent', 'scm/indents.html'), s('Issue against indent', 'scm/issue.html'), s('Receive issued stock', 'scm/receive.html'), s('Department return', 'scm/dept-return.html'), s('Physical stock verification', 'scm/stock-count.html')] },
         { name: 'Purchase', screens: [s('Purchase request', null, 1), s('Purchase order', null, 1), s('PO approval', null, 1), s('Goods receipt (GRN)', null, 1), s('Purchase return', null, 1)] },
         { name: 'Masters', screens: [s('Stores', 'admin/stores.html?m=inventory'), s('Item master', 'admin/items.html?m=inventory'), s('Vendors', 'admin/vendors.html?m=inventory'), s('Item groups, categories and PO approval', 'admin/scm-setup.html?m=inventory')] }
       ]
@@ -482,6 +486,11 @@ t('hr.joining', 'Joining in the next 7 days', 'hr/joining.html', 'info')],
     'scm/ip-issue.html': a(null, ['phm.ipissue'], ['phm.ipissue']),
     'scm/stock.html': a(['scm.stock.view'], null, null),
     'scm/opening.html': a(['scm.stock.view'], ['scm.opening'], ['scm.opening']),
+    'scm/indents.html': a(['scm.indent', 'scm.issue'], ['scm.indent'], ['scm.indent']),
+    'scm/issue.html': a(['scm.issue'], ['scm.issue'], ['scm.issue']),
+    'scm/receive.html': a(['scm.issue'], ['scm.issue'], ['scm.issue']),
+    'scm/dept-return.html': a(['scm.indent', 'scm.issue'], ['scm.indent'], ['scm.indent']),
+    'scm/stock-count.html': a(['scm.count', 'scm.adjust'], ['scm.count'], ['scm.count', 'scm.adjust']),
     'admin/stores.html': a(['scm.stock.view'], ['scm.masters'], ['scm.masters']),
     'admin/items.html': a(['scm.stock.view'], ['scm.masters'], ['scm.masters']),
     'admin/vendors.html': a(['scm.stock.view'], ['scm.masters'], ['scm.masters']),

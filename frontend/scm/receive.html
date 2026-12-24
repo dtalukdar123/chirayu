@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Receive issued stock · Stores · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/scm-moves.js"></script>
+</head>
+<body data-root="../" data-module="inventory" data-title="Receive issued stock">
+<main id="page">
+  <div class="page-head"><div><div class="crumbs"></div><h1 class="page-title">Receive issued stock</h1></div>
+    <div class="page-actions"><label class="help" for="store">Receiving store</label><select id="store" style="width:auto"></select></div></div>
+  <div class="page-body">
+    <div class="mv-bar"><div class="seg" id="st"><label><input type="radio" name="st" value="open" checked><span>To receive</span></label><label><input type="radio" name="st" value="all"><span>Received (90 days)</span></label></div></div>
+    <div class="mv"><section class="card"><div class="mv-list" id="list"></div></section>
+      <section class="card" id="det"><div class="empty"><strong>Pick what arrived</strong>Issues from your supplying store and stock departments send back. Enter what actually arrived; anything short goes back to the sender.</div></section></div>
+  </div>
+</main>
+<script>
+(function () {
+  const H = HMIS, M = H.scmMoves;
+  const { $, $$, esc, api, ui } = H;
+  if (!H.shell.render()) return;
+  let cur = null;
+  const store = () => Number($('#store').value) || null;
+  $('#st').addEventListener('change', load);
+  async function load() {
+    if (!store()) return;
+    try {
+      const rows = await api.get(`/api/scm/transfers?storeId=${store()}&dir=in&status=${$('input[name=st]:checked').value}`);
+      $('#list').innerHTML = rows.map((t) => `<button class="mv-i ${cur && cur.head.id === t.id ? 'on' : ''}" data-id="${t.id}"><b>${esc(t.transferNo)}</b> ${M.tag(t.status)} <span class="sub" style="display:inline">${t.kind === 'RETURN' ? 'Return' : 'Issue'}</span>
+        <span class="sub">from ${esc(t.fromStore)}${t.indentNo ? ' · indent ' + esc(t.indentNo) : ''} · ${t.lineCount} line${t.lineCount === 1 ? '' : 's'} · ${M.money(t.totalValue)}</span><span class="sub">${esc(H.fmtDateTime(t.sentAt))} · ${esc(t.sentBy)}</span></button>`).join('')
+        || '<p class="help">Nothing waiting.</p>';
+    } catch (e) { ui.toast(e.message, 'error'); }
+  }
+  $('#list').addEventListener('click', (e) => { const b = e.target.closest('[data-id]'); if (b) open(Number(b.dataset.id)); });
+  async function open(id) {
+    try { cur = await api.get('/api/scm/transfer?id=' + id); } catch (e) { ui.toast(e.message, 'error'); return; }
+    $$('.mv-i').forEach((b) => b.classList.toggle('on', Number(b.dataset.id) === id));
+    const h = cur.head, isOpen = h.status === 'SENT';
+    $('#det').innerHTML = `<div style="display:flex;gap:8px;align-items:center"><h3 style="margin:0">${esc(h.transferNo)}</h3>${M.tag(h.status)}<span style="flex:1"></span><button class="btn btn-sm" id="print">Print slip</button></div>
+      <p class="help" style="margin:4px 0 8px">${h.kind === 'RETURN' ? 'Returned by' : 'Issued by'} <b>${esc(h.fromStore)}</b> to ${esc(h.toStore)} · ${esc(H.fmtDateTime(h.sentAt))} by ${esc(h.sentBy)}${h.indentNo ? ' · indent ' + esc(h.indentNo) : ''}${h.remarks ? '<br>' + esc(h.remarks) : ''}
+        ${h.receivedAt ? `<br>Received ${esc(H.fmtDateTime(h.receivedAt))} by ${esc(h.receivedBy)}${h.receiveNote ? ': ' + esc(h.receiveNote) : ''}` : ''}</p>
+      <div class="table-wrap"><table class="data"><thead><tr><th>Item</th><th>Batch</th><th class="n">Sent</th><th class="n">${isOpen ? 'Arrived' : 'Received'}</th><th>${isOpen ? 'If less, why' : 'Note'}</th></tr></thead><tbody>
+      ${cur.lines.map((l, i) => `<tr><td><b>${esc(l.itemName)}</b>${l.reason ? `<span class="sub">${esc(l.reason)}</span>` : ''}</td><td>${esc(l.batchNo || '—')}${l.expiry ? `<span class="sub">exp ${esc(M.exp(l.expiry))}</span>` : ''}</td>
+        <td class="n">${M.qty(l.qty)} ${esc(l.uom)}</td><td class="n">${isOpen ? `<input class="q" type="number" min="0" max="${l.qty}" step="any" data-i="${i}" value="${l.qty}" aria-label="Arrived">` : M.qty(l.receivedQty)}</td>
+        <td>${isOpen ? `<input class="nt" data-n="${i}" maxlength="200" placeholder="e.g. 2 broken in transit">` : esc(l.note || '')}</td></tr>`).join('')}</tbody></table></div>
+      ${isOpen ? `<div style="display:flex;gap:8px;align-items:flex-end;margin-top:10px"><div class="field" style="flex:1;margin:0"><label for="note">Note</label><input id="note" maxlength="300"></div>
+        <button class="btn btn-primary" id="recv">Receive into my store</button></div>` : ''}`;
+    $('#print').addEventListener('click', () => M.printSlip(cur));
+    if (!isOpen) return;
+    $('#recv').addEventListener('click', async () => {
+      const lines = cur.lines.map((l, i) => ({ lineNum: l.lineNum, receivedQty: Number($(`input[data-i="${i}"]`).value || 0), note: $(`input[data-n="${i}"]`).value.trim() || null }));
+      try { const t = await api.post(`/api/scm/transfer/receive?id=${h.id}`, { lines, note: $('#note').value.trim() || null }); ui.toast(t.head.status === 'SHORT' ? 'Received; the shortfall went back to the sender' : 'Received into stock'); await load(); open(h.id); }
+      catch (e) { ui.toast(e.message, 'error'); }
+    });
+  }
+  (async () => { await M.storePicker($('#store'), () => { cur = null; load(); }); await load(); const id = new URLSearchParams(location.search).get('id'); if (id) open(Number(id)); })();
+})();
+</script>
+</body>
+</html>

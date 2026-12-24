@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Department return · Stores · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/scm-moves.js"></script>
+</head>
+<body data-root="../" data-module="inventory" data-title="Department return">
+<main id="page">
+  <div class="page-head"><div><div class="crumbs"></div><h1 class="page-title">Department return</h1></div>
+    <div class="page-actions"><label class="help" for="store">Returning store</label><select id="store" style="width:auto"></select></div></div>
+  <div class="page-body">
+    <div class="seg" id="tabs" style="margin-bottom:10px"><label><input type="radio" name="tab" value="new" checked><span>Send stock back</span></label><label><input type="radio" name="tab" value="list"><span>Returns sent (90 days)</span></label></div>
+    <section class="card" id="new-view">
+      <div class="fields">
+        <div class="field w4"><label for="to">Send back to</label><select id="to"></select></div>
+        <div class="field w8"><label for="rem">Remarks</label><input id="rem" maxlength="300"></div>
+        <div class="field w12 mv-find"><label for="q">Find the item and batch</label><input id="q" type="search" autocomplete="off" placeholder="Type at least 2 letters"><div class="mv-hits" id="hits" hidden></div></div>
+      </div>
+      <div class="table-wrap"><table class="data"><thead><tr><th>Item</th><th>Batch</th><th class="n">In stock</th><th class="n">Qty back</th><th>Why</th><th>Note</th><th></th></tr></thead><tbody id="lines"></tbody></table>
+        <div class="empty" id="empty"><strong>Nothing added</strong>Find the batches going back: excess, near expiry, expired or damaged.</div></div>
+      <div style="display:flex;justify-content:flex-end;margin-top:10px"><button class="btn btn-primary" id="send">Send back and print slip</button></div>
+    </section>
+    <div id="list-view" hidden><div class="mv"><section class="card"><div class="mv-list" id="list"></div></section><section class="card" id="det"><div class="empty"><strong>Pick a return</strong></div></section></div></div>
+  </div>
+</main>
+<script>
+(function () {
+  const H = HMIS, M = H.scmMoves;
+  const { $, $$, esc, api, ui } = H;
+  if (!H.shell.render()) return;
+  let mine = [], all = [], lines = [], reasons = [];
+  const store = () => Number($('#store').value) || null;
+  const tab = () => $('input[name=tab]:checked').value;
+  $('#tabs').addEventListener('change', () => { $('#new-view').hidden = tab() !== 'new'; $('#list-view').hidden = tab() !== 'list'; if (tab() === 'list') load(); });
+  function toStores() {
+    const me = mine.find((s) => s.id === store());
+    const opts = all.filter((s) => s.id !== store() && s.active !== false);
+    $('#to').innerHTML = opts.map((s) => `<option value="${s.id}">${esc(s.name)}</option>`).join('');
+    if (me && me.indentToStoreId && opts.some((s) => s.id === me.indentToStoreId)) $('#to').value = String(me.indentToStoreId);
+  }
+  M.finder($('#q'), $('#hits'), (q) => api.get(`/api/scm/store-batches?storeId=${store()}&q=${encodeURIComponent(q)}`),
+    (b) => `<div><b>${esc(b.name)}</b><span class="sub">batch ${esc(b.batchNo || '—')}${b.expiry ? ' · exp ' + esc(M.exp(b.expiry)) : ''}${b.expired ? ' · <b>expired</b>' : ''}</span></div><div class="n">${M.qty(b.qty)} ${esc(b.uom)}</div>`,
+    (b) => {
+      if (lines.some((l) => l.batchId === b.batchId)) return;
+      lines.push({ ...b, back: b.qty, reasonCode: b.expired ? 'EXPIRED' : 'EXCESS', note: '' }); draw();
+    });
+  function draw() {
+    $('#empty').hidden = lines.length > 0;
+    $('#lines').innerHTML = lines.map((l, i) => `<tr data-i="${i}"><td><b>${esc(l.name)}</b></td><td>${esc(l.batchNo || '—')}${l.expiry ? `<span class="sub">exp ${esc(M.exp(l.expiry))}</span>` : ''}</td><td class="n">${M.qty(l.qty)}</td>
+      <td class="n"><input class="q" type="number" min="0" max="${l.qty}" step="any" value="${l.back}" aria-label="Quantity back"></td>
+      <td><select class="rs" aria-label="Why">${reasons.map((r) => `<option value="${r.code}" ${r.code === l.reasonCode ? 'selected' : ''}>${esc(r.name)}</option>`).join('')}</select></td>
+      <td><input class="nt" maxlength="200" value="${esc(l.note)}" aria-label="Note"></td><td><button class="btn btn-ghost btn-sm" data-del aria-label="Remove">${H.icon('trash')}</button></td></tr>`).join('');
+  }
+  $('#lines').addEventListener('input', (e) => { const tr = e.target.closest('tr'); const l = lines[Number(tr.dataset.i)]; if (e.target.classList.contains('q')) l.back = e.target.value; else if (e.target.classList.contains('rs')) l.reasonCode = e.target.value; else l.note = e.target.value; });
+  $('#lines').addEventListener('change', (e) => { if (e.target.classList.contains('rs')) lines[Number(e.target.closest('tr').dataset.i)].reasonCode = e.target.value; });
+  $('#lines').addEventListener('click', (e) => { if (e.target.closest('[data-del]')) { lines.splice(Number(e.target.closest('tr').dataset.i), 1); draw(); } });
+  $('#send').addEventListener('click', async () => {
+    try {
+      const t = await api.post('/api/scm/returns', { fromStoreId: store(), toStoreId: Number($('#to').value) || null, remarks: $('#rem').value.trim() || null,
+        lines: lines.map((l) => ({ batchId: l.batchId, qty: Number(l.back) || 0, reasonCode: l.reasonCode, note: l.note.trim() || null })) });
+      ui.toast(`${t.head.transferNo} sent to ${t.head.toStore}`); M.printSlip(t); lines = []; draw(); $('#rem').value = '';
+    } catch (e) { ui.toast(e.message, 'error'); }
+  });
+  H.shell.isDirty = () => lines.length > 0;
+  async function load() {
+    try {
+      const rows = await api.get(`/api/scm/transfers?storeId=${store()}&dir=out&kind=RETURN&status=all`);
+      $('#list').innerHTML = rows.map((t) => `<button class="mv-i" data-id="${t.id}"><b>${esc(t.transferNo)}</b> ${M.tag(t.status)}<span class="sub">to ${esc(t.toStore)} · ${t.lineCount} line${t.lineCount === 1 ? '' : 's'} · ${M.money(t.totalValue)}</span><span class="sub">${esc(H.fmtDateTime(t.sentAt))} · ${esc(t.sentBy)}</span></button>`).join('')
+        || '<p class="help">No returns sent.</p>';
+    } catch (e) { ui.toast(e.message, 'error'); }
+  }
+  $('#list').addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-id]'); if (!b) return;
+    let t; try { t = await api.get('/api/scm/transfer?id=' + b.dataset.id); } catch (ex) { ui.toast(ex.message, 'error'); return; }
+    $$('.mv-i').forEach((x) => x.classList.toggle('on', x === b));
+    const h = t.head;
+    $('#det').innerHTML = `<div style="display:flex;gap:8px;align-items:center"><h3 style="margin:0">${esc(h.transferNo)}</h3>${M.tag(h.status)}<span style="flex:1"></span><button class="btn btn-sm" id="print">Print slip</button></div>
+      <p class="help">To ${esc(h.toStore)} · ${esc(H.fmtDateTime(h.sentAt))}${h.receivedAt ? ` · received ${esc(H.fmtDateTime(h.receivedAt))} by ${esc(h.receivedBy)}` : ''}</p>
+      <div class="table-wrap"><table class="data"><thead><tr><th>Item</th><th>Batch</th><th class="n">Sent</th><th class="n">Received</th><th>Why</th></tr></thead><tbody>
+      ${t.lines.map((l) => `<tr><td>${esc(l.itemName)}</td><td>${esc(l.batchNo || '—')}</td><td class="n">${M.qty(l.qty)}</td><td class="n">${l.receivedQty != null ? M.qty(l.receivedQty) : '—'}</td><td>${esc(l.reason || '')}${l.note ? `<span class="sub">${esc(l.note)}</span>` : ''}</td></tr>`).join('')}</tbody></table></div>`;
+    $('#print').addEventListener('click', () => M.printSlip(t));
+  });
+  (async () => {
+    mine = await M.storePicker($('#store'), () => { lines = []; draw(); toStores(); if (tab() === 'list') load(); });
+    try { all = await api.get('/api/scm/stores'); } catch { all = mine; }
+    reasons = M.RETURN_REASONS;
+    toStores(); draw();
+  })();
+})();
+</script>
+</body>
+</html>

@@ -137,5 +137,46 @@ public static class ScmEndpoints
             Run(http, async (fac, _) => Results.Ok(await svc.EntryAsync(id, fac)))).RequireAuthorization(Permissions.ScmAny);
         g.MapPost("/opening", (OpeningRequest body, ScmService svc, HttpContext http) =>
             Run(http, async (fac, by) => Results.Ok(await svc.SaveOpeningAsync(body, fac, by, AllStores(http))))).RequireAuthorization(Permissions.ScmOpening);
+
+        // ---------------- change 096: indents, issues, receipts, department returns, physical stock verification
+        g.MapGet("/indent-items", (int fromStoreId, int toStoreId, string? q, ScmService svc, HttpContext http) =>
+            Run(http, async (fac, by) => Results.Ok(await svc.IndentItemsAsync(fromStoreId, toStoreId, q, fac, by, AllStores(http))))).RequireAuthorization(Permissions.ScmAny);
+        g.MapGet("/store-batches", (int storeId, string? q, ScmService svc, HttpContext http) =>
+            Run(http, async (fac, by) => Results.Ok(await svc.StoreBatchesAsync(storeId, q, fac, by, AllStores(http))))).RequireAuthorization(Permissions.ScmAny);
+        g.MapGet("/indents", (int storeId, string? side, string? status, DateOnly? from, DateOnly? to, ScmService svc, HttpContext http) =>
+            Run(http, async (fac, by) => Results.Ok(await svc.IndentsAsync(storeId, side, status, from, to, fac, by, AllStores(http))))).RequireAuthorization(Permissions.ScmAny);
+        g.MapGet("/indent", (long id, ScmService svc, HttpContext http) =>
+            Run(http, async (fac, by) => Results.Ok(await svc.IndentAsync(id, fac, by, AllStores(http))))).RequireAuthorization(Permissions.ScmAny);
+        g.MapPost("/indents", (ScmService.IndentIn body, ScmService svc, HttpContext http) =>
+            Run(http, async (fac, by) => Results.Ok(await svc.CreateIndentAsync(body, fac, by, AllStores(http))))).RequireAuthorization(Permissions.ScmIndent);
+        g.MapPost("/indent/cancel", (long id, ScmService.ReasonIn body, ScmService svc, HttpContext http) =>
+            Run(http, async (fac, by) => { await svc.CancelIndentAsync(id, body.Reason, fac, by, AllStores(http)); return Results.NoContent(); })).RequireAuthorization(Permissions.ScmIndent);
+        g.MapPost("/indent/close", (long id, ScmService.ReasonIn body, ScmService svc, HttpContext http) =>
+            !Has(http, Permissions.ScmIndent, Permissions.ScmIssue) ? Task.FromResult(Results.Forbid())
+            : Run(http, async (fac, by) => { await svc.CloseIndentAsync(id, body.Reason, fac, by, AllStores(http)); return Results.NoContent(); })).RequireAuthorization(Permissions.ScmAny);
+        g.MapPost("/indent/issue", (long id, ScmService.IssueIn body, ScmService svc, HttpContext http) =>
+            Run(http, async (fac, by) => Results.Ok(await svc.IssueAsync(id, body, fac, by, AllStores(http))))).RequireAuthorization(Permissions.ScmIssue);
+        g.MapPost("/returns", (ScmService.ReturnIn body, ScmService svc, HttpContext http) =>
+            Run(http, async (fac, by) => Results.Ok(await svc.CreateReturnAsync(body, fac, by, AllStores(http))))).RequireAuthorization(Permissions.ScmIndent);
+        g.MapGet("/transfers", (int storeId, string? dir, string? status, string? kind, DateOnly? from, DateOnly? to, ScmService svc, HttpContext http) =>
+            Run(http, async (fac, by) => Results.Ok(await svc.TransfersAsync(storeId, dir, status, kind, from, to, fac, by, AllStores(http))))).RequireAuthorization(Permissions.ScmAny);
+        g.MapGet("/transfer", (long id, ScmService svc, HttpContext http) =>
+            Run(http, async (fac, by) => Results.Ok(await svc.TransferAsync(id, fac, by, AllStores(http))))).RequireAuthorization(Permissions.ScmAny);
+        g.MapPost("/transfer/receive", (long id, ScmService.ReceiveIn body, ScmService svc, HttpContext http) =>
+            Run(http, async (fac, by) => Results.Ok(await svc.ReceiveAsync(id, body, fac, by, AllStores(http))))).RequireAuthorization(Permissions.ScmIssue);
+        g.MapGet("/counts", (int storeId, ScmService svc, HttpContext http) =>
+            Run(http, async (fac, by) => Results.Ok(await svc.CountsAsync(storeId, fac, by, AllStores(http))))).RequireAuthorization(Permissions.ScmAny);
+        g.MapGet("/count", (long id, ScmService svc, HttpContext http) =>
+            Run(http, async (fac, by) => Results.Ok(await svc.CountAsync(id, fac, by, AllStores(http))))).RequireAuthorization(Permissions.ScmAny);
+        g.MapPost("/counts", (ScmService.CountIn body, ScmService svc, HttpContext http) =>
+            Run(http, async (fac, by) => Results.Ok(await svc.StartCountAsync(body, fac, by, AllStores(http))))).RequireAuthorization(Permissions.ScmCount);
+        g.MapPut("/count/lines", (long id, ScmService.CountLinesIn body, ScmService svc, HttpContext http) =>
+            Run(http, async (fac, by) => Results.Ok(await svc.SaveCountLinesAsync(id, body, fac, by, AllStores(http))))).RequireAuthorization(Permissions.ScmCount);
+        g.MapPost("/count/post", (long id, ScmService.ReasonIn body, ScmService svc, HttpContext http) =>
+            Run(http, async (fac, by) => Results.Ok(await svc.PostCountAsync(id, body.Reason, fac, by, AllStores(http))))).RequireAuthorization(Permissions.ScmAdjust);
+        g.MapPost("/count/cancel", (long id, ScmService.ReasonIn body, ScmService svc, HttpContext http) =>
+            Run(http, async (fac, by) => { await svc.CancelCountAsync(id, body.Reason, fac, by, AllStores(http)); return Results.NoContent(); })).RequireAuthorization(Permissions.ScmCount);
     }
+
+    private static bool Has(HttpContext http, params string[] perms) => http.User.HasClaim("role", "ADMIN") || perms.Any(p => http.User.HasClaim("perm", p));
 }

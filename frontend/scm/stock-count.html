@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Physical stock verification · Stores · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/scm-moves.js"></script>
+<style>
+  .diff-plus { color: #1b7a3d; font-weight: 600; } .diff-minus { color: #b42318; font-weight: 600; }
+  tr.changed td { background: #fffaf0; }
+  @media print { .page-head, .mv-bar, #list-card, .no-print { display: none !important; } .mv { display: block; } td input.q { border: 0; } }
+</style>
+</head>
+<body data-root="../" data-module="inventory" data-title="Physical stock verification">
+<main id="page">
+  <div class="page-head"><div><div class="crumbs"></div><h1 class="page-title">Physical stock verification</h1></div>
+    <div class="page-actions"><label class="help" for="store">Store</label><select id="store" style="width:auto"></select></div></div>
+  <div class="page-body">
+    <div class="mv-bar">
+      <div class="field"><label for="grp">Count only this item group</label><select id="grp"><option value="">All items</option></select></div>
+      <div class="field"><label for="cat">or category</label><select id="cat"><option value="">Any</option></select></div>
+      <div class="field" style="min-width:220px"><label for="crem">Remarks</label><input id="crem" maxlength="300" placeholder="e.g. Quarterly count, team A"></div>
+      <button class="btn btn-primary" id="start">Start a count</button>
+    </div>
+    <div class="mv"><section class="card" id="list-card"><div class="mv-list" id="list"></div></section>
+      <section class="card" id="det"><div class="empty"><strong>Pick or start a count</strong>The system quantity is frozen when the count starts. Enter what is on the shelf; differences are posted as stock adjustments.</div></section></div>
+  </div>
+</main>
+<script>
+(function () {
+  const H = HMIS, M = H.scmMoves;
+  const { $, $$, esc, api, ui } = H;
+  if (!H.shell.render()) return;
+  let cur = null, dirty = false;
+  const store = () => Number($('#store').value) || null;
+  const canPost = H.auth && H.auth.can ? H.auth.can('scm.adjust') : true;
+  async function load() {
+    if (!store()) return;
+    try {
+      const rows = await api.get('/api/scm/counts?storeId=' + store());
+      $('#list').innerHTML = rows.map((k) => `<button class="mv-i ${cur && cur.head.id === k.id ? 'on' : ''}" data-id="${k.id}"><b>${esc(k.countNo)}</b> ${M.tag(k.status)}
+        <span class="sub">${esc(k.scope)} · counted ${k.countedLines} of ${k.lineCount}${k.diffLines ? ' · ' + k.diffLines + ' different' : ''}</span>
+        <span class="sub">${esc(H.fmtDateTime(k.createdAt))} · ${esc(k.createdBy)}${k.status === 'POSTED' ? ` · +${M.money(k.valuePlus)} / −${M.money(k.valueMinus)}` : ''}</span></button>`).join('')
+        || '<p class="help">No counts for this store yet.</p>';
+    } catch (e) { ui.toast(e.message, 'error'); }
+  }
+  $('#list').addEventListener('click', (e) => { const b = e.target.closest('[data-id]'); if (b) open(Number(b.dataset.id)); });
+  $('#start').addEventListener('click', async () => {
+    try {
+      const k = await api.post('/api/scm/counts', { storeId: store(), itemGroupId: Number($('#grp').value) || null, categoryId: Number($('#cat').value) || null, remarks: $('#crem').value.trim() || null });
+      ui.toast(`${k.head.countNo} started: ${k.head.lineCount} batches to count`); $('#crem').value = ''; await load(); show(k);
+    } catch (e) { ui.toast(e.message, 'error'); }
+  });
+  async function open(id) {
+    if (dirty && !confirm('Leave without saving the counts entered?')) return;
+    try { show(await api.get('/api/scm/count?id=' + id)); } catch (e) { ui.toast(e.message, 'error'); }
+  }
+  function diffCell(l) {
+    if (l.countedQty == null) return '';
+    const d = l.countedQty - l.systemQty;
+    return d === 0 ? '0' : `<span class="${d > 0 ? 'diff-plus' : 'diff-minus'}">${d > 0 ? '+' : ''}${M.qty(d)}</span><span class="sub">${M.money(d * l.unitCost)}</span>`;
+  }
+  function show(k) {
+    cur = k; dirty = false;
+    $$('.mv-i').forEach((b) => b.classList.toggle('on', Number(b.dataset.id) === k.head.id));
+    const h = k.head, isOpen = h.status === 'OPEN';
+    $('#det').innerHTML = `<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><h3 style="margin:0">${esc(h.countNo)}</h3>${M.tag(h.status)}<span class="help">${esc(h.storeName)} · ${esc(h.scope)}</span><span style="flex:1"></span>
+        <input id="f" type="search" placeholder="Find item or batch" class="no-print" style="width:200px"><button class="btn btn-sm no-print" id="print">Print count sheet</button></div>
+      <p class="help" style="margin:4px 0 8px">Started ${esc(H.fmtDateTime(h.createdAt))} by ${esc(h.createdBy)}${h.remarks ? ' · ' + esc(h.remarks) : ''}
+        ${h.postedAt ? `<br>${h.status === 'POSTED' ? 'Posted' : 'Cancelled'} ${esc(H.fmtDateTime(h.postedAt))} by ${esc(h.postedBy)}: ${esc(h.postNote || '')}${h.status === 'POSTED' ? ` · found extra ${M.money(h.valuePlus)}, short ${M.money(h.valueMinus)}` : ''}` : ''}</p>
+      <div class="table-wrap"><table class="data"><thead><tr><th>Item</th><th>Batch</th><th>Rack</th><th class="n">System</th><th class="n">Counted</th><th class="n">Difference</th><th>Note</th></tr></thead><tbody id="cl">
+      ${k.lines.map((l, i) => `<tr data-i="${i}" class="${l.countedQty != null && l.countedQty !== l.systemQty ? 'changed' : ''}"><td><b>${esc(l.itemName)}</b><span class="sub">${esc(l.itemCode)} · ${esc(l.uom)}</span></td>
+        <td>${esc(l.batchNo || '—')}${l.expiry ? `<span class="sub">exp ${esc(M.exp(l.expiry))}</span>` : ''}</td><td>${esc(l.rack || '')}</td>
+        <td class="n">${M.qty(l.systemQty)}${isOpen && l.currentQty !== l.systemQty ? `<span class="sub">now ${M.qty(l.currentQty)}</span>` : ''}</td>
+        <td class="n">${isOpen ? `<input class="q" type="number" min="0" step="any" value="${l.countedQty ?? ''}" aria-label="Counted">` : (l.countedQty != null ? M.qty(l.countedQty) : '—')}</td>
+        <td class="n dc">${diffCell(l)}</td><td>${isOpen ? `<input class="nt" maxlength="200" value="${esc(l.note || '')}" aria-label="Note">` : esc(l.note || '')}</td></tr>`).join('')}</tbody></table></div>
+      ${isOpen ? `<div class="no-print" style="display:flex;gap:8px;align-items:flex-end;margin-top:10px;flex-wrap:wrap">
+        <button class="btn" id="fill" title="Put the system quantity in every line not yet counted">Fill uncounted with system qty</button>
+        <button class="btn btn-primary" id="save">Save counts</button><span style="flex:1"></span>
+        <div class="field" style="margin:0;min-width:260px"><label for="pnote">Note for posting / reason to cancel</label><input id="pnote" maxlength="300"></div>
+        <button class="btn btn-ghost" id="cancel">Cancel count</button>${canPost ? '<button class="btn btn-primary" id="post">Post differences to stock</button>' : ''}</div>` : ''}`;
+    $('#print').addEventListener('click', () => window.print());
+    $('#f').addEventListener('input', () => { const q = $('#f').value.trim().toLowerCase(); $$('#cl tr').forEach((tr) => { tr.hidden = q && !tr.textContent.toLowerCase().includes(q); }); });
+    if (!isOpen) return;
+    $('#cl').addEventListener('input', (e) => {
+      const tr = e.target.closest('tr'); const l = k.lines[Number(tr.dataset.i)]; dirty = true;
+      if (e.target.classList.contains('q')) { l.countedQty = e.target.value === '' ? null : Number(e.target.value); $('.dc', tr).innerHTML = diffCell(l); tr.classList.toggle('changed', l.countedQty != null && l.countedQty !== l.systemQty); }
+      else l.note = e.target.value;
+    });
+    $('#fill').addEventListener('click', () => { k.lines.forEach((l, i) => { if (l.countedQty == null) { l.countedQty = l.systemQty; const tr = $(`#cl tr[data-i="${i}"]`); $('input.q', tr).value = l.systemQty; $('.dc', tr).innerHTML = diffCell(l); } }); dirty = true; });
+    const save = async () => { const r = await api.put('/api/scm/count/lines?id=' + h.id, { lines: k.lines.map((l) => ({ lineNum: l.lineNum, countedQty: l.countedQty, note: (l.note || '').trim() || null })) }); dirty = false; return r; };
+    $('#save').addEventListener('click', async () => { try { show(await save()); await load(); ui.toast('Counts saved'); } catch (e) { ui.toast(e.message, 'error'); } });
+    if ($('#post')) $('#post').addEventListener('click', async () => {
+      const n = k.lines.filter((l) => l.countedQty != null && l.countedQty !== l.systemQty).length;
+      if (!confirm(`Post ${n} difference${n === 1 ? '' : 's'} to stock? This changes the stock and cannot be undone.`)) return;
+      try { await save(); show(await api.post('/api/scm/count/post?id=' + h.id, { reason: $('#pnote').value.trim() })); await load(); ui.toast('Posted to stock'); } catch (e) { ui.toast(e.message, 'error'); }
+    });
+    $('#cancel').addEventListener('click', async () => {
+      try { await api.post('/api/scm/count/cancel?id=' + h.id, { reason: $('#pnote').value.trim() }); dirty = false; await load(); open(h.id); } catch (e) { ui.toast(e.message, 'error'); }
+    });
+  }
+  H.shell.isDirty = () => dirty;
+  (async () => {
+    await M.storePicker($('#store'), () => { cur = null; load(); });
+    try {
+      const [g, c] = await Promise.all([api.get('/api/scm/item-groups'), api.get('/api/scm/categories')]);
+      $('#grp').innerHTML += g.map((x) => `<option value="${x.id}">${'· '.repeat(Math.max(0, (x.level || 1) - 1))}${esc(x.name)}</option>`).join('');
+      $('#cat').innerHTML += c.map((x) => `<option value="${x.id}">${esc(x.name)}</option>`).join('');
+    } catch { /* filters are optional */ }
+    await load();
+  })();
+})();
+</script>
+</body>
+</html>
