@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sales and returns · Pharmacy · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/billing.js"></script>
+<style>
+  .sg { display: grid; grid-template-columns: 420px 1fr; gap: 14px; align-items: start; } @media (max-width: 1100px) { .sg { grid-template-columns: 1fr; } }
+  .bar { display: flex; gap: 8px; align-items: flex-end; flex-wrap: wrap; margin-bottom: 10px; } .bar .field { margin: 0; }
+  .sl { display: flex; flex-direction: column; gap: 6px; }
+  .si { text-align: left; border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; background: var(--surface); cursor: pointer; font: inherit; color: inherit; }
+  .si.on { border-color: var(--primary); box-shadow: 0 0 0 2px var(--primary-tint); }
+  .sub { display: block; color: var(--ink-3); font-size: var(--fs-xs); } .n { text-align: right; font-variant-numeric: tabular-nums; }
+  td input.q { width: 64px; text-align: right; }
+  .tag.cr { background: #eef2ff; color: #3730a3; }
+</style>
+</head>
+<body data-root="../" data-module="pharmacy" data-title="Sales and returns">
+<main id="page">
+  <div class="page-head"><div><div class="crumbs"></div><h1 class="page-title">Sales and returns</h1></div>
+    <div class="page-actions"><select id="store" style="width:auto" aria-label="Pharmacy"></select><a class="btn btn-primary" href="op-sale.html">New sale</a></div></div>
+  <div class="page-body">
+    <div class="seg" id="tabs" style="margin-bottom:10px"><label><input type="radio" name="tab" value="sales" checked><span>OP sales</span></label><label><input type="radio" name="tab" value="h1"><span>Schedule H1 register</span></label></div>
+    <div class="bar"><div class="field"><label for="from">From</label><input id="from" type="date"></div><div class="field"><label for="to">To</label><input id="to" type="date"></div>
+      <div class="field" id="q-f"><label for="q">Bill, UHID, mobile or name</label><input id="q" type="search"></div><button class="btn" id="go">Show</button><button class="btn btn-ghost" id="csv" hidden>Download CSV</button></div>
+    <div class="sg" id="sales-view">
+      <section class="card"><div class="sl" id="list"></div></section>
+      <section class="card" id="det"><div class="empty"><strong>Pick a bill</strong>See what was sold, print it again, or take medicines back.</div></section>
+    </div>
+    <div id="h1-view" hidden><div class="table-wrap"><table class="data"><thead><tr><th>Date</th><th>Bill</th><th>Patient</th><th>Prescriber</th><th>Reg. no.</th><th>Medicine</th><th>Sch.</th><th>Batch</th><th class="n">Qty</th></tr></thead><tbody id="h1"></tbody></table>
+      <div class="empty" id="h1-empty" hidden><strong>No Schedule H1 or X sales</strong>in these dates.</div></div></div>
+  </div>
+</main>
+<script>
+(function () {
+  const H = HMIS, B = H.billing;
+  const { $, $$, esc, api, ui } = H;
+  if (!H.shell.render()) return;
+  const params = new URLSearchParams(location.search);
+  let cur = null, h1 = [];
+  $('#from').value = $('#to').value = H.today();
+  const tab = () => $('input[name=tab]:checked').value;
+  if (params.get('tab') === 'h1') { $('input[value=h1]').checked = true; const d = new Date(); d.setDate(d.getDate() - 30); $('#from').value = d.toISOString().slice(0, 10); }
+  function showTab() { const s = tab() === 'sales'; $('#sales-view').hidden = !s; $('#h1-view').hidden = s; $('#q-f').hidden = !s; $('#csv').hidden = s; load(); }
+  $('#tabs').addEventListener('change', showTab);
+
+  async function load() {
+    const st = $('#store').value; if (!st) return;
+    const qs = `storeId=${st}&from=${$('#from').value}&to=${$('#to').value}`;
+    try {
+      if (tab() === 'h1') {
+        h1 = await api.get('/api/phm/h1-register?' + qs);
+        $('#h1').innerHTML = h1.map((r) => `<tr><td>${esc(H.fmtDateTime(r.billDate))}</td><td>${esc(r.billNo)}</td><td>${esc(r.patientName)}<span class="sub">${esc(r.uhid)}</span></td>
+          <td>${esc(r.prescriber || '')}</td><td>${esc(r.regNo || '')}</td><td>${esc(r.itemName)}</td><td>${esc(r.schedule)}</td><td>${esc(r.batchNo || '')}</td><td class="n">${r.qty}${r.returnedQty ? `<span class="sub">${r.returnedQty} back</span>` : ''}</td></tr>`).join('');
+        $('#h1-empty').hidden = h1.length > 0;
+        return;
+      }
+      const rows = await api.get(`/api/phm/sales?${qs}&q=${encodeURIComponent($('#q').value.trim())}`);
+      $('#list').innerHTML = rows.map((x) => `<button class="si ${cur && cur.head.id === x.id ? 'on' : ''}" data-id="${x.id}"><b>${esc(x.billNo)}</b> ${x.billType === 'CREDIT' ? '<span class="tag cr">Credit</span>' : ''}
+          <span style="float:right" class="n">${B.money(x.netAmount)}</span><span class="sub">${esc(x.patientName)} · ${esc(x.uhid)}</span>
+          <span class="sub">${esc(H.fmtDateTime(x.billDate))} · ${x.lines} line${x.lines === 1 ? '' : 's'} · ${esc(x.createdBy)}${x.returnedAmount > 0 ? ' · returned ' + B.money(x.returnedAmount) : ''}</span></button>`).join('')
+        || '<p class="help">No sales in these dates.</p>';
+    } catch (e) { ui.toast(e.message, 'error'); }
+  }
+  $('#go').addEventListener('click', load);
+  $('#q').addEventListener('keydown', (e) => { if (e.key === 'Enter') load(); });
+  $('#list').addEventListener('click', (e) => { const b = e.target.closest('[data-id]'); if (b) open(b.dataset.id); });
+  $('#csv').addEventListener('click', () => {
+    const head = ['Date', 'Bill', 'UHID', 'Patient', 'Prescriber', 'Reg no', 'Medicine', 'Schedule', 'Batch', 'Qty', 'Returned'];
+    const q = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const csv = [head.join(',')].concat(h1.map((r) => [H.fmtDateTime(r.billDate), r.billNo, r.uhid, r.patientName, r.prescriber, r.regNo, r.itemName, r.schedule, r.batchNo, r.qty, r.returnedQty].map(q).join(','))).join('\n');
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' })); a.download = `schedule-h1-register-${$('#from').value}-${$('#to').value}.csv`; a.click();
+  });
+
+  async function open(id) {
+    try { cur = await api.get('/api/phm/sale?id=' + id); } catch (e) { ui.toast(e.message, 'error'); return; }
+    $$('.si').forEach((b) => b.classList.toggle('on', b.dataset.id === String(id)));
+    const h = cur.head, can = h.status === 'FINAL' && cur.lines.some((l) => l.qty > l.returnedQty);
+    $('#det').innerHTML = `<div style="display:flex;gap:8px;align-items:center"><h3 style="margin:0">${esc(h.billNo)}</h3>${h.billType === 'CREDIT' ? '<span class="tag cr">Credit</span>' : ''}<span style="flex:1"></span>
+        <button class="btn btn-sm" id="print">Print</button></div>
+      <p class="help" style="margin:4px 0 8px">${esc(h.patientName)} · ${esc(h.uhid)} · ${esc(H.fmtDateTime(h.billDate))} by ${esc(h.createdBy)}${h.prescriber ? '<br>Prescribed by ' + esc(h.prescriber) : ''}
+        ${h.payerName ? `<br>${esc(h.payerName)} pays ${B.money(h.creditAmount)}${h.letterNo ? ' (letter ' + esc(h.letterNo) + ')' : ''}` : ''}</p>
+      <div class="table-wrap"><table class="data"><thead><tr><th>Medicine</th><th>Batch</th><th class="n">Qty</th><th class="n">Rate</th><th class="n">Amount</th>${can ? '<th class="n">Back now</th>' : ''}</tr></thead><tbody>
+      ${cur.lines.map((l, i) => `<tr><td><b>${esc(l.itemName)}</b>${l.discountPercent ? `<span class="sub">less ${Number(l.discountPercent)}%</span>` : ''}</td>
+        <td>${esc(l.batchNo || '')}${l.expiry ? `<span class="sub">exp ${esc(H.fmtDate(String(l.expiry).slice(0, 10)))}</span>` : ''}</td>
+        <td class="n">${l.qty}${l.returnedQty ? `<span class="sub">${l.returnedQty} returned</span>` : ''}</td><td class="n">${B.money(l.rate)}</td><td class="n">${B.money(l.amount)}</td>
+        ${can ? `<td class="n">${l.qty > l.returnedQty ? `<input class="q" type="number" min="0" max="${l.qty - l.returnedQty}" step="1" value="0" data-i="${i}" aria-label="Quantity back">` : ''}</td>` : ''}</tr>`).join('')}</tbody></table></div>
+      <p style="margin:8px 0 0">Net <b>${B.money(h.netAmount)}</b> · paid ${B.money(h.paidAmount)}${h.refundedAmount > 0 ? ` · refunds ${B.money(h.refundedAmount)}` : ''}</p>
+      ${cur.returns.length ? `<div class="help" style="margin-top:6px">${cur.returns.map((r) => `${esc(r.returnNo)}: ${B.money(r.amount)} · ${esc(r.reason)} · ${esc(H.fmtDateTime(r.at))} by ${esc(r.doneBy)}${r.refundStatus ? ' · refund ' + esc(r.refundStatus.toLowerCase()) : ''}`).join('<br>')}</div>` : ''}
+      ${can ? `<div style="display:flex;gap:8px;align-items:flex-end;margin-top:10px"><div class="field" style="flex:1;margin:0"><label for="why">Reason for the return</label><input id="why" maxlength="200" placeholder="e.g. course changed by the doctor"></div>
+        <button class="btn btn-primary" id="ret">Take back and refund</button></div><p class="help">Stock goes back to its batch; the refund goes to Front Office › Refund approval.</p>` : ''}`;
+    $('#print').addEventListener('click', () => B.printPharmacy(cur));
+    if (!can) return;
+    $('#ret').addEventListener('click', async () => {
+      const lines = $$('#det input.q').map((x) => ({ saleLineId: cur.lines[Number(x.dataset.i)].id, qty: Number(x.value) || 0 })).filter((x) => x.qty > 0);
+      try {
+        const r = await api.post('/api/phm/sale/return?id=' + h.id, { lines, reason: $('#why').value.trim() });
+        ui.toast(`${r.returnNo}: stock updated${r.refundAmount > 0 ? '; refund ' + B.money(r.refundAmount) + ' sent for approval' : ''}`);
+        await load(); open(h.id);
+      } catch (e) { ui.toast(e.message, 'error'); }
+    });
+  }
+  $('#store').addEventListener('change', () => { H.store.set('hmis.phmStore', Number($('#store').value)); cur = null; load(); });
+  (async () => {
+    try {
+      const s = await api.get('/api/phm/stores');
+      $('#store').innerHTML = s.map((x) => `<option value="${x.id}">${esc(x.name)}</option>`).join('');
+      const want = H.store.get('hmis.phmStore', null); if (want && s.some((x) => x.id === want)) $('#store').value = String(want);
+    } catch (e) { ui.toast(e.message, 'error'); }
+    showTab();
+    if (params.get('id')) open(params.get('id'));
+  })();
+})();
+</script>
+</body>
+</html>

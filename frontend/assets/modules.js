@@ -125,11 +125,12 @@ t('hr.joining', 'Joining in the next 7 days', 'hr/joining.html', 'info')],
         t('doc.sign', 'Nursing forms to countersign', 'nursing/station.html?mine=1', 'todo', 'Care plans, verbal orders, restraint'),
         t('doc.inpatients', 'My in-patients', 'nursing/station.html?mine=1', 'info'),
         t('doc.er', 'My patients in Emergency', 'doctor/emergency.html', 'todo'),
+        t('doc.rxquery', 'Pharmacy queries on my prescriptions', 'doctor/rx-queries.html', 'alert', 'Answer the pharmacist'),
         t('doc.dsum', 'Discharged without a final summary', 'doctor/discharge-list.html?state=DISCHARGED', 'alert', 'Finish and sign the discharge summary'),
         t('doc.seen', 'Seen today', 'doctor/worklist.html', 'info')],
       groups: [
         { name: 'Worklists', screens: [s('OPD worklist', 'doctor/worklist.html'), s('Referrals to me', 'doctor/worklist.html?tab=ref'), s('My in-patients', 'nursing/station.html?mine=1'), s('Emergency', 'doctor/emergency.html')] },
-        { name: 'Records', screens: [s('Discharge summary', 'doctor/discharge-list.html')] }
+        { name: 'Records', screens: [s('Discharge summary', 'doctor/discharge-list.html'), s('Pharmacy queries', 'doctor/rx-queries.html')] }
       ]
     },
     {
@@ -301,11 +302,13 @@ t('hr.joining', 'Joining in the next 7 days', 'hr/joining.html', 'info')],
       tasks: [
         t('phm.queue', 'Prescriptions being prepared', 'pharmacy/pickup-queue.html', 'todo'),
         t('phm.returns', 'Medicines returned by wards, to check', 'pharmacy/ip-return.html', 'todo'),
+        t('phm.rx', "Today's OPD prescriptions not yet sold", 'pharmacy/rx-review.html', 'todo'),
+        t('phm.answered', 'Doctor answered a pharmacy query', 'pharmacy/rx-review.html?status=query', 'alert'),
         t('ph.expired', 'Expired batches in stock', 'scm/stock.html?m=pharmacy', 'alert', 'Take them off the shelf'),
         t('ph.expiring', 'Batches expiring in 90 days', 'scm/stock.html?m=pharmacy', 'todo'),
         t('ph.low', 'Items below reorder level', 'scm/stock.html?m=pharmacy', 'todo')],
       groups: [
-        { name: 'Pharmacy', screens: [s('OP sale', null, 1), s('Pickup queue', 'pharmacy/pickup-queue.html'), s('IP issue', 'scm/ip-issue.html?m=pharmacy'), s('IP return', 'pharmacy/ip-return.html'), s('Prescription review', null, 2)] },
+        { name: 'Pharmacy', screens: [s('OP sale', 'pharmacy/op-sale.html'), s('Sales and returns', 'pharmacy/sales.html'), s('Pickup queue', 'pharmacy/pickup-queue.html'), s('IP issue', 'scm/ip-issue.html?m=pharmacy'), s('IP return', 'pharmacy/ip-return.html'), s('Prescription review', 'pharmacy/rx-review.html'), s('Schedule H1 register', 'pharmacy/sales.html?tab=h1')] },
         { name: 'Stock', screens: [s('Stock enquiry', 'scm/stock.html?m=pharmacy'), s('Opening stock', 'scm/opening.html?m=pharmacy')] },
         { name: 'Masters', screens: [s('Stores', 'admin/stores.html?m=pharmacy'), s('Item master', 'admin/items.html?m=pharmacy'), s('Vendors', 'admin/vendors.html?m=pharmacy'), s('Item groups, categories and PO approval', 'admin/scm-setup.html?m=pharmacy')] }
       ]
@@ -419,6 +422,10 @@ t('hr.joining', 'Joining in the next 7 days', 'hr/joining.html', 'info')],
     'front-office/registration-queue.html': a(['opd.view', 'patient.view'], ['patient.register', 'opd.book'], ['patient.register', 'opd.book']),
     'queue/registration-display.html': a(['opd.view', 'patient.view'], null, null),
     'queue/counter-display.html': a(['opd.view', 'patient.view', 'lab.view', 'lab.collect', 'phm.counter', 'phm.ipissue'], null, null),
+    'pharmacy/op-sale.html': a(['phm.sale'], ['phm.sale'], ['phm.sale']),
+    'pharmacy/sales.html': a(['phm.sale'], ['phm.sale'], ['phm.sale']),
+    'pharmacy/rx-review.html': a(['phm.sale'], ['phm.sale'], ['phm.sale']),
+    'doctor/rx-queries.html': a(['emr.write'], ['emr.write'], ['emr.write']),
     'pharmacy/pickup-queue.html': a(['phm.counter', 'phm.ipissue'], ['phm.counter', 'phm.ipissue'], ['phm.counter', 'phm.ipissue']),
     'front-office/deposits.html': a(['bill.view'], ['bill.create'], ['bill.create'], ['bill.cancel']),
     'front-office/refunds.html': a(['bill.view', 'bill.discount.approve'], ['bill.create'], ['bill.create', 'bill.discount.approve'], ['masters.billing']),
