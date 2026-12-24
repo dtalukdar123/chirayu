@@ -201,8 +201,8 @@ public sealed class DischargeService
     public async Task<object> SaveAsync(long admissionId, DischargeSave b, bool finalise, int facilityId, string username, bool all)
     {
         await using var c = await _db.OpenAsync();
+        var a = await AdmissionAsync(c, null, admissionId, facilityId, username, all);   // the access check reads outside the transaction
         await using var tx = (SqlTransaction)await c.BeginTransactionAsync();
-        var a = await AdmissionAsync(c, tx, admissionId, facilityId, username, all);
         var cur = await c.QuerySingleOrDefaultAsync<(long Id, string Status, int Version)>(
             "SELECT SummaryId, Status, Version FROM emr.DischargeSummary WITH (UPDLOCK) WHERE AdmissionId = @admissionId", new { admissionId }, tx);
         var reason = Clean(b.Reason, 300);
