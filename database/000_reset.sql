@@ -20,6 +20,12 @@ END
 PRINT 'Removing HMIS objects from database ' + DB_NAME() + ' ...';
 
 -- Ward pharmacy requests (change 054); refer to med orders, charges, bills and stock batches
+-- Discharge summary (change 091): before admissions
+DROP TABLE IF EXISTS emr.DischargeSummaryVersion;
+DROP TABLE IF EXISTS emr.DischargeMedicine;
+DROP TABLE IF EXISTS emr.DischargeDiagnosis;
+DROP TABLE IF EXISTS emr.DischargeSummary;
+
 DROP TABLE IF EXISTS bb.DonorContact;
 DROP TABLE IF EXISTS bb.SupplyMove;
 DROP TABLE IF EXISTS bb.SupplyLot;

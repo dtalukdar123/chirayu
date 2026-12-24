@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Discharge summaries · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<style>
+  .dl-kpi { display: flex; gap: 8px; flex-wrap: wrap; margin: 0 0 10px; }
+  .dl-kpi div { border: 1px solid var(--line); border-radius: 10px; padding: 6px 12px; background: var(--surface); min-width: 120px; }
+  .dl-kpi b { display: block; font-size: 17px; } .dl-kpi span { font-size: var(--fs-xs); color: var(--ink-3); }
+  .dl-bar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 8px; }
+  .sub { display: block; color: var(--ink-3); font-size: var(--fs-xs); }
+  tr.click { cursor: pointer; } tr.click:hover td { background: var(--surface-2, #f6f7f9); }
+  .st { display: inline-block; padding: 1px 8px; border-radius: 10px; font-size: var(--fs-xs); font-weight: 600; background: #f1f1f1; color: #555; }
+  .st.DRAFT { background: #fff4e5; color: #b45309; } .st.FINAL { background: #e7f6ec; color: #1b7a3d; }
+  .st.late { background: #fdecec; color: #b42318; }
+</style>
+</head>
+<body data-root="../" data-module="physician" data-title="Discharge summary">
+<main id="page">
+  <div class="page-head"><div><div class="crumbs"></div><h1 class="page-title">Discharge summaries</h1></div></div>
+  <div class="page-body">
+    <div class="dl-kpi" id="kpi"></div>
+    <div class="dl-bar"><input type="search" id="q" placeholder="IP no., UHID, mobile or name" style="max-width:260px">
+      <div class="seg" id="state"></div>
+      <label class="help">Discharged in the last <select id="days" style="width:auto"><option>7</option><option selected>30</option><option>90</option></select> days</label></div>
+    <div class="card"><div class="table-wrap"><table class="data"><thead><tr><th>IP no.</th><th>Patient</th><th>Doctor</th><th>Admitted</th><th>Discharged</th><th>Diagnosis</th><th>Summary</th></tr></thead>
+      <tbody id="rows"></tbody></table><div class="empty" id="empty" hidden><strong>Nothing here</strong>Change the filter, or the search.</div></div></div>
+  </div>
+</main>
+<script>
+(function () {
+  const H = HMIS;
+  const { $, esc, api, ui } = H;
+  if (!H.shell.render()) return;
+  const P = new URLSearchParams(location.search);
+  let state = (P.get('state') || 'PENDING').toUpperCase();
+  const dt = (x) => x ? H.fmtDateTime(x) : '';
+  $('#state').innerHTML = [['PENDING', 'Not final'], ['DISCHARGED', 'Discharged, not final'], ['FINAL', 'Final'], ['ALL', 'All']]
+    .map(([k, v]) => `<label><input type="radio" name="st" value="${k}" ${k === state ? 'checked' : ''}><span>${v}</span></label>`).join('');
+  $('#state').addEventListener('change', () => { state = $('input[name=st]:checked').value; load(); });
+  $('#q').addEventListener('input', H.debounce(load, 300)); $('#days').addEventListener('change', load);
+
+  async function load() {
+    let r; try { r = await api.get(`/api/discharge/list?state=${state}&days=${$('#days').value}&q=${encodeURIComponent($('#q').value.trim())}`); } catch (e) { ui.toast(e.message, 'error'); return; }
+    const c = r.counts;
+    $('#kpi').innerHTML = `<div title="Patients with no summary started"><b>${c.notStarted}</b><span>not started</span></div><div title="Summaries saved as draft"><b>${c.draft}</b><span>draft</span></div>
+      <div title="Discharged patients whose summary is not final"><b>${c.dischargedWithout}</b><span>discharged, not final</span></div><div title="Finalised summaries"><b>${c.final}</b><span>final</span></div>`;
+    $('#rows').innerHTML = r.items.map((x) => {
+      const late = x.status === 'DISCHARGED' && x.summaryStatus !== 'FINAL';
+      const st = x.summaryStatus === 'FINAL' ? `<span class="st FINAL">Final${x.version > 1 ? ' · v' + x.version : ''}</span>` : x.summaryStatus === 'DRAFT' ? `<span class="st DRAFT ${late ? 'late' : ''}">Draft</span>` : `<span class="st ${late ? 'late' : ''}">Not started</span>`;
+      return `<tr class="click" data-id="${x.id}"><td><b>${esc(x.ipNo)}</b>${x.bedCode ? `<span class="sub">${esc(x.bedCode)}</span>` : ''}</td>
+        <td>${esc(x.patientName)}<span class="sub">${esc(x.uhid)}</span></td><td>${esc(x.doctorName)}<span class="sub">${esc(x.departmentName)}</span></td>
+        <td>${dt(x.admittedAt)}</td><td>${x.dischargedAt ? dt(x.dischargedAt) : '<span class="help">In hospital</span>'}</td><td>${esc(x.diagnosis || '')}</td><td>${st}</td></tr>`;
+    }).join('');
+    $('#empty').hidden = r.items.length > 0;
+  }
+  $('#rows').addEventListener('click', (e) => { const tr = e.target.closest('[data-id]'); if (tr) location.href = 'discharge.html?admissionId=' + tr.dataset.id; });
+  load();
+})();
+</script>
+</body>
+</html>

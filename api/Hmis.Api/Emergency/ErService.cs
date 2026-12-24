@@ -430,6 +430,21 @@ public sealed class ErService
         }
         catch { await Fail(c, tx); throw; }
     }
+    /// <summary>The doctor takes the patient (change 091): the login's own doctor record is assigned.</summary>
+    public async Task<ErVisitDto> TakeAsync(long id, int facilityId, string by)
+    {
+        var (c, tx, h) = await Begin(id, facilityId);
+        try
+        {
+            var me = await c.ExecuteScalarAsync<int?>(@"SELECT TOP 1 d.DoctorId FROM opd.Doctor d JOIN sec.AppUser u ON u.UserId = d.UserId
+                  WHERE u.Username = @by AND d.IsActive = 1 AND d.FacilityId = @facilityId", new { by, facilityId }, tx)
+                ?? throw new ValidationFailed(new() { ["id"] = new[] { "Your login is not linked to a doctor. Ask IT to link it under Doctors." } });
+            if (h.DoctorId is { } cur && cur != me) throw new OpdConflict("Another doctor already has this patient.");
+            await AssignDoctor(c, tx, id, me, facilityId, by);
+            return await Done(c, tx, id, facilityId);
+        }
+        catch { await Fail(c, tx); throw; }
+    }
     private async Task AssignDoctor(SqlConnection c, IDbTransaction tx, long id, int doctorId, int facilityId, string by)
     {
         var h = await c.QuerySingleAsync<ErHead>("SELECT ErVisitId AS Id, ErNo, PatientId, VisitId, DoctorId, Status FROM er.Visit WHERE ErVisitId = @id", new { id }, tx);

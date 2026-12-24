@@ -47,6 +47,9 @@ public static class ErEndpoints
         g.MapPost("/observe", (long id, string? on, ErService s, HttpContext h) => Run(h, async (f, by) => Results.Ok(await s.ObserveAsync(id, on is not ("0" or "false"), f, by)))).RequireAuthorization(Permissions.ErClinical);
         g.MapPost("/dispose", (long id, ErDispose body, ErService s, HttpContext h) => Run(h, async (f, by) => Results.Ok(await s.DisposeAsync(id, body, f, by)))).RequireAuthorization(Permissions.ErClinical);
         // The case sheet is the doctors' (any doctor who can read notes, also from outside the emergency, e.g. the surgeon).
+        // The doctor's Emergency list (change 091): doctors need no emergency-desk permission to see it and take a patient.
+        app.MapGet("/api/er/doctor-board", (ErService s, HttpContext h) => Run(h, async (f, _) => Results.Ok(await s.BoardAsync(f)))).RequireAuthorization(Permissions.EmrAny);
+        app.MapPost("/api/er/take", (long id, ErService s, HttpContext h) => Run(h, async (f, by) => Results.Ok(await s.TakeAsync(id, f, by)))).RequireAuthorization(Permissions.EmrWrite);
         app.MapGet("/api/er/casesheet", (long id, ErService s, HttpContext h) => Run(h, async (f, _) => Results.Ok(await s.CaseSheetAsync(id, f)))).RequireAuthorization(Permissions.EmrAny);
         app.MapPut("/api/er/casesheet", (long id, ErCaseSheetSave body, ErService s, HttpContext h) => Run(h, async (f, by) => Results.Ok(await s.SaveCaseSheetAsync(id, body, f, by)))).RequireAuthorization(Permissions.EmrWrite);
         app.MapPost("/api/er/casesheet/amend", (long id, ErTextRequest body, ErService s, HttpContext h) => Run(h, async (f, by) => Results.Ok(await s.AmendCaseSheetAsync(id, body.Text, f, by)))).RequireAuthorization(Permissions.EmrWrite);

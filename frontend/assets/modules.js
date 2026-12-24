@@ -124,10 +124,12 @@ t('hr.joining', 'Joining in the next 7 days', 'hr/joining.html', 'info')],
         t('doc.referrals', 'Referrals to me', 'doctor/worklist.html?tab=ref', 'todo'),
         t('doc.sign', 'Nursing forms to countersign', 'nursing/station.html?mine=1', 'todo', 'Care plans, verbal orders, restraint'),
         t('doc.inpatients', 'My in-patients', 'nursing/station.html?mine=1', 'info'),
+        t('doc.er', 'My patients in Emergency', 'doctor/emergency.html', 'todo'),
+        t('doc.dsum', 'Discharged without a final summary', 'doctor/discharge-list.html?state=DISCHARGED', 'alert', 'Finish and sign the discharge summary'),
         t('doc.seen', 'Seen today', 'doctor/worklist.html', 'info')],
       groups: [
-        { name: 'Worklists', screens: [s('OPD worklist', 'doctor/worklist.html'), s('Referrals to me', 'doctor/worklist.html?tab=ref'), s('My in-patients', 'nursing/station.html?mine=1'), s('Emergency', null, 4)] },
-        { name: 'Records', screens: [s('Discharge summary', null, 2)] }
+        { name: 'Worklists', screens: [s('OPD worklist', 'doctor/worklist.html'), s('Referrals to me', 'doctor/worklist.html?tab=ref'), s('My in-patients', 'nursing/station.html?mine=1'), s('Emergency', 'doctor/emergency.html')] },
+        { name: 'Records', screens: [s('Discharge summary', 'doctor/discharge-list.html')] }
       ]
     },
     {
