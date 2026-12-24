@@ -199,6 +199,7 @@ public sealed class HealthPlanService
         var today = TodayIst;
         var start = b.StartDate ?? today;
         long? renewOf = null;
+        var latest = today.AddDays(90);
         if (b.RenewOf is { } rid)
         {
             var old = await c.QuerySingleOrDefaultAsync<(long Id, long PatientId, int PlanId, DateTime End, string Status)>(
@@ -210,8 +211,9 @@ public sealed class HealthPlanService
             var after = DateOnly.FromDateTime(old.End).AddDays(1);
             if (b.StartDate is null) start = after > today ? after : today;
             renewOf = rid;
+            if (after > latest) latest = after;   // a renewal may start the day after the present term ends
         }
-        if (start < today.AddDays(-7) || start > today.AddDays(90)) throw Invalid("startDate", "The plan starts within a week before or 90 days after today");
+        if (start < today.AddDays(-7) || start > latest) throw Invalid("startDate", "The plan starts within a week before or 90 days after today");
         var end = start.AddMonths(plan.Months).AddDays(-1);
 
         // Members: the main member and the family named (one plan of a kind at a time for each person).
