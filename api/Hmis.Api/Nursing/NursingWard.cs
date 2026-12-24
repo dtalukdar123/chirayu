@@ -63,11 +63,13 @@ public sealed partial class NursingService
         var (f2, p2) = await StationFilterAsync(c, me, stationId, "i.AdmissionId");
         p2.Add("f", me.FacilityId);
         var counts = await c.QuerySingleAsync(@"SELECT
-                SUM(CASE WHEN i.Status IN ('PENDING', 'PARTIAL') THEN 1 ELSE 0 END) AS [open],
-                SUM(CASE WHEN i.Status IN ('PENDING', 'PARTIAL') AND i.Priority <> 'ROUTINE' THEN 1 ELSE 0 END) AS urgent,
-                SUM(CASE WHEN i.Status IN ('PENDING', 'PARTIAL') AND i.OrderedAt < DATEADD(hour, -2, SYSUTCDATETIME()) THEN 1 ELSE 0 END) AS late,
-                SUM(CASE WHEN EXISTS (SELECT 1 FROM ipd.PharmacyIssue x JOIN ipd.PharmacyIndentLine l ON l.LineId = x.LineId WHERE l.IndentId = i.IndentId AND (i.ReceivedAt IS NULL OR x.IssuedAt > i.ReceivedAt)) THEN 1 ELSE 0 END) AS toReceive
-              FROM ipd.PharmacyIndent i WHERE i.FacilityId = @f AND i.OrderedAt >= DATEADD(day, -30, SYSUTCDATETIME())" + f2, p2);
+                ISNULL(SUM(CASE WHEN q.Status IN ('PENDING', 'PARTIAL') THEN 1 ELSE 0 END), 0) AS [open],
+                ISNULL(SUM(CASE WHEN q.Status IN ('PENDING', 'PARTIAL') AND q.Priority <> 'ROUTINE' THEN 1 ELSE 0 END), 0) AS urgent,
+                ISNULL(SUM(CASE WHEN q.Status IN ('PENDING', 'PARTIAL') AND q.OrderedAt < DATEADD(hour, -2, SYSUTCDATETIME()) THEN 1 ELSE 0 END), 0) AS late,
+                ISNULL(SUM(q.ToRecv), 0) AS toReceive
+              FROM (SELECT i.Status, i.Priority, i.OrderedAt,
+                       CASE WHEN EXISTS (SELECT 1 FROM ipd.PharmacyIssue x JOIN ipd.PharmacyIndentLine l ON l.LineId = x.LineId WHERE l.IndentId = i.IndentId AND (i.ReceivedAt IS NULL OR x.IssuedAt > i.ReceivedAt)) THEN 1 ELSE 0 END AS ToRecv
+                      FROM ipd.PharmacyIndent i WHERE i.FacilityId = @f AND i.OrderedAt >= DATEADD(day, -30, SYSUTCDATETIME())" + f2 + ") q", p2);
         return new { items = rows, counts };
     }
 
