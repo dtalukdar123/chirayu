@@ -43,14 +43,22 @@
         <button class="btn" type="button" id="done-sticker">Print sticker</button>
         <a class="btn" id="done-open" href="#">Open patient record</a>
         <button class="btn" type="button" id="done-new">Register another patient</button>
-        <button class="btn" type="button" disabled title="Arrives with the appointments module in phase 1">Book appointment</button>
+        <a class="btn" id="done-appt" href="appointments.html">Book appointment</a>
+        <button class="btn" type="button" id="done-bill">Bill now</button>
       </div>
+      <div id="done-billed" style="margin-top:8px" hidden></div>
+    </section>
+    <!-- change 094: the OP bill on this screen, with the registration fee already on it -->
+    <section id="done-billing" class="reg-billing" hidden aria-label="OP bill">
+      <header><h2>OP bill</h2><span class="hint" id="bill-hint">Registration fee added. Add the consultation and services, take the payment and save.</span>
+        <button class="btn btn-ghost btn-sm" type="button" id="bill-close">Close the bill</button></header>
+      <iframe id="bill-frame" title="OP bill"></iframe>
     </section>
 
     <form id="reg" novalidate autocomplete="off">
       <!-- 1. Patient -->
       <section class="form-section">
-        <header><h2>Patient</h2><p>Fields marked <span class="req">*</span> are needed to register</p>
+        <header><h2>Patient</h2><p>Fields marked <span class="req">*</span> are needed to register</p><span class="tag" id="senior-tag" hidden title="60 years or older">Senior citizen</span>
           <button type="button" class="more-tile aside" data-open="dlg-intl" id="tile-intl"><span class="t">International patient</span><span class="s" id="sum-intl">Not a foreign national</span></button></header>
         <div class="with-photo">
           <div class="photo-slot">
@@ -184,6 +192,14 @@
             <label for="country">Country</label>
             <select id="country" name="address.countryCode" data-lookup="COUNTRY"></select>
           </div>
+          <div class="field w12"><label class="check"><input type="checkbox" id="perm-same" checked> Permanent address is the same as the present address</label></div>
+          <div class="field w3 perm-f" hidden><label for="p-addr1">Permanent: house, street<span class="req">*</span></label><input id="p-addr1" name="permanentAddress.line1" type="text" maxlength="150"><span class="err">Enter the house or street</span></div>
+          <div class="field w2 perm-f" hidden><label for="p-locality">Locality / area</label><input id="p-locality" name="permanentAddress.locality" type="text" maxlength="80"></div>
+          <div class="field w1 perm-f" hidden><label for="p-pin">PIN</label><input id="p-pin" name="permanentAddress.pin" type="text" inputmode="numeric" maxlength="6"><span class="err">6 digits, not starting with 0</span></div>
+          <div class="field w2 perm-f" hidden><label for="p-city">City / town / village<span class="req">*</span></label><input id="p-city" name="permanentAddress.city" type="text" maxlength="80"><span class="err">Enter the city, town or village</span></div>
+          <div class="field w1 perm-f" hidden><label for="p-district">District</label><input id="p-district" name="permanentAddress.district" type="text" maxlength="80"></div>
+          <div class="field w2 perm-f" hidden><label for="p-state">State / UT</label><select id="p-state" name="permanentAddress.stateCode" data-lookup="STATE"></select></div>
+          <div class="field w1 perm-f" hidden><label for="p-country">Country</label><select id="p-country" name="permanentAddress.countryCode" data-lookup="COUNTRY"></select></div>
         </div>
       </section>
 
@@ -225,6 +241,31 @@
             <div class="field w3 payer-policy" hidden><label for="policy" id="policy-label">Policy / member ID</label><input id="policy" name="payer.policyNumber" type="text" maxlength="40"></div>
             <div class="field w3 payer-policy" hidden><label for="validTill">Valid till</label><input id="validTill" name="payer.validTill" type="date"><span class="err">Cover has expired</span></div>
             <div class="field w4 payer-emp" hidden><label for="empCode">Employee code</label><input id="empCode" name="payer.employeeCode" type="text" maxlength="30"></div>
+            <div class="field w12 payer-letter" hidden>
+              <details id="letter-box"><summary><b>Referral letter (LOA)</b> <span class="hint" id="letter-sum">None entered</span></summary>
+                <div class="fields" style="margin-top:8px">
+                  <div class="field w4"><label for="l-no">Letter no.</label><input id="l-no" name="letter.letterNo" type="text" maxlength="40" class="upper"><span class="err" data-for="letter.letterNo">Enter the letter number</span></div>
+                  <div class="field w4"><label for="l-date">Letter date</label><input id="l-date" name="letter.issueDate" type="date"><span class="err">Enter the letter date</span></div>
+                  <div class="field w4"><label for="l-till">Valid till</label><input id="l-till" name="letter.validTill" type="date"><span class="err">Enter the date the letter is valid till</span></div>
+                  <div class="field w4"><label for="l-sum">Sum insured ₹</label><input id="l-sum" name="letter.sumInsured" type="number" min="0" step="1"></div>
+                  <div class="field w4"><label for="l-credit" title="Leave empty for no limit">Credit on the letter ₹</label><input id="l-credit" name="letter.creditLimit" type="number" min="0" step="1" placeholder="No limit"></div>
+                  <div class="field w4"><label for="l-pct" title="Company's share; the patient pays the rest. Empty: the company's usual terms">Company pays %</label><input id="l-pct" name="letter.orgPercent" type="number" min="0" max="100" step="0.5" placeholder="Usual terms"></div>
+                  <div class="field w12"><span class="label">Valid for</span><div class="checks">
+                    <label class="check"><input type="checkbox" name="letter.coversConsult" checked> Consultation</label>
+                    <label class="check"><input type="checkbox" name="letter.coversServices" checked> OP services and tests</label>
+                    <label class="check"><input type="checkbox" name="letter.coversPharmacy"> Pharmacy</label>
+                    <label class="check"><input type="checkbox" name="letter.coversIp"> Admission</label></div><span class="err">Tick what the letter covers</span></div>
+                  <div class="field w6"><label for="l-emp">Employee name</label><input id="l-emp" name="letter.employeeName" type="text" maxlength="120"></div>
+                  <div class="field w3"><label for="l-empcode">Employee no.</label><input id="l-empcode" name="letter.employeeCode" type="text" maxlength="30"></div>
+                  <div class="field w3"><label for="l-rel" title="The patient is the employee's ... Leave empty when the patient is the employee">Relation to employee</label><select id="l-rel" name="letter.relation" data-lookup="RELATION"></select></div>
+                  <div class="field w3"><label for="l-grade">Grade</label><input id="l-grade" name="letter.grade" type="text" maxlength="40"></div>
+                  <div class="field w4"><label for="l-desig">Designation</label><input id="l-desig" name="letter.designation" type="text" maxlength="80"></div>
+                  <div class="field w5"><label for="l-holder">Policy holder</label><input id="l-holder" name="letter.policyHolder" type="text" maxlength="120"></div>
+                  <div class="field w12"><label for="l-rem">Letter remarks</label><input id="l-rem" name="letter.remarks" type="text" maxlength="300"></div>
+                  <div class="field w12 hint" id="letter-used" hidden></div>
+                </div>
+              </details>
+            </div>
             <div class="field w8 payer-scheme" hidden>
               <label for="scheme">Scheme<span class="req">*</span></label>
               <select id="scheme" name="payer.schemeCode" data-lookup="GOV_SCHEME"></select>
@@ -259,7 +300,6 @@
             <div class="field w3"><label for="occupation">Occupation</label><select id="occupation" name="occupation" data-lookup="OCCUPATION"></select></div>
             <div class="field w3"><label for="education">Education</label><select id="education" name="education" data-lookup="EDUCATION"></select></div>
             <div class="field w3"><label for="refSource">Heard of us through</label><select id="refSource" name="referralSource" data-lookup="REF_SOURCE"></select></div>
-            <div class="field w5"><label for="referredBy">Referred by (doctor or hospital)</label><input id="referredBy" name="referredBy" type="text" maxlength="120"></div>
             <div class="field w2">
               <span class="label">Priority</span>
               <div class="checks"><label class="check"><input type="checkbox" name="isVip" id="isVip"> VIP</label></div>
@@ -269,6 +309,22 @@
           </div>
         </section>
       </div>
+
+      <!-- change 094: referrals, where reports go, disability, newborn, medico-legal case -->
+      <section class="form-section">
+        <header><h2>Referral, reports and special care</h2><p>Optional</p><button class="btn btn-sm aside" type="button" id="add-ref">Add referral</button></header>
+        <div class="fields">
+          <div class="rows" id="ref-rows"></div>
+          <div class="field w3"><label for="reportTo">Reports go to</label><select id="reportTo" name="reportTo" data-lookup="REPORT_TO"></select></div>
+          <div class="field w3"><label for="disability">Disability (Divyang)</label><select id="disability" name="disabilityCode" data-lookup="DISABILITY"></select></div>
+          <div class="field w2"><label for="disPct">Disability %</label><input id="disPct" name="disabilityPercent" type="number" min="0" max="100" step="1"><span class="err">Enter 0 to 100</span></div>
+          <div class="field w4" id="mother-field"><label for="motherUhid" title="For a newborn: links the baby to the mother's record">Newborn: mother's UHID</label><input id="motherUhid" name="motherUhid" type="text" maxlength="20" class="upper" autocomplete="off"><span class="err" id="mother-err">No patient with this UHID</span><span class="help" id="mother-help"></span></div>
+          <div class="field w2"><span class="label">Medico-legal</span><div class="checks"><label class="check"><input type="checkbox" name="isMlc" id="isMlc"> MLC case</label></div></div>
+          <div class="field w3 mlc-f" hidden><label for="mlcNo">MLC no.</label><input id="mlcNo" name="mlcNumber" type="text" maxlength="30"><span class="err">Enter the MLC number or the police station</span></div>
+          <div class="field w3 mlc-f" hidden><label for="mlcPs">Police station</label><input id="mlcPs" name="mlcPoliceStation" type="text" maxlength="100"></div>
+          <div class="field w4 mlc-f" hidden><label for="mlcNote">MLC note</label><input id="mlcNote" name="mlcNote" type="text" maxlength="200"></div>
+        </div>
+      </section>
 
       <!-- Patient documents: scanned copies, uploaded once the patient is saved -->
       <section class="form-section docs-section">
@@ -353,6 +409,7 @@
     <span class="hint"><kbd>Ctrl</kbd>+<kbd>S</kbd> save</span>
     <button class="btn btn-ghost" type="button" id="clear">Clear form</button>
     <button class="btn" type="button" id="save-print">Register and print card</button>
+    <button class="btn" type="button" id="save-bill" title="Register, then make the OP bill on this screen with the registration fee">Register and bill</button>
     <button class="btn btn-primary" type="button" id="save">Register patient</button>
   </div>
 </main>
@@ -399,6 +456,7 @@
       document.title = 'Edit patient · ' + H.config.hospitalShort;
       $('#save').textContent = 'Save changes';
       $('#save-print').textContent = 'Save and print card';
+      $('#save-bill').textContent = 'Save and bill';
       try {
         original = await api.get('/api/patients/record?uhid=' + encodeURIComponent(editUhid));
         if (original.payer && original.payer.type) await ensurePayerType(original.payer.type);
@@ -466,6 +524,11 @@
     $('#vip-note').hidden = true;
     $('#age').value = '';
     $('#age-readout').textContent = '';
+    $('#ref-rows').innerHTML = '';
+    $('#p-country').value = 'IN';
+    $('#perm-same').checked = true; permToggle(); mlcToggle();
+    $('#mother-help').textContent = '';
+    letterSummary(null);
   }
 
   function showLoadError(msg) { const el = $('#load-error'); el.innerHTML = '<div><p>' + esc(msg) + '</p></div>'; el.hidden = false; }
@@ -527,6 +590,69 @@
     $('#kin-rows').appendChild(wrap);
     return wrap;
   }
+  /* Referrals (change 094): up to four; a doctor of this hospital is picked from the list. */
+  let doctors = null;
+  async function loadDoctors() {
+    if (doctors) return doctors;
+    try { doctors = (await api.get('/api/opd/doctors')).filter((d) => d.active !== false).map((d) => ({ code: String(d.id), name: 'Dr ' + d.name })); }
+    catch { doctors = []; }
+    return doctors;
+  }
+  function refKind(wrap) {
+    const inside = $('.ref-type', wrap).value === 'DOCTOR_IN';
+    $('.ref-doc', wrap).closest('.field').hidden = !inside;
+    $('.ref-name', wrap).closest('.field').hidden = inside;
+  }
+  async function addRefRow(row = {}) {
+    if ($('#ref-rows').children.length >= 4) { ui.toast('Up to four referrals'); return null; }
+    const wrap = document.createElement('div');
+    wrap.className = 'row-item';
+    wrap.style.gridTemplateColumns = 'minmax(0, 1fr) minmax(0, 1.3fr) minmax(0, 1.3fr) minmax(0, .8fr) auto';
+    wrap.innerHTML = `<div class="field"><label>Referral type</label><select class="ref-type"></select></div>
+      <div class="field"><label>Referred by</label><input class="ref-name" type="text" maxlength="120" placeholder="Doctor, hospital, camp or person"></div>
+      <div class="field" hidden><label>Doctor</label><select class="ref-doc"></select></div>
+      <div class="field"><label>Hospital / place / address</label><input class="ref-place" type="text" maxlength="150"></div>
+      <div class="field"><label>Phone</label><input class="ref-phone" type="tel" inputmode="numeric" maxlength="15"></div>
+      <button class="btn btn-ghost btn-sm remove" type="button" aria-label="Remove this referral">${H.icon('trash')}</button>`;
+    $('#ref-rows').appendChild(wrap);
+    H.ui.fillSelect($('.ref-type', wrap), lookups.REF_TYPE || [], { value: row.type || 'DOCTOR_OUT' });
+    H.ui.fillSelect($('.ref-doc', wrap), await loadDoctors(), { value: row.doctorId ? String(row.doctorId) : '', placeholder: 'Choose doctor' });
+    $('.ref-name', wrap).value = row.type === 'DOCTOR_IN' ? '' : (row.name || '');
+    $('.ref-place', wrap).value = row.place || '';
+    $('.ref-phone', wrap).value = row.phone || '';
+    $('.ref-type', wrap).addEventListener('change', () => refKind(wrap));
+    refKind(wrap);
+    return wrap;
+  }
+  $('#add-ref').addEventListener('click', async () => { const w = await addRefRow(); if (w) $('.ref-type', w).focus(); });
+
+  /* Permanent address, MLC, newborn's mother, referral letter (change 094) */
+  function permToggle() { const same = $('#perm-same').checked; $$('.perm-f').forEach((x) => { x.hidden = same; }); }
+  $('#perm-same').addEventListener('change', () => { permToggle(); if (!$('#perm-same').checked) $('#p-addr1').focus(); });
+  function mlcToggle() { $$('.mlc-f').forEach((x) => { x.hidden = !$('#isMlc').checked; }); }
+  $('#isMlc').addEventListener('change', mlcToggle);
+  let motherTimer = null;
+  async function motherLookup() {
+    const u = $('#motherUhid').value.trim().toUpperCase(), help = $('#mother-help'), f = $('#mother-field');
+    f.classList.remove('invalid'); help.textContent = '';
+    if (!u) return;
+    try {
+      const m = await api.get('/api/patients/record?uhid=' + encodeURIComponent(u));
+      if (m.gender && m.gender !== 'F') { f.classList.add('invalid'); $('#mother-err').textContent = "The mother's record is not female"; return; }
+      help.textContent = H.fullName(m) + (m.mobile ? ' · ' + m.mobile : '');
+      if (!$('#motherName').value.trim()) $('#motherName').value = H.fullName(m);
+    } catch (ex) { f.classList.add('invalid'); $('#mother-err').textContent = ex.status === 404 ? 'No patient with this UHID' : ex.message; }
+  }
+  $('#motherUhid').addEventListener('input', () => { clearTimeout(motherTimer); motherTimer = setTimeout(motherLookup, 500); });
+  function letterSummary(l) {
+    const no = $('#l-no').value.trim(), till = $('#l-till').value;
+    $('#letter-sum').textContent = no ? `${no}${till ? ' · valid till ' + H.fmtDate(till) : ''}${till && till < H.today() ? ' (ran out)' : ''}` : 'None entered';
+    const used = $('#letter-used');
+    used.hidden = !(l && l.id);
+    if (l && l.id) used.textContent = `Credit used on this letter: ${'₹' + Number(l.creditUsed || 0).toFixed(2)}${l.creditLimit != null ? ' of ₹' + Number(l.creditLimit).toFixed(2) : ''} · entered ${H.fmtDate(l.createdAt)} by ${l.createdBy}. A new letter number keeps this one in the history.`;
+  }
+  ['#l-no', '#l-till'].forEach((s) => $(s).addEventListener('input', () => letterSummary(original && original.letter)));
+
   function addAttRow(row = {}) {
     const wrap = document.createElement('div');
     wrap.className = 'row-item';
@@ -741,6 +867,20 @@
     }
     delete p.isInternational;
     if (!p.isVip) p.vipNote = null;
+    // change 094
+    if ($('#perm-same').checked) p.permanentAddress = null;
+    p.referrals = $$('#ref-rows .row-item').map((r) => {
+      const type = $('.ref-type', r).value || null;
+      return type === 'DOCTOR_IN'
+        ? { type, doctorId: Number($('.ref-doc', r).value) || null, place: $('.ref-place', r).value.trim() || null, phone: $('.ref-phone', r).value.trim() || null }
+        : { type, name: $('.ref-name', r).value.trim() || null, place: $('.ref-place', r).value.trim() || null, phone: $('.ref-phone', r).value.trim() || null };
+    }).filter((r) => r.doctorId || r.name || r.place || r.phone);
+    p.referredBy = null;
+    p.disabilityPercent = p.disabilityCode && p.disabilityPercent != null ? Number(p.disabilityPercent) : null;
+    if (!p.isMlc) { p.mlcNumber = p.mlcPoliceStation = p.mlcNote = null; }
+    const lt = payerType(p.payer && p.payer.type);
+    if (!lt || lt.kind !== 'ORG' || !(p.letter && (p.letter.letterNo || p.letter.issueDate || p.letter.validTill))) p.letter = null;
+    else ['sumInsured', 'creditLimit', 'orgPercent'].forEach((k) => { p.letter[k] = p.letter[k] == null ? null : Number(p.letter[k]); });
     return p;
   }
 
@@ -765,6 +905,17 @@
     onPayerType().then(() => { if (p.payer && p.payer.payerId) $('#payerId').value = String(p.payer.payerId); });
     onIntl();
     $('#vip-note').hidden = !p.isVip;
+    // change 094
+    $('#perm-same').checked = !p.permanentAddress; permToggle();
+    if (!p.permanentAddress) $('#p-country').value = 'IN';
+    if (!p.letter) ['letter.coversConsult', 'letter.coversServices'].forEach((n) => { form.querySelector(`[name="${n}"]`).checked = true; });
+    $('#ref-rows').innerHTML = '';
+    const refs = (p.referrals && p.referrals.length) ? p.referrals : (p.referredBy ? [{ type: 'OTHER', name: p.referredBy }] : []);
+    refs.forEach((r) => addRefRow(r));
+    mlcToggle();
+    $('#mother-help').textContent = p.motherPatientName || '';
+    if (p.letter) $('#letter-box').open = true;
+    letterSummary(p.letter);
     updateAgeReadout();
   }
 
@@ -772,8 +923,10 @@
   function updateAgeReadout() {
     const dob = $('#dob').value;
     const a = H.ageFrom(dob);
+    $('#senior-tag').hidden = true;
     if (dob && a) {
       $('#age-readout').textContent = '· ' + a.text + ($('#dob').dataset.estimated ? ' (estimated DOB)' : '');
+      $('#senior-tag').hidden = !(a.years >= 60);
     } else if (dob) {
       $('#age-readout').textContent = '· DOB is in the future';
     }
@@ -1030,6 +1183,7 @@
     show('payer-org', kind === 'ORG');
     show('payer-policy', kind === 'ORG' && !!t.askPolicy);
     show('payer-emp', kind === 'ORG' && !!t.askEmployeeCode);
+    show('payer-letter', kind === 'ORG');
     show('payer-scheme', kind === 'SCHEME');
     show('payer-member', kind === 'SCHEME' && !!t.askMemberId);
     show('payer-free', kind === 'FREE');
@@ -1324,7 +1478,7 @@
     return reason;
   }
 
-  async function save(andPrint) {
+  async function save(andPrint, andBill) {
     if (busy) return;
     const v = validate();
     if (!v.ok) { ui.toast(v.count === 1 ? 'One field needs attention' : `${v.count} fields need attention`, 'error'); return; }
@@ -1360,6 +1514,7 @@
       const docs = await uploadDocs(saved.uhid);
       showDone(saved, !!original, docs);
       if (andPrint) H.card.print(saved);
+      if (andBill) openBilling(saved.uhid);
     } catch (e) {
       ui.toast(e.message || 'Could not save', 'error');
       if (e.errors) Object.entries(e.errors).forEach(([k]) => { const el = form.querySelector(`[name="${k}"]`); if (el) mark(el.closest('.field'), false); });
@@ -1394,12 +1549,42 @@
     $('#done-print').onclick = () => H.card.print(p);
     $('#done-sticker').onclick = () => H.card.sticker(p);
     $('#done-new').onclick = () => { location.href = 'patient-registration.html'; };
+    $('#done-appt').href = 'appointments.html?uhid=' + encodeURIComponent(p.uhid);
+    $('#done-appt').hidden = !H.shell.canOpen('front-office/appointments.html');
+    $('#done-bill').hidden = !canBill;
+    $('#done-bill').onclick = () => openBilling(p.uhid);
+    $('#done-billed').hidden = true; $('#done-billed').innerHTML = '';
     window.scrollTo(0, 0);
     $('#done-print').focus();
   }
 
+  /* ---------------- register and bill (change 094): the OP bill opens on this screen ---------------- */
+  const canBill = H.shell.canOpen('front-office/op-bill.html');
+  const rs = (n) => '₹' + Number(n || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  $('#save-bill').hidden = !canBill;
+  function openBilling(uhid) {
+    const sec = $('#done-billing');
+    $('#bill-frame').src = 'op-bill.html?embed=1&reg=1&uhid=' + encodeURIComponent(uhid);
+    sec.hidden = false;
+    $('#done-bill').hidden = true;
+    sec.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+  function closeBilling() { $('#done-billing').hidden = true; $('#bill-frame').src = 'about:blank'; $('#done-bill').hidden = !canBill; }
+  $('#bill-close').addEventListener('click', closeBilling);
+  window.addEventListener('message', (ev) => {
+    if (ev.origin !== location.origin || !ev.data || !ev.data.hmis) return;
+    if (ev.data.hmis === 'bill-saved') {
+      const d = ev.data, box = $('#done-billed');
+      const toks = (d.tokens || []).map((t) => `Token <b>${esc(t.tokenNo)}</b> · Dr ${esc(t.doctorName || '')}`).join(' · ');
+      box.innerHTML = (box.innerHTML ? box.innerHTML + '<br>' : '') + `<span class="tag ok">Bill ${esc(d.billNo)} saved</span> Net ${rs(d.netAmount)} · Paid ${rs(d.paidAmount)}${d.dueAmount > 0 ? ' · <b>Due ' + rs(d.dueAmount) + '</b>' : ''}${toks ? ' · ' + toks : ''}`;
+      box.hidden = false;
+    }
+    if (ev.data.hmis === 'bill-closed') closeBilling();
+  });
+
   $('#save').addEventListener('click', () => save(false));
   $('#save-print').addEventListener('click', () => save(true));
+  $('#save-bill').addEventListener('click', () => save(false, true));
   $('#clear').addEventListener('click', async () => {
     if (dirty && !(await ui.confirm('Clear the form?', 'Everything entered so far will be removed.', 'Clear form', true))) return;
     if (original) { fill(original); pendingDocRows().forEach((tr) => tr.remove()); docsChanged(); } else { setDefaults(); }

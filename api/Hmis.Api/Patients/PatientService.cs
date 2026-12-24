@@ -134,8 +134,11 @@ public sealed partial class PatientService
                        p.CommSms, p.CommWhatsapp, p.CommEmail, p.FatherName, p.MotherName, p.SpouseName, p.AbhaNumber, p.AbhaAddress,
                        p.AbhaVerifiedAt, p.AbhaVerifiedBy,
                        p.ReferralSourceCode AS ReferralSource, p.ReferredBy, p.IsVip, p.VipNote, p.Remarks, p.FacilityId,
-                       p.CreatedAt AS RegisteredAt, p.CreatedBy AS RegisteredBy, p.UpdatedAt, p.UpdatedBy, p.IsDeceased, p.DeceasedAt
-                  FROM pat.Patient p WHERE p.PatientId = @id;
+                       p.CreatedAt AS RegisteredAt, p.CreatedBy AS RegisteredBy, p.UpdatedAt, p.UpdatedBy, p.IsDeceased, p.DeceasedAt,
+                       p.ReportTo, p.DisabilityCode, CAST(p.DisabilityPercent AS int) AS DisabilityPercent, m.Uhid AS MotherUhid,
+                       TRIM(CONCAT(m.FirstName, ' ' + m.MiddleName, ' ' + m.LastName)) AS MotherPatientName,
+                       p.IsMlc, p.MlcNumber, p.MlcPoliceStation, p.MlcNote
+                  FROM pat.Patient p LEFT JOIN pat.Patient m ON m.PatientId = p.MotherPatientId WHERE p.PatientId = @id;
                 SELECT Line1, Line2, Locality, City, District, StateCode, Pin, CountryCode FROM pat.PatientAddress WHERE PatientId = @id AND AddressType = 'PRESENT';
                 SELECT IdTypeCode AS Type, COALESCE(IdNumber, IdNumberMasked) AS Number, CAST(CASE WHEN IdNumber IS NULL THEN 1 ELSE 0 END AS bit) AS Masked
                   FROM pat.PatientIdentifier WHERE PatientId = @id ORDER BY PatientIdentifierId;
@@ -153,7 +156,13 @@ public sealed partial class PatientService
                   FROM pat.PatientInternational WHERE PatientId = @id;
                 SELECT Name, RelationCode AS Relation, PassportNumber, VisaNumber FROM pat.PatientAttendant WHERE PatientId = @id ORDER BY SortOrder, PatientAttendantId;
                 SELECT ContentType, ImageData FROM pat.PatientPhoto WHERE PatientId = @id;
-                SELECT Uhid FROM pat.Patient WHERE MergedIntoPatientId = @id ORDER BY Uhid;", new { uhid });
+                SELECT Uhid FROM pat.Patient WHERE MergedIntoPatientId = @id ORDER BY Uhid;
+                SELECT Line1, Line2, Locality, City, District, StateCode, Pin, CountryCode FROM pat.PatientAddress WHERE PatientId = @id AND AddressType = 'PERMANENT';
+                SELECT r.TypeCode AS Type, r.DoctorId, COALESCE(d.FullName, r.Name) AS Name, r.Place, r.Phone, r.Note
+                  FROM pat.PatientReferral r LEFT JOIN opd.Doctor d ON d.DoctorId = r.DoctorId WHERE r.PatientId = @id ORDER BY r.SortOrder;
+                " + LetterSql + @" WHERE l.PatientId = @id AND l.Status = 'ACTIVE'
+                   AND l.PayerId = (SELECT TOP 1 pp.PayerId FROM pat.PatientPayer pp WHERE pp.PatientId = @id AND pp.IsDefault = 1 AND pp.IsActive = 1)
+                 ORDER BY l.IssueDate DESC, l.LetterId DESC;", new { uhid });
 
             var p = await multi.ReadSingleOrDefaultAsync<PatientDto>();
             if (p is null) return null;
@@ -167,6 +176,9 @@ public sealed partial class PatientService
             var photo = await multi.ReadSingleOrDefaultAsync<PhotoRow>();
             if (photo is not null) p.Photo = $"data:{photo.ContentType};base64,{Convert.ToBase64String(photo.ImageData)}";
             p.MergedFrom = (await multi.ReadAsync<string>()).ToList();
+            p.PermanentAddress = await multi.ReadSingleOrDefaultAsync<AddressDto>();
+            p.Referrals = (await multi.ReadAsync<ReferralDto>()).ToList();
+            p.Letter = (await multi.ReadAsync<LetterDto>()).FirstOrDefault();
             return p;
         }
         finally
@@ -312,12 +324,14 @@ public sealed partial class PatientService
         INSERT pat.Patient (Uhid, FacilityId, TitleCode, FirstName, MiddleName, LastName, GenderCode, DateOfBirth, IsDobEstimated,
             MaritalCode, BloodGroupCode, NationalityCode, PreferredLanguageCode, ReligionCode, OccupationCode, EducationCode,
             MobileCountryCode, Mobile, AltPhone, Email, CommSms, CommWhatsapp, CommEmail, FatherName, MotherName, SpouseName,
-            AbhaNumber, AbhaAddress, ReferralSourceCode, ReferredBy, IsVip, VipNote, Remarks, CreatedBy)
+            AbhaNumber, AbhaAddress, ReferralSourceCode, ReferredBy, IsVip, VipNote, Remarks, CreatedBy,
+            ReportTo, DisabilityCode, DisabilityPercent, MotherPatientId, IsMlc, MlcNumber, MlcPoliceStation, MlcNote)
         OUTPUT INSERTED.PatientId, INSERTED.CreatedAt
         VALUES (@Uhid, @FacilityId, @Title, @FirstName, @MiddleName, @LastName, @Gender, @Dob, @DobEstimated,
             @MaritalStatus, @BloodGroup, @Nationality, @PreferredLanguage, @Religion, @Occupation, @Education,
             @MobileCountryCode, @Mobile, @AltPhone, @Email, @CommSms, @CommWhatsapp, @CommEmail, @FatherName, @MotherName, @SpouseName,
-            @AbhaNumber, @AbhaAddress, @ReferralSource, @ReferredBy, @IsVip, @VipNote, @Remarks, @By);";
+            @AbhaNumber, @AbhaAddress, @ReferralSource, @ReferredBy, @IsVip, @VipNote, @Remarks, @By,
+            @ReportTo, @DisabilityCode, @DisabilityPercent, @MotherPatientId, @IsMlc, @MlcNumber, @MlcPoliceStation, @MlcNote);";
 
     private const string UpdatePatientSql = @"
         UPDATE pat.Patient SET TitleCode = @Title, FirstName = @FirstName, MiddleName = @MiddleName, LastName = @LastName,
@@ -331,7 +345,9 @@ public sealed partial class PatientService
             -- a changed ABHA number is no longer the one verified with ABDM (change 029)
             AbhaVerifiedAt = CASE WHEN AbhaNumber = @AbhaNumber THEN AbhaVerifiedAt END,
             AbhaVerifiedBy = CASE WHEN AbhaNumber = @AbhaNumber THEN AbhaVerifiedBy END,
-            IsVip = @IsVip, VipNote = @VipNote, Remarks = @Remarks, UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @By
+            IsVip = @IsVip, VipNote = @VipNote, Remarks = @Remarks, UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @By,
+            ReportTo = @ReportTo, DisabilityCode = @DisabilityCode, DisabilityPercent = @DisabilityPercent, MotherPatientId = @MotherPatientId,
+            IsMlc = @IsMlc, MlcNumber = @MlcNumber, MlcPoliceStation = @MlcPoliceStation, MlcNote = @MlcNote
         WHERE PatientId = @PatientId;";
 
     private static DynamicParameters Columns(PatientDto p, string uhid, int facilityId, string by)
@@ -371,6 +387,14 @@ public sealed partial class PatientService
         a.Add("@VipNote", p.IsVip ? p.VipNote : null);
         a.Add("@Remarks", p.Remarks);
         a.Add("@By", by);
+        a.Add("@ReportTo", p.ReportTo);
+        a.Add("@DisabilityCode", p.DisabilityCode);
+        a.Add("@DisabilityPercent", p.DisabilityCode is null ? null : (byte?)p.DisabilityPercent);
+        a.Add("@MotherPatientId", p.MotherPatientId);
+        a.Add("@IsMlc", p.IsMlc);
+        a.Add("@MlcNumber", p.IsMlc ? p.MlcNumber : null);
+        a.Add("@MlcPoliceStation", p.IsMlc ? p.MlcPoliceStation : null);
+        a.Add("@MlcNote", p.IsMlc ? p.MlcNote : null);
         return a;
     }
 
@@ -387,6 +411,21 @@ public sealed partial class PatientService
                 VALUES (@id, 'PRESENT', @Line1, @Line2, @Locality, @city, @district, @StateCode, @Pin, @CountryCode, @districtId, @cityId)",
                 new { id, a.Line1, a.Line2, a.Locality, city, district, a.StateCode, a.Pin, a.CountryCode, districtId, cityId }, tx);
         }
+
+        if (p.PermanentAddress is { } pa)
+        {
+            var (pDistrictId, pCityId, pDistrict, pCity) = await Hmis.Api.Geo.GeoService.LinkAddress(c, tx, pa.City, pa.District, pa.StateCode, by);
+            await c.ExecuteAsync(@"INSERT pat.PatientAddress (PatientId, AddressType, Line1, Line2, Locality, City, District, StateCode, Pin, CountryCode, DistrictId, CityId)
+                VALUES (@id, 'PERMANENT', @Line1, @Line2, @Locality, @city, @district, @StateCode, @Pin, @CountryCode, @districtId, @cityId)",
+                new { id, pa.Line1, pa.Line2, pa.Locality, city = pCity, district = pDistrict, pa.StateCode, pa.Pin, pa.CountryCode, districtId = pDistrictId, cityId = pCityId }, tx);
+        }
+
+        // Referrals (change 094)
+        await c.ExecuteAsync("DELETE pat.PatientReferral WHERE PatientId = @id", new { id }, tx);
+        byte rn = 0;
+        foreach (var r in p.Referrals)
+            await c.ExecuteAsync(@"INSERT pat.PatientReferral (PatientId, SortOrder, TypeCode, DoctorId, Name, Place, Phone, Note)
+                VALUES (@id, @rn, @Type, @DoctorId, @Name, @Place, @Phone, @Note)", new { id, rn = ++rn, r.Type, r.DoctorId, r.Name, r.Place, r.Phone, r.Note }, tx);
 
         // Identity documents: rows the user left untouched (masked Aadhaar) are kept as they are.
         await c.ExecuteAsync("DELETE pat.PatientIdentifier WHERE PatientId = @id AND IdTypeCode NOT IN @keep",
@@ -434,6 +473,10 @@ public sealed partial class PatientService
                     ValidTill = payer.ValidTill?.ToDateTime(TimeOnly.MinValue), by
                 }, tx);
         }
+
+        // The company's referral letter (change 094): a new letter number adds a letter; the same number updates it.
+        if (p.Letter is { LetterNo: not null } lt && payer.PayerId is { } lPayer && payer.Settle is "CORP" or "INS")
+            await SaveLetterAsync(c, tx, id, lPayer, lt, by);
 
         // International details: replaced as a whole; removed if the patient is no longer marked international.
         await c.ExecuteAsync("DELETE pat.PatientAttendant WHERE PatientId = @id; DELETE pat.PatientInternational WHERE PatientId = @id;", new { id }, tx);
@@ -544,6 +587,7 @@ public sealed partial class PatientService
             intl.Attendants = intl.Attendants.Where(x => !string.IsNullOrWhiteSpace(x.Name) || !string.IsNullOrWhiteSpace(x.PassportNumber)).ToList();
             foreach (var att in intl.Attendants) { att.Name = T(att.Name); att.Relation = T(att.Relation); att.PassportNumber = U(att.PassportNumber); att.VisaNumber = U(att.VisaNumber); }
         }
+        NormaliseDetails(p);
     }
 
     private static Dictionary<string, string[]> Validate(PatientDto p, bool isUpdate)
@@ -629,6 +673,7 @@ public sealed partial class PatientService
 
         // Who pays is checked against the payer type master in ValidateCodesAsync.
 
+        ValidateDetails(p, e, today);
         if (isUpdate && p.ModificationReason is null) Err("modificationReason", "Give a reason for the change");
         if (p.Photo is { Length: > 2_000_000 }) Err("photo", "Photo is too large");
         return e;
@@ -659,6 +704,7 @@ public sealed partial class PatientService
             pairs.AddRange(intl.Attendants.Select(a => ("international.attendants", "RELATION", a.Relation)));
         }
         pairs.AddRange(p.Identifiers.Select(i => ("identifiers", "ID_TYPE", i.Type?.ToUpperInvariant())));
+        await ValidateDetailsAsync(c, p, e, uhid, pairs);
         var wanted = pairs.Where(x => x.Code is not null).ToList();
         if (wanted.Count > 0)
         {

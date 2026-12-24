@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Registration fee and validity · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<style>
+  .rs { max-width: 760px; }
+  .rs .card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); padding: 14px 16px; margin-bottom: 14px; }
+  .rs .card h2 { margin: 0 0 4px; font-size: var(--fs-lg); font-weight: 600; }
+  .rs .card p { margin: 0 0 10px; color: var(--ink-2); font-size: var(--fs-sm); }
+  .rs .meta { color: var(--ink-3); font-size: var(--fs-sm); }
+</style>
+</head>
+<body data-root="../" data-module="admin" data-title="Registration fee and validity">
+<main id="page">
+  <div class="page-head"><div><div class="crumbs"></div><h1 class="page-title">Registration fee and validity</h1></div></div>
+  <div class="page-body rs">
+    <form id="f" novalidate>
+      <section class="card">
+        <h2>Registration fee</h2>
+        <p>Charged once, on the patient's first OP bill. OP Bill shows it as due and adds it when the bill is made from the registration screen. Companies ticked “No registration charges” are not charged.</p>
+        <div class="fields">
+          <div class="field w8"><label for="fee">Service charged</label><select id="fee"></select><span class="err" id="fee-err"></span></div>
+          <div class="field w4"><label for="from">For patients registered from</label><input id="from" type="date"><span class="help">Patients registered earlier are not asked</span></div>
+        </div>
+      </section>
+      <section class="card">
+        <h2>Validity and renewal</h2>
+        <p>When the registration runs out, the renewal fee is due on the next OP bill. Leave the months empty if a registration never runs out.</p>
+        <div class="fields">
+          <div class="field w4"><label for="months">Valid for (months)</label><input id="months" type="number" min="0" max="120" placeholder="Never runs out"><span class="err" id="months-err"></span></div>
+          <div class="field w8"><label for="renew">Renewal fee service</label><select id="renew"></select><span class="help">Empty: the registration fee again</span><span class="err" id="renew-err"></span></div>
+        </div>
+      </section>
+      <div style="display:flex;gap:8px;align-items:center">
+        <button class="btn btn-primary" type="submit" id="save">Save</button>
+        <span class="meta" id="meta"></span>
+      </div>
+    </form>
+  </div>
+</main>
+<script>
+(function () {
+  const H = HMIS;
+  const { $, esc, api, ui } = H;
+  if (!H.shell.render()) return;
+
+  function opts(list, sel, none) {
+    return `<option value="">${esc(none)}</option>` + list.map((s) => `<option value="${s.id}" ${String(s.id) === String(sel ?? '') ? 'selected' : ''}>${esc(s.name)} (${esc(s.code)})${s.price != null ? ' · ₹' + Number(s.price).toFixed(2) : ''}</option>`).join('');
+  }
+  function show(r, services) {
+    // Registration-group services first, then the rest.
+    const reg = services.filter((s) => s.groupCode === 'REG'), other = services.filter((s) => s.groupCode !== 'REG');
+    const list = reg.concat(other);
+    $('#fee').innerHTML = opts(list, r.feeServiceId, 'No registration fee');
+    $('#renew').innerHTML = opts(list, r.renewalServiceId, 'Same as the registration fee');
+    $('#months').value = r.validityMonths || '';
+    $('#from').value = r.effectiveFrom || H.today();
+    $('#meta').textContent = r.updatedAt ? `Last changed ${H.fmtDateTime(r.updatedAt)} by ${r.updatedBy}` : 'Not set up yet';
+  }
+  let services = [];
+  (async () => {
+    try {
+      const [r, s] = await Promise.all([api.get('/api/patients/registration-rule'), api.get('/api/billing/services?limit=5000')]);
+      services = (s.items || s).filter((x) => x.isActive !== false && x.active !== false);
+      show(r, services);
+    } catch (e) { ui.toast(e.message, 'error'); }
+  })();
+  $('#f').addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    ['fee', 'months', 'renew'].forEach((k) => { $('#' + k + '-err').textContent = ''; $('#' + k).closest('.field').classList.remove('invalid'); });
+    try {
+      const r = await api.put('/api/patients/registration-rule', {
+        feeServiceId: Number($('#fee').value) || null, renewalServiceId: Number($('#renew').value) || null,
+        validityMonths: $('#months').value === '' ? null : Number($('#months').value), effectiveFrom: $('#from').value || null
+      });
+      show(r, services);
+      ui.toast('Saved', 'success');
+    } catch (e) {
+      ui.toast(e.message, 'error');
+      const map = { feeServiceId: 'fee', validityMonths: 'months', renewalServiceId: 'renew' };
+      Object.entries(e.errors || {}).forEach(([k, v]) => { const id = map[k]; if (id) { $('#' + id + '-err').textContent = v[0]; $('#' + id).closest('.field').classList.add('invalid'); } });
+    }
+  });
+})();
+</script>
+</body>
+</html>

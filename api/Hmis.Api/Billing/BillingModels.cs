@@ -155,9 +155,13 @@ public sealed class Quote
     public decimal PlanDiscount { get; set; }
     public decimal PlanWallet { get; set; }
     public List<decimal>? PlanLineAmounts { get; set; }
+    /// <summary>The company's referral letter used on this credit bill (change 094) and the credit left on it before this bill.</summary>
+    public long? LetterId { get; set; }
+    public string? LetterNo { get; set; }
+    public decimal? LetterCreditLeft { get; set; }
 }
 
-public sealed record PaymentInput(string? Mode, decimal Amount, string? Reference);
+public sealed record PaymentInput(string? Mode, decimal Amount, string? Reference, string? CardType = null, string? BankName = null, string? TerminalId = null);
 
 public sealed record BillRequest(string? Uhid, int? TariffId, List<LineInput>? Lines, decimal? DiscountAmount, string? DiscountReason,
     long? DiscountRequestId, List<PaymentInput>? Payments, decimal? CreditAmount, bool? AllowDue, string? Remarks,
@@ -249,6 +253,9 @@ public sealed class PaymentDto
     public string Mode { get; set; } = "";
     public decimal Amount { get; set; }
     public string? Reference { get; set; }
+    public string? CardType { get; set; }     // change 094: DEBIT, CREDIT, INTL, PREPAID
+    public string? BankName { get; set; }
+    public string? TerminalId { get; set; }
     public DateTime ReceivedAt { get; set; }
     public string ReceivedBy { get; set; } = "";
     public string Status { get; set; } = "";
@@ -286,6 +293,13 @@ public sealed class PatientBillingContext
     /// <summary>Tests and services the doctor ordered that are not billed yet.</summary>
     public List<PendingOrder> PendingOrders { get; set; } = new();
     public List<BillDto> DueBills { get; set; } = new();
+    /// <summary>Change 094: a registration fee due on this bill (NEW or RENEW), and the company letter in use.</summary>
+    public Hmis.Api.Patients.RegistrationStatus? Registration { get; set; }
+    public string? LetterNo { get; set; }
+    public DateOnly? LetterValidTill { get; set; }
+    public decimal? LetterCreditLeft { get; set; }
+    public bool? LetterCoversConsult { get; set; }
+    public bool? LetterCoversServices { get; set; }
 }
 
 public sealed class PendingOrder

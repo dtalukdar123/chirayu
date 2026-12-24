@@ -551,6 +551,9 @@ public sealed partial class BillingService
         ctx.BillType = terms.BillType; ctx.BillTypeNote = terms.Note; ctx.CopayPercent = terms.CopayPercent;
         ctx.EmployeeNo = p.EmployeeCode; ctx.PolicyNo = p.PolicyNumber; ctx.MemberId = p.MemberId; ctx.PayerValidTill = p.ValidTill;
         ctx.MouEnd = terms.Rules?.MouEnd;
+        // change 094: the registration fee due, and the referral letter in use
+        ctx.Registration = await Hmis.Api.Patients.PatientService.RegistrationStatusAsync(c, null, p.PatientId, facilityId);
+        if (terms.Letter is { } lt) { ctx.LetterNo = lt.LetterNo; ctx.LetterValidTill = lt.ValidTill; ctx.LetterCreditLeft = lt.CreditLeft; ctx.LetterCoversConsult = lt.CoversConsult; ctx.LetterCoversServices = lt.CoversServices; }
         var last = await c.QuerySingleOrDefaultAsync<LastVisitRow>(@"
             SELECT TOP 1 d.FullName AS DoctorName, v.VisitDate, v.Fee, (SELECT COUNT(*) FROM opd.Visit x WHERE x.PatientId = @pid AND x.Status <> 'CANCELLED') AS VisitCount
               FROM opd.Visit v JOIN opd.Doctor d ON d.DoctorId = v.DoctorId
@@ -606,7 +609,7 @@ public sealed partial class BillingService
                 bl.GrossAmount, bl.DiscountAmount, bl.TaxPercent, bl.TaxAmount, bl.NetAmount
                 FROM bill.BillLine bl LEFT JOIN opd.Doctor d ON d.DoctorId = bl.DoctorId LEFT JOIN opd.Visit v ON v.VisitId = bl.VisitId
                WHERE bl.BillId = @id ORDER BY bl.[LineNo]", new { id }, tx)).ToList();
-        b.Payments = (await c.QueryAsync<PaymentDto>(@"SELECT PaymentId AS Id, ReceiptNo, Mode, Amount, Reference, ReceivedAt, ReceivedBy, Status
+        b.Payments = (await c.QueryAsync<PaymentDto>(@"SELECT PaymentId AS Id, ReceiptNo, Mode, Amount, Reference, CardType, BankName, TerminalId, ReceivedAt, ReceivedBy, Status
                 FROM bill.Payment WHERE BillId = @id ORDER BY PaymentId", new { id }, tx)).ToList();
         return b;
     }
@@ -645,6 +648,25 @@ public sealed partial class BillingService
              WHERE b.FacilityId = @facilityId AND CAST(DATEADD(MINUTE, @offset, pm.ReceivedAt) AS date) BETWEEN @f AND @t
              GROUP BY pm.ReceivedBy, pm.Mode, pm.Status", new { facilityId, offset = _utcOffsetMinutes, f, t });
         return rows;
+    }
+
+    private static readonly string[] CardTypes = { "DEBIT", "CREDIT", "INTL", "PREPAID" };
+
+    /// <summary>A payment row; for a card also the card type, bank and terminal (change 094).</summary>
+    internal static Task InsertPaymentAsync(SqlConnection c, IDbTransaction tx, long billId, string receiptNo, PaymentInput pm, string by)
+    {
+        var mode = pm.Mode!.ToUpperInvariant();
+        var card = mode == "CARD";
+        var cardType = card ? pm.CardType?.Trim().ToUpperInvariant() : null;
+        return c.ExecuteAsync(@"INSERT bill.Payment (BillId, ReceiptNo, Mode, Amount, Reference, ReceivedBy, CardType, BankName, TerminalId)
+            VALUES (@billId, @receiptNo, @mode, @amount, @reference, @by, @cardType, @bank, @terminal)",
+            new
+            {
+                billId, receiptNo, mode, amount = R2(pm.Amount), reference = Clean(pm.Reference, 60), by,
+                cardType = CardTypes.Contains(cardType) ? cardType : null,
+                bank = mode is "CARD" or "CHEQUE" or "NEFT" ? Clean(pm.BankName, 60) : null,
+                terminal = card ? Clean(pm.TerminalId, 20) : null
+            }, tx);
     }
 
     private static void CheckPayments(List<PaymentInput> payments)
@@ -754,15 +776,16 @@ public sealed partial class BillingService
         var billId = await c.ExecuteScalarAsync<long>(@"
             INSERT bill.Bill (BillNo, FacilityId, PatientId, TariffId, PayerId, SchemeCode, PayerTypeCode, BillType, GrossAmount, DiscountAmount, TaxAmount, RoundOff, NetAmount,
                               PaidAmount, CreditAmount, FreeAmount, DueAmount, DiscountReason, DiscountReasonCode, DiscountRequestId, Remarks,
-                              ReferralType, ReferringDoctorId, ReferredBy, EmployeeNo, ClaimNo, PolicyNo, CreatedBy, AdmissionId, InpatientReason)
+                              ReferralType, ReferringDoctorId, ReferredBy, EmployeeNo, ClaimNo, PolicyNo, CreatedBy, AdmissionId, InpatientReason, LetterId)
             OUTPUT INSERTED.BillId
             VALUES (@billNo, @facilityId, @pid, @tariffId, @payerId, @scheme, @payerTypeCode, @billType, @gross, @disc, @tax, @round, @net, @paid, @credit, @free, @due, @reason, @reasonCode, @requestId, @remarks,
-                    @referral, @refDoctor, @referredBy, @employeeNo, @claimNo, @policyNo, @by, @admissionId, @inpatientReason)",
+                    @referral, @refDoctor, @referredBy, @employeeNo, @claimNo, @policyNo, @by, @admissionId, @inpatientReason, @letterId)",
             new
             {
                 billNo, facilityId, pid = p.PatientId, tariffId = q.TariffId, payerId = q.PayerId, scheme = q.SchemeCode, payerTypeCode = p.PayerTypeCode ?? p.PayerType, billType = q.BillType, gross = q.GrossAmount,
                 disc = q.DiscountAmount, tax = q.TaxAmount, round = q.RoundOff, net = q.NetAmount, paid, credit, free, due, reason, reasonCode, requestId, remarks,
-                referral, refDoctor, referredBy, employeeNo, claimNo, policyNo, by, admissionId = admission?.AdmissionId, inpatientReason
+                referral, refDoctor, referredBy, employeeNo, claimNo, policyNo, by, admissionId = admission?.AdmissionId, inpatientReason,
+                letterId = credit > 0 ? q.LetterId : null
             }, tx);
         // Consultations billed without a token: make the OPD visit and token now, in the same transaction.
         foreach (var ln in q.Lines.Where(x => x.ConsultDoctorId is not null))
@@ -818,8 +841,7 @@ public sealed partial class BillingService
         {
             receiptNo = $"RCT/{fy}/{await NextNumber(c, tx, facilityId, "RECEIPT", fy):D6}";
             foreach (var pm in payments)
-                await c.ExecuteAsync("INSERT bill.Payment (BillId, ReceiptNo, Mode, Amount, Reference, ReceivedBy) VALUES (@billId, @receiptNo, @mode, @amount, @reference, @by)",
-                    new { billId, receiptNo, mode = pm.Mode!.ToUpperInvariant(), amount = R2(pm.Amount), reference = Clean(pm.Reference, 60), by }, tx);
+                await InsertPaymentAsync(c, tx, billId, receiptNo, pm, by);
         }
         if (plan is not null) await HealthPlanService.RecordAsync(c, tx, plan, billId, p.PatientId, q.Lines, walletAmount, receiptNo, by);   // change 090
         var visitIds = saved.Where(x => x.VisitId is not null).Select(x => x.VisitId!.Value).ToArray();
@@ -866,8 +888,7 @@ public sealed partial class BillingService
         var fy = FinancialYear;
         var receiptNo = $"RCT/{fy}/{await NextNumber(c, tx, facilityId, "RECEIPT", fy):D6}";
         foreach (var pm in payments)
-            await c.ExecuteAsync("INSERT bill.Payment (BillId, ReceiptNo, Mode, Amount, Reference, ReceivedBy) VALUES (@id, @receiptNo, @mode, @amount, @reference, @by)",
-                new { id, receiptNo, mode = pm.Mode!.ToUpperInvariant(), amount = R2(pm.Amount), reference = Clean(pm.Reference, 60), by }, tx);
+            await InsertPaymentAsync(c, tx, id, receiptNo, pm, by);
         await c.ExecuteAsync("UPDATE bill.Bill SET PaidAmount = PaidAmount + @sum, DueAmount = DueAmount - @sum WHERE BillId = @id", new { sum, id }, tx);
         await Audit(c, tx, "Bill", bill.BillNo, "U", null, new { collected = sum, receiptNo }, by, "Due collected");
         await tx.CommitAsync();

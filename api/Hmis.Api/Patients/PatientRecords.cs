@@ -108,7 +108,7 @@ public sealed class PatientRecordsService
     /// <summary>Tables that hold a patient's own details: they stay with the duplicate (the kept record's details win).</summary>
     private static readonly HashSet<string> KeepWithAlias = new(StringComparer.OrdinalIgnoreCase)
     {
-        "pat.PatientAddress", "pat.PatientIdentifier", "pat.PatientKin", "pat.PatientPayer", "pat.PatientInternational", "pat.PatientAttendant", "pat.PatientPhoto",
+        "pat.PatientAddress", "pat.PatientIdentifier", "pat.PatientKin", "pat.PatientPayer", "pat.PatientInternational", "pat.PatientAttendant", "pat.PatientPhoto", "pat.PatientReferral",
         "pat.Patient", "pat.PatientMerge", "pat.PatientMergeRow", "pat.NotDuplicate", "pat.PatientDeath", "pat.FamilyLink"
     };
 
@@ -119,7 +119,7 @@ public sealed class PatientRecordsService
         ["er.Visit"] = "Emergency visits", ["emr.Encounter"] = "Consultation notes", ["emr.EncounterOrder"] = "Doctor's orders", ["emr.Referral"] = "Referrals",
         ["emr.Certificate"] = "Certificates", ["emr.AdmissionAdvice"] = "Admission advice", ["emr.PatientClinical"] = "Allergies and clinical summary",
         ["pat.PatientDocument"] = "Documents", ["nur.MedOrder"] = "Medication orders", ["nur.MedAdmin"] = "Medicines given", ["ipd.PharmacyIndent"] = "Pharmacy indents",
-        ["fx.FormRecord"] = "Forms", ["abdm.ProfileShare"] = "ABHA profile shares"
+        ["fx.FormRecord"] = "Forms", ["abdm.ProfileShare"] = "ABHA profile shares", ["pat.PatientLetter"] = "Company referral letters"
     };
     private static string AreaOf(string sch, string tbl) => AreaNames.TryGetValue(sch + "." + tbl, out var n) ? n : sch + "." + tbl;
 
