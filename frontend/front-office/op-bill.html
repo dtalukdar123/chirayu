@@ -259,6 +259,7 @@
     $('#plan-name').textContent = p ? `${p.enrolment.planName} (${p.enrolment.enrolmentNo})` : '';
     if (on) { lines.forEach((l) => { l.disc = null; }); $('#all-pct').value = ''; }
     ['#all-pct', '#d-code', '#d-reason'].forEach((s) => { $(s).disabled = on || !patient; });
+    $('#disc-card').hidden = on;   // the plan sets the discount
   }
   $('#plan-on').addEventListener('change', () => { planMode(); requote(); });
   $('#plan-sel').addEventListener('change', () => { walletTouched = false; planMode(); requote(); });
@@ -728,7 +729,7 @@
   function reset() {
     if (location.search) history.replaceState(null, '', location.pathname);
     patient = null; ctx = null; lines = []; quote = null; quoteError = ''; request = null; clearInterval(pollTimer); payTouched = false; picked = null;
-    hp = []; walletTouched = false; $('#plan-card').hidden = true; $('#plan-w').value = '';
+    hp = []; walletTouched = false; $('#plan-card').hidden = true; $('#plan-w').value = ''; $('#disc-card').hidden = false;
     picker.clear(); $('#pt-pick').hidden = false; $('#pt-card').hidden = true; $('#pending').hidden = true;
     $('#tariff').value = ''; $('#tariff').disabled = true;
     ['#add-q', '#add-doc', '#add-qty', '#add-btn', '#all-pct', '#d-code', '#d-reason', '#cons-doc', '#cons-add'].forEach((s) => { $(s).disabled = true; });

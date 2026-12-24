@@ -19,7 +19,7 @@
   .st { display: inline-block; padding: 1px 8px; border-radius: 10px; font-size: var(--fs-xs); font-weight: 600; background: #e8f0fe; color: #1d4ed8; }
   .st.EXPIRING { background: #fff4e5; color: #b45309; } .st.EXPIRED, .st.CANCELLED { background: #f1f1f1; color: #666; } .st.UPCOMING { background: #eef7ee; color: #2f7a35; }
   .lg-bar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 8px; }
-  .lg-det h3 { margin: 12px 0 6px; } .lg-det table { width: 100%; }
+  .lg-det h3 { margin: 12px 0 6px; } .lg-det table { width: 100%; } .lg-det th { text-align: left; } .lg-det th.n { text-align: right; }
   tr.gone td { color: var(--ink-3); text-decoration: line-through; }
 </style>
 </head>
@@ -61,7 +61,7 @@
   $('#q').addEventListener('input', H.debounce(load, 300)); $('#plan').addEventListener('change', load);
 
   async function load() {
-    try { data = await api.get(`/api/plans/enrolments?state=${state}&planId=${$('#plan').value}&q=${encodeURIComponent($('#q').value.trim())}`); } catch (e) { ui.toast(e.message, 'error'); return; }
+    try { data = await api.get(`/api/plans/enrolments?state=${state}${$('#plan').value ? '&planId=' + $('#plan').value : ''}&q=${encodeURIComponent($('#q').value.trim())}`); } catch (e) { ui.toast(e.message, 'error'); return; }
     const c = data.counts;
     $('#kpi').innerHTML = `<div title="Plans in force today"><b>${c.active || 0}</b><span>in force</span></div><div title="People covered by plans in force today"><b>${c.members || 0}</b><span>people covered</span></div>
       <div title="Plans that end in the next 30 days"><b>${c.expiring || 0}</b><span>ending in 30 days</span></div><div title="Plans whose term is over"><b>${c.expired || 0}</b><span>ended</span></div>`;
