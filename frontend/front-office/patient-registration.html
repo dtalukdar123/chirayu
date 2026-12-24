@@ -58,7 +58,7 @@
     <form id="reg" novalidate autocomplete="off">
       <!-- 1. Patient -->
       <section class="form-section">
-        <header><h2>Patient</h2><p>Fields marked <span class="req">*</span> are needed to register</p>
+        <header><h2>Patient</h2><p>Fields marked <span class="req">*</span> are needed to register</p><span class="tag" id="senior-tag" hidden title="60 years or older">Senior citizen</span>
           <button type="button" class="more-tile aside" data-open="dlg-intl" id="tile-intl"><span class="t">International patient</span><span class="s" id="sum-intl">Not a foreign national</span></button></header>
         <div class="with-photo">
           <div class="photo-slot">
@@ -257,7 +257,7 @@
                     <label class="check"><input type="checkbox" name="letter.coversIp"> Admission</label></div><span class="err">Tick what the letter covers</span></div>
                   <div class="field w6"><label for="l-emp">Employee name</label><input id="l-emp" name="letter.employeeName" type="text" maxlength="120"></div>
                   <div class="field w3"><label for="l-empcode">Employee no.</label><input id="l-empcode" name="letter.employeeCode" type="text" maxlength="30"></div>
-                  <div class="field w3"><label for="l-rel" title="Leave empty when the patient is the employee">Patient is the employee's</label><select id="l-rel" name="letter.relation" data-lookup="RELATION"></select></div>
+                  <div class="field w3"><label for="l-rel" title="The patient is the employee's ... Leave empty when the patient is the employee">Relation to employee</label><select id="l-rel" name="letter.relation" data-lookup="RELATION"></select></div>
                   <div class="field w3"><label for="l-grade">Grade</label><input id="l-grade" name="letter.grade" type="text" maxlength="40"></div>
                   <div class="field w4"><label for="l-desig">Designation</label><input id="l-desig" name="letter.designation" type="text" maxlength="80"></div>
                   <div class="field w5"><label for="l-holder">Policy holder</label><input id="l-holder" name="letter.policyHolder" type="text" maxlength="120"></div>
@@ -456,6 +456,7 @@
       document.title = 'Edit patient · ' + H.config.hospitalShort;
       $('#save').textContent = 'Save changes';
       $('#save-print').textContent = 'Save and print card';
+      $('#save-bill').textContent = 'Save and bill';
       try {
         original = await api.get('/api/patients/record?uhid=' + encodeURIComponent(editUhid));
         if (original.payer && original.payer.type) await ensurePayerType(original.payer.type);
@@ -922,8 +923,10 @@
   function updateAgeReadout() {
     const dob = $('#dob').value;
     const a = H.ageFrom(dob);
+    $('#senior-tag').hidden = true;
     if (dob && a) {
-      $('#age-readout').textContent = '· ' + a.text + ($('#dob').dataset.estimated ? ' (estimated DOB)' : '') + (a.years >= 60 ? ' · Senior citizen' : '');
+      $('#age-readout').textContent = '· ' + a.text + ($('#dob').dataset.estimated ? ' (estimated DOB)' : '');
+      $('#senior-tag').hidden = !(a.years >= 60);
     } else if (dob) {
       $('#age-readout').textContent = '· DOB is in the future';
     }

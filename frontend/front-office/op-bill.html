@@ -24,7 +24,11 @@
   .ob-top h4 { margin: 0 0 4px; font-size: var(--fs-xs); font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: var(--ink-3); display: flex; gap: 6px; align-items: center; }
   .ob-top h4 kbd, .kb { font: 600 10px/1 var(--font-cond, inherit); border: 1px solid var(--line-strong); border-radius: 3px; padding: 2px 4px; color: var(--ink-3); background: var(--surface-2); }
   .ob-body { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: var(--section-gap); min-height: 0; }
+  /* inside the registration screen (change 094): the page scrolls in its frame; money stays on the right */
+  body.embedded.fill-page #page { height: auto; }
+  body.embedded.fill-page .page-body { overflow: visible; padding-top: var(--section-gap); }
   @media (max-width: 1200px) { .ob-top { grid-template-columns: 1fr 1fr; } .ob-top > div:last-child { grid-column: 1 / -1; border-left: 0; border-top: 1px solid var(--line); } .ob-body { grid-template-columns: 1fr; } }
+  @media (min-width: 860px) { body.embedded .ob-body { grid-template-columns: minmax(0, 1fr) 340px; } }
   @media (max-width: 700px) { .ob-top { grid-template-columns: minmax(0, 1fr); } .ob-top > div { grid-column: auto !important; border-left: 0 !important; border-top: 1px solid var(--line); } .ob-top > div:first-child { border-top: 0; }
     .adder { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } .adder > :first-child { grid-column: 1 / -1; } .payer { grid-template-columns: 1fr 1fr; } }
 
@@ -446,6 +450,7 @@
     const s = services.find((x) => x.id === rg.serviceId);
     if (!s) { ui.toast(`${rg.serviceName || 'The registration fee'} is not in this unit's services`, 'error'); return false; }
     lines.unshift({ serviceId: s.id, qty: 1, rate: s.allowPriceEdit ? null : undefined, doctorId: null, disc: null, remarks: '' });
+    if ($('#reg-chip')) $('#reg-chip').innerHTML = `${esc(s.name)} added`;
     requote();
     return true;
   }
