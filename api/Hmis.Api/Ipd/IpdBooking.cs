@@ -78,17 +78,17 @@ public sealed partial class IpdService
         var day = date ?? DateOnly.FromDateTime(LocalNow);
         var fromUtc = day.ToDateTime(TimeOnly.MinValue).AddMinutes(-_utcOffsetMinutes);
         await using var c = await _db.OpenAsync();
-        var rows = await c.QueryAsync(@"SELECT bt.BedTypeId AS bedTypeId, bt.Name AS bedTypeName, bt.WardClassCode AS wardClassCode, wc.Name AS wardClassName,
-                COUNT(*) AS beds,
-                SUM(CASE WHEN EXISTS (SELECT 1 FROM ipd.AdmissionBed ab WHERE ab.BedId = bd.BedId AND ab.ToAt IS NULL) THEN 1 ELSE 0 END) AS occupied,
-                SUM(CASE WHEN EXISTS (SELECT 1 FROM ipd.BedRetention r WHERE r.BedId = bd.BedId AND r.ReleasedAt IS NULL) THEN 1 ELSE 0 END) AS retained,
+        var rows = await c.QueryAsync(@"SELECT q.bedTypeId, q.bedTypeName, q.wardClassCode, q.wardClassName, COUNT(*) AS beds, SUM(q.Occ) AS occupied, SUM(q.Ret) AS retained,
                 (SELECT COUNT(*) FROM ipd.BedBooking b LEFT JOIN ipd.Bed x ON x.BedId = b.BedId
                   WHERE b.FacilityId = @facilityId AND b.Status = 'BOOKED' AND b.ExpectedAt >= @fromUtc AND b.ExpectedAt < DATEADD(day, 1, @fromUtc)
-                    AND (x.BedTypeId = bt.BedTypeId OR (b.BedId IS NULL AND (b.BedTypeId = bt.BedTypeId OR (b.BedTypeId IS NULL AND b.WardClassCode = bt.WardClassCode))))) AS bookedThatDay
-              FROM ipd.Bed bd JOIN ipd.Room r ON r.RoomId = bd.RoomId AND r.IsActive = 1 JOIN ipd.Ward w ON w.WardId = r.WardId AND w.IsActive = 1
-              JOIN ipd.BedType bt ON bt.BedTypeId = bd.BedTypeId LEFT JOIN core.LookupValue wc ON wc.TypeCode = 'WARD_CLASS' AND wc.Code = bt.WardClassCode
-             WHERE bd.FacilityId = @facilityId AND bd.Status = 'ACTIVE' AND bt.IsTransit = 0
-             GROUP BY bt.BedTypeId, bt.Name, bt.WardClassCode, wc.Name, wc.SortOrder ORDER BY wc.SortOrder, bt.Name", new { facilityId, fromUtc });
+                    AND (x.BedTypeId = q.bedTypeId OR (b.BedId IS NULL AND (b.BedTypeId = q.bedTypeId OR (b.BedTypeId IS NULL AND b.WardClassCode = q.wardClassCode))))) AS bookedThatDay
+              FROM (SELECT bt.BedTypeId AS bedTypeId, bt.Name AS bedTypeName, bt.WardClassCode AS wardClassCode, wc.Name AS wardClassName, ISNULL(wc.SortOrder, 0) AS rank,
+                       CASE WHEN EXISTS (SELECT 1 FROM ipd.AdmissionBed ab WHERE ab.BedId = bd.BedId AND ab.ToAt IS NULL) THEN 1 ELSE 0 END AS Occ,
+                       CASE WHEN EXISTS (SELECT 1 FROM ipd.BedRetention rt WHERE rt.BedId = bd.BedId AND rt.ReleasedAt IS NULL) THEN 1 ELSE 0 END AS Ret
+                      FROM ipd.Bed bd JOIN ipd.Room r ON r.RoomId = bd.RoomId AND r.IsActive = 1 JOIN ipd.Ward w ON w.WardId = r.WardId AND w.IsActive = 1
+                      JOIN ipd.BedType bt ON bt.BedTypeId = bd.BedTypeId LEFT JOIN core.LookupValue wc ON wc.TypeCode = 'WARD_CLASS' AND wc.Code = bt.WardClassCode
+                     WHERE bd.FacilityId = @facilityId AND bd.Status = 'ACTIVE' AND bt.IsTransit = 0) q
+             GROUP BY q.bedTypeId, q.bedTypeName, q.wardClassCode, q.wardClassName, q.rank ORDER BY q.rank, q.bedTypeName", new { facilityId, fromUtc });
         var free = (await c.QueryAsync<FreeBedDto>(FreeBedSql, new { facilityId })).GroupBy(b => b.BedTypeId).ToDictionary(g => g.Key, g => g.Count());
         return new { date = day, rows = rows.Select(r => new { r.bedTypeId, r.bedTypeName, r.wardClassCode, r.wardClassName, r.beds, r.occupied, r.retained, r.bookedThatDay, freeNow = free.GetValueOrDefault((int)r.bedTypeId) }) };
     }
