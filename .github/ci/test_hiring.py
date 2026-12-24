@@ -119,7 +119,7 @@ call("POST", "/api/billing/quote", {"uhid": P, "lines": line2, "planEnrolmentId"
 
 # ---- a second plan for R, the lists
 e3 = call("POST", "/api/plans/enrol", {"uhid": R, "planId": pid2}, desk)
-check("free plan needs no fee", e3["receiptNo"] is None, e3)
+check("free plan needs no fee", e3.get("receiptNo") is None, e3)
 ls = call("GET", "/api/plans/enrolments?state=ACTIVE", token=desk)
 check("ledger list", len(ls["items"]) == 2 and ls["counts"]["active"] == 2 and ls["counts"]["members"] == 3, ls)
 ls = call("GET", "/api/plans/enrolments?state=CANCELLED", token=desk)
