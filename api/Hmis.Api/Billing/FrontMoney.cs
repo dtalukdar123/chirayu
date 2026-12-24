@@ -216,7 +216,7 @@ public sealed class FrontMoneyService
           FROM bill.Refund r JOIN pat.Patient p ON p.PatientId = r.PatientId LEFT JOIN bill.Bill b ON b.BillId = r.BillId";
 
     /// <summary>The matrix row an amount falls in: the smallest "up to" that covers it, else the open-ended row.</summary>
-    private static async Task<(decimal? Limit, List<int> Roles, bool Found)> TierAsync(SqlConnection c, IDbTransaction? tx, int facilityId, decimal amount)
+    internal static async Task<(decimal? Limit, List<int> Roles, bool Found)> TierAsync(SqlConnection c, IDbTransaction? tx, int facilityId, decimal amount)
     {
         var rules = (await c.QueryAsync<(decimal? UpTo, int RoleId)>("SELECT UpToAmount, RoleId FROM bill.RefundRule WHERE FacilityId = @facilityId", new { facilityId }, tx)).ToList();
         var limit = rules.Where(r => r.UpTo is { } u && u >= amount).Select(r => r.UpTo).OrderBy(u => u).FirstOrDefault();
@@ -234,7 +234,7 @@ public sealed class FrontMoneyService
         var b = await c.QuerySingleAsync<(long PatientId, int FacilityId, string BillNo)>("SELECT PatientId, FacilityId, BillNo FROM bill.Bill WHERE BillId = @billId", new { billId }, tx);
         var byMode = (await c.QueryAsync<(string Mode, decimal Amount)>("SELECT Mode, SUM(Amount) FROM bill.Payment WHERE BillId = @billId GROUP BY Mode", new { billId }, tx)).ToList();
         var adv = byMode.Where(x => x.Mode == "ADVANCE").Sum(x => x.Amount);
-        var cash = byMode.Where(x => x.Mode != "ADVANCE").Sum(x => x.Amount);
+        var cash = byMode.Where(x => x.Mode is not ("ADVANCE" or "WALLET")).Sum(x => x.Amount);   // plan wallet money goes back to the wallet (change 090)
         if (adv > 0)
             await c.ExecuteAsync("INSERT bill.Advance (FacilityId, PatientId, Kind, Amount, DocNo, BillId, Remarks, DoneBy) VALUES (@f, @p, 'RETURN', @adv, @no, @billId, N'Bill cancelled', @by)",
                 new { f = b.FacilityId, p = b.PatientId, adv, no = b.BillNo, billId, by }, tx);
@@ -300,7 +300,7 @@ public sealed class FrontMoneyService
             var bill = await c.QuerySingleOrDefaultAsync<(long Id, long PatientId, string Status)>("SELECT BillId, PatientId, Status FROM bill.Bill WHERE BillId = @id", new { id = b.BillId ?? 0 }, tx);
             if (bill.Id == 0 || bill.PatientId != p.Id) throw Invalid("billId", "Pick one of the patient's bills");
             if (bill.Status != "CANCELLED") throw Invalid("billId", "Only a cancelled bill's money can be refunded");
-            var paid = await c.ExecuteScalarAsync<decimal>("SELECT ISNULL(SUM(Amount), 0) FROM bill.Payment WHERE BillId = @id AND Mode <> 'ADVANCE'", new { id = bill.Id }, tx);
+            var paid = await c.ExecuteScalarAsync<decimal>("SELECT ISNULL(SUM(Amount), 0) FROM bill.Payment WHERE BillId = @id AND Mode NOT IN ('ADVANCE', 'WALLET')", new { id = bill.Id }, tx);
             var asked = await c.ExecuteScalarAsync<decimal>("SELECT ISNULL(SUM(Amount), 0) FROM bill.Refund WHERE BillId = @id AND Status NOT IN ('REJECTED', 'WITHDRAWN')", new { id = bill.Id }, tx);
             if (amount > paid - asked) throw Invalid("amount", $"Only ₹{paid - asked:0.00} of this bill is left to refund");
             billId = bill.Id;
@@ -353,7 +353,7 @@ public sealed class FrontMoneyService
         var no = $"RFN/{Fy}/{await NextNumber(c, tx, r.FacilityId, "OPREFUND"):D6}";
         if (b.ToAdvance == true)
         {
-            if (r.Source != "BILL") throw Invalid("toAdvance", "Advance money is already in the advance");
+            if (r.Source == "ADVANCE") throw Invalid("toAdvance", "Advance money is already in the advance");
             await c.ExecuteAsync(@"INSERT bill.Advance (FacilityId, PatientId, Kind, Amount, DocNo, BillId, RefundId, Remarks, DoneBy) VALUES (@f, @p, 'RETURN', @a, @no, @bill, @id, N'Kept as advance', @u);
                 UPDATE bill.Refund SET Status = 'ADVANCE', RefundNo = @no, PaidAt = SYSUTCDATETIME(), PaidBy = @u WHERE RefundId = @id;",
                 new { f = r.FacilityId, p = r.PatientId, a = r.Amount, no, bill = r.BillId, id, u = who.Username }, tx);

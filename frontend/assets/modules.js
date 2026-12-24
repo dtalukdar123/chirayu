@@ -104,9 +104,16 @@ t('hr.joining', 'Joining in the next 7 days', 'hr/joining.html', 'info')],
       groups: [{ name: 'Queues', screens: [s('OPD token display', 'queue/display.html', null, { newTab: true }), s('Registration display', 'queue/counter-display.html?q=REG', null, { newTab: true }), s('Lab queue', 'queue/counter-display.html?q=LAB', null, { newTab: true }), s('Pharmacy queue', 'queue/counter-display.html?q=PHARM', null, { newTab: true })] }]
     },
     {
-      id: 'plans', name: 'Health Plans', domain: 'access', icon: 'plan', phase: 6,
+      id: 'plans', name: 'Health Plans', domain: 'access', icon: 'plan', phase: 0,
       summary: 'Individual and family plans, prepaid wallet',
-      groups: [{ name: 'Plans', screens: [s('Create plan', null, 6), s('Assign plan', null, 6), s('Plan ledger', null, 6), s('Patient wallet', null, 6)] }]
+      tasks: [
+        t('hp.expiring', 'Plans ending in 30 days', 'plans/ledger.html?state=EXPIRING', 'alert', 'Offer renewal'),
+        t('hp.active', 'Members covered now', 'plans/ledger.html?state=ACTIVE', 'info')],
+      groups: [
+        { name: 'Set up', screens: [s('Create plan', 'plans/plans.html')] },
+        { name: 'Members', screens: [s('Assign plan', 'plans/assign.html'), s('Plan ledger', 'plans/ledger.html')] },
+        { name: 'Money', screens: [s('Patient wallet', 'plans/wallet.html'), s('Advance deposits', 'front-office/deposits.html')] }
+      ]
     },
     {
       id: 'physician', name: 'Doctor Workbench', domain: 'clinical', icon: 'steth', phase: 1,

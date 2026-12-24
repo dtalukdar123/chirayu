@@ -74,7 +74,7 @@ public sealed record LineInput(int? ServiceId, long? VisitId, int? Qty, decimal?
 
 public sealed record PackageDoctor(int DepartmentId, int? DoctorId);
 
-public sealed record QuoteRequest(string? Uhid, int? TariffId, List<LineInput>? Lines, decimal? DiscountAmount);
+public sealed record QuoteRequest(string? Uhid, int? TariffId, List<LineInput>? Lines, decimal? DiscountAmount, long? PlanEnrolmentId = null);
 
 public sealed class QuoteLine
 {
@@ -148,6 +148,13 @@ public sealed class Quote
     public decimal CreditAmount { get; set; }    // what the organisation or scheme pays
     public decimal FreeAmount { get; set; }      // waived (free bill)
     public decimal TariffSaving { get; set; }    // hospital price minus the tariff (MOU) price, over all lines
+    /// <summary>A health plan's benefits on this bill (change 090): the plan, the money off, and its wallet balance.</summary>
+    public long? PlanEnrolmentId { get; set; }
+    public string? PlanNo { get; set; }
+    public string? PlanName { get; set; }
+    public decimal PlanDiscount { get; set; }
+    public decimal PlanWallet { get; set; }
+    public List<decimal>? PlanLineAmounts { get; set; }
 }
 
 public sealed record PaymentInput(string? Mode, decimal Amount, string? Reference);
@@ -155,7 +162,8 @@ public sealed record PaymentInput(string? Mode, decimal Amount, string? Referenc
 public sealed record BillRequest(string? Uhid, int? TariffId, List<LineInput>? Lines, decimal? DiscountAmount, string? DiscountReason,
     long? DiscountRequestId, List<PaymentInput>? Payments, decimal? CreditAmount, bool? AllowDue, string? Remarks,
     string? DiscountReasonCode = null, string? ReferralType = null, int? ReferringDoctorId = null, string? ReferredBy = null,
-    string? EmployeeNo = null, string? ClaimNo = null, string? PolicyNo = null, string? InpatientReason = null);
+    string? EmployeeNo = null, string? ClaimNo = null, string? PolicyNo = null, string? InpatientReason = null,
+    long? PlanEnrolmentId = null, decimal? PlanWalletAmount = null);
 
 /// <summary>The patient is admitted now (change 040): OP Bill warns and asks for a reason.</summary>
 public sealed class CurrentAdmission

@@ -211,6 +211,14 @@ DROP TABLE IF EXISTS fx.Form;
 DROP TABLE IF EXISTS fx.Module;
 DROP TABLE IF EXISTS fx.Counter;
 
+-- Health plans (change 090)
+DROP TABLE IF EXISTS hp.Wallet;
+DROP TABLE IF EXISTS hp.Usage;
+DROP TABLE IF EXISTS hp.EnrolmentMember;
+DROP TABLE IF EXISTS hp.Enrolment;
+DROP TABLE IF EXISTS hp.PlanBenefit;
+DROP TABLE IF EXISTS hp.Plan;
+
 -- Billing (change 007)
 DROP PROCEDURE IF EXISTS bill.usp_NextNumber;
 DROP TABLE IF EXISTS bill.EstimateLine;
@@ -299,6 +307,7 @@ DROP TABLE IF EXISTS core.Facility;
 DROP TABLE IF EXISTS core.Organisation;   -- change 022
 
 -- Schemas go last, and only if nothing else lives in them.
+IF SCHEMA_ID('hp')    IS NOT NULL AND NOT EXISTS (SELECT 1 FROM sys.objects WHERE schema_id = SCHEMA_ID('hp'))    EXEC('DROP SCHEMA hp');
 IF SCHEMA_ID('rad')   IS NOT NULL AND NOT EXISTS (SELECT 1 FROM sys.objects WHERE schema_id = SCHEMA_ID('rad'))   EXEC('DROP SCHEMA rad');
 IF SCHEMA_ID('bb')    IS NOT NULL AND NOT EXISTS (SELECT 1 FROM sys.objects WHERE schema_id = SCHEMA_ID('bb'))    EXEC('DROP SCHEMA bb');
 IF SCHEMA_ID('geo')   IS NOT NULL AND NOT EXISTS (SELECT 1 FROM sys.objects WHERE schema_id = SCHEMA_ID('geo'))   EXEC('DROP SCHEMA geo');

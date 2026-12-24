@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Assign plan · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/opd-offline.js"></script>
+<script src="../assets/opd.js"></script>
+<style>
+  .as-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; align-items: start; } @media (max-width: 1000px) { .as-grid { grid-template-columns: 1fr; } }
+  .as-plans { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px; }
+  .as-plan { border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; cursor: pointer; background: var(--surface); display: block; }
+  .as-plan:has(input:checked) { border-color: var(--brand, #2563eb); box-shadow: 0 0 0 2px color-mix(in srgb, var(--brand, #2563eb) 25%, transparent); }
+  .as-plan input { margin-right: 6px; } .as-plan b { font-size: 15px; } .as-plan .fee { float: right; font-weight: 600; }
+  .as-plan ul { margin: 6px 0 0; padding-left: 18px; font-size: var(--fs-xs); color: var(--ink-2); }
+  .sub { display: block; color: var(--ink-3); font-size: var(--fs-xs); }
+  .as-mem td { padding: 4px 6px; vertical-align: middle; }
+  .as-form { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 0 12px; }
+  .as-total { display: flex; justify-content: space-between; align-items: center; border-top: 1px solid var(--line); margin-top: 10px; padding-top: 10px; }
+  .as-total strong { font-size: 20px; }
+  .as-cur { border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; margin-bottom: 6px; }
+</style>
+</head>
+<body data-root="../" data-module="plans" data-title="Assign plan">
+<main id="page">
+  <div class="page-head"><div><div class="crumbs"></div><h1 class="page-title">Assign plan</h1></div>
+    <div class="page-actions"><a class="btn" href="ledger.html">Plan ledger</a></div></div>
+  <div class="page-body">
+    <div class="as-grid">
+      <section class="card">
+        <div id="pick" style="max-width:520px"></div>
+        <div id="cur"></div>
+        <h3 style="margin:12px 0 6px">Choose the plan</h3>
+        <div class="as-plans" id="plans"></div>
+      </section>
+      <section class="card" id="right">
+        <h3 style="margin:0 0 6px">People covered</h3>
+        <table class="as-mem" style="width:100%"><tbody id="mem"></tbody></table>
+        <div id="fam"></div>
+        <details style="margin-top:6px"><summary class="help" style="cursor:pointer">Add another registered patient</summary><div id="pick2" style="max-width:420px;margin-top:6px"></div></details>
+        <h3 style="margin:14px 0 6px">Term and fee</h3>
+        <div class="as-form">
+          <div class="field"><label for="start">Starts on</label><input id="start" type="date"></div>
+          <div class="field"><label>Ends on</label><div id="end" style="padding:8px 0;font-weight:600">—</div></div>
+          <div class="field"><label for="mode">Fee paid by</label><select id="mode"><option value="CASH">Cash</option><option value="CARD">Card</option><option value="UPI">UPI</option><option value="CHEQUE">Cheque</option><option value="NEFT">Bank transfer</option></select></div>
+          <div class="field"><label for="ref">Reference</label><input id="ref" maxlength="60" placeholder="Card, UPI, cheque or UTR"></div>
+        </div>
+        <div class="as-total"><div><span class="help">Fee to collect</span><br><strong id="fee">₹0</strong></div>
+          <div><span class="help" id="why"></span> <button class="btn btn-primary" id="go" disabled>Enrol and print</button></div></div>
+      </section>
+    </div>
+  </div>
+</main>
+<script>
+(function () {
+  const H = HMIS;
+  const { $, $$, esc, api, ui } = H;
+  if (!H.shell.render()) return;
+  const rs = (n) => '₹' + Number(n || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 });
+  const params = new URLSearchParams(location.search);
+  let plans = [], relations = [], main = null, members = [], family = [], renew = null, plan = null;
+  const benText = (b) => b.kind === 'WALLET' ? `${rs(b.amount)} in the wallet` : b.kind === 'FREE' ? `${b.quantity} × ${b.serviceName} free` : `${Number(b.pct)}% off ${b.serviceName || b.groupName || b.groupCode || 'all services'}`;
+  const today = () => new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+
+  let chooseP = Promise.resolve();
+  const picker = H.opd.patientPicker($('#pick'), { label: 'Main member (patient)', onChange: (p) => { chooseP = choose(p ? p.uhid : null); } });
+  const picker2 = H.opd.patientPicker($('#pick2'), { label: 'Patient', onChange: (p) => { if (p) { addMember(p.uhid, ((p.firstName || '') + ' ' + (p.lastName || '')).trim() || p.uhid, 'OTHER'); picker2.clear(); } } });
+
+  async function choose(uhid) {
+    main = null; members = []; family = []; $('#cur').innerHTML = '';
+    if (uhid) {
+      try {
+        const [f, cur] = await Promise.all([api.get('/api/patients/records/family?uhid=' + encodeURIComponent(uhid)), api.get('/api/plans/for-patient?uhid=' + encodeURIComponent(uhid))]);
+        main = { uhid: f.patient.uhid, name: f.patient.name };
+        family = f.members.map((m) => ({ uhid: m.member.uhid, name: m.member.name, relation: m.relation, relationName: m.relationName }));
+        $('#cur').innerHTML = cur.plans.length ? '<h3 style="margin:10px 0 6px">Plans in force</h3>' + cur.plans.map((x) => `<div class="as-cur"><b>${esc(x.enrolment.planName)}</b> · ${esc(x.enrolment.enrolmentNo)}
+          <span class="sub">till ${esc(H.fmtDate(String(x.enrolment.endDate).slice(0, 10)))}${x.relation !== 'SELF' ? ' · covered with ' + esc(x.enrolment.name) : ''}</span></div>`).join('') : '';
+      } catch (e) { ui.toast(e.message, 'error'); }
+    }
+    draw();
+  }
+  function addMember(uhid, name, relation) {
+    if (!main) { ui.toast('Pick the main member first', 'error'); return; }
+    if (uhid === main.uhid || members.some((m) => m.uhid === uhid)) return;
+    members.push({ uhid, name, relation }); draw();
+  }
+  function draw() {
+    plan = plans.find((p) => String(p.id) === ($('input[name=plan]:checked') || {}).value) || null;
+    const cap = plan ? plan.maxMembers : 1;
+    $('#mem').innerHTML = main ? `<tr><td><b>${esc(main.name)}</b><span class="sub">${esc(main.uhid)}</span></td><td>Main member</td><td></td></tr>` + members.map((m, i) => `<tr data-i="${i}">
+        <td>${esc(m.name)}<span class="sub">${esc(m.uhid)}</span></td>
+        <td><select data-rel>${relations.filter((r) => r.code !== 'SELF').map((r) => `<option value="${r.code}" ${r.code === m.relation ? 'selected' : ''}>${esc(r.name)}</option>`).join('')}</select></td>
+        <td><button class="btn btn-ghost btn-sm" data-del title="Remove">${H.icon('trash')}</button></td></tr>`).join('') : '<tr><td class="help">Pick the patient first.</td></tr>';
+    const left = family.filter((f) => !members.some((m) => m.uhid === f.uhid));
+    $('#fam').innerHTML = main && left.length ? `<p class="help" style="margin:8px 0 4px">Family on record — tap to add:</p>` + left.map((f) => `<button class="btn btn-sm" data-fam="${esc(f.uhid)}" style="margin:0 6px 6px 0">+ ${esc(f.name)} <span class="help">(${esc(f.relationName)})</span></button>`).join('') : '';
+    const n = main ? members.length + 1 : 0;
+    $('#fee').textContent = plan ? (plan.fee > 0 ? rs(plan.fee) : 'Free') : '₹0';
+    $('#mode').disabled = $('#ref').disabled = !plan || plan.fee <= 0;
+    if (plan) { const s = new Date($('#start').value || today()); const e = new Date(s); e.setMonth(e.getMonth() + plan.validityMonths); e.setDate(e.getDate() - 1); $('#end').textContent = H.fmtDate(e.toISOString().slice(0, 10)); } else $('#end').textContent = '—';
+    const why = !main ? 'Pick the patient' : !plan ? 'Choose the plan' : n > cap ? `${plan.name} covers up to ${cap}` : plan.fee > 0 && $('#mode').value !== 'CASH' && !$('#ref').value.trim() ? 'Enter the payment reference' : '';
+    $('#why').textContent = why; $('#go').disabled = !!why;
+  }
+  $('#mem').addEventListener('change', (e) => { const tr = e.target.closest('[data-i]'); if (tr && e.target.matches('[data-rel]')) members[Number(tr.dataset.i)].relation = e.target.value; });
+  $('#mem').addEventListener('click', (e) => { const d = e.target.closest('[data-del]'); if (d) { members.splice(Number(d.closest('[data-i]').dataset.i), 1); draw(); } });
+  $('#fam').addEventListener('click', (e) => { const b = e.target.closest('[data-fam]'); if (b) { const f = family.find((x) => x.uhid === b.dataset.fam); addMember(f.uhid, f.name, relations.some((r) => r.code === f.relation) ? f.relation : 'OTHER'); } });
+  $('#plans').addEventListener('change', draw);
+  ['#start', '#mode', '#ref'].forEach((s) => $(s).addEventListener('input', draw));
+
+  $('#go').addEventListener('click', async () => {
+    $('#go').disabled = true;
+    try {
+      const r = await api.post('/api/plans/enrol', { uhid: main.uhid, planId: plan.id, startDate: $('#start').value || null, members: members.map((m) => ({ uhid: m.uhid, relation: m.relation })),
+        mode: plan.fee > 0 ? $('#mode').value : null, reference: $('#ref').value.trim() || null, renewOf: renew ? renew.id : null });
+      ui.toast(`Enrolled: ${r.enrolmentNo}`);
+      printCard(r);
+      location.href = 'ledger.html?open=' + r.id;
+    } catch (e) { ui.toast(e.message, 'error'); draw(); }
+  });
+  function printCard(r) {
+    const w = window.open('', '_blank'); if (!w) { ui.toast('Allow pop-ups to print', 'error'); return; }
+    const all = [{ ...main, relation: 'SELF' }, ...members];
+    const rel = (c) => (relations.find((x) => x.code === c) || { name: c }).name;
+    w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>${esc(r.enrolmentNo)}</title><style>@page{size:A5 landscape;margin:10mm}body{font:11pt Arial,sans-serif}table{width:100%;border-collapse:collapse}td,th{padding:4px 3px;text-align:left;vertical-align:top}th{border-bottom:1px solid #999}.r{text-align:right}h2{margin:0}</style></head><body>
+      <div style="display:flex;justify-content:space-between;border-bottom:1px solid #333;padding-bottom:6px"><div><h2>${esc(H.config.hospitalName)}</h2>Health plan · ${esc(plan.name)}</div><div class="r"><b>${esc(r.enrolmentNo)}</b><br>${esc(H.fmtDate(String(r.startDate)))} to ${esc(H.fmtDate(String(r.endDate)))}</div></div>
+      <table style="margin-top:8px"><tr><th>Member</th><th>UHID</th><th>Relation</th></tr>${all.map((m) => `<tr><td>${esc(m.name)}</td><td>${esc(m.uhid)}</td><td>${esc(rel(m.relation))}</td></tr>`).join('')}</table>
+      <p style="margin:10px 0 4px"><b>Benefits</b></p><ul style="margin:0">${plan.benefits.map((b) => `<li>${esc(benText(b))}</li>`).join('')}</ul>
+      ${plan.terms ? `<p style="font-size:9pt;color:#444">${esc(plan.terms)}</p>` : ''}
+      ${r.receiptNo ? `<p style="margin-top:10px">Fee received: <b>${rs(plan.fee)}</b> · receipt ${esc(r.receiptNo)} · ${esc($('#mode').selectedOptions[0].text)}${$('#ref').value.trim() ? ' · ' + esc($('#ref').value.trim()) : ''}</p>` : ''}
+      <p style="font-size:9pt;color:#444">Show this card or quote the plan number at the billing counter. Wallet credit is not refundable.</p>
+      <script>window.onload=function(){window.print()}<\/script></body></html>`);
+    w.document.close();
+  }
+
+  (async () => {
+    try { const [p, s] = await Promise.all([api.get('/api/plans'), api.get('/api/plans/setup')]); plans = p; relations = s.relations; } catch (e) { ui.toast(e.message, 'error'); }
+    $('#plans').innerHTML = plans.length ? plans.map((p) => `<label class="as-plan"><span class="fee">${p.fee > 0 ? rs(p.fee) : 'Free'}</span><input type="radio" name="plan" value="${p.id}"><b>${esc(p.name)}</b>
+        <span class="sub">${p.validityMonths} months · up to ${p.maxMembers} ${p.maxMembers === 1 ? 'person' : 'people'}</span><ul>${p.benefits.map((b) => `<li>${esc(benText(b))}</li>`).join('')}</ul></label>`).join('')
+      : '<div class="empty"><strong>No plans yet</strong>Make one under Create plan.</div>';
+    $('#start').value = today();
+    if (params.get('renew')) {
+      try {
+        const d = await api.get('/api/plans/enrolment?id=' + params.get('renew'));
+        renew = d.enrolment;
+        const r = $(`input[name=plan][value="${d.enrolment.planId}"]`); if (r) r.checked = true;
+        await picker.set(d.enrolment.uhid); await chooseP;
+        d.members.filter((m) => m.relation !== 'SELF').forEach((m) => members.push({ uhid: m.uhid, name: m.name, relation: m.relation }));
+        const end = new Date(String(d.enrolment.endDate).slice(0, 10)); end.setDate(end.getDate() + 1);
+        const s = end.toISOString().slice(0, 10); $('#start').value = s > today() ? s : today();
+        $('h1.page-title').textContent = 'Renew ' + d.enrolment.enrolmentNo;
+      } catch (e) { ui.toast(e.message, 'error'); }
+    } else if (params.get('uhid')) { await picker.set(params.get('uhid')); }
+    draw();
+  })();
+})();
+</script>
+</body>
+</html>

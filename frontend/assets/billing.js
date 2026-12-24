@@ -14,7 +14,8 @@
     { code: 'CHEQUE', name: 'Cheque', ref: 'Cheque no. and bank' },
     { code: 'NEFT', name: 'Bank transfer', ref: 'UTR / reference' }
   ];
-  const modeName = (c) => (MODES.find((m) => m.code === c) || { name: c }).name;
+  const OTHER_MODES = { ADVANCE: 'From the advance', WALLET: 'Plan wallet' };
+  const modeName = (c) => (MODES.find((m) => m.code === c) || { name: OTHER_MODES[c] || c }).name;
   const money = (n) => '₹' + Number(n || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
   /** Rupees in words, Indian style: 1,25,050 -> "One lakh twenty-five thousand fifty rupees only". */
