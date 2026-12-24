@@ -117,7 +117,7 @@ g1 = call("POST", "/api/scm/grns", {**base, "lines": [{"poLineNum": 1, "batchNo"
 gl = {l["batchNo"]: l for l in g1["lines"]}
 check("GRN amounts and cost per unit", g1["head"]["grnNo"].startswith("GRN/") and gl["GB1"]["amount"] == 302.4 and gl["GB1"]["unitCost"] == 4.32 and gl["C1"]["unitCost"] == 16.8 and g1["head"]["netAmount"] == 3662, g1)
 b = sql(f"SELECT CAST(Qty AS int), CAST(UnitMrp AS decimal(10,2)), CAST(UnitCost AS decimal(10,2)) FROM scm.StockBatch WHERE StoreId = {ph} AND ItemId = {tab} AND BatchNo = 'GB1'")
-check("stock in: units with free, MRP per unit", b == ["70", "8.00", "4.32"], b)
+check("stock in: units with free, MRP per unit", b == ["70 8.00 4.32"], b)
 check("PO part received", call("GET", f"/api/scm/purchase-order?id={p1}", token=po_u)["head"]["status"] == "PARTIAL")
 call("POST", "/api/scm/grns", {**base, "lines": [{"poLineNum": 1, "batchNo": "GB2", "expiry": exp, "qty": 4, "mrpPerPack": 80}]}, sk, expect=400)
 call("POST", "/api/scm/grns", {**base, "invoiceNo": "INV-002", "lines": [{"poLineNum": 1, "batchNo": "GB2", "expiry": exp, "qty": 4, "freeQty": 1, "mrpPerPack": 80}]}, sk, expect=400)
