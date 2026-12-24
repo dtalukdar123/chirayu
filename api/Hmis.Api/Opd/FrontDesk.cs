@@ -20,8 +20,8 @@ public sealed record DeskReason(string? Reason);
 public sealed record HomeVisitInput(string? Uhid, string? Service, string? Details, string? Address, string? Pin, string? Landmark, string? ContactName, string? ContactPhone,
     DateOnly? Date, TimeOnly? From, TimeOnly? To, decimal? Charges);
 public sealed record HomeVisitUpdate(string? Status, string? AssignedTo, string? Outcome, string? Reason);
-public sealed record TokenInput(string? Purpose, string? Name, string? Mobile, bool Priority, string? PriorityNote);
-public sealed record TokenCallInput(string? Counter, long? TokenId, string? Purpose);
+public sealed record TokenInput(string? Purpose, string? Name, string? Mobile, bool Priority, string? PriorityNote, string? Uhid = null);
+public sealed record TokenCallInput(string? Counter, long? TokenId, string? Purpose, string? Queue = null);
 public sealed record TokenDoneInput(string? Status, string? Uhid);
 
 internal sealed class DeskPatient { public long Id { get; set; } public string Uhid { get; set; } = ""; public string Name { get; set; } = ""; public string? Mobile { get; set; } public string Gender { get; set; } = ""; public DateTime? Dob { get; set; } public int FacilityId { get; set; } public bool IsDeceased { get; set; } public string? Address { get; set; } public string? Pin { get; set; } }
@@ -439,44 +439,67 @@ public sealed class FrontDeskService
     }
 
     /* ================================================================ registration queue */
-    public static readonly Dictionary<string, (char Prefix, string Name)> Purposes = new()
+    /// <summary>Token purposes and their queue (change 089): REG counters, LAB sample collection, PHARM pharmacy pickup.</summary>
+    public static readonly Dictionary<string, (char Prefix, string Name, string Queue)> Purposes = new()
     {
-        ["NEW"] = ('R', "New registration"), ["BILLING"] = ('B', "Billing and payment"), ["ENQUIRY"] = ('E', "Enquiry"), ["APPOINTMENT"] = ('A', "Appointment / OPD visit")
+        ["NEW"] = ('R', "New registration", "REG"), ["BILLING"] = ('B', "Billing and payment", "REG"), ["ENQUIRY"] = ('E', "Enquiry", "REG"),
+        ["APPOINTMENT"] = ('A', "Appointment / OPD visit", "REG"), ["LAB"] = ('L', "Sample collection", "LAB"), ["PHARM"] = ('P', "Medicines", "PHARM")
     };
+    public static readonly string[] Queues = { "REG", "LAB", "PHARM" };
     private static string Label(char prefix, int no) => $"{prefix}{no:D3}";
     private static string PurposeOf(string prefix) => Purposes.First(p => p.Value.Prefix.ToString() == prefix).Key;
+    private static string QueueOf(string? q) { var x = (q ?? "REG").ToUpperInvariant(); if (!Queues.Contains(x)) throw Invalid("queue", "Unknown queue"); return x; }
+
+    /// <summary>Who may work a queue's desk: registration staff, sample collectors, pharmacy counter staff.</summary>
+    public static bool CanDesk(HrCaller who, string queue) => queue switch
+    {
+        "LAB" => who.Can("lab.collect"),
+        "PHARM" => who.Can("phm.counter") || who.Can("phm.ipissue"),
+        _ => who.Can("patient.register") || who.Can("opd.book")
+    };
 
     public async Task<object> TokenAsync(HrCaller who, TokenInput b)
     {
         var purpose = (b.Purpose ?? "NEW").ToUpperInvariant();
         if (!Purposes.TryGetValue(purpose, out var pp)) throw Invalid("purpose", "Choose what the patient has come for");
+        if (pp.Queue != "REG" && !CanDesk(who, pp.Queue)) throw new Forbidden("You do not work this counter.");
         var mobile = Clean(b.Mobile, 15);
         if (mobile is not null && !Mobile10(mobile)) throw Invalid("mobile", "Enter a 10-digit mobile number");
         await using var c = await _db.OpenAsync();
+        string? uhid = null, name = Clean(b.Name, 120);
+        if (!string.IsNullOrWhiteSpace(b.Uhid)) { var pt = await PatientAsync(c, null, b.Uhid, who, alive: false); uhid = pt.Uhid; name ??= pt.Name; mobile ??= pt.Mobile; }
+        if (pp.Queue == "LAB" && uhid is null) throw Invalid("uhid", "Pick the patient whose samples are to be collected");
         await using var tx = (SqlTransaction)await c.BeginTransactionAsync(IsolationLevel.Serializable);
         var d = TodayIst.ToDateTime(TimeOnly.MinValue);
+        if (uhid is not null && pp.Queue != "REG")
+        {
+            var open = await c.ExecuteScalarAsync<string?>(@"SELECT TOP 1 CONCAT(Prefix, RIGHT('00' + CAST(TokenNo AS varchar(5)), 3)) FROM opd.RegToken
+                  WHERE FacilityId = @f AND TokenDate = @d AND QueueCode = @q AND Uhid = @uhid AND Status IN ('WAITING', 'CALLED')", new { f = who.FacilityId, d, q = pp.Queue, uhid }, tx);
+            if (open is not null) throw Invalid("uhid", $"The patient already holds token {open}");
+        }
         var no = await c.ExecuteScalarAsync<int>("SELECT ISNULL(MAX(TokenNo), 0) + 1 FROM opd.RegToken WITH (UPDLOCK, HOLDLOCK) WHERE FacilityId = @f AND TokenDate = @d AND Prefix = @p",
             new { f = who.FacilityId, d, p = pp.Prefix.ToString() }, tx);
-        var id = await c.ExecuteScalarAsync<long>(@"INSERT opd.RegToken (FacilityId, TokenDate, Prefix, TokenNo, Priority, PriorityNote, Name, Mobile, CreatedBy)
-            OUTPUT INSERTED.TokenId VALUES (@f, @d, @p, @no, @pri, @pn, @name, @mobile, @u)",
-            new { f = who.FacilityId, d, p = pp.Prefix.ToString(), no, pri = b.Priority, pn = b.Priority ? Clean(b.PriorityNote, 60) : null, name = Clean(b.Name, 120), mobile, u = who.Username }, tx);
+        var id = await c.ExecuteScalarAsync<long>(@"INSERT opd.RegToken (FacilityId, TokenDate, Prefix, TokenNo, Priority, PriorityNote, Name, Mobile, Uhid, QueueCode, CreatedBy)
+            OUTPUT INSERTED.TokenId VALUES (@f, @d, @p, @no, @pri, @pn, @name, @mobile, @uhid, @q, @u)",
+            new { f = who.FacilityId, d, p = pp.Prefix.ToString(), no, pri = b.Priority, pn = b.Priority ? Clean(b.PriorityNote, 60) : null, name, mobile, uhid, q = pp.Queue, u = who.Username }, tx);
         var ahead = await c.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM opd.RegToken WHERE FacilityId = @f AND TokenDate = @d AND Prefix = @p AND Status = 'WAITING' AND TokenId < @id",
             new { f = who.FacilityId, d, p = pp.Prefix.ToString(), id }, tx);
         await tx.CommitAsync();
-        return new { id, token = Label(pp.Prefix, no), purpose = pp.Name, ahead, at = DateTime.UtcNow };
+        return new { id, token = Label(pp.Prefix, no), purpose = pp.Name, queue = pp.Queue, ahead, at = DateTime.UtcNow };
     }
 
-    public async Task<object> QueueAsync(HrCaller who, DateOnly? date)
+    public async Task<object> QueueAsync(HrCaller who, DateOnly? date, string? queue = null)
     {
+        var q = QueueOf(queue);
         await using var c = await _db.OpenAsync();
         var d = (date ?? TodayIst).ToDateTime(TimeOnly.MinValue);
         var rows = (await c.QueryAsync<TokenRow>(@"SELECT TokenId AS Id, Prefix, TokenNo, Priority, PriorityNote, Name, Mobile, Status, Counter, CallCount, CalledAt, CalledBy, DoneAt, DoneBy, Uhid, CreatedAt
-              FROM opd.RegToken WHERE FacilityId = @f AND TokenDate = @d ORDER BY TokenId", new { f = who.FacilityId, d })).ToList();
+              FROM opd.RegToken WHERE FacilityId = @f AND TokenDate = @d AND QueueCode = @q ORDER BY TokenId", new { f = who.FacilityId, d, q })).ToList();
         foreach (var r in rows) { r.Token = Label(r.Prefix[0], r.TokenNo); r.Purpose = PurposeOf(r.Prefix); }
         var waits = rows.Where(r => r.CalledAt is not null).Select(r => (r.CalledAt!.Value - r.CreatedAt).TotalMinutes).ToList();
         return new
         {
-            rows, purposes = Purposes.Select(p => new { code = p.Key, prefix = p.Value.Prefix.ToString(), name = p.Value.Name }),
+            rows, queue = q, canDesk = CanDesk(who, q), purposes = Purposes.Where(p => p.Value.Queue == q).Select(p => new { code = p.Key, prefix = p.Value.Prefix.ToString(), name = p.Value.Name }),
             stats = new { waiting = rows.Count(r => r.Status == "WAITING"), served = rows.Count(r => r.Status == "DONE"), avgWait = waits.Count == 0 ? 0 : Math.Round(waits.Average()) }
         };
     }
@@ -492,14 +515,17 @@ public sealed class FrontDeskService
     public async Task<object> CallAsync(HrCaller who, TokenCallInput b)
     {
         var counter = Clean(b.Counter, 20) ?? throw Invalid("counter", "Say which counter you are at");
+        var q = QueueOf(b.Queue);
         await using var c = await _db.OpenAsync();
         await using var tx = (SqlTransaction)await c.BeginTransactionAsync();
         var d = TodayIst.ToDateTime(TimeOnly.MinValue);
         string? prefix = null;
-        if (Clean(b.Purpose, 15) is { } pu) { if (!Purposes.TryGetValue(pu.ToUpperInvariant(), out var pp)) throw Invalid("purpose", "Unknown purpose"); prefix = pp.Prefix.ToString(); }
+        if (Clean(b.Purpose, 15) is { } pu) { if (!Purposes.TryGetValue(pu.ToUpperInvariant(), out var pp)) throw Invalid("purpose", "Unknown purpose"); prefix = pp.Prefix.ToString(); q = pp.Queue; }
+        if (b.TokenId is { } tid) q = await c.ExecuteScalarAsync<string?>("SELECT QueueCode FROM opd.RegToken WHERE TokenId = @tid AND FacilityId = @f", new { tid, f = who.FacilityId }, tx) ?? throw new NotFound("Token not found");
+        if (!CanDesk(who, q)) throw new Forbidden("You do not work this counter.");
         var id = b.TokenId ?? await c.ExecuteScalarAsync<long?>(@"SELECT TOP 1 TokenId FROM opd.RegToken WITH (UPDLOCK, READPAST)
-              WHERE FacilityId = @f AND TokenDate = @d AND Status = 'WAITING' AND (@prefix IS NULL OR Prefix = @prefix) ORDER BY Priority DESC, TokenId",
-            new { f = who.FacilityId, d, prefix }, tx);
+              WHERE FacilityId = @f AND TokenDate = @d AND QueueCode = @q AND Status = 'WAITING' AND (@prefix IS NULL OR Prefix = @prefix) ORDER BY Priority DESC, TokenId",
+            new { f = who.FacilityId, d, prefix, q }, tx);
         if (id is null) throw Invalid("counter", "No one is waiting");
         var n = await c.ExecuteAsync(@"UPDATE opd.RegToken SET Status = 'CALLED', Counter = @counter, CallCount = CallCount + 1, CalledAt = SYSUTCDATETIME(), CalledBy = @u
              WHERE TokenId = @id AND FacilityId = @f AND TokenDate = @d AND Status IN ('WAITING', 'CALLED', 'NOSHOW')", new { id, counter, u = who.Username, f = who.FacilityId, d }, tx);
@@ -514,6 +540,8 @@ public sealed class FrontDeskService
         var st = (b.Status ?? "DONE").ToUpperInvariant();
         if (st is not ("DONE" or "NOSHOW" or "CANCELLED" or "WAITING")) throw Invalid("status", "Unknown status");
         await using var c = await _db.OpenAsync();
+        var q = await c.ExecuteScalarAsync<string?>("SELECT QueueCode FROM opd.RegToken WHERE TokenId = @id AND FacilityId = @f", new { id, f = who.FacilityId }) ?? throw new NotFound("Token not found");
+        if (!CanDesk(who, q)) throw new Forbidden("You do not work this counter.");
         string? uhid = null;
         if (!string.IsNullOrWhiteSpace(b.Uhid)) uhid = (await PatientAsync(c, null, b.Uhid, who, alive: false)).Uhid;
         var n = await c.ExecuteAsync(@"UPDATE opd.RegToken SET Status = @st, Uhid = ISNULL(@uhid, Uhid), DoneAt = CASE WHEN @st = 'WAITING' THEN NULL ELSE SYSUTCDATETIME() END,
@@ -523,13 +551,14 @@ public sealed class FrontDeskService
     }
 
     /// <summary>For the display: the tokens called in the last few minutes, by counter, and how many are waiting.</summary>
-    public async Task<object> DisplayAsync(HrCaller who)
+    public async Task<object> DisplayAsync(HrCaller who, string? queue = null)
     {
+        var q = QueueOf(queue);
         await using var c = await _db.OpenAsync();
         var d = TodayIst.ToDateTime(TimeOnly.MinValue);
         var called = (await c.QueryAsync<(string Prefix, short No, string Counter, DateTime At, byte Calls)>(@"SELECT TOP 12 Prefix, TokenNo, Counter, CalledAt, CallCount FROM opd.RegToken
-              WHERE FacilityId = @f AND TokenDate = @d AND Status = 'CALLED' ORDER BY CalledAt DESC", new { f = who.FacilityId, d })).ToList();
-        var waiting = await c.QueryAsync<(string Prefix, int N)>("SELECT Prefix, COUNT(*) FROM opd.RegToken WHERE FacilityId = @f AND TokenDate = @d AND Status = 'WAITING' GROUP BY Prefix", new { f = who.FacilityId, d });
+              WHERE FacilityId = @f AND TokenDate = @d AND QueueCode = @q AND Status = 'CALLED' ORDER BY CalledAt DESC", new { f = who.FacilityId, d, q })).ToList();
+        var waiting = await c.QueryAsync<(string Prefix, int N)>("SELECT Prefix, COUNT(*) FROM opd.RegToken WHERE FacilityId = @f AND TokenDate = @d AND QueueCode = @q AND Status = 'WAITING' GROUP BY Prefix", new { f = who.FacilityId, d, q });
         return new
         {
             called = called.Select(x => new { token = Label(x.Prefix[0], x.No), counter = x.Counter, at = x.At, calls = x.Calls }),

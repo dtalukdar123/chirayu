@@ -213,6 +213,10 @@ public sealed partial class LabService
             await Audit(c, tx, "LabSample", no, "C", null, new { tests = g.Select(o => o.ServiceName).ToArray(), sampleType = g.Key.Item1, container = g.Key.Item2 }, by);
             result.Add(await LoadSample(c, tx, sid));
         }
+        // change 089: the patient's sample-collection token closes once nothing is left to collect
+        await c.ExecuteAsync(@"UPDATE t SET Status = 'DONE', DoneAt = SYSUTCDATETIME(), DoneBy = @by FROM opd.RegToken t JOIN pat.Patient p ON p.Uhid = t.Uhid
+             WHERE p.PatientId = @pid AND t.QueueCode = 'LAB' AND t.Status IN ('WAITING', 'CALLED')
+               AND NOT EXISTS (SELECT 1 FROM lab.LabOrder lo WHERE lo.PatientId = @pid AND lo.Status = 'ORDERED')", new { pid = orders[0].PatientId, by }, tx);
         await tx.CommitAsync();
         return result;
     }

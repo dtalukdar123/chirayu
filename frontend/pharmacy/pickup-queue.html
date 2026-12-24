@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pharmacy pickup queue · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/opd-offline.js"></script>
+<script src="../assets/opd.js"></script>
+<style>
+  .pq { display: grid; grid-template-columns: 330px minmax(0, 1fr); gap: 12px; align-items: start; } @media (max-width: 1000px) { .pq { grid-template-columns: 1fr; } }
+  .kpi { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; } .kpi div { border: 1px solid var(--line); border-radius: 10px; padding: 6px 12px; background: var(--surface); }
+  .kpi b { display: block; font-size: 18px; } .kpi span { font-size: var(--fs-xs); color: var(--ink-3); }
+  .tok { font-size: 18px; font-weight: 800; font-variant-numeric: tabular-nums; }
+  .sub { display: block; color: var(--ink-3); font-size: var(--fs-xs); }
+  .cols3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; } @media (max-width: 1100px) { .cols3 { grid-template-columns: 1fr; } }
+  .col { background: #f6f8f9; border-radius: 12px; padding: 8px; min-height: 140px; }
+  .col h3 { margin: 0 0 8px; font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: var(--ink-3); display: flex; justify-content: space-between; }
+  .card2 { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; margin-bottom: 8px; }
+  .card2 .acts { display: flex; gap: 5px; flex-wrap: wrap; margin-top: 6px; }
+  .pri { color: #b45309; font-weight: 700; }
+</style>
+</head>
+<body data-root="../" data-module="pharmacy" data-title="Pickup queue">
+<main id="page">
+  <div class="page-head"><div><div class="crumbs"></div><h1 class="page-title">Pharmacy pickup queue</h1></div>
+    <div class="page-actions"><a class="btn btn-sm" href="../queue/counter-display.html?q=PHARM" target="_blank" rel="noopener">Open the waiting-area display</a></div></div>
+  <div class="page-body">
+    <div class="pq">
+      <div class="card"><h3 style="margin:0 0 8px">Prescription handed in</h3>
+        <div id="pick"></div>
+        <div class="field"><label for="n">Name <span class="help">(if not registered)</span></label><input id="n" maxlength="120"></div>
+        <div class="field"><label for="m">Mobile</label><input id="m" inputmode="numeric" maxlength="10"></div>
+        <label class="help"><input type="checkbox" id="pri"> Priority: senior citizen, disabled, emergency</label>
+        <div class="field" id="pn-f" hidden><label for="pn">Priority because</label><input id="pn" maxlength="60"></div>
+        <button class="btn btn-primary" id="give" style="width:100%;margin-top:8px">Give token and print</button>
+        <hr style="margin:14px 0;border:0;border-top:1px solid var(--line)">
+        <div class="field"><label for="ctr">My counter</label><input id="ctr" maxlength="20" placeholder="e.g. 2"></div>
+        <p class="help" style="margin:0">"Ready" shows the token on the waiting-area screen with your counter.</p>
+      </div>
+      <div>
+        <div class="kpi" id="kpi"></div>
+        <div class="cols3" id="cols"></div>
+      </div>
+    </div>
+  </div>
+</main>
+<script>
+(function () {
+  const H = HMIS;
+  const { $, esc, api, ui, store } = H;
+  if (!H.shell.render()) return;
+  let q = null;
+  $('#ctr').value = store.get('hmis.phm.counter', '');
+  $('#ctr').addEventListener('change', () => store.set('hmis.phm.counter', $('#ctr').value.trim()));
+  $('#pri').addEventListener('change', () => { $('#pn-f').hidden = !$('#pri').checked; });
+  const picker = H.opd.patientPicker($('#pick'), { label: 'Patient (optional)', onChange: (p) => { $('#n').disabled = $('#m').disabled = !!p; } });
+  const mins = (iso) => Math.max(0, Math.round((Date.now() - new Date(iso)) / 60000));
+  const tm = (iso) => new Date(iso).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' });
+
+  async function load() {
+    try { q = await api.get('/api/fo/tokens?queue=PHARM'); } catch (e) { ui.toast(e.message, 'error'); return; }
+    const W = q.rows.filter((r) => r.status === 'WAITING'), R = q.rows.filter((r) => r.status === 'CALLED'), D = q.rows.filter((r) => ['DONE', 'NOSHOW', 'CANCELLED'].includes(r.status)).reverse().slice(0, 30);
+    $('#kpi').innerHTML = `<div><b>${W.length}</b><span>being prepared</span></div><div><b>${R.length}</b><span>ready, not collected</span></div><div><b>${q.stats.served}</b><span>handed over today</span></div><div><b>${q.stats.avgWait} min</b><span>average time to ready</span></div>`;
+    const card = (r) => `<div class="card2"><span class="tok">${esc(r.token)}</span>${r.priority ? ` <span class="pri">Priority${r.priorityNote ? ': ' + esc(r.priorityNote) : ''}</span>` : ''}
+        <span class="sub">${esc(r.name || '—')}${r.uhid ? ' · ' + esc(r.uhid) : ''}${r.mobile ? ' · ' + esc(r.mobile) : ''}</span>
+        <span class="sub">Handed in ${esc(tm(r.createdAt))}${r.status === 'WAITING' ? ` · ${mins(r.createdAt)} min` : ''}${r.calledAt ? ` · ready ${esc(tm(r.calledAt))} at counter ${esc(r.counter || '')}${r.callCount > 1 ? ` (called ${r.callCount}×)` : ''}` : ''}${r.doneAt ? ' · ' + (r.status === 'DONE' ? 'handed over' : r.status === 'NOSHOW' ? 'not collected' : 'cancelled') + ' ' + esc(tm(r.doneAt)) : ''}</span>
+        ${q.canDesk ? `<div class="acts">${r.status === 'WAITING' ? `<button class="btn btn-sm btn-primary" data-ready="${r.id}">Ready</button><button class="btn btn-sm btn-ghost" data-cancel="${r.id}">Cancel</button>` : ''}
+          ${r.status === 'CALLED' ? `<button class="btn btn-sm btn-primary" data-done="${r.id}">Handed over</button><button class="btn btn-sm" data-ready="${r.id}">Call again</button><button class="btn btn-sm btn-ghost" data-nos="${r.id}">Not collected</button>` : ''}</div>` : ''}</div>`;
+    $('#cols').innerHTML = [['Being prepared', W], ['Ready for collection', R], ['Handed over', D]].map(([t, xs]) => `<div class="col"><h3><span>${t}</span><span>${xs.length}</span></h3>${xs.map(card).join('') || '<p class="help">None</p>'}</div>`).join('');
+    $('#give').disabled = !q.canDesk;
+  }
+  $('#give').addEventListener('click', async () => {
+    try {
+      const p = picker.value;
+      const r = await api.post('/api/fo/token', { purpose: 'PHARM', uhid: p ? p.uhid : null, name: p ? null : $('#n').value.trim() || null, mobile: p ? null : $('#m').value.trim() || null, priority: $('#pri').checked, priorityNote: $('#pn').value.trim() || null });
+      const w = window.open('', '_blank', 'width=360,height=420');
+      if (w) { w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>${esc(r.token)}</title><style>@page{size:80mm 90mm;margin:4mm}body{font:11pt Arial,sans-serif;text-align:center}h1{font-size:44pt;margin:6px 0}</style></head><body><b>${esc(H.config.hospitalName)}</b><br>Pharmacy<h1>${esc(r.token)}</h1>Collect your medicines when this number shows on the screen.<script>window.onload=function(){window.print()}<\/script></body></html>`); w.document.close(); }
+      else ui.toast(`Token ${r.token}`);
+      picker.clear(); ['#n', '#m', '#pn'].forEach((s) => { $(s).value = ''; }); $('#pri').checked = false; $('#pn-f').hidden = true; load();
+    } catch (e) { ui.toast(e.message, 'error'); }
+  });
+  $('#cols').addEventListener('click', async (e) => {
+    const b = e.target.closest('button'); if (!b) return;
+    try {
+      if (b.dataset.ready) {
+        const ctr = $('#ctr').value.trim(); if (!ctr) { ui.toast('Type your counter first', 'error'); $('#ctr').focus(); return; }
+        store.set('hmis.phm.counter', ctr);
+        const r = await api.post('/api/fo/token/call', { queue: 'PHARM', counter: ctr, tokenId: Number(b.dataset.ready) }); ui.toast(`${r.token} shown as ready at counter ${r.counter}`);
+      }
+      if (b.dataset.done) await api.post('/api/fo/token/done?id=' + b.dataset.done, { status: 'DONE' });
+      if (b.dataset.nos) await api.post('/api/fo/token/done?id=' + b.dataset.nos, { status: 'NOSHOW' });
+      if (b.dataset.cancel) { if (!(await ui.confirm('Cancel this token?', '', 'Cancel the token'))) return; await api.post('/api/fo/token/done?id=' + b.dataset.cancel, { status: 'CANCELLED' }); }
+      load();
+    } catch (ex) { ui.toast(ex.message, 'error'); }
+  });
+  load(); setInterval(() => { if (document.visibilityState === 'visible') load(); }, 10000);
+})();
+</script>
+</body>
+</html>

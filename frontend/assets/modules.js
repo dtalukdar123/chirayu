@@ -101,7 +101,7 @@ t('hr.joining', 'Joining in the next 7 days', 'hr/joining.html', 'info')],
     {
       id: 'queue', name: 'Queue Display', domain: 'access', icon: 'queue', phase: 1,
       summary: 'Token screens for OPD, lab and pharmacy',
-      groups: [{ name: 'Queues', screens: [s('OPD token display', 'queue/display.html', null, { newTab: true }), s('Registration display', 'queue/registration-display.html', null, { newTab: true }), s('Lab queue', null, 1), s('Pharmacy queue', null, 1)] }]
+      groups: [{ name: 'Queues', screens: [s('OPD token display', 'queue/display.html', null, { newTab: true }), s('Registration display', 'queue/counter-display.html?q=REG', null, { newTab: true }), s('Lab queue', 'queue/counter-display.html?q=LAB', null, { newTab: true }), s('Pharmacy queue', 'queue/counter-display.html?q=PHARM', null, { newTab: true })] }]
     },
     {
       id: 'plans', name: 'Health Plans', domain: 'access', icon: 'plan', phase: 6,
@@ -207,7 +207,8 @@ t('hr.joining', 'Joining in the next 7 days', 'hr/joining.html', 'info')],
       summary: 'Phlebotomy, barcodes, dispatch',
       tasks: [
         t('smp.pending', 'Tests waiting for a sample', 'lab/collection.html', 'todo'),
-        t('smp.today', 'Samples collected today', 'lab/collection.html', 'info')],
+        t('smp.today', 'Samples collected today', 'lab/collection.html', 'info'),
+        t('lab.queue', 'Tokens waiting for sample collection', 'lab/collection.html', 'todo')],
       groups: [{ name: 'Samples', screens: [s('Collect samples', 'lab/collection.html'), s('Dispatch to lab', null, 3), s('Home collection', null, 3)] }]
     },
     {
@@ -283,11 +284,12 @@ t('hr.joining', 'Joining in the next 7 days', 'hr/joining.html', 'info')],
       id: 'pharmacy', name: 'Pharmacy', domain: 'supply', icon: 'pill', phase: 1,
       summary: 'OP sales, IP issue and returns',
       tasks: [
+        t('phm.queue', 'Prescriptions being prepared', 'pharmacy/pickup-queue.html', 'todo'),
         t('ph.expired', 'Expired batches in stock', 'scm/stock.html?m=pharmacy', 'alert', 'Take them off the shelf'),
         t('ph.expiring', 'Batches expiring in 90 days', 'scm/stock.html?m=pharmacy', 'todo'),
         t('ph.low', 'Items below reorder level', 'scm/stock.html?m=pharmacy', 'todo')],
       groups: [
-        { name: 'Pharmacy', screens: [s('OP sale', null, 1), s('IP issue', 'scm/ip-issue.html?m=pharmacy'), s('IP return', null, 2), s('Prescription review', null, 2)] },
+        { name: 'Pharmacy', screens: [s('OP sale', null, 1), s('Pickup queue', 'pharmacy/pickup-queue.html'), s('IP issue', 'scm/ip-issue.html?m=pharmacy'), s('IP return', null, 2), s('Prescription review', null, 2)] },
         { name: 'Stock', screens: [s('Stock enquiry', 'scm/stock.html?m=pharmacy'), s('Opening stock', 'scm/opening.html?m=pharmacy')] },
         { name: 'Masters', screens: [s('Stores', 'admin/stores.html?m=pharmacy'), s('Item master', 'admin/items.html?m=pharmacy'), s('Vendors', 'admin/vendors.html?m=pharmacy'), s('Item groups, categories and PO approval', 'admin/scm-setup.html?m=pharmacy')] }
       ]
@@ -400,6 +402,8 @@ t('hr.joining', 'Joining in the next 7 days', 'hr/joining.html', 'info')],
     'front-office/home-care.html': a(['opd.view', 'patient.view'], ['opd.book', 'patient.register'], ['opd.book', 'patient.register']),
     'front-office/registration-queue.html': a(['opd.view', 'patient.view'], ['patient.register', 'opd.book'], ['patient.register', 'opd.book']),
     'queue/registration-display.html': a(['opd.view', 'patient.view'], null, null),
+    'queue/counter-display.html': a(['opd.view', 'patient.view', 'lab.view', 'lab.collect', 'phm.counter', 'phm.ipissue'], null, null),
+    'pharmacy/pickup-queue.html': a(['phm.counter', 'phm.ipissue'], ['phm.counter', 'phm.ipissue'], ['phm.counter', 'phm.ipissue']),
     'front-office/deposits.html': a(['bill.view'], ['bill.create'], ['bill.create'], ['bill.cancel']),
     'front-office/refunds.html': a(['bill.view', 'bill.discount.approve'], ['bill.create'], ['bill.create', 'bill.discount.approve'], ['masters.billing']),
     'front-office/estimates.html': a(['bill.view', 'patient.view'], ['bill.create', 'patient.register'], ['bill.create', 'patient.register']),

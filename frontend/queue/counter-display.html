@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Token display</title>
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<style>
+  /* A waiting-area TV for a counter queue (?q=REG registration, LAB sample collection, PHARM pharmacy pickup): token numbers only, never names. Full screen with F11. */
+  :root { --bg: #0B1514; --tile: #13221F; --line: #24403B; --ink: #F2F7F6; --ink-2: #9FB8B3; --accent: #3FD1C2; --call: #FFC94D; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); font-family: "Segoe UI", Roboto, Arial, sans-serif; }
+  body { display: flex; flex-direction: column; overflow: hidden; }
+  header { display: flex; align-items: center; gap: 16px; padding: 1.2vh 2vw; border-bottom: 1px solid var(--line); }
+  header .logo { background: #fff; border-radius: 8px; padding: 4px 8px; display: inline-flex; } header .logo img { height: clamp(28px, 5vh, 64px); display: block; }
+  header h1 { margin: 0; font-size: clamp(18px, 2.4vh, 34px); font-weight: 600; } header .sub { color: var(--ink-2); font-size: clamp(14px, 2vh, 26px); }
+  header .clock { margin-left: auto; font-size: clamp(20px, 3.2vh, 44px); font-weight: 600; font-variant-numeric: tabular-nums; }
+  main { flex: 1; min-height: 0; display: grid; grid-template-columns: 1.4fr 1fr; gap: 2vw; padding: 2vh 2vw; }
+  .now { background: var(--tile); border: 2px solid var(--call); border-radius: 18px; display: grid; place-items: center; text-align: center; padding: 2vh; }
+  .now small { color: var(--ink-2); font-size: clamp(14px, 2.4vh, 32px); text-transform: uppercase; letter-spacing: .14em; }
+  .now .num { font-size: clamp(80px, 22vh, 320px); font-weight: 800; color: var(--call); line-height: 1; font-variant-numeric: tabular-nums; }
+  .now .ctr { font-size: clamp(22px, 5vh, 70px); font-weight: 700; color: var(--accent); }
+  .now.flash { animation: pulse 1.1s ease-in-out 6; } @keyframes pulse { 50% { box-shadow: 0 0 0 12px rgba(255, 201, 77, .25); } }
+  .list { display: flex; flex-direction: column; gap: 1.2vh; min-height: 0; }
+  .list h2 { margin: 0; color: var(--ink-2); font-size: clamp(14px, 2.2vh, 28px); font-weight: 600; text-transform: uppercase; letter-spacing: .1em; }
+  .row { display: flex; justify-content: space-between; background: var(--tile); border: 1px solid var(--line); border-radius: 12px; padding: 1.2vh 1.5vw; font-size: clamp(20px, 4vh, 56px); font-weight: 700; font-variant-numeric: tabular-nums; }
+  .row span:last-child { color: var(--accent); }
+  footer { padding: .8vh 2vw; color: var(--ink-2); font-size: clamp(12px, 1.8vh, 22px); border-top: 1px solid var(--line); display: flex; gap: 2vw; flex-wrap: wrap; }
+  footer b { color: var(--ink); }
+</style>
+</head>
+<body>
+<header><span class="logo" id="logo" hidden><img alt=""></span><h1 id="hosp"></h1><span class="sub" id="what"></span><span class="clock" id="clock"></span></header>
+<main><div class="now" id="now"><div><small id="nowl">Now calling</small><div class="num" id="num">—</div><div class="ctr" id="ctr"></div></div></div>
+  <div class="list"><h2 id="recl">Recently called</h2><div id="recent"></div></div></main>
+<footer id="foot"><span id="note">Click once to switch on the call chime.</span></footer>
+<script>
+(function () {
+  const H = HMIS;
+  const { $, esc, api } = H;
+  if (!H.auth.session()) { location.href = '../login.html?next=' + encodeURIComponent(location.pathname + location.search); return; }
+  const Q = (new URLSearchParams(location.search).get('q') || 'REG').toUpperCase();
+  const TXT = { REG: ['Registration and billing counters', 'Now calling', 'Counter '], LAB: ['Sample collection', 'Now calling', ''], PHARM: ['Pharmacy: medicines ready', 'Ready for collection', 'Counter '] }[Q] || ['Counters', 'Now calling', 'Counter '];
+  $('#what').textContent = TXT[0]; $('#nowl').textContent = TXT[1]; document.title = TXT[0] + ' display';
+  $('#hosp').textContent = H.config.hospitalName;
+  const logo = H.brand.logo(); if (logo) { $('#logo').hidden = false; $('img', $('#logo')).src = logo; }
+  const tick = () => { $('#clock').textContent = new Date().toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' }); }; tick(); setInterval(tick, 10000);
+  let audio = null, last = '';
+  document.addEventListener('click', () => { if (audio) return; try { audio = new (window.AudioContext || window.webkitAudioContext)(); $('#note').textContent = 'Call chime on'; } catch { /* no sound */ } });
+  const chime = () => { if (!audio) return; [660, 880].forEach((f, i) => { const o = audio.createOscillator(), g = audio.createGain(); o.frequency.value = f; o.connect(g); g.connect(audio.destination);
+    const t = audio.currentTime + i * 0.35; g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.3, t + 0.03); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.3); o.start(t); o.stop(t + 0.32); }); };
+  async function load() {
+    let r; try { r = await api.get('/api/fo/tokens/display?queue=' + Q); } catch (e) { $('#note').textContent = e.message; return; }
+    const top = r.called[0];
+    $('#num').textContent = top ? top.token : '—'; $('#ctr').textContent = top ? TXT[2] + top.counter : '';
+    const key = top ? top.token + '|' + top.counter + '|' + top.calls + '|' + top.at : '';
+    if (key && key !== last) { if (last) { chime(); $('#now').classList.remove('flash'); void $('#now').offsetWidth; $('#now').classList.add('flash'); } last = key; }
+    $('#recent').innerHTML = r.called.slice(1, 8).map((x) => `<div class="row"><span>${esc(x.token)}</span><span>${esc(TXT[2] + x.counter)}</span></div>`).join('');
+    $('#foot').innerHTML = `<span id="note">${audio ? 'Call chime on' : 'Click once to switch on the call chime.'}</span>` + r.waiting.map((w) => `<span>${esc(w.purpose)}: <b>${w.count}</b> waiting</span>`).join('');
+  }
+  load(); setInterval(load, 4000);
+})();
+</script>
+</body>
+</html>
