@@ -20,6 +20,11 @@ END
 PRINT 'Removing HMIS objects from database ' + DB_NAME() + ' ...';
 
 -- Ward pharmacy requests (change 054); refer to med orders, charges, bills and stock batches
+-- Bed booking, retained beds, pre-authorisation (change 093): before admissions
+DROP TABLE IF EXISTS ipd.PreAuthEvent;
+DROP TABLE IF EXISTS ipd.PreAuth;
+DROP TABLE IF EXISTS ipd.BedRetention;
+DROP TABLE IF EXISTS ipd.BedBooking;
 -- Discharge summary (change 091): before admissions
 DROP TABLE IF EXISTS emr.DischargeSummaryVersion;
 DROP TABLE IF EXISTS emr.DischargeMedicine;

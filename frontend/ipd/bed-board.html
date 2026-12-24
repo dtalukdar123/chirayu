@@ -391,21 +391,29 @@
   }
   async function load() {
     let d = null, occ = null;
-    if (!forceSample) { try { d = await loadReal(); if (d) occ = await api.get('/api/ipd/occupancy'); } catch (e) { ui.toast(e.message, 'error'); } }
+    let holds = [];
+    if (!forceSample) { try { d = await loadReal(); if (d) [occ, holds] = await Promise.all([api.get('/api/ipd/occupancy'), api.get('/api/ipd/holds').catch(() => [])]); } catch (e) { ui.toast(e.message, 'error'); } }
     sample = !d; if (!d) d = sampleHospital();
     wards = d.W; beds = d.B;
     if (occ) {
       const byBed = new Map(occ.map((o) => [o.bedId, o]));
+      const held = new Map(holds.map((x) => [x.bedId, x]));   // change 093: booked and retained beds
       beds.forEach((b) => {
-        const o = byBed.get(b.id);
+        const o = byBed.get(b.id), hd = held.get(b.id);
         if (o) Object.assign(b, { state: 'OCCUPIED', p: realPatient(o) });
+        else if (hd) {
+          const ag = hd.dateOfBirth ? H.ageFrom(hd.dateOfBirth) : null;
+          Object.assign(b, { state: 'RESERVED', hold: hd, p: { name: hd.name, g: hd.genderCode === 'F' ? 'F' : 'M', ageText: ag ? ag.text : '', real: true },
+            at: hd.kind === 'BOOKED' ? new Date(hd.at).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : 'kept',
+            from: hd.kind === 'BOOKED' ? `booking ${hd.refNo}${hd.note ? ' · ' + hd.note : ''}` : `${hd.refNo}, kept: ${hd.note || ''}` });
+        }
         else if (b.status === 'MAINTENANCE' || b.status === 'BLOCKED') Object.assign(b, { state: b.status, reason: b.statusReason || '', till: b.statusTill });
         else Object.assign(b, { state: 'VACANT' });
       });
     } else beds.forEach((b) => { const w = wards.find((x) => x.id === b.wardId); Object.assign(b, samplePatient(b, w), { sample: true }); });
     $('#banner').hidden = false;
     $('#banner').innerHTML = occ
-      ? `<b>Live.</b> Patients come from admissions (${occ.length} in hospital). Cleaning, reservations and planned discharges come with discharge and housekeeping.
+      ? `<b>Live.</b> Patients come from admissions (${occ.length} in hospital); reserved beds are bookings due within hours and beds kept for a patient. Cleaning and planned discharges come with housekeeping.
         <span style="flex:1"></span><label class="check"><input type="checkbox" id="force-sample" ${forceSample ? 'checked' : ''}> Show the made-up hospital</label>`
       : `<b>Preview.</b> Patients on this board are samples. ${sample && !forceSample ? 'The wards are a made-up hospital because none of yours have beds yet.' : 'Untick to see your own wards with real admissions.'}
         <span style="flex:1"></span><label class="check"><input type="checkbox" id="force-sample" ${forceSample ? 'checked' : ''}> Show the made-up hospital</label>`;
@@ -478,7 +486,7 @@
     let inner;
     if (s === 'VACANT') inner = `${head('Vacant')}${mid(`<div class="big">${esc(b.bedType || '')}</div><div class="admit">+ Admit here</div>`, 'Vacant')}`;
     else if (s === 'CLEANING') inner = `${head('Cleaning')}${mid(`<div class="l2">${esc(b.by.replace('Housekeeping: ', ''))}</div><div class="l3">${b.since} min ago</div>`, 'Cleaning')}<div class="ft">Ready in ~${Math.max(5, 45 - b.since)} min</div>`;
-    else if (s === 'RESERVED') inner = `${head('Reserved')}${mid(`<div class="pn">${esc(p.name)}</div><div class="l2">${gIcon(p.g)} ${esc(p.ageText)}</div><div class="l3">from ${esc(b.from)}</div>`, esc(b.at))}<div class="ft"><span class="pay ${p.payer}">${PAY[p.payer]}</span><span class="los">${esc(b.at)}</span></div>`;
+    else if (s === 'RESERVED') inner = `${head('Reserved')}${mid(`<div class="pn">${esc(p.name)}</div><div class="l2">${gIcon(p.g)} ${esc(p.ageText)}</div><div class="l3">from ${esc(b.from)}</div>`, esc(b.at))}<div class="ft">${p.payer ? `<span class="pay ${p.payer}">${PAY[p.payer]}</span>` : `<span class="pay">${b.hold && b.hold.kind === 'RETAINED' ? 'Kept' : 'Booked'}</span>`}<span class="los">${esc(b.at)}</span></div>`;
     else if (s === 'MAINTENANCE' || s === 'BLOCKED') inner = `${head(ST[s].name)}${mid(`<div class="l2" style="white-space:normal">${esc(b.reason)}</div>`, ST[s].name)}${b.till ? `<div class="ft">Till ${esc(b.till)}</div>` : ''}`;
     else inner = `${head(s === 'DC' ? 'Discharge today' : '')}${mid(`<div class="pn" title="${esc(p.name)}">${esc(p.name)}</div><div class="l2">${gIcon(p.g)} ${esc(p.ageText)} · ${esc(p.uhid)}</div>`, first(p.name))}
       <div class="l3" title="${esc(p.dx)}">${esc(p.doctor)} · ${esc(p.dx)}</div><div class="ft"><span class="pay ${p.payer}">${PAY[p.payer]}</span><span class="los" title="Days since admission">Day ${p.los}</span></div>`;
@@ -581,8 +589,12 @@
       acts = (live && p.admissionId ? '<button type="button" class="btn" id="d-move">Transfer bed</button>' : act('Transfer bed'))
         + act('IP bill, discharge', true, p.admissionId ? '../billing/ip-bill.html?m=adt#a=' + p.admissionId : null) + act('Open admission', false, p.admissionId ? 'admit.html?admissionId=' + p.admissionId : null) + act('Take deposit', false, p.admissionId ? 'admit.html?admissionId=' + p.admissionId : null);
     } else if (s === 'RESERVED') {
-      body = `<dl><dt>Reserved for</dt><dd>${esc(p.name)} (${esc(p.ageText)}, ${p.g === 'M' ? 'male' : 'female'})</dd><dt>Coming from</dt><dd>${esc(b.from)}</dd><dt>Expected at</dt><dd>${esc(b.at)}</dd><dt>Payer</dt><dd>${PAY[p.payer]}</dd></dl>`;
-      acts = act('Admit now', true) + act('Release booking');
+      const hd = b.hold;
+      body = `<dl><dt>Reserved for</dt><dd>${esc(p.name)} (${esc(p.ageText)}, ${p.g === 'M' ? 'male' : 'female'})</dd><dt>${hd ? (hd.kind === 'RETAINED' ? 'Why' : 'Booking') : 'Coming from'}</dt><dd>${esc(b.from)}</dd>
+        <dt>${hd && hd.kind === 'RETAINED' ? 'Kept since' : 'Expected at'}</dt><dd>${esc(hd && hd.kind === 'RETAINED' ? new Date(hd.at).toLocaleString('en-IN') : b.at)}</dd>${p.payer ? `<dt>Payer</dt><dd>${PAY[p.payer]}</dd>` : ''}</dl>`;
+      acts = !hd ? act('Admit now', true) + act('Release booking')
+        : hd.kind === 'BOOKED' ? act('Admit now', true, 'admit.html?m=adt&bookingId=' + hd.id) + act('Open bookings', false, 'bookings.html?m=adt')
+        : act('Release retained bed', true, 'retained.html?m=adt');
     } else if (s === 'VACANT') { body = '<p class="sub">Clean and ready.</p>'; acts = act('Admit here', true, 'admit.html?bedId=' + b.id) + act('Reserve') + act('Block'); }
     else if (s === 'CLEANING') { body = `<dl><dt>Cleaning</dt><dd>${esc(b.by)}</dd><dt>Started</dt><dd>${b.since} min ago</dd></dl>`; acts = act('Mark ready', true) + act('Block'); }
     else { body = `<dl><dt>Why</dt><dd>${esc(b.reason)}</dd>${b.till ? `<dt>Till</dt><dd>${esc(b.till)}</dd>` : ''}</dl>`; acts = act('Make available', true); }

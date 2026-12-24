@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pre-authorisation · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<style>
+  .pa-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); gap: 14px; align-items: start; } @media (max-width: 1100px) { .pa-grid { grid-template-columns: 1fr; } }
+  .pa-kpi { display: flex; gap: 8px; flex-wrap: wrap; margin: 0 0 10px; }
+  .pa-kpi div { border: 1px solid var(--line); border-radius: 10px; padding: 6px 12px; background: var(--surface); min-width: 110px; }
+  .pa-kpi b { display: block; font-size: 17px; } .pa-kpi span { font-size: var(--fs-xs); color: var(--ink-3); }
+  .sub { display: block; color: var(--ink-3); font-size: var(--fs-xs); }
+  .n { text-align: right; font-variant-numeric: tabular-nums; }
+  tr.click { cursor: pointer; } tr.click:hover td, tr.on td { background: var(--surface-2, #f6f7f9); }
+  .st { display: inline-block; padding: 1px 8px; border-radius: 10px; font-size: var(--fs-xs); font-weight: 600; background: #f1f1f1; color: #555; }
+  .st.SENT, .st.ENHANCEMENT { background: #fff4e5; color: #b45309; } .st.QUERY { background: #fdecec; color: #b42318; } .st.APPROVED, .st.FINAL { background: #e7f6ec; color: #1b7a3d; }
+  .st.DRAFT { background: #eef2ff; color: #3730a3; }
+  .tl { list-style: none; margin: 0; padding: 0; } .tl li { border-left: 3px solid var(--line); padding: 4px 0 8px 10px; position: relative; }
+  .tl li b { font-size: var(--fs-sm); } .tl li.APPROVED, .tl li.ENHANCED, .tl li.FINAL { border-color: #1b7a3d; } .tl li.QUERY, .tl li.REJECTED { border-color: #b42318; }
+  .pa-facts { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 14px; font-size: var(--fs-sm); margin-bottom: 10px; } .pa-facts span { color: var(--ink-3); font-size: var(--fs-xs); display: block; }
+  .steps { display: flex; gap: 6px; flex-wrap: wrap; margin: 8px 0; }
+</style>
+</head>
+<body data-root="../" data-module="adt" data-title="Pre-authorisation">
+<main id="page">
+  <div class="page-head"><div><div class="crumbs"></div><h1 class="page-title">Pre-authorisation</h1></div>
+    <div class="page-actions"><button class="btn btn-primary" id="new">New request</button></div></div>
+  <div class="page-body">
+    <div class="pa-kpi" id="kpi"></div>
+    <div class="pa-grid">
+      <div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px"><div class="seg" id="tabs"></div><input type="search" id="q" placeholder="PA no., payer ref, UHID, IP no. or name" style="max-width:240px"></div>
+        <div class="card"><div class="table-wrap"><table class="data"><thead><tr><th>Request</th><th>Patient</th><th>Payer</th><th class="n">Asked</th><th class="n">Approved</th><th>Status</th></tr></thead><tbody id="rows"></tbody></table>
+          <div class="empty" id="empty" hidden><strong>Nothing here</strong>Start a request from an admission, a bed booking or a patient.</div></div></div>
+      </div>
+      <section class="card" id="det"><div class="empty"><strong>Pick a request</strong>Its details, the steps with the payer and what to do next show here.</div></section>
+    </div>
+  </div>
+</main>
+<script>
+(function () {
+  const H = HMIS;
+  const { $, esc, api, ui } = H;
+  if (!H.shell.render()) return;
+  const P = new URLSearchParams(location.search);
+  const can = H.auth.can('ipd.preauth');
+  const money = (n) => '₹' + Number(n || 0).toLocaleString('en-IN', { minimumFractionDigits: 0, maximumFractionDigits: 2 });
+  const ST = { DRAFT: 'Draft', SENT: 'With the payer', QUERY: 'Query', APPROVED: 'Approved', ENHANCEMENT: 'More asked', FINAL: 'Final approval', REJECTED: 'Rejected', CANCELLED: 'Cancelled' };
+  const EV = { CREATED: 'Request made', SENT: 'Sent to the payer', QUERY: 'Payer asked a query', REPLY: 'Query answered', APPROVED: 'Approved', ENHANCE_ASKED: 'Enhancement asked',
+    ENHANCED: 'Enhancement approved', FINAL_ASKED: 'Final approval asked', FINAL: 'Final approval', REJECTED: 'Rejected', CANCELLED: 'Cancelled', NOTE: 'Note' };
+  const PAY = { INS: 'Insurance / TPA', CORP: 'Company', GOV: 'Government scheme' };
+  // the steps that fit each status: [kind, label, needs amount (label), needs note]
+  const NEXT = {
+    DRAFT: [['SENT', 'Mark sent', 'Amount asked (₹)', false]],
+    SENT: [['APPROVED', 'Approved', 'Amount approved (₹)', false], ['QUERY', 'Query came', null, true], ['REJECTED', 'Rejected', null, true]],
+    QUERY: [['REPLY', 'Query answered', null, true], ['APPROVED', 'Approved', 'Amount approved (₹)', false], ['ENHANCED', 'Enhancement approved', 'New total approved (₹)', false]],
+    APPROVED: [['ENHANCE_ASKED', 'Ask for more', 'Extra amount asked (₹)', false], ['FINAL_ASKED', 'Ask final approval', 'Final bill amount (₹)', false], ['FINAL', 'Final approval came', 'Final amount approved (₹)', false]],
+    ENHANCEMENT: [['ENHANCED', 'Enhancement approved', 'New total approved (₹)', false], ['FINAL', 'Final approval came', 'Final amount approved (₹)', false], ['QUERY', 'Query came', null, true], ['REJECTED', 'Refused', null, true]]
+  };
+  let state = 'open', items = [], cur = null;
+  $('#tabs').innerHTML = [['open', 'Open'], ['waiting', 'With the payer'], ['query', 'Queries'], ['done', 'Closed']].map(([k, v]) => `<label><input type="radio" name="t" value="${k}" ${k === state ? 'checked' : ''}><span>${v}</span></label>`).join('');
+  $('#tabs').addEventListener('change', () => { state = $('input[name=t]:checked').value; load(); });
+  $('#q').addEventListener('input', H.debounce(load, 300));
+  const since = (t) => { const m = Math.round((Date.now() - new Date(t).getTime()) / 60000); return m < 60 ? m + ' min' : m < 1440 ? Math.floor(m / 60) + ' h' : Math.floor(m / 1440) + ' d'; };
+
+  async function load() {
+    let r; try { r = await api.get(`/api/ipd/preauth?state=${state}&q=${encodeURIComponent($('#q').value.trim())}`); } catch (e) { ui.toast(e.message, 'error'); return; }
+    items = r.items; const c = r.counts || {};
+    $('#kpi').innerHTML = `<div><b>${c.draft || 0}</b><span>drafts to send</span></div><div><b>${c.waiting || 0}</b><span>with the payer</span></div><div title="With the payer and no answer in 4 hours"><b>${c.late || 0}</b><span>no answer in 4 h</span></div>
+      <div><b>${c.query || 0}</b><span>queries to answer</span></div><div><b>${c.approved || 0}</b><span>approved, in hospital</span></div>`;
+    $('#rows').innerHTML = items.map((x) => `<tr class="click ${cur && cur.id === x.id ? 'on' : ''}" data-id="${x.id}"><td><b>${esc(x.preAuthNo)}</b><span class="sub">${x.payerRef ? esc(x.payerRef) + ' · ' : ''}${since(x.lastEventAt || x.createdAt)} ago</span></td>
+      <td>${esc(x.name)}<span class="sub">${esc(x.ipNo || x.bookingNo || x.uhid)}</span></td><td>${esc(x.payerName || x.schemeName || PAY[x.payerType] || '')}</td>
+      <td class="n">${money(x.requestedAmount)}</td><td class="n">${x.approvedAmount ? money(x.approvedAmount) : ''}</td><td><span class="st ${x.status}">${esc(ST[x.status])}</span></td></tr>`).join('');
+    $('#empty').hidden = items.length > 0;
+  }
+  $('#rows').addEventListener('click', (e) => { const tr = e.target.closest('[data-id]'); if (tr) open(tr.dataset.id); });
+
+  async function open(id) {
+    let d; try { d = await api.get('/api/ipd/preauth/one?id=' + id); } catch (e) { ui.toast(e.message, 'error'); return; }
+    cur = d.preAuth; const x = cur;
+    document.querySelectorAll('#rows tr').forEach((tr) => tr.classList.toggle('on', tr.dataset.id === String(x.id)));
+    const steps = can ? (NEXT[x.status] || []) : [];
+    $('#det').innerHTML = `<h3 style="margin:0">${esc(x.preAuthNo)} <span class="st ${x.status}">${esc(ST[x.status])}</span></h3>
+      <p class="help" style="margin:2px 0 10px">${esc(x.name)} · ${esc(x.uhid)}${x.ipNo ? ` · <a href="admit.html?m=adt&admissionId=${x.admissionId}">${esc(x.ipNo)}</a>` : ''}${x.bookingNo ? ' · booking ' + esc(x.bookingNo) : ''}</p>
+      <div class="pa-facts"><div><span>Payer</span>${esc(x.payerName || x.schemeName || PAY[x.payerType])}</div><div><span>Payer's reference</span>${esc(x.payerRef || '—')}</div>
+        <div><span>Policy / member</span>${esc([x.policyNumber, x.memberId].filter(Boolean).join(' · ') || '—')}</div><div><span>Valid till</span>${x.validTill ? esc(H.fmtDate(String(x.validTill).slice(0, 10))) : '—'}</div>
+        <div><span>Diagnosis</span>${esc(x.diagnosis || '—')}</div><div><span>Treatment</span>${esc(x.treatment || '—')}${x.expectedDays ? ` · ${x.expectedDays} days` : ''}</div>
+        <div><span>Asked for</span><b>${money(x.requestedAmount)}</b></div><div><span>Approved</span><b>${money(x.approvedAmount)}</b></div></div>
+      ${steps.length ? `<div class="steps">${steps.map(([k, l]) => `<button class="btn btn-sm ${k === 'APPROVED' || k === 'ENHANCED' || k === 'FINAL' || k === 'SENT' ? 'btn-primary' : ''}" data-step="${k}">${esc(l)}</button>`).join('')}
+        <button class="btn btn-sm btn-ghost" data-step="NOTE">Add a note</button>${!['FINAL', 'REJECTED', 'CANCELLED'].includes(x.status) ? '<button class="btn btn-sm btn-ghost" data-step="CANCELLED">Cancel request</button>' : ''}</div>`
+        : can && ['FINAL', 'REJECTED', 'CANCELLED'].includes(x.status) ? '' : ''}
+      <p class="help" style="margin:6px 0">Keep the papers (request form, payer's letters) under the patient's documents: <a href="../front-office/patient-documents.html?uhid=${encodeURIComponent(x.uhid)}">Patient documents</a>.</p>
+      <h4 style="margin:12px 0 6px">With the payer</h4>
+      <ul class="tl">${d.events.map((e) => `<li class="${e.kind}"><b>${esc(EV[e.kind] || e.kind)}</b>${e.amount ? ' · ' + money(e.amount) : ''}${e.refNo ? ' · ref ' + esc(e.refNo) : ''}
+        <span class="sub">${esc(H.fmtDateTime(e.at))} · ${esc(e.by)}</span>${e.note ? `<div>${esc(e.note)}</div>` : ''}</li>`).join('')}</ul>`;
+  }
+  $('#det').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-step]'); if (!b) return;
+    const kind = b.dataset.step, def = (NEXT[cur.status] || []).find((s) => s[0] === kind) || [kind, kind === 'NOTE' ? 'Add a note' : 'Cancel request', null, true];
+    const [, label, amountLabel, noteNeeded] = def;
+    const f = document.createElement('div');
+    f.innerHTML = `${amountLabel ? `<div class="field"><label for="ev-amt">${esc(amountLabel)}</label><input id="ev-amt" type="number" min="0" step="1" value="${kind === 'SENT' && cur.requestedAmount ? cur.requestedAmount : ''}"></div>` : ''}
+      ${['SENT', 'APPROVED', 'ENHANCED', 'FINAL', 'QUERY', 'REPLY'].includes(kind) ? `<div class="field"><label for="ev-ref">Payer's reference</label><input id="ev-ref" maxlength="60" value="${esc(cur.payerRef || '')}"></div>` : ''}
+      ${['APPROVED', 'ENHANCED'].includes(kind) ? '<div class="field"><label for="ev-vt">Valid till</label><input id="ev-vt" type="date"></div>' : ''}
+      <div class="field"><label for="ev-note">${noteNeeded ? 'What was said' : 'Note (optional)'}</label><textarea id="ev-note" rows="3" maxlength="500"></textarea></div>`;
+    const dlg = ui.dialog({ title: label + ' · ' + cur.preAuthNo, body: f, buttons: [{ label: 'Back', value: 'cancel' }, { label: 'Save', value: 'ok', primary: true }] });
+    dlg.beforeClose = async (v) => {
+      if (v !== 'ok') return true;
+      const amt = $('#ev-amt', f), ref = $('#ev-ref', f), vt = $('#ev-vt', f);
+      try {
+        await api.post('/api/ipd/preauth/event?id=' + cur.id, { kind, amount: amt && amt.value ? Number(amt.value) : null, refNo: ref ? ref.value.trim() || null : null,
+          note: $('#ev-note', f).value.trim() || null, validTill: vt && vt.value ? vt.value : null });
+        ui.toast('Saved'); await load(); open(cur.id); return true;
+      } catch (ex) { ui.toast(ex.message, 'error'); return false; }
+    };
+  });
+
+  async function newRequest(prefill) {
+    let adm = []; try { adm = (await api.get('/api/ipd/admissions')).filter((a) => a.payerType && a.payerType !== 'CASH'); } catch { /* */ }
+    const f = document.createElement('div');
+    f.innerHTML = `<div class="field"><label for="na-adm">Admitted patient (paid by an insurer, company or scheme)</label><select id="na-adm"><option value="">Choose</option>${adm.map((a) => `<option value="${a.id}" ${prefill && prefill.admissionId === a.id ? 'selected' : ''}>${esc(a.ipNo)} · ${esc(a.name)} · ${esc(a.payerName || a.payerType)}</option>`).join('')}</select></div>
+      <div class="field"><label for="na-uhid">or a patient not admitted yet (UHID)</label><input id="na-uhid" maxlength="30"></div>
+      <div class="field"><label for="na-dx">Diagnosis</label><input id="na-dx" maxlength="300"></div>
+      <div class="field"><label for="na-tr">Treatment or surgery planned</label><input id="na-tr" maxlength="300"></div>
+      <div class="field"><label for="na-amt">Estimated cost asked for (₹)</label><input id="na-amt" type="number" min="0" step="1"></div>
+      <p class="help">Payer, policy and member number come from the admission or the patient's registration. An estimate can be made under Front Office › Estimates.</p>`;
+    const dlg = ui.dialog({ title: 'New pre-authorisation', body: f, buttons: [{ label: 'Back', value: 'cancel' }, { label: 'Make the request', value: 'ok', primary: true }] });
+    dlg.beforeClose = async (v) => {
+      if (v !== 'ok') return true;
+      try {
+        const r = await api.post('/api/ipd/preauth', { admissionId: Number($('#na-adm', f).value) || null, uhid: $('#na-uhid', f).value.trim() || null, diagnosis: $('#na-dx', f).value.trim() || null,
+          treatment: $('#na-tr', f).value.trim() || null, requestedAmount: Number($('#na-amt', f).value) || 0 });
+        ui.toast('Made ' + r.preAuthNo); state = 'open'; await load(); open(r.id); return true;
+      } catch (ex) { ui.toast(ex.message, 'error'); return false; }
+    };
+  }
+  $('#new').addEventListener('click', () => newRequest(null));
+  $('#new').hidden = !can;
+  (async () => {
+    await load();
+    if (P.get('id')) open(P.get('id'));
+    else if (P.get('admissionId') && can) newRequest({ admissionId: Number(P.get('admissionId')) });
+  })();
+})();
+</script>
+</body>
+</html>

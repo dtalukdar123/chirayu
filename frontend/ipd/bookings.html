@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bed booking · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/opd-offline.js"></script>
+<script src="../assets/opd.js"></script>
+<style>
+  .bk-kpi { display: flex; gap: 8px; flex-wrap: wrap; margin: 0 0 10px; }
+  .bk-kpi div { border: 1px solid var(--line); border-radius: 10px; padding: 6px 12px; background: var(--surface); min-width: 110px; }
+  .bk-kpi b { display: block; font-size: 17px; } .bk-kpi span { font-size: var(--fs-xs); color: var(--ink-3); }
+  .bk-bar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 8px; }
+  .sub { display: block; color: var(--ink-3); font-size: var(--fs-xs); }
+  .st { display: inline-block; padding: 1px 8px; border-radius: 10px; font-size: var(--fs-xs); font-weight: 600; background: #f1f1f1; color: #555; }
+  .st.BOOKED { background: #eef2ff; color: #3730a3; } .st.OVERDUE { background: #fdecec; color: #b42318; } .st.ADMITTED { background: #e7f6ec; color: #1b7a3d; }
+  .av { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 6px; }
+  .av div { border: 1px solid var(--line); border-radius: 10px; padding: 6px 10px; font-size: var(--fs-sm); }
+  .av b { font-size: 15px; } .av .low { color: #b42318; }
+  .bk-form { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; }
+  .acts { display: flex; gap: 4px; flex-wrap: wrap; }
+</style>
+</head>
+<body data-root="../" data-module="adt" data-title="Bed booking">
+<main id="page">
+  <div class="page-head"><div><div class="crumbs"></div><h1 class="page-title">Bed booking</h1></div>
+    <div class="page-actions"><a class="btn" href="preauth.html?m=adt">Pre-authorisation</a><button class="btn btn-primary" id="new">Book a bed</button></div></div>
+  <div class="page-body">
+    <section class="card" style="margin-bottom:12px"><div style="display:flex;gap:8px;align-items:center;margin-bottom:6px"><h3 style="margin:0">Beds for</h3><input type="date" id="av-date" style="width:auto">
+      <span class="help">Free now, held, and booked for that day, by bed type</span></div><div class="av" id="av"></div></section>
+    <div class="bk-kpi" id="kpi"></div>
+    <div class="bk-bar"><div class="seg" id="tabs"></div><input type="search" id="q" placeholder="Booking no., UHID, mobile or name" style="max-width:260px"></div>
+    <div class="card"><div class="table-wrap"><table class="data"><thead><tr><th>Booking</th><th>Patient</th><th>Expected</th><th>Bed</th><th>Doctor</th><th>Status</th><th></th></tr></thead>
+      <tbody id="rows"></tbody></table><div class="empty" id="empty" hidden><strong>No bookings here</strong>Book a bed for a planned admission.</div></div></div>
+  </div>
+</main>
+<script>
+(function () {
+  const H = HMIS;
+  const { $, esc, api, ui } = H;
+  if (!H.shell.render()) return;
+  const O = H.opd;
+  const P = new URLSearchParams(location.search);
+  let state = P.get('state') || 'open', items = [], bedTypes = [], doctors = [];
+  const ST = { BOOKED: 'Booked', OVERDUE: 'Not come', ADMITTED: 'Admitted', CANCELLED: 'Cancelled', NOSHOW: 'Did not come' };
+  const iso = (d) => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+  $('#tabs').innerHTML = [['open', 'Open'], ['today', 'Due today'], ['overdue', 'Not come'], ['closed', 'Closed (60 days)']]
+    .map(([k, v]) => `<label><input type="radio" name="t" value="${k}" ${k === state ? 'checked' : ''}><span>${v}</span></label>`).join('');
+  $('#tabs').addEventListener('change', () => { state = $('input[name=t]:checked').value; load(); });
+  $('#q').addEventListener('input', H.debounce(load, 300));
+
+  async function availability() {
+    let r; try { r = await api.get('/api/ipd/availability?date=' + $('#av-date').value); } catch (e) { ui.toast(e.message, 'error'); return; }
+    $('#av').innerHTML = r.rows.map((x) => `<div><b>${esc(x.bedTypeName)}</b>${x.wardClassName ? `<span class="sub">${esc(x.wardClassName)}</span>` : ''}
+        <span class="sub ${x.freeNow - x.bookedThatDay <= 0 ? 'low' : ''}">${x.freeNow} free now · ${x.bookedThatDay} booked that day</span><span class="sub">${x.occupied} in use · ${x.retained} kept · ${x.beds} beds</span></div>`).join('')
+      || '<p class="help">No beds set up.</p>';
+  }
+  $('#av-date').value = iso(new Date()); $('#av-date').addEventListener('change', availability);
+
+  async function load() {
+    let r; try { r = await api.get(`/api/ipd/bookings?state=${state}&q=${encodeURIComponent($('#q').value.trim())}`); } catch (e) { ui.toast(e.message, 'error'); return; }
+    items = r.items; const c = r.counts || {};
+    $('#kpi').innerHTML = `<div><b>${c.open || 0}</b><span>open bookings</span></div><div><b>${c.today || 0}</b><span>due today</span></div><div><b>${c.tomorrow || 0}</b><span>due tomorrow</span></div><div title="More than 6 hours past the expected time"><b>${c.overdue || 0}</b><span>not come</span></div>`;
+    $('#rows').innerHTML = items.map((x) => {
+      const age = x.dateOfBirth ? H.ageFrom(x.dateOfBirth) : null;
+      const pa = x.preAuth ? x.preAuth.split('|') : null;
+      return `<tr><td><b>${esc(x.bookingNo)}</b><span class="sub">${esc(x.createdBy)} · ${esc(H.fmtDateTime(x.createdAt))}</span></td>
+        <td>${esc(x.name)}<span class="sub">${esc(x.uhid)} · ${esc([x.genderCode, age ? age.text : ''].filter(Boolean).join(', '))}${x.mobile ? ' · ' + esc(x.mobile) : ''}</span>
+          ${x.payerType && x.payerType !== 'CASH' ? `<span class="sub">${esc(x.payerName || x.payerType)}${pa ? ` · ${esc(pa[0])} (${esc(pa[1].toLowerCase())})` : ''}</span>` : ''}</td>
+        <td><b>${esc(H.fmtDateTime(x.expectedAt))}</b><span class="sub">${x.expectedDays ? x.expectedDays + ' days' : ''}${x.purpose ? ' · ' + esc(x.purpose) : ''}</span></td>
+        <td>${x.bedCode ? `<b>${esc(x.bedCode)}</b><span class="sub">${esc(x.wardName || '')}</span>` : esc(x.bedTypeName || x.wardClassName || 'Any')}<span class="sub">${x.bedCode ? '' : 'kind of bed'}</span></td>
+        <td>${esc(x.doctorName || '')}<span class="sub">${esc(x.departmentName || '')}</span></td>
+        <td><span class="st ${x.state}">${esc(ST[x.state] || x.state)}</span>${x.ipNo ? `<span class="sub">${esc(x.ipNo)}</span>` : ''}${x.closeReason ? `<span class="sub">${esc(x.closeReason)}</span>` : ''}</td>
+        <td><div class="acts">${x.status === 'BOOKED' ? `<a class="btn btn-sm btn-primary" href="admit.html?m=adt&bookingId=${x.id}">Admit</a>
+          ${x.payerType && x.payerType !== 'CASH' && !pa ? `<button class="btn btn-sm" data-pa="${x.id}">Pre-auth</button>` : ''}
+          <button class="btn btn-sm" data-edit="${x.id}">Change</button><button class="btn btn-sm btn-ghost" data-close="${x.id}">${x.state === 'OVERDUE' ? 'Not come' : 'Cancel'}</button>` : ''}</div></td></tr>`;
+    }).join('');
+    $('#empty').hidden = items.length > 0;
+  }
+  $('#rows').addEventListener('click', async (e) => {
+    const ed = e.target.closest('[data-edit]'), cl = e.target.closest('[data-close]'), pa = e.target.closest('[data-pa]');
+    if (ed) form(items.find((x) => String(x.id) === ed.dataset.edit));
+    if (pa) {
+      try { const r = await api.post('/api/ipd/preauth', { bookingId: Number(pa.dataset.pa) }); location.href = 'preauth.html?m=adt&id=' + r.id; } catch (ex) { ui.toast(ex.message, 'error'); }
+    }
+    if (cl) {
+      const x = items.find((y) => String(y.id) === cl.dataset.close), noshow = x.state === 'OVERDUE';
+      const why = await O.askReason(noshow ? 'Patient did not come' : 'Cancel the booking', noshow ? 'Note (optional)' : 'Why', noshow ? 'Mark not come' : 'Cancel booking', !noshow);
+      if (why === null || why === undefined) return;
+      try { await api.post('/api/ipd/bookings/close?id=' + x.id, { status: noshow ? 'NOSHOW' : 'CANCELLED', reason: why || null }); ui.toast('Booking closed'); load(); availability(); } catch (ex) { ui.toast(ex.message, 'error'); }
+    }
+  });
+
+  async function form(x) {
+    const body = document.createElement('div');
+    const local = x ? new Date(new Date(x.expectedAt).getTime() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16) : '';
+    body.innerHTML = `<div id="bk-pt"></div>
+      <div class="bk-form">
+        <div class="field"><label for="bk-at">Expected on</label><input id="bk-at" type="datetime-local" value="${local}"></div>
+        <div class="field"><label for="bk-days">Expected stay (days)</label><input id="bk-days" type="number" min="1" max="120" value="${x && x.expectedDays ? x.expectedDays : ''}"></div>
+        <div class="field"><label for="bk-type">Kind of bed</label><select id="bk-type"><option value="">Choose</option>${bedTypes.map((t) => `<option value="${t.id}" ${x && x.bedTypeId === t.id ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}</select></div>
+        <div class="field"><label for="bk-bed">One bed (optional)</label><select id="bk-bed"><option value="">Any bed of this kind</option></select></div>
+        <div class="field"><label for="bk-doc">Consultant</label><select id="bk-doc"><option value=""></option>${doctors.map((d) => `<option value="${d.id}" ${x && x.doctorId === d.id ? 'selected' : ''}>${esc(d.name)}${d.departmentName ? ' · ' + esc(d.departmentName) : ''}</option>`).join('')}</select></div>
+        <div class="field"><label for="bk-purpose">Surgery or treatment planned</label><input id="bk-purpose" maxlength="200" value="${esc(x ? x.purpose || '' : '')}"></div>
+        <div class="field" style="grid-column:1/-1"><label for="bk-notes">Notes</label><input id="bk-notes" maxlength="300" value="${esc(x ? x.notes || '' : '')}"></div>
+      </div><p class="help">A chosen bed is kept for the patient from 4 hours before the expected time to 6 hours after it.</p><div class="err" id="bk-err" style="color:var(--danger)"></div>`;
+    let uhid = x ? x.uhid : null;
+    const pick = O.patientPicker($('#bk-pt', body), { label: 'Patient', onChange: (p) => { uhid = p ? p.uhid : null; } });
+    if (x) pick.set(x.uhid);
+    const fillBeds = async () => {
+      const t = Number($('#bk-type', body).value); const sel = $('#bk-bed', body);
+      let free = []; try { free = await api.get('/api/ipd/free-beds' + (x ? '?bookingId=' + x.id : '')); } catch { /* */ }
+      sel.innerHTML = '<option value="">Any bed of this kind</option>' + free.filter((b) => !t || b.bedTypeId === t).filter((b) => !b.isTransit)
+        .map((b) => `<option value="${b.bedId}" ${x && x.bedId === b.bedId ? 'selected' : ''}>${esc(b.code)} · ${esc(b.wardName)}</option>`).join('');
+    };
+    $('#bk-type', body).addEventListener('change', fillBeds); fillBeds();
+    const d = ui.dialog({ title: x ? 'Change booking ' + x.bookingNo : 'Book a bed', body, wide: true, buttons: [{ label: 'Close', value: 'cancel' }, { label: x ? 'Save' : 'Book', value: 'ok', primary: true }] });
+    d.beforeClose = async (v) => {
+      if (v !== 'ok') return true;
+      const at = $('#bk-at', body).value;
+      const payload = { uhid, adviceId: x ? x.adviceId : null, expectedAt: at ? new Date(at).toISOString() : null, expectedDays: Number($('#bk-days', body).value) || null,
+        bedTypeId: Number($('#bk-type', body).value) || null, bedId: Number($('#bk-bed', body).value) || null, doctorId: Number($('#bk-doc', body).value) || null,
+        purpose: $('#bk-purpose', body).value.trim() || null, notes: $('#bk-notes', body).value.trim() || null };
+      try {
+        const r = x ? await api.put('/api/ipd/bookings?id=' + x.id, payload) : await api.post('/api/ipd/bookings', payload);
+        ui.toast((x ? 'Saved ' : 'Booked: ') + r.bookingNo); load(); availability(); return true;
+      } catch (e) { $('#bk-err', body).textContent = e.message; return false; }
+    };
+  }
+  $('#new').addEventListener('click', () => form(null));
+
+  (async () => {
+    try { [bedTypes, doctors] = await Promise.all([api.get('/api/ipd/bed-types'), O.doctors()]); bedTypes = bedTypes.filter((t) => t.active !== false && !t.isTransit); doctors = doctors.filter((d) => d.active !== false); }
+    catch (e) { ui.toast(e.message, 'error'); }
+    availability(); load();
+  })();
+})();
+</script>
+</body>
+</html>

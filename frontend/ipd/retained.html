@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Retained beds · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<style>
+  .sub { display: block; color: var(--ink-3); font-size: var(--fs-xs); }
+  .long { color: #b45309; font-weight: 600; }
+</style>
+</head>
+<body data-root="../" data-module="adt" data-title="Release retained bed">
+<main id="page">
+  <div class="page-head"><div><div class="crumbs"></div><h1 class="page-title">Beds kept for patients</h1></div>
+    <div class="page-actions"><label class="check"><input type="checkbox" id="all"> Show released (30 days)</label></div></div>
+  <div class="page-body">
+    <p class="help" style="margin-top:0">When a patient is moved to the ICU, the OT or for a procedure, the bed they left can be kept for their return (tick "Keep bed" when transferring).
+      Nobody else is put in a kept bed. It is released when the patient comes back to it, at discharge, or here.</p>
+    <div class="card"><div class="table-wrap"><table class="data"><thead><tr><th>Bed kept</th><th>Patient</th><th>Now in</th><th>Kept since</th><th>Why</th><th></th></tr></thead><tbody id="rows"></tbody></table>
+      <div class="empty" id="empty" hidden><strong>No beds kept</strong>Every bed left by a patient is free for others.</div></div></div>
+  </div>
+</main>
+<script>
+(function () {
+  const H = HMIS;
+  const { $, esc, api, ui } = H;
+  if (!H.shell.render()) return;
+  const can = H.auth.can('ipd.admit');
+  let rows = [];
+  async function load() {
+    try { rows = await api.get('/api/ipd/retained?open=' + !$('#all').checked); } catch (e) { ui.toast(e.message, 'error'); return; }
+    $('#rows').innerHTML = rows.map((x) => {
+      const h = Math.round((Date.now() - new Date(x.fromAt).getTime()) / 3600000);
+      return `<tr><td><b>${esc(x.bedCode)}</b><span class="sub">${esc(x.wardName)}</span></td>
+        <td>${esc(x.name)}<span class="sub">${esc(x.uhid)} · ${esc(x.ipNo)}${x.admissionStatus !== 'ADMITTED' ? ' · ' + esc(x.admissionStatus.toLowerCase()) : ''}</span></td>
+        <td>${x.nowBedCode ? `${esc(x.nowBedCode)}<span class="sub">${esc(x.nowWardName || '')}</span>` : '—'}</td>
+        <td>${esc(H.fmtDateTime(x.fromAt))}<span class="sub ${!x.releasedAt && h >= 48 ? 'long' : ''}">${h < 48 ? h + ' h' : Math.floor(h / 24) + ' days'} · ${esc(x.retainedBy)}</span></td>
+        <td>${esc(x.reason)}${x.releasedAt ? `<span class="sub">Released ${esc(H.fmtDateTime(x.releasedAt))} · ${esc(x.releasedBy)} · ${esc(x.releaseReason || '')}</span>` : ''}</td>
+        <td>${!x.releasedAt && can ? `<button class="btn btn-sm btn-primary" data-rel="${x.id}">Release</button>` : ''}</td></tr>`;
+    }).join('');
+    $('#empty').hidden = rows.length > 0;
+  }
+  $('#rows').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-rel]'); if (!b) return;
+    const x = rows.find((r) => String(r.id) === b.dataset.rel);
+    const f = document.createElement('div');
+    f.innerHTML = `<p style="margin-top:0">Bed <b>${esc(x.bedCode)}</b> becomes free for other patients. ${esc(x.name)} stays in ${esc(x.nowBedCode || 'their present bed')}.</p>
+      <div class="field"><label for="rl-why">Why</label><input id="rl-why" maxlength="200" placeholder="e.g. Stays in ICU; will go to a private room after"></div>`;
+    const d = ui.dialog({ title: 'Release bed ' + x.bedCode, body: f, buttons: [{ label: 'Back', value: 'cancel' }, { label: 'Release the bed', value: 'ok', primary: true }] });
+    d.beforeClose = async (v) => {
+      if (v !== 'ok') return true;
+      try { await api.post('/api/ipd/retained/release?id=' + x.id, { reason: $('#rl-why', f).value.trim() }); ui.toast('Bed released'); load(); return true; }
+      catch (ex) { ui.toast(ex.message, 'error'); return false; }
+    };
+  });
+  $('#all').addEventListener('change', load);
+  load();
+})();
+</script>
+</body>
+</html>

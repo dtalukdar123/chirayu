@@ -42,8 +42,24 @@ public static class AdmissionEndpoints
         var g = app.MapGroup("/api/ipd");
         const string Read = Permissions.IpdAny, Admit = Permissions.IpdAdmit, Advise = Permissions.AdmissionAdvise;
 
-        g.MapGet("/free-beds", (string? gender, int? wardId, string? wardClass, IpdService svc, HttpContext http) =>
-            Run(http, async (fac, _) => Results.Ok(await svc.FreeBedsAsync(fac, gender, wardId, wardClass)))).RequireAuthorization(Read);
+        g.MapGet("/free-beds", (string? gender, int? wardId, string? wardClass, long? bookingId, IpdService svc, HttpContext http) =>
+            Run(http, async (fac, _) => Results.Ok(await svc.FreeBedsAsync(fac, gender, wardId, wardClass, bookingId)))).RequireAuthorization(Read);
+
+        // change 093: bed booking, retained beds, pre-authorisation
+        g.MapGet("/bookings", (string? state, string? q, IpdService svc, HttpContext http) => Run(http, async (fac, _) => Results.Ok(await svc.BookingsAsync(fac, state, q)))).RequireAuthorization(Read);
+        g.MapGet("/bookings/one", (long id, IpdService svc, HttpContext http) => Run(http, async (fac, _) => Results.Ok(await svc.BookingAsync(fac, id)))).RequireAuthorization(Read);
+        g.MapPost("/bookings", (BookingInput body, IpdService svc, HttpContext http) => Run(http, async (fac, by) => Results.Ok(await svc.SaveBookingAsync(fac, null, body, by)))).RequireAuthorization(Admit);
+        g.MapPut("/bookings", (long id, BookingInput body, IpdService svc, HttpContext http) => Run(http, async (fac, by) => Results.Ok(await svc.SaveBookingAsync(fac, id, body, by)))).RequireAuthorization(Admit);
+        g.MapPost("/bookings/close", (long id, BookingClose body, IpdService svc, HttpContext http) => Run(http, async (fac, by) => { await svc.CloseBookingAsync(fac, id, body, by); return Results.NoContent(); })).RequireAuthorization(Admit);
+        g.MapGet("/availability", (DateOnly? date, IpdService svc, HttpContext http) => Run(http, async (fac, _) => Results.Ok(await svc.AvailabilityAsync(fac, date)))).RequireAuthorization(Read);
+        g.MapGet("/holds", (IpdService svc, HttpContext http) => Run(http, async (fac, _) => Results.Ok(await svc.HoldsAsync(fac)))).RequireAuthorization(Read);
+        g.MapGet("/retained", (bool? open, IpdService svc, HttpContext http) => Run(http, async (fac, _) => Results.Ok(await svc.RetainedAsync(fac, open ?? true)))).RequireAuthorization(Read);
+        g.MapPost("/retained/release", (long id, ReleaseInput body, IpdService svc, HttpContext http) => Run(http, async (fac, by) => { await svc.ReleaseAsync(fac, id, body.Reason, by); return Results.NoContent(); })).RequireAuthorization(Admit);
+        g.MapGet("/preauth", (string? state, string? q, IpdService svc, HttpContext http) => Run(http, async (fac, _) => Results.Ok(await svc.PreAuthsAsync(fac, state, q)))).RequireAuthorization(Read);
+        g.MapGet("/preauth/one", (long id, IpdService svc, HttpContext http) => Run(http, async (fac, _) => Results.Ok(await svc.PreAuthAsync(fac, id)))).RequireAuthorization(Read);
+        g.MapGet("/preauth/for-admission", (long admissionId, IpdService svc, HttpContext http) => Run(http, async (fac, _) => Results.Ok(await svc.PreAuthForAdmissionAsync(fac, admissionId)))).RequireAuthorization();
+        g.MapPost("/preauth", (PreAuthInput body, IpdService svc, HttpContext http) => Run(http, async (fac, by) => Results.Ok(await svc.CreatePreAuthAsync(fac, body, by)))).RequireAuthorization(Permissions.IpdPreAuth);
+        g.MapPost("/preauth/event", (long id, PreAuthEventInput body, IpdService svc, HttpContext http) => Run(http, async (fac, by) => Results.Ok(await svc.PreAuthEventAsync(fac, id, body, by)))).RequireAuthorization(Permissions.IpdPreAuth);
         g.MapGet("/admit-patient", (string? uhid, IpdService svc, HttpContext http) =>
             Run(http, async (fac, _) => Results.Ok(await svc.AdmitPatientAsync(fac, uhid)))).RequireAuthorization(Admit);
 

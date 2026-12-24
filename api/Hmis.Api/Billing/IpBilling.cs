@@ -1042,6 +1042,8 @@ public sealed partial class IpBillingService
                 await c.ExecuteAsync("UPDATE ipd.Admission SET Status = 'DISCHARGED', DischargedAt = sysutcdatetime(), DischargedBy = @by, UpdatedAt = sysutcdatetime(), UpdatedBy = @by WHERE AdmissionId = @admissionId",
                     new { admissionId, by }, tx);
                 await c.ExecuteAsync("UPDATE ipd.AdmissionBed SET ToAt = sysutcdatetime() WHERE AdmissionId = @admissionId AND ToAt IS NULL", new { admissionId }, tx);
+                await c.ExecuteAsync(@"UPDATE ipd.BedRetention SET ReleasedAt = sysutcdatetime(), ReleasedBy = @by, ReleaseReason = N'Patient discharged'
+                    WHERE AdmissionId = @admissionId AND ReleasedAt IS NULL", new { admissionId, by }, tx);   // change 093: beds kept for the patient
                 await Audit(c, tx, "ipd.Admission", a.IpNo, "U", new { status = "ADMITTED" }, new { what = "discharged", status = "DISCHARGED" }, by);
                 await tx.CommitAsync();
             }

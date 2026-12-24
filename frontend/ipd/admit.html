@@ -198,6 +198,7 @@
   const when = (iso) => H.fmtDateTime(iso);
 
   let doctors = [], depts = [], beds = [], bedFilter = '', patient = null, advice = null, bed = null, depTouched = false, saving = false;
+  let booking = null;   // change 093: admitting a patient from a bed booking
   H.shell.isDirty = () => !!patient && !saving;
 
   /* ================================================================ tabs */
@@ -282,6 +283,15 @@
       if (advice.expectedDays != null) $('#days').value = advice.expectedDays;
       if (advice.wardClassCode) bedFilter = advice.wardClassCode;
     }
+    // from the bed booking
+    if (booking && booking.uhid === p.uhid) {
+      if (booking.doctorId) $('#doctor').value = String(booking.doctorId);
+      if (booking.departmentId) $('#dept').value = String(booking.departmentId);
+      if (booking.purpose && !$('#dx').value) $('#dx').value = booking.purpose;
+      if (booking.expectedDays != null) $('#days').value = booking.expectedDays;
+      if (booking.wardClassCode) bedFilter = booking.wardClassCode;
+      $('#source').value = booking.adviceId ? 'OPD' : $('#source').value;
+    } else booking = null;
     // attendant: next of kin
     if (!$('#att').value && p.kinName) { $('#att').value = p.kinName; $('#att-rel').value = p.kinRelation || ''; $('#att-mob').value = (p.kinPhone || '').replace(/\D/g, '').slice(-10); }
     // who pays
@@ -306,9 +316,9 @@
 
   /* ================================================================ beds */
   async function loadBeds() {
-    try { beds = await api.get('/api/ipd/free-beds?gender=' + encodeURIComponent(patient && /^[MF]$/.test(patient.genderCode || '') ? patient.genderCode : '')); }
+    try { beds = await api.get('/api/ipd/free-beds?gender=' + encodeURIComponent(patient && /^[MF]$/.test(patient.genderCode || '') ? patient.genderCode : '') + (booking ? '&bookingId=' + booking.id : '')); }
     catch (e) { ui.toast(e.message, 'error'); beds = []; }
-    const want = Number(params.get('bedId')) || (bed && bed.bedId);
+    const want = Number(params.get('bedId')) || (bed && bed.bedId) || (booking && booking.bedId);
     bed = beds.find((b) => b.bedId === want) || null;
     if (params.get('bedId') && !bed && patient) ui.toast('The bed you came with is not free for this patient. Choose another.', 'error');
     if (bed) bedFilter = '';
@@ -405,7 +415,7 @@
     if (patient.payerType === 'CASH' && bed.minimumAdvance && amt < bed.minimumAdvance &&
         !(await ui.confirm('Deposit below the minimum', `The minimum advance for this bed is ${money(bed.minimumAdvance)}; ${amt ? money(amt) + ' is entered' : 'none is entered'}. Admit anyway?`, 'Admit anyway'))) return;
     const body = {
-      uhid: patient.uhid, adviceId: advice ? advice.id : null, visitId: advice ? advice.visitId : null,
+      uhid: patient.uhid, adviceId: advice ? advice.id : null, visitId: advice ? advice.visitId : null, bookingId: booking ? booking.id : null,
       admissionTypeCode: segVal($('#type')), sourceCode: $('#source').value, doctorId: Number($('#doctor').value), departmentId: Number($('#dept').value) || null,
       diagnosis: $('#dx').value.trim() || null, expectedDays: $('#days').value === '' ? null : Number($('#days').value), bedId: bed.bedId,
       entitledClassCode: $('#entitled').value || null, upgradeConsent: $('#consent').checked, isMlc: $('#mlc').checked, mlcNo: $('#mlcno').value.trim() || null,
@@ -425,6 +435,7 @@
   $('#clear').addEventListener('click', async () => { if (patient && !(await ui.confirm('Clear the form', 'Clear this admission without saving?', 'Clear'))) return; reset(); });
 
   function reset(keepTab) {
+    booking = null;
     picker.clear(); clearPatient(); clearErrs();
     ['#dx', '#days', '#mlcno', '#att', '#att-mob', '#dep-amt', '#dep-ref', '#remarks'].forEach((s) => { $(s).value = ''; });
     $('#mlc').checked = false; $('#w-mlcno').hidden = true; $('#consent').checked = false; $('#doctor').value = ''; $('#dept').value = ''; $('#att-rel').value = '';
@@ -637,6 +648,11 @@
     const tab = location.hash.slice(1);
     showTab(['advice', 'list'].includes(tab) ? tab : 'new');
     if (params.get('admissionId')) { showTab('list'); openAdmission(Number(params.get('admissionId'))); }
+    else if (params.get('bookingId')) {
+      try { booking = await api.get('/api/ipd/bookings/one?id=' + params.get('bookingId')); } catch (e) { ui.toast(e.message, 'error'); }
+      if (booking && booking.status === 'BOOKED') { ui.toast(`Admitting from booking ${booking.bookingNo}`); await pickByUhid(booking.uhid, booking.adviceId); }
+      else if (booking) { ui.toast('That booking is already closed', 'error'); booking = null; }
+    }
     else if (params.get('uhid')) await pickByUhid(params.get('uhid').toUpperCase(), params.get('adviceId'));
     else if (params.get('bedId')) {
       try { const all = await api.get('/api/ipd/free-beds'); const b = all.find((x) => x.bedId === Number(params.get('bedId')));

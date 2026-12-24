@@ -9,7 +9,7 @@ public sealed record AdmitRequest(
     int? DepartmentId, int? DoctorId, string? Diagnosis, int? BedId,
     string? EntitledClassCode, bool? UpgradeConsent, bool? IsMlc, string? MlcNo,
     string? AttendantName, string? AttendantRelation, string? AttendantMobile,
-    int? ExpectedDays, string? Remarks, DepositInput? Deposit);
+    int? ExpectedDays, string? Remarks, DepositInput? Deposit, long? BookingId = null);
 
 public sealed record CancelRequest(string? Reason);
 
