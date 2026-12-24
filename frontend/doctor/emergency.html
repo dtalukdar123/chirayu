@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Emergency · Doctor Workbench · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/er.js"></script>
+<style>
+  .em-kpi { display: flex; gap: 8px; flex-wrap: wrap; margin: 0 0 10px; }
+  .em-kpi div { border: 1px solid var(--line); border-radius: 10px; padding: 6px 12px; background: var(--surface); min-width: 120px; }
+  .em-kpi b { display: block; font-size: 17px; } .em-kpi span { font-size: var(--fs-xs); color: var(--ink-3); }
+  .em-sec h2 { font-size: 15px; margin: 14px 0 6px; }
+  .em-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 8px; }
+  .em-card { border: 1px solid var(--line); border-left: 5px solid var(--lc, #8A94A0); border-radius: 10px; padding: 8px 10px; background: var(--surface); }
+  .em-card .top { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; } .em-card .top .w { margin-left: auto; font-size: var(--fs-xs); color: var(--ink-3); }
+  .em-card .w.over { color: #D92D20; font-weight: 700; }
+  .em-card b.nm { display: block; font-size: 15px; margin-top: 4px; }
+  .sub { display: block; color: var(--ink-3); font-size: var(--fs-xs); }
+  .em-card .cc { margin: 4px 0; font-size: var(--fs-sm); }
+  .em-card .acts { display: flex; gap: 6px; margin-top: 6px; }
+  .bay { font-weight: 700; font-size: var(--fs-xs); background: #eef2f7; border-radius: 6px; padding: 1px 6px; }
+</style>
+</head>
+<body data-root="../" data-module="physician" data-title="Emergency">
+<main id="page">
+  <div class="page-head"><div><div class="crumbs"></div><h1 class="page-title">Emergency</h1></div>
+    <div class="page-actions"><span class="help" id="upd"></span><button class="btn" id="refresh">Refresh</button></div></div>
+  <div class="page-body">
+    <div class="em-kpi" id="kpi"></div>
+    <section class="em-sec"><h2>My patients</h2><div class="em-cards" id="mine"></div></section>
+    <section class="em-sec"><h2>Waiting for a doctor</h2><div class="em-cards" id="free"></div></section>
+    <section class="em-sec" id="others-sec"><h2>With other doctors</h2><div class="em-cards" id="others"></div></section>
+  </div>
+</main>
+<script>
+(function () {
+  const H = HMIS;
+  const { $, esc, api, ui } = H;
+  if (!H.shell.render()) return;
+  const E = H.er;
+  let me = null, scope = null, rows = [];
+
+  function card(r, kind) {
+    const m = E.mins(r.arrivedAt), over = !r.doctorId && m > E.targetMinutes(r.triageLevel);
+    const v = E.vitalsText ? E.vitalsText(r) : '';
+    const act = kind === 'free' ? (me ? `<button class="btn btn-primary btn-sm" data-take="${r.id}">Take this patient</button>` : '') : '';
+    return `<div class="em-card" style="--lc:${r.triageLevel ? E.LEVEL_COLOR[r.triageLevel] : '#8A94A0'}">
+      <div class="top">${r.bayCode ? `<span class="bay">${esc(r.bayCode)}</span>` : ''}${E.levelTag(r.triageLevel)}${r.isMlc ? ' <span class="tag danger">MLC</span>' : ''}
+        <span class="w ${over ? 'over' : ''}">${esc(E.waitText(m))}</span></div>
+      <b class="nm">${esc(r.patientName)}</b><span class="sub">${esc(r.uhid)} · ${esc(E.ageSex(r))} · ${esc(r.erNo)}</span>
+      <div class="cc">${esc(r.chiefComplaint)}</div>
+      ${v ? `<span class="sub">${esc(v)}</span>` : ''}
+      ${r.allergies ? `<span class="sub" style="color:#B42318">Allergies: ${esc(r.allergies)}</span>` : ''}
+      <span class="sub">${r.doctorName ? 'Dr ' + esc(r.doctorName) : 'No doctor yet'} · ${esc((E.STATUS && E.STATUS[r.status]) || r.status)}${r.ordersPending ? ` · ${r.ordersPending} orders pending` : ''}${r.adviceStatus ? ' · admission advised' : ''}</span>
+      <div class="acts">${act}${kind !== 'free' || !me ? `<a class="btn btn-sm${kind === 'mine' ? ' btn-primary' : ''}" href="../er/note.html?id=${r.id}">${r.noteStatus === 'FINAL' ? 'View case sheet' : 'Case sheet'}</a>` : ''}</div></div>`;
+  }
+  function draw() {
+    const mineIds = new Set(me ? [me.id] : []);
+    const sees = (d) => scope.all || scope.doctors.some((x) => x.id === d);
+    const mine = rows.filter((r) => r.doctorId && mineIds.has(r.doctorId));
+    const free = rows.filter((r) => !r.doctorId);
+    const others = rows.filter((r) => r.doctorId && !mineIds.has(r.doctorId) && sees(r.doctorId));
+    $('#kpi').innerHTML = `<div title="Your patients in the emergency now"><b>${mine.length}</b><span>my patients</span></div>
+      <div title="Patients no doctor has taken yet"><b>${free.length}</b><span>waiting for a doctor</span></div>
+      <div title="Red triage, anyone"><b>${rows.filter((r) => r.triageLevel === 'RED').length}</b><span>red</span></div>
+      <div title="Under observation"><b>${rows.filter((r) => r.status === 'OBSERVATION').length}</b><span>in observation</span></div>`;
+    $('#mine').innerHTML = mine.map((r) => card(r, 'mine')).join('') || '<p class="help">None of your patients is in the emergency.</p>';
+    $('#free').innerHTML = free.map((r) => card(r, 'free')).join('') || '<p class="help">Every patient has a doctor.</p>';
+    $('#others').innerHTML = others.map((r) => card(r, 'other')).join('');
+    $('#others-sec').hidden = others.length === 0;
+    $('#upd').textContent = 'Updated ' + new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' });
+  }
+  async function load() {
+    try { rows = await api.get('/api/er/doctor-board'); draw(); } catch (e) { ui.toast(e.message, 'error'); }
+  }
+  $('#free').addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-take]'); if (!b) return;
+    b.disabled = true;
+    try { await api.post('/api/er/take?id=' + b.dataset.take, {}); location.href = '../er/note.html?id=' + b.dataset.take; }
+    catch (ex) { ui.toast(ex.message, 'error'); b.disabled = false; load(); }
+  });
+  $('#refresh').addEventListener('click', load);
+  (async () => {
+    try { scope = await api.get('/api/emr/doctors?date=' + H.today()); me = scope.me; } catch (e) { scope = { all: false, doctors: [] }; }
+    await load();
+    setInterval(() => { if (!document.hidden) load(); }, 30000);
+  })();
+})();
+</script>
+</body>
+</html>

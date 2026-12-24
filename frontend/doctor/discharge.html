@@ -1,0 +1,260 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Discharge summary · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/emr.js"></script>
+<style>
+  .ds-head { display: flex; gap: 18px; flex-wrap: wrap; align-items: flex-start; }
+  .ds-head .who b { font-size: 17px; } .sub { display: block; color: var(--ink-3); font-size: var(--fs-xs); }
+  .ds-head .facts { display: flex; gap: 16px; flex-wrap: wrap; font-size: var(--fs-sm); } .ds-head .facts span { display: block; color: var(--ink-3); font-size: var(--fs-xs); }
+  .ds-grid { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 14px; align-items: start; margin-top: 12px; } @media (max-width: 1100px) { .ds-grid { grid-template-columns: 1fr; } }
+  .ds-grid textarea { width: 100%; min-height: 70px; resize: vertical; }
+  .ds-grid textarea.tall { min-height: 140px; }
+  .ds-row { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; }
+  .ds-tbl { width: 100%; } .ds-tbl td { padding: 3px; vertical-align: top; } .ds-tbl input, .ds-tbl select { width: 100%; }
+  .ds-tbl th { text-align: left; font-size: var(--fs-xs); color: var(--ink-3); font-weight: 600; padding: 3px; }
+  .ds-bar { position: sticky; bottom: 0; background: var(--surface); border-top: 1px solid var(--line); padding: 10px 0; display: flex; gap: 8px; align-items: center; margin-top: 12px; z-index: 5; }
+  .st { display: inline-block; padding: 2px 10px; border-radius: 10px; font-size: var(--fs-xs); font-weight: 700; background: #f1f1f1; color: #555; }
+  .st.DRAFT { background: #fff4e5; color: #b45309; } .st.FINAL { background: #e7f6ec; color: #1b7a3d; }
+  .locked textarea, .locked input, .locked select { background: var(--surface-2, #f6f7f9); }
+  .alg { color: #B42318; font-weight: 600; }
+  .ta-row strong { margin-right: 6px; }
+</style>
+</head>
+<body data-root="../" data-module="physician" data-title="Discharge summary">
+<main id="page">
+  <div class="page-head"><div><div class="crumbs"></div><h1 class="page-title">Discharge summary <span class="st" id="st"></span></h1></div>
+    <div class="page-actions"><a class="btn" href="discharge-list.html">All summaries</a><button class="btn" id="fill">Fill from the stay</button><button class="btn" id="print">Print</button></div></div>
+  <div class="page-body" id="body">
+    <section class="card"><div class="ds-head" id="head"></div></section>
+    <div class="ds-grid" id="form">
+      <div>
+        <section class="card">
+          <div class="ds-row">
+            <div class="field"><label for="type">How the patient left</label><select id="type"></select></div>
+            <div class="field"><label for="doctor">Consultant (signs)</label><select id="doctor"></select></div>
+          </div>
+          <div class="ds-row" id="ref-row" hidden><div class="field" style="grid-column:1/-1"><label for="referredTo">Referred to</label><input id="referredTo" maxlength="200" placeholder="Hospital and reason"></div></div>
+          <div class="ds-row" id="death-row" hidden>
+            <div class="field"><label for="deathAt">Date and time of death</label><input id="deathAt" type="datetime-local"></div>
+            <div class="field"><label for="cause">Cause of death</label><input id="cause" maxlength="500"></div>
+          </div>
+          <div class="field"><label for="cc">Chief complaints and reason for admission</label><textarea id="cc" maxlength="1000"></textarea></div>
+          <div class="field"><label for="hist">History</label><textarea id="hist" maxlength="4000"></textarea></div>
+          <div class="field"><label for="exam">Examination at admission</label><textarea id="exam" maxlength="2000"></textarea></div>
+          <div class="field"><label for="course">Course in hospital</label><textarea id="course" class="tall"></textarea></div>
+          <div class="field"><label for="proc">Procedures and surgeries</label><textarea id="proc" maxlength="2000"></textarea></div>
+          <div class="field"><label for="inv">Investigations</label><textarea id="inv" class="tall"></textarea></div>
+        </section>
+      </div>
+      <div>
+        <section class="card">
+          <h3 style="margin:0 0 6px">Final diagnosis</h3>
+          <table class="ds-tbl"><tbody id="dx"></tbody></table>
+          <input id="dx-q" placeholder="Find an ICD-10 code, or type the diagnosis and press Enter" style="width:100%">
+        </section>
+        <section class="card" style="margin-top:12px">
+          <div class="field"><label for="cond">Condition at discharge</label><input id="cond" maxlength="500" placeholder="e.g. Stable, afebrile, wound healthy"></div>
+          <div class="field"><label for="vit">Vitals at discharge</label><input id="vit" maxlength="300"></div>
+          <h3 style="margin:10px 0 6px">Medicines to take home</h3>
+          <table class="ds-tbl"><thead><tr><th>Medicine</th><th style="width:80px">Dose</th><th style="width:120px">How often</th><th style="width:60px">Days</th><th style="width:30px"></th></tr></thead><tbody id="med"></tbody></table>
+          <input id="med-q" placeholder="Add a medicine" style="width:100%">
+          <div class="field" style="margin-top:10px"><label for="adv">Advice (diet, activity, wound care)</label><textarea id="adv" maxlength="2000"></textarea></div>
+          <div class="field"><label for="ret">Come back at once if</label><textarea id="ret" maxlength="1000" placeholder="e.g. fever, bleeding, breathlessness, severe pain"></textarea></div>
+          <div class="ds-row">
+            <div class="field"><label for="fud">Follow-up on</label><input id="fud" type="date"></div>
+            <div class="field"><label for="fdoc">With</label><select id="fdoc"></select></div>
+          </div>
+          <div class="field"><label for="fnote">Follow-up notes</label><input id="fnote" maxlength="300" placeholder="e.g. bring reports; suture removal"></div>
+        </section>
+        <section class="card" style="margin-top:12px" id="ver-card" hidden><h3 style="margin:0 0 6px">Final versions</h3><table class="mini" style="width:100%"><tbody id="vers"></tbody></table></section>
+      </div>
+    </div>
+    <div class="ds-bar"><span class="help" id="msg"></span><span style="flex:1"></span>
+      <button class="btn" id="correct" hidden>Correct the summary</button>
+      <button class="btn" id="save">Save draft</button><button class="btn btn-primary" id="final">Finalise and print</button></div>
+  </div>
+</main>
+<script>
+(function () {
+  const H = HMIS;
+  const { $, $$, esc, api, ui } = H;
+  if (!H.shell.render()) return;
+  const E = H.emr;
+  const id = new URLSearchParams(location.search).get('admissionId');
+  const TYPES = { NORMAL: 'Discharged (recovered / improved)', LAMA: 'Left against medical advice (LAMA)', DAMA: 'Discharged against medical advice (DAMA)', REFERRED: 'Referred to another hospital', DEATH: 'Death', ABSCONDED: 'Absconded' };
+  const KINDS = { PRIMARY: 'Primary', SECONDARY: 'Secondary', COMORBID: 'Co-morbidity' };
+  let d = null, dx = [], meds = [], freqs = [], editing = true, reason = null, dirty = false;
+  const F = { cc: 'chiefComplaints', hist: 'history', exam: 'examination', course: 'courseInHospital', proc: 'procedures', inv: 'investigations', cond: 'conditionAtDischarge', vit: 'vitalsAtDischarge', adv: 'advice', ret: 'whenToReturn', fnote: 'followUpNotes', referredTo: 'referredTo', cause: 'causeOfDeath' };
+  const can = H.auth.can('emr.write');
+  const local = (iso) => { if (!iso) return ''; const t = new Date(iso); return new Date(t.getTime() - t.getTimezoneOffset() * 60000).toISOString().slice(0, 16); };
+
+  function drawHead() {
+    const a = d.admission, age = a.dob ? H.ageFrom(a.dob) : null;
+    $('#head').innerHTML = `<div class="who"><b>${esc(a.patientName)}</b><span class="sub">${esc(a.uhid)} · ${esc([a.gender ? H.lookupName('GENDER', a.gender) : '', age ? age.text : ''].filter(Boolean).join(', '))}${a.mobile ? ' · ' + esc(a.mobile) : ''}</span>
+        ${a.allergies ? `<span class="sub alg">Allergies: ${esc(a.allergies)}</span>` : ''}</div>
+      <div class="facts"><div><span>IP no.</span>${esc(a.ipNo)}${a.bedCode ? ' · ' + esc(a.bedCode) : ''}</div><div><span>Admitted</span>${esc(H.fmtDateTime(a.admittedAt))}</div>
+        <div><span>Discharged</span>${a.dischargedAt ? esc(H.fmtDateTime(a.dischargedAt)) : 'In hospital'}</div><div><span>Under</span>Dr ${esc(a.doctorName)} · ${esc(a.departmentName)}</div>
+        ${a.isMlc ? `<div><span>Medico-legal</span><span class="tag danger">MLC ${esc(a.mlcNo || '')}</span></div>` : ''}</div>`;
+  }
+  function drawDx() {
+    $('#dx').innerHTML = dx.map((x, i) => `<tr data-i="${i}"><td style="width:70px"><span class="help">${esc(x.icdCode || '—')}</span></td><td><input data-k="description" maxlength="250" value="${esc(x.description)}"></td>
+      <td style="width:130px"><select data-k="kind">${Object.entries(KINDS).map(([k, v]) => `<option value="${k}" ${k === x.kind ? 'selected' : ''}>${v}</option>`).join('')}</select></td>
+      <td style="width:30px"><button class="btn btn-ghost btn-sm" data-del title="Remove">${H.icon('trash')}</button></td></tr>`).join('') || '<tr><td class="help">No diagnosis yet.</td></tr>';
+  }
+  function drawMed() {
+    $('#med').innerHTML = meds.map((m, i) => `<tr data-i="${i}"><td><b>${esc(m.drugName)}</b>${m.generic ? `<span class="sub">${esc(m.generic)}</span>` : ''}<input data-k="remarks" maxlength="200" placeholder="Instructions" value="${esc(m.remarks || '')}" style="margin-top:2px"></td>
+      <td><input data-k="dose" maxlength="40" value="${esc(m.dose || '')}"></td>
+      <td><select data-k="frequencyCode"><option value=""></option>${freqs.map((f) => `<option value="${esc(f.code)}" ${f.code === m.frequencyCode ? 'selected' : ''}>${esc(f.name)}</option>`).join('')}</select></td>
+      <td><input data-k="days" type="number" min="1" max="365" value="${m.days ?? ''}"></td>
+      <td><button class="btn btn-ghost btn-sm" data-del title="Remove">${H.icon('trash')}</button></td></tr>`).join('') || '<tr><td class="help" colspan="5">No medicines.</td></tr>';
+  }
+  function bindRows(sel, list, redraw) {
+    $(sel).addEventListener('input', (e) => { const tr = e.target.closest('[data-i]'); if (!tr || !e.target.dataset.k) return; const k = e.target.dataset.k; list()[Number(tr.dataset.i)][k] = k === 'days' ? (e.target.value ? Number(e.target.value) : null) : e.target.value; dirty = true; });
+    $(sel).addEventListener('change', (e) => { const tr = e.target.closest('[data-i]'); if (tr && e.target.tagName === 'SELECT') { list()[Number(tr.dataset.i)][e.target.dataset.k] = e.target.value || null; dirty = true; } });
+    $(sel).addEventListener('click', (e) => { const b = e.target.closest('[data-del]'); if (b && editing) { list().splice(Number(b.closest('[data-i]').dataset.i), 1); redraw(); dirty = true; } });
+  }
+  function typeChanged() { const t = $('#type').value; $('#ref-row').hidden = t !== 'REFERRED'; $('#death-row').hidden = t !== 'DEATH'; }
+
+  function fillForm(s) {
+    $('#type').value = s ? s.dischargeType : 'NORMAL';
+    $('#doctor').value = s ? s.doctorId : d.admission.doctorId;
+    Object.entries(F).forEach(([el, k]) => { $('#' + el).value = s ? s[k] || '' : ''; });
+    $('#fud').value = s && s.followUpDate ? String(s.followUpDate).slice(0, 10) : '';
+    $('#fdoc').value = s && s.followUpDoctorId ? s.followUpDoctorId : '';
+    $('#deathAt').value = s ? local(s.deathAt) : '';
+    dx = s ? s.diagnoses.map((x) => ({ ...x })) : [];
+    meds = s ? s.medicines.map((x) => ({ ...x })) : [];
+    typeChanged(); drawDx(); drawMed();
+  }
+  function applySuggested(onlyEmpty) {
+    const g = d.suggested; let n = 0;
+    [['cc', 'chiefComplaints'], ['hist', 'history'], ['exam', 'examination'], ['inv', 'investigations'], ['vit', 'vitalsAtDischarge']].forEach(([el, k]) => {
+      if (g[k] && (!onlyEmpty || !$('#' + el).value.trim())) { $('#' + el).value = g[k]; n++; } });
+    if (!dx.length && g.diagnoses.length) { dx = g.diagnoses.map((x) => ({ ...x })); n++; drawDx(); }
+    if (!meds.length && g.medicines.length) { meds = g.medicines.map((x) => ({ ...x })); n++; drawMed(); }
+    return n;
+  }
+  function lock() {
+    const s = d.summary, final = s && s.status === 'FINAL';
+    editing = can && (!final || reason !== null);
+    $('#form').classList.toggle('locked', !editing);
+    $$('#form input, #form select, #form textarea').forEach((x) => { x.disabled = !editing; });
+    $('#st').className = 'st ' + (s ? s.status : '');
+    $('#st').textContent = !s ? 'Not started' : s.status === 'FINAL' ? `Final · version ${s.version}` : 'Draft';
+    $('#correct').hidden = !(can && final && reason === null);
+    $('#save').hidden = !editing || (final && reason !== null);
+    $('#final').hidden = !editing;
+    $('#final').textContent = final ? 'Save the correction and print' : 'Finalise and print';
+    $('#fill').hidden = !editing;
+    $('#msg').textContent = !can ? 'You can read and print this summary.' : final && reason === null ? `Finalised by ${s.finalisedBy} on ${H.fmtDateTime(s.finalisedAt)}.` : reason ? 'Correcting: ' + reason : s ? `Saved by ${s.updatedBy || s.createdBy}` : 'Not saved yet.';
+    const v = d.versions || [];
+    $('#ver-card').hidden = !v.length;
+    $('#vers').innerHTML = v.map((x) => `<tr><td>v${x.version}</td><td>${esc(H.fmtDateTime(x.at))}<span class="sub">${esc(x.by)}${x.reason ? ' · ' + esc(x.reason) : ''}</span></td><td><button class="btn btn-sm btn-ghost" data-v="${x.version}">Print</button></td></tr>`).join('');
+  }
+  function collect() {
+    const b = { doctorId: Number($('#doctor').value) || null, dischargeType: $('#type').value, followUpDate: $('#fud').value || null, followUpDoctorId: Number($('#fdoc').value) || null,
+      deathAt: $('#deathAt').value ? new Date($('#deathAt').value).toISOString() : null, diagnoses: dx, medicines: meds, reason };
+    Object.entries(F).forEach(([el, k]) => { b[k] = $('#' + el).value.trim() || null; });
+    return b;
+  }
+  async function save(finalise) {
+    try {
+      const s = finalise ? await api.post('/api/discharge/finalise?admissionId=' + id, collect()) : await api.put('/api/discharge?admissionId=' + id, collect());
+      ui.toast(finalise ? 'Discharge summary finalised' : 'Saved');
+      dirty = false; reason = null;
+      await load();
+      if (finalise) printIt(s);
+    } catch (e) { ui.toast(e.message, 'error'); }
+  }
+  $('#save').addEventListener('click', () => save(false));
+  $('#final').addEventListener('click', () => save(true));
+  $('#fill').addEventListener('click', () => { const n = applySuggested(true); ui.toast(n ? 'Filled the empty parts from the stay' : 'Nothing more to fill in'); dirty = dirty || n > 0; });
+  $('#type').addEventListener('change', typeChanged);
+  $('#form').addEventListener('input', () => { dirty = true; });
+  $('#correct').addEventListener('click', () => {
+    const f = document.createElement('div');
+    f.innerHTML = '<p class="help" style="margin-top:0">The final summary stays on record as it is. Your correction makes a new version.</p><div class="field"><label for="why">What is changed and why</label><input id="why" maxlength="300"></div>';
+    const dlg = ui.dialog({ title: 'Correct the discharge summary', body: f, buttons: [{ label: 'Cancel', value: 'cancel' }, { label: 'Correct', value: 'ok', primary: true }] });
+    dlg.beforeClose = async (v) => { if (v !== 'ok') return true; const w = $('#why', f).value.trim(); if (w.length < 5) { ui.toast('Say what is changed and why', 'error'); return false; } reason = w; lock(); return true; };
+  });
+  $('#vers').addEventListener('click', async (e) => { const b = e.target.closest('[data-v]'); if (!b) return; try { printIt(await api.get(`/api/discharge/version?admissionId=${id}&v=${b.dataset.v}`)); } catch (ex) { ui.toast(ex.message, 'error'); } });
+  $('#print').addEventListener('click', () => printIt(d.summary ? { ...d.summary, ...collect(), status: d.summary.status, version: d.summary.version, finalisedAt: d.summary.finalisedAt } : { ...collect(), status: 'DRAFT' }));
+  window.addEventListener('beforeunload', (e) => { if (dirty && editing) { e.preventDefault(); e.returnValue = ''; } });
+
+  function printIt(s) {
+    const a = d.admission, age = a.dob ? H.ageFrom(a.dob) : null;
+    const doc = d.doctors.find((x) => x.id === s.doctorId) || { name: s.doctorName || a.doctorName };
+    const fdoc = d.doctors.find((x) => x.id === s.followUpDoctorId);
+    const freq = (c) => (freqs.find((f) => f.code === c) || { name: c || '' }).name;
+    const para = (t, v) => v ? `<h3>${t}</h3><p>${esc(v).replace(/\n/g, '<br>')}</p>` : '';
+    const w = window.open('', '_blank'); if (!w) { ui.toast('Allow pop-ups to print', 'error'); return; }
+    w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Discharge summary ${esc(a.ipNo)}</title><style>
+      @page{size:A4;margin:14mm 14mm 16mm}body{font:10.5pt/1.4 Arial,sans-serif;color:#111}h1{font-size:15pt;margin:0}h2{font-size:12pt;text-align:center;margin:8px 0;letter-spacing:.5px}
+      h3{font-size:10.5pt;margin:10px 0 2px;border-bottom:1px solid #ccc}p{margin:2px 0 4px}table{width:100%;border-collapse:collapse}td,th{padding:3px 4px;text-align:left;vertical-align:top}
+      .hd td{padding:1px 4px}.med th{border-bottom:1px solid #888}.med td{border-bottom:1px solid #e3e3e3}.draft{color:#b45309;text-align:center;font-weight:700}
+      .sign{margin-top:26px;display:flex;justify-content:space-between}.small{font-size:8.5pt;color:#444}</style></head><body>
+      <div style="display:flex;justify-content:space-between;align-items:flex-end;border-bottom:2px solid #333;padding-bottom:6px"><div><h1>${esc(H.config.hospitalName)}</h1><div class="small">${esc(a.departmentName)}</div></div>
+        <div class="small" style="text-align:right">IP no. <b>${esc(a.ipNo)}</b><br>UHID ${esc(a.uhid)}</div></div>
+      <h2>${s.dischargeType === 'DEATH' ? 'DEATH SUMMARY' : 'DISCHARGE SUMMARY'}</h2>${s.status !== 'FINAL' ? '<p class="draft">DRAFT — not signed</p>' : ''}
+      <table class="hd"><tr><td><b>Patient</b> ${esc(a.patientName)}</td><td><b>Age / sex</b> ${esc([age ? age.text : '', a.gender ? H.lookupName('GENDER', a.gender) : ''].filter(Boolean).join(' / '))}</td></tr>
+        <tr><td><b>Admitted</b> ${esc(H.fmtDateTime(a.admittedAt))}</td><td><b>Discharged</b> ${a.dischargedAt ? esc(H.fmtDateTime(a.dischargedAt)) : '—'}</td></tr>
+        <tr><td><b>Consultant</b> Dr ${esc(doc.name)}</td><td><b>Outcome</b> ${esc(TYPES[s.dischargeType] || s.dischargeType)}${s.dischargeType === 'REFERRED' && s.referredTo ? ': ' + esc(s.referredTo) : ''}</td></tr>
+        ${a.address ? `<tr><td colspan="2"><b>Address</b> ${esc(a.address)}</td></tr>` : ''}${a.isMlc ? `<tr><td colspan="2"><b>Medico-legal case</b> ${esc(a.mlcNo || '')}</td></tr>` : ''}
+        ${a.allergies ? `<tr><td colspan="2"><b>Allergies</b> ${esc(a.allergies)}</td></tr>` : ''}</table>
+      <h3>Final diagnosis</h3><p>${(s.diagnoses || []).map((x) => `${esc(x.description)}${x.icdCode ? ' (' + esc(x.icdCode) + ')' : ''}${x.kind !== 'PRIMARY' ? ' — ' + KINDS[x.kind].toLowerCase() : ''}`).join('<br>') || '—'}</p>
+      ${s.dischargeType === 'DEATH' ? `<h3>Death</h3><p>${s.deathAt ? esc(H.fmtDateTime(s.deathAt)) : ''}${s.causeOfDeath ? ' · Cause: ' + esc(s.causeOfDeath) : ''}</p>` : ''}
+      ${para('Chief complaints', s.chiefComplaints)}${para('History', s.history)}${para('Examination at admission', s.examination)}${para('Course in hospital', s.courseInHospital)}
+      ${para('Procedures', s.procedures)}${para('Investigations', s.investigations)}${para('Condition at discharge', s.conditionAtDischarge)}${para('Vitals at discharge', s.vitalsAtDischarge)}
+      ${(s.medicines || []).length ? `<h3>Medicines to take</h3><table class="med"><tr><th>#</th><th>Medicine</th><th>Dose</th><th>How often</th><th>Days</th><th>Instructions</th></tr>${s.medicines.map((m, i) => `<tr><td>${i + 1}</td><td><b>${esc(m.drugName)}</b>${m.generic ? `<br><span class="small">${esc(m.generic)}</span>` : ''}</td><td>${esc(m.dose || '')}</td><td>${esc(freq(m.frequencyCode))}</td><td>${m.days ?? ''}</td><td>${esc(m.remarks || '')}</td></tr>`).join('')}</table>` : ''}
+      ${para('Advice', s.advice)}${para('Come back at once if', s.whenToReturn)}
+      ${s.followUpDate || s.followUpNotes ? `<h3>Follow-up</h3><p>${s.followUpDate ? esc(H.fmtDate(String(s.followUpDate).slice(0, 10))) : ''}${fdoc ? ' with Dr ' + esc(fdoc.name) : ''}${s.followUpNotes ? ' · ' + esc(s.followUpNotes) : ''}</p>` : ''}
+      <div class="sign"><div class="small">${s.status === 'FINAL' ? `Finalised ${esc(H.fmtDateTime(s.finalisedAt))}${s.version > 1 ? ' · version ' + s.version : ''}` : ''}<br>In an emergency, call the hospital or come to the Emergency.</div>
+        <div style="text-align:right">Dr ${esc(doc.name)}${s.doctorRegNo ? `<br><span class="small">Reg. no. ${esc(s.doctorRegNo)}</span>` : ''}<br><span class="small">Signature</span></div></div>
+      <script>window.onload=function(){window.print()}<\/script></body></html>`);
+    w.document.close();
+  }
+
+  async function load() {
+    try { d = await api.get('/api/discharge?admissionId=' + id); } catch (e) { ui.toast(e.message, 'error'); $('#form').hidden = true; return; }
+    drawHead();
+    $('#type').innerHTML = d.types.map((t) => `<option value="${t}">${esc(TYPES[t] || t)}</option>`).join('');
+    const docs = d.doctors.map((x) => `<option value="${x.id}">${esc(x.name)} · ${esc(x.departmentName)}</option>`).join('');
+    $('#doctor').innerHTML = docs; $('#fdoc').innerHTML = '<option value=""></option>' + docs;
+    fillForm(d.summary);
+    if (!d.summary && can) applySuggested(false);
+    lock();
+  }
+
+  E.typeahead($('#dx-q'), {
+    fetch: (q) => api.get('/api/emr/icd?q=' + encodeURIComponent(q)),
+    render: (x) => `<span class="ta-row"><strong>${esc(x.code)}</strong> ${esc(x.description)}</span>`,
+    onPick: (x) => { if (dx.some((y) => y.icdCode === x.code)) return; dx.push({ icdCode: x.code, description: x.description, kind: dx.length ? 'SECONDARY' : 'PRIMARY' }); drawDx(); dirty = true; $('#dx-q').value = ''; },
+    onEnterText: (t) => { dx.push({ icdCode: null, description: t, kind: dx.length ? 'SECONDARY' : 'PRIMARY' }); drawDx(); dirty = true; $('#dx-q').value = ''; },
+    emptyText: 'No ICD code matches. Press Enter to use your words.'
+  });
+  E.typeahead($('#med-q'), {
+    fetch: (q) => E.findDrugs(q),
+    render: (x) => `<span class="ta-row"><strong>${esc(x.name)}</strong> <span class="help">${esc(E.drugMeta(x))}</span></span>`,
+    onPick: async (x) => { const r = await E.resolveDrug(x); if (!r) return; meds.push({ drugId: r.id || null, drugName: r.name, generic: r.generic || null, dose: '', frequencyCode: null, days: null, remarks: '' }); drawMed(); dirty = true; $('#med-q').value = ''; },
+    onEnterText: (t) => { meds.push({ drugId: null, drugName: t, generic: null, dose: '', frequencyCode: null, days: null, remarks: '' }); drawMed(); dirty = true; $('#med-q').value = ''; },
+    emptyText: 'Not in the drug list. Press Enter to use the name as typed.'
+  });
+  bindRows('#dx', () => dx, drawDx); bindRows('#med', () => meds, drawMed);
+
+  (async () => {
+    if (!id) { ui.toast('Open a patient from the list', 'error'); return; }
+    try { freqs = await api.get('/api/emr/frequencies'); } catch { freqs = []; }
+    await load();
+  })();
+})();
+</script>
+</body>
+</html>

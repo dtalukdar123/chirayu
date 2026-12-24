@@ -204,6 +204,10 @@ public sealed class TaskBoardService
             WHERE e.AdmissionId IN ({MyInpatients}) AND e.CountersignedAt IS NULL AND e.StruckAt IS NULL AND e.By_ <> @u"),
         ["doc.sign"] = new(Emr, $@"SELECT COUNT(*) FROM nur.FormEntry e JOIN nur.FormSetting s ON s.FacilityId = e.FacilityId AND s.FormCode = e.FormCode AND s.CountersignPerm = 'emr.write'
             JOIN ipd.Admission a ON a.AdmissionId = e.AdmissionId AND a.Status = 'ADMITTED' WHERE e.CountersignedAt IS NULL AND e.StruckAt IS NULL AND a.DoctorId IN ({MyDoctor})"),
+        // change 091: the doctor's patients in Emergency now; discharged in the last 30 days without a final discharge summary
+        ["doc.er"] = new(Emr, $"SELECT COUNT(*) FROM er.Visit WHERE FacilityId = @f AND Status IN ('WAITING', 'TRIAGED', 'IN_TREATMENT', 'OBSERVATION') AND DoctorId IN ({MyDoctor})"),
+        ["doc.dsum"] = new(Emr, $@"SELECT COUNT(*) FROM ipd.Admission a WHERE a.FacilityId = @f AND a.Status = 'DISCHARGED' AND a.DischargedAt >= DATEADD(day, -30, @now) AND a.DoctorId IN ({MyDoctor})
+              AND NOT EXISTS (SELECT 1 FROM emr.DischargeSummary s WHERE s.AdmissionId = a.AdmissionId AND s.Status = 'FINAL')"),
         ["doc.inpatients"] = new(Emr, $"SELECT COUNT(*) FROM ipd.Admission WHERE FacilityId = @f AND Status = 'ADMITTED' AND DoctorId IN ({MyDoctor})"),
         // Studio
         ["fx.failed"] = new(new[] { "fx.messages.manage" }, "SELECT COUNT(*) FROM fx.MessageOutbox WHERE Status = 'FAILED' AND CreatedAt > DATEADD(day, -7, @now)"),

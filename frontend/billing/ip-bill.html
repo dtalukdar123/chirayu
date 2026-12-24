@@ -501,7 +501,10 @@
     try { setAcc(await api.post('/api/ipbill/bills/cancel?id=' + acc.bill.id, { reason: why })); ui.toast('Bill cancelled; the account is open again'); } catch (e) { ui.toast(e.message, 'error'); }
   }
   async function discharge() {
-    if (!(await ui.confirm('Discharge ' + adm.name, `Discharge now? Bed ${(acc.stays[acc.stays.length - 1] || {}).bedCode || ''} becomes free.`, 'Discharge'))) return;
+    // change 091: say when the doctor has not finalised the discharge summary (it does not stop the discharge)
+    let ds = null; try { ds = await api.get('/api/discharge/status?admissionId=' + acc.admissionId); } catch { /* not shown */ }
+    const dsNote = ds && ds.status !== 'FINAL' ? ` The discharge summary is ${ds.status === 'DRAFT' ? 'still a draft' : 'not written yet'}; ask the doctor to finalise it.` : '';
+    if (!(await ui.confirm('Discharge ' + adm.name, `Discharge now? Bed ${(acc.stays[acc.stays.length - 1] || {}).bedCode || ''} becomes free.${dsNote}`, 'Discharge'))) return;
     try { setAcc(await api.post('/api/ipbill/discharge?admissionId=' + acc.admissionId)); adm = await api.get('/api/ipd/admissions/one?id=' + acc.admissionId); draw(); ui.toast('Discharged'); } catch (e) { ui.toast(e.message, 'error'); }
   }
 
