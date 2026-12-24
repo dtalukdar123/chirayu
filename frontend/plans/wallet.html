@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Patient wallet · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/opd-offline.js"></script>
+<script src="../assets/opd.js"></script>
+<style>
+  .wl-kpi { display: flex; gap: 8px; flex-wrap: wrap; margin: 10px 0; }
+  .wl-kpi div { border: 1px solid var(--line); border-radius: 10px; padding: 6px 12px; background: var(--surface); min-width: 140px; }
+  .wl-kpi b { display: block; font-size: 17px; } .wl-kpi span { font-size: var(--fs-xs); color: var(--ink-3); }
+  .sub { display: block; color: var(--ink-3); font-size: var(--fs-xs); }
+  .n { text-align: right; font-variant-numeric: tabular-nums; }
+  .wl-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; } @media (max-width: 1000px) { .wl-grid { grid-template-columns: 1fr; } }
+  .wl-plan { border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; margin-bottom: 8px; }
+  .wl-plan ul { margin: 4px 0 0; padding-left: 18px; font-size: var(--fs-xs); }
+  tr.gone td { color: var(--ink-3); text-decoration: line-through; }
+  .pot { display: inline-block; font-size: var(--fs-xs); padding: 0 6px; border-radius: 8px; background: #eef2ff; color: #3730a3; }
+  .pot.ADVANCE { background: #ecfdf5; color: #065f46; } .mini th { text-align: left; } .mini th.n { text-align: right; }
+</style>
+</head>
+<body data-root="../" data-module="plans" data-title="Patient wallet">
+<main id="page">
+  <div class="page-head"><div><div class="crumbs"></div><h1 class="page-title">Patient wallet</h1></div></div>
+  <div class="page-body">
+    <div class="card"><div id="pick" style="max-width:520px"></div><div id="out"></div></div>
+  </div>
+</main>
+<script>
+(function () {
+  const H = HMIS;
+  const { $, esc, api, ui } = H;
+  if (!H.shell.render()) return;
+  const can = (p) => H.auth.can(p);
+  const rs = (n) => '₹' + Number(n || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const KIND = { RECEIPT: 'Advance received', RETURN: 'Back from a cancelled bill', APPLY: 'Used on a bill', TRANSFER: 'Moved to the admission', REFUND: 'Refunded',
+    LOAD: 'Plan credit on joining', USE: 'Used on a bill', LAPSE: 'Plan credit lapsed' };
+  let w = null;
+  const picker = H.opd.patientPicker($('#pick'), { label: 'Patient', onChange: (p) => (p ? load(p.uhid) : ($('#out').innerHTML = '')) });
+
+  async function load(uhid) {
+    try { w = await api.get('/api/plans/wallet?uhid=' + encodeURIComponent(uhid)); } catch (e) { ui.toast(e.message, 'error'); return; }
+    const credit = w.plans.reduce((s, p) => s + Number(p.enrolment.wallet || 0), 0);
+    $('#out').innerHTML = `<div class="wl-kpi"><div title="The patient's own money: can be used on bills or refunded"><b>${rs(w.advance.available)}</b><span>advance (refundable)</span></div>
+        <div title="Credit that came with health plans: used on bills, not refundable"><b>${rs(credit)}</b><span>plan credit</span></div>
+        <div><b>${rs(Number(w.advance.available) + credit)}</b><span>can be spent</span></div>${w.advance.held ? `<div><b>${rs(w.advance.held)}</b><span>kept for refunds asked for</span></div>` : ''}</div>
+      <div style="display:flex;gap:8px;margin-bottom:10px">${can('bill.create') ? `<a class="btn" href="../front-office/deposits.html?uhid=${encodeURIComponent(w.patient.uhid)}">Receive or refund an advance</a>` : ''}
+        ${can('plan.enrol') ? `<a class="btn" href="assign.html?uhid=${encodeURIComponent(w.patient.uhid)}">Assign a plan</a>` : ''}</div>
+      <div class="wl-grid">
+        <div><h3 style="margin:0 0 6px">Plans in force</h3>${w.plans.length ? w.plans.map((p) => `<div class="wl-plan"><b>${esc(p.enrolment.planName)}</b> · ${esc(p.enrolment.enrolmentNo)}
+            <span class="sub">till ${esc(H.fmtDate(String(p.enrolment.endDate).slice(0, 10)))}${p.relation !== 'SELF' ? ' · with ' + esc(p.enrolment.name) : ''} · wallet ${rs(p.enrolment.wallet)}</span>
+            <ul>${p.benefits.filter((b) => b.kind !== 'WALLET').map((b) => `<li>${b.kind === 'FREE' ? `${esc(b.serviceName)} free: ${b.leftQty} of ${b.quantity} left` : `${Number(b.pct)}% off ${esc(b.scope)}`}</li>`).join('')}</ul></div>`).join('')
+          : '<p class="help">No plan covers this patient today.</p>'}</div>
+        <div><h3 style="margin:0 0 6px">Bills with money due</h3>${w.dueBills.length ? `<table class="mini"><thead><tr><th>Bill</th><th class="n">Due</th><th></th></tr></thead><tbody>
+          ${w.dueBills.map((b) => `<tr><td>${esc(b.billNo)}<span class="sub">${esc(H.fmtDateTime(b.billDate))} · net ${rs(b.netAmount)}</span></td><td class="n">${rs(b.dueAmount)}</td>
+            <td>${can('bill.create') ? w.plans.filter((p) => p.enrolment.wallet > 0).map((p) => `<button class="btn btn-sm" data-pay="${b.id}" data-e="${p.enrolment.id}">Pay from ${esc(p.enrolment.planName)} wallet</button>`).join(' ')
+              + (w.advance.available > 0 ? ` <a class="btn btn-sm btn-ghost" href="../front-office/deposits.html?uhid=${encodeURIComponent(w.patient.uhid)}">Pay from the advance</a>` : '') : ''}</td></tr>`).join('')}</tbody></table>` : '<p class="help">No bills with money due.</p>'}</div>
+      </div>
+      <h3 style="margin:14px 0 6px">Wallet history</h3>
+      ${w.ledger.length ? `<table class="data"><thead><tr><th>Date</th><th>Money</th><th>What</th><th>Number</th><th class="n">In</th><th class="n">Out</th><th>By</th></tr></thead><tbody>
+        ${w.ledger.map((l) => `<tr class="${l.status === 'CANCELLED' ? 'gone' : ''}"><td>${esc(H.fmtDateTime(l.at))}</td><td><span class="pot ${l.pot}">${l.pot === 'ADVANCE' ? 'Advance' : 'Plan ' + esc(l.planNo)}</span></td>
+          <td>${esc(KIND[l.kind] || l.kind)}${l.remarks ? `<span class="sub">${esc(l.remarks)}</span>` : ''}</td><td>${esc(l.docNo || '')}</td>
+          <td class="n">${l.amount > 0 ? rs(l.amount) : ''}</td><td class="n">${l.amount < 0 ? rs(-l.amount) : ''}</td><td>${esc(l.by)}</td></tr>`).join('')}</tbody></table>` : '<p class="help">Nothing yet.</p>'}`;
+  }
+  $('#out').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-pay]'); if (!b) return;
+    const bill = w.dueBills.find((x) => String(x.id) === b.dataset.pay), p = w.plans.find((x) => String(x.enrolment.id) === b.dataset.e);
+    const max = Math.min(bill.dueAmount, p.enrolment.wallet);
+    const f = document.createElement('div');
+    f.innerHTML = `<p class="help" style="margin-top:0">${rs(bill.dueAmount)} is due on ${esc(bill.billNo)}; the ${esc(p.enrolment.planName)} wallet has ${rs(p.enrolment.wallet)}.</p>
+      <div class="field"><label for="am">Amount (₹)</label><input id="am" type="number" min="1" step="0.01" value="${Number(max).toFixed(2)}"></div>`;
+    const d = ui.dialog({ title: 'Pay from the plan wallet', body: f, buttons: [{ label: 'Cancel', value: 'cancel' }, { label: 'Pay', value: 'ok', primary: true }] });
+    d.beforeClose = async (v) => {
+      if (v !== 'ok') return true;
+      try { const r = await api.post('/api/plans/wallet/pay', { enrolmentId: p.enrolment.id, uhid: w.patient.uhid, billId: bill.id, amount: Number($('#am', f).value) }); ui.toast(`Paid: receipt ${r.receiptNo}`); load(w.patient.uhid); return true; }
+      catch (ex) { ui.toast(ex.message, 'error'); return false; }
+    };
+  });
+  const u = new URLSearchParams(location.search).get('uhid'); if (u) picker.set(u);
+})();
+</script>
+</body>
+</html>

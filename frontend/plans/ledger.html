@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Plan ledger · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<style>
+  .lg-kpi { display: flex; gap: 8px; flex-wrap: wrap; margin: 0 0 10px; }
+  .lg-kpi div { border: 1px solid var(--line); border-radius: 10px; padding: 6px 12px; background: var(--surface); min-width: 120px; }
+  .lg-kpi b { display: block; font-size: 17px; } .lg-kpi span { font-size: var(--fs-xs); color: var(--ink-3); }
+  .sub { display: block; color: var(--ink-3); font-size: var(--fs-xs); }
+  .n { text-align: right; font-variant-numeric: tabular-nums; }
+  tr.click { cursor: pointer; } tr.click:hover td { background: var(--surface-2, #f6f7f9); }
+  .st { display: inline-block; padding: 1px 8px; border-radius: 10px; font-size: var(--fs-xs); font-weight: 600; background: #e8f0fe; color: #1d4ed8; }
+  .st.EXPIRING { background: #fff4e5; color: #b45309; } .st.EXPIRED, .st.CANCELLED { background: #f1f1f1; color: #666; } .st.UPCOMING { background: #eef7ee; color: #2f7a35; }
+  .lg-bar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 8px; }
+  .lg-det h3 { margin: 12px 0 6px; } .lg-det table { width: 100%; } .lg-det th { text-align: left; } .lg-det th.n { text-align: right; }
+  tr.gone td { color: var(--ink-3); text-decoration: line-through; }
+</style>
+</head>
+<body data-root="../" data-module="plans" data-title="Plan ledger">
+<main id="page">
+  <div class="page-head"><div><div class="crumbs"></div><h1 class="page-title">Plan ledger</h1></div>
+    <div class="page-actions"><div class="seg" id="tabs"><label><input type="radio" name="tab" value="mem" checked><span>Members</span></label><label><input type="radio" name="tab" value="sum"><span>Money and benefits</span></label></div>
+      <a class="btn btn-primary" href="assign.html">Assign plan</a></div></div>
+  <div class="page-body">
+    <section id="p-mem">
+      <div class="lg-kpi" id="kpi"></div>
+      <div class="lg-bar"><input type="search" id="q" placeholder="Plan no., UHID, mobile or name" style="max-width:260px"><select id="plan" style="width:auto"><option value="">All plans</option></select>
+        <div class="seg" id="state"></div></div>
+      <div class="card"><div class="table-wrap"><table class="data"><thead><tr><th>Plan no.</th><th>Main member</th><th>Plan</th><th>Term</th><th>Status</th><th class="n">People</th><th class="n">Fee</th><th class="n">Benefit given</th><th class="n">Wallet left</th></tr></thead>
+        <tbody id="rows"></tbody></table><div class="empty" id="empty" hidden><strong>No plans here</strong>Change the filters, or assign a plan.</div></div></div>
+    </section>
+    <section id="p-sum" hidden>
+      <div class="lg-bar"><label>From <input type="date" id="s-from" style="width:auto"></label><label>To <input type="date" id="s-to" style="width:auto"></label></div>
+      <div class="card"><div class="table-wrap"><table class="data"><thead><tr><th>Plan</th><th class="n">Enrolled</th><th class="n">Fees</th><th class="n">Fees given back</th><th class="n">Discounts given</th><th class="n">Free services</th><th class="n">Wallet used</th></tr></thead><tbody id="s-rows"></tbody></table></div></div>
+    </section>
+  </div>
+</main>
+<script>
+(function () {
+  const H = HMIS;
+  const { $, $$, esc, api, ui } = H;
+  if (!H.shell.render()) return;
+  const can = (p) => H.auth.can(p);
+  const rs = (n) => '₹' + Number(n || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const d10 = (x) => H.fmtDate(String(x).slice(0, 10));
+  const ST = { ACTIVE: 'In force', EXPIRING: 'Ending soon', EXPIRED: 'Ended', CANCELLED: 'Cancelled', UPCOMING: 'Starts later' };
+  const WK = { LOAD: 'Credit on joining', USE: 'Used on a bill', RETURN: 'Back from a cancelled bill', LAPSE: 'Lapsed' };
+  const params = new URLSearchParams(location.search);
+  let state = (params.get('state') || 'ACTIVE').toUpperCase(), data = null;
+
+  $('#state').innerHTML = [['ACTIVE', 'In force'], ['EXPIRING', 'Ending in 30 days'], ['EXPIRED', 'Ended'], ['CANCELLED', 'Cancelled'], ['ALL', 'All']]
+    .map(([k, v]) => `<label><input type="radio" name="st" value="${k}" ${k === state ? 'checked' : ''}><span>${v}</span></label>`).join('');
+  $('#state').addEventListener('change', () => { state = $('input[name=st]:checked').value; load(); });
+  $('#q').addEventListener('input', H.debounce(load, 300)); $('#plan').addEventListener('change', load);
+
+  async function load() {
+    try { data = await api.get(`/api/plans/enrolments?state=${state}${$('#plan').value ? '&planId=' + $('#plan').value : ''}&q=${encodeURIComponent($('#q').value.trim())}`); } catch (e) { ui.toast(e.message, 'error'); return; }
+    const c = data.counts;
+    $('#kpi').innerHTML = `<div title="Plans in force today"><b>${c.active || 0}</b><span>in force</span></div><div title="People covered by plans in force today"><b>${c.members || 0}</b><span>people covered</span></div>
+      <div title="Plans that end in the next 30 days"><b>${c.expiring || 0}</b><span>ending in 30 days</span></div><div title="Plans whose term is over"><b>${c.expired || 0}</b><span>ended</span></div>`;
+    $('#rows').innerHTML = data.items.map((r) => `<tr class="click" data-id="${r.id}"><td><b>${esc(r.enrolmentNo)}</b>${r.renewedBy ? `<span class="sub">renewed as ${esc(r.renewedBy)}</span>` : ''}</td>
+      <td>${esc(r.name)}<span class="sub">${esc(r.uhid)}${r.mobile ? ' · ' + esc(r.mobile) : ''}</span></td><td>${esc(r.planName)}</td>
+      <td>${d10(r.startDate)}<span class="sub">to ${d10(r.endDate)}</span></td><td><span class="st ${r.state}">${ST[r.state] || r.state}</span></td>
+      <td class="n">${r.memberCount}</td><td class="n">${rs(r.fee)}</td><td class="n">${rs(r.benefitGiven)}</td><td class="n">${r.wallet ? rs(r.wallet) : ''}</td></tr>`).join('');
+    $('#empty').hidden = data.items.length > 0;
+  }
+  $('#rows').addEventListener('click', (e) => { const tr = e.target.closest('[data-id]'); if (tr) open(tr.dataset.id); });
+
+  async function open(id) {
+    let d; try { d = await api.get('/api/plans/enrolment?id=' + id); } catch (e) { ui.toast(e.message, 'error'); return; }
+    const e = d.enrolment;
+    const body = document.createElement('div'); body.className = 'lg-det';
+    body.innerHTML = `<div class="lg-kpi"><div><b>${esc(e.planName)}</b><span>${d10(e.startDate)} to ${d10(e.endDate)}</span></div><div><b><span class="st ${e.state}">${ST[e.state]}</span></b><span>${e.cancelReason ? esc(e.cancelReason) : 'status'}</span></div>
+        <div><b>${rs(e.fee)}</b><span>${e.receiptNo ? esc(e.receiptNo) + ' · ' + esc(e.payMode || '') : 'fee'}</span></div><div><b>${rs(e.benefitGiven)}</b><span>benefit given</span></div><div><b>${rs(e.wallet)}</b><span>wallet left</span></div></div>
+      <h3>People covered</h3><table class="mini"><tbody>${d.members.map((m) => `<tr><td>${esc(m.name)}<span class="sub">${esc(m.uhid)}</span></td><td>${esc(m.relation === 'SELF' ? 'Main member' : m.relation.charAt(0) + m.relation.slice(1).toLowerCase())}</td><td class="n">${rs(m.benefitGiven)}</td></tr>`).join('')}</tbody></table>
+      <h3>Benefits</h3><table class="mini"><thead><tr><th>Benefit</th><th class="n">Used</th><th class="n">Left</th><th class="n">Worth</th></tr></thead><tbody>${d.benefits.map((b) => `<tr>
+        <td>${b.kind === 'WALLET' ? `Wallet credit ${rs(b.amount)}` : b.kind === 'FREE' ? `${esc(b.serviceName)} free (${b.quantity})` : `${Number(b.pct)}% off ${esc(b.scope)}`}</td>
+        <td class="n">${b.kind === 'WALLET' ? '' : b.kind === 'FREE' ? b.usedQty : ''}</td><td class="n">${b.kind === 'FREE' ? b.leftQty : ''}</td><td class="n">${b.kind === 'WALLET' ? '' : rs(b.usedAmount)}</td></tr>`).join('')}</tbody></table>
+      <h3>Used on bills</h3>${d.usage.length ? `<table class="mini"><thead><tr><th>Date</th><th>Bill</th><th>Member</th><th>Service</th><th class="n">Qty</th><th class="n">Off</th></tr></thead><tbody>${d.usage.map((u) => `<tr class="${u.status === 'REVERSED' ? 'gone' : ''}">
+        <td>${esc(H.fmtDateTime(u.at))}</td><td>${esc(u.billNo)}</td><td>${esc(u.name)}</td><td>${esc(u.serviceName)}<span class="sub">${u.kind === 'FREE' ? 'free' : Number(u.pct) + '% off'}${u.status === 'REVERSED' ? ' · bill cancelled' : ''}</span></td><td class="n">${u.qty}</td><td class="n">${rs(u.amount)}</td></tr>`).join('')}</tbody></table>` : '<p class="help">Not used yet.</p>'}
+      <h3>Wallet</h3>${d.wallet.length ? `<table class="mini"><thead><tr><th>Date</th><th>What</th><th>Bill</th><th class="n">In</th><th class="n">Out</th></tr></thead><tbody>${d.wallet.map((w) => `<tr><td>${esc(H.fmtDateTime(w.at))}</td>
+        <td>${esc(WK[w.kind] || w.kind)}${w.name ? `<span class="sub">${esc(w.name)}</span>` : ''}</td><td>${esc(w.billNo || '')}</td><td class="n">${w.amount > 0 ? rs(w.amount) : ''}</td><td class="n">${w.amount < 0 ? rs(-w.amount) : ''}</td></tr>`).join('')}</tbody></table>` : '<p class="help">This plan has no wallet credit.</p>'}`;
+    const buttons = [{ label: 'Close', value: 'cancel' }];
+    if (can('plan.enrol') && e.status === 'ACTIVE') { buttons.unshift({ label: 'Cancel plan', value: 'cx' }); if (!e.renewedBy) buttons.push({ label: 'Renew', value: 'renew', primary: true }); }
+    const dlg = ui.dialog({ title: `${e.enrolmentNo} · ${e.name}`, body, wide: true, buttons });
+    dlg.beforeClose = async (v) => {
+      if (v === 'renew') { location.href = 'assign.html?renew=' + e.id; return true; }
+      if (v === 'cx') { setTimeout(() => cancel(e), 0); return true; }
+      return true;
+    };
+  }
+  function cancel(e) {
+    const f = document.createElement('div');
+    f.innerHTML = `<p class="help" style="margin-top:0">Benefits stop now and the wallet credit left (${rs(e.wallet)}) lapses. A fee given back goes for approval like other refunds.</p>
+      <div class="field"><label for="cr">Reason</label><input id="cr" maxlength="200"></div>
+      <div class="field"><label for="ca">Give back of the fee (₹, up to ${rs(e.fee)})</label><input id="ca" type="number" min="0" step="1" value="0"></div>`;
+    const d = ui.dialog({ title: 'Cancel ' + e.enrolmentNo, body: f, buttons: [{ label: 'Back', value: 'cancel' }, { label: 'Cancel the plan', value: 'ok', primary: true }] });
+    d.beforeClose = async (v) => {
+      if (v !== 'ok') return true;
+      try { await api.post('/api/plans/cancel?id=' + e.id, { reason: $('#cr', f).value.trim(), refundAmount: Number($('#ca', f).value || 0) }); ui.toast('Plan cancelled'); load(); return true; }
+      catch (ex) { ui.toast(ex.message, 'error'); return false; }
+    };
+  }
+
+  /* ---------------- money and benefits by plan ---------------- */
+  async function loadSum() {
+    let s; try { s = await api.get(`/api/plans/summary?from=${$('#s-from').value}&to=${$('#s-to').value}`); } catch (e) { ui.toast(e.message, 'error'); return; }
+    const t = { enrolled: 0, fees: 0, feesBack: 0, discount: 0, free: 0, walletUsed: 0 };
+    s.rows.forEach((r) => Object.keys(t).forEach((k) => { t[k] += Number(r[k] || 0); }));
+    const row = (r, b) => `<tr${b ? ' style="font-weight:700"' : ''}><td>${esc(r.planName)}</td><td class="n">${r.enrolled}</td><td class="n">${rs(r.fees)}</td><td class="n">${rs(r.feesBack)}</td><td class="n">${rs(r.discount)}</td><td class="n">${rs(r.free)}</td><td class="n">${rs(r.walletUsed)}</td></tr>`;
+    $('#s-rows').innerHTML = s.rows.map((r) => row(r)).join('') + row({ planName: 'Total', ...t }, true);
+  }
+  const iso = (d) => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+  const now = new Date(); $('#s-to').value = iso(now); $('#s-from').value = iso(new Date(now.getFullYear(), now.getMonth(), 1));
+  ['#s-from', '#s-to'].forEach((s) => $(s).addEventListener('change', loadSum));
+  function tab(t) { $$('input[name=tab]').forEach((x) => { x.checked = x.value === t; }); $('#p-mem').hidden = t !== 'mem'; $('#p-sum').hidden = t !== 'sum'; if (t === 'sum') loadSum(); }
+  $('#tabs').addEventListener('change', () => tab($('input[name=tab]:checked').value));
+
+  (async () => {
+    try { const plans = await api.get('/api/plans?all=true'); $('#plan').innerHTML += plans.map((p) => `<option value="${p.id}">${esc(p.name)}</option>`).join(''); } catch { /* the list still works */ }
+    tab(params.get('tab') || 'mem');
+    await load();
+    if (params.get('open')) open(params.get('open'));
+  })();
+})();
+</script>
+</body>
+</html>

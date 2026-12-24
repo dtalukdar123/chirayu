@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Health plans · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<style>
+  .hp-wrap { display: grid; grid-template-columns: 340px 1fr; gap: 14px; align-items: start; } @media (max-width: 1000px) { .hp-wrap { grid-template-columns: 1fr; } }
+  .hp-list { display: flex; flex-direction: column; gap: 8px; }
+  .hp-card { border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; background: var(--surface); cursor: pointer; text-align: left; font: inherit; color: inherit; }
+  .hp-card:hover { border-color: var(--brand, #2563eb); } .hp-card.on { border-color: var(--brand, #2563eb); box-shadow: 0 0 0 2px color-mix(in srgb, var(--brand, #2563eb) 25%, transparent); }
+  .hp-card.closed { opacity: .65; }
+  .hp-card b { font-size: 15px; } .hp-card .fee { float: right; font-weight: 600; }
+  .hp-card ul { margin: 6px 0 0; padding-left: 18px; font-size: var(--fs-xs); color: var(--ink-2); }
+  .sub { display: block; color: var(--ink-3); font-size: var(--fs-xs); }
+  .hp-form { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 0 12px; }
+  .hp-ben td { vertical-align: top; padding: 4px; } .hp-ben select, .hp-ben input { width: 100%; }
+  .hp-ben th { text-align: left; font-size: var(--fs-xs); color: var(--ink-3); font-weight: 600; padding: 4px; }
+  .hp-acts { display: flex; gap: 8px; margin-top: 12px; align-items: center; }
+</style>
+</head>
+<body data-root="../" data-module="plans" data-title="Create plan">
+<main id="page">
+  <div class="page-head"><div><div class="crumbs"></div><h1 class="page-title">Health plans</h1></div>
+    <div class="page-actions"><label class="check"><input type="checkbox" id="show-closed"> Show closed plans</label><button class="btn btn-primary" id="new">New plan</button></div></div>
+  <div class="page-body">
+    <div class="hp-wrap">
+      <div class="hp-list" id="list"></div>
+      <section class="card" id="ed" hidden>
+        <h2 style="margin:0 0 10px" id="ed-title">New plan</h2>
+        <div class="hp-form">
+          <div class="field"><label for="code">Code</label><input id="code" maxlength="20" placeholder="e.g. FAM-GOLD"></div>
+          <div class="field" style="grid-column:span 2"><label for="name">Name</label><input id="name" maxlength="120" placeholder="e.g. Family Gold"></div>
+          <div class="field"><label for="fee">Fee (₹)</label><input id="fee" type="number" min="0" step="1"></div>
+          <div class="field"><label for="months">Lasts (months)</label><input id="months" type="number" min="1" max="60" value="12"></div>
+          <div class="field"><label for="members">People covered</label><input id="members" type="number" min="1" max="20" value="1"></div>
+          <div class="field" style="grid-column:1/-1"><label for="desc">What it is for</label><input id="desc" maxlength="500" placeholder="Shown when the plan is offered"></div>
+          <div class="field" style="grid-column:1/-1"><label for="terms">Terms (printed on the card)</label><textarea id="terms" rows="2" maxlength="1000"></textarea></div>
+        </div>
+        <h3 style="margin:10px 0 4px">What members get</h3>
+        <p class="help" style="margin:0 0 6px">A discount on all services, a service group or one service; a number of services free in the plan's term (shared by the family); credit in the plan wallet when they join (not refundable).</p>
+        <table class="hp-ben" style="width:100%"><thead><tr><th style="width:150px">Benefit</th><th style="width:150px">On</th><th>Group or service</th><th style="width:130px">Value</th><th style="width:40px"></th></tr></thead><tbody id="ben"></tbody></table>
+        <button class="btn btn-sm btn-ghost" id="add-ben" type="button">+ Add a benefit</button>
+        <datalist id="svc-list"></datalist>
+        <div class="hp-acts"><label class="check"><input type="checkbox" id="active" checked> Open to new members</label><span style="flex:1"></span>
+          <button class="btn" id="cancel" type="button">Close</button><button class="btn btn-primary" id="save" type="button">Save plan</button></div>
+      </section>
+      <div class="empty" id="ed-empty"><strong>Pick a plan to change it, or make a new one</strong>Plans are sold at the front office (Assign plan); their benefits apply on OP bills.</div>
+    </div>
+  </div>
+</main>
+<script>
+(function () {
+  const H = HMIS;
+  const { $, $$, esc, api, ui } = H;
+  if (!H.shell.render()) return;
+  const can = (p) => H.auth.can(p);
+  const rs = (n) => '₹' + Number(n || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 });
+  let plans = [], setup = { groups: [], services: [] }, cur = null, rows = [];
+
+  const benText = (b) => b.kind === 'WALLET' ? `${rs(b.amount)} in the wallet`
+    : b.kind === 'FREE' ? `${b.quantity} × ${b.serviceName} free`
+    : `${Number(b.pct)}% off ${b.serviceName || b.groupName || b.groupCode || 'all services'}`;
+
+  async function load() {
+    try { plans = await api.get('/api/plans?all=' + ($('#show-closed').checked ? 'true' : 'false')); } catch (e) { ui.toast(e.message, 'error'); return; }
+    $('#list').innerHTML = plans.length ? plans.map((p) => `<button class="hp-card ${p.active ? '' : 'closed'} ${cur && cur.id === p.id ? 'on' : ''}" data-id="${p.id}">
+        <span class="fee">${p.fee > 0 ? rs(p.fee) : 'Free'}</span><b>${esc(p.name)}</b><span class="sub">${esc(p.code)} · ${p.validityMonths} months · up to ${p.maxMembers} ${p.maxMembers === 1 ? 'person' : 'people'}${p.active ? '' : ' · closed'}</span>
+        <ul>${p.benefits.map((b) => `<li>${esc(benText(b))}</li>`).join('')}</ul>
+        <span class="sub" style="margin-top:4px">${p.activeCount} in force · ${p.enrolCount} sold</span></button>`).join('')
+      : '<div class="empty"><strong>No plans yet</strong>Make the first one with New plan.</div>';
+  }
+  $('#list').addEventListener('click', (e) => { const b = e.target.closest('[data-id]'); if (b) edit(plans.find((p) => String(p.id) === b.dataset.id)); });
+  $('#show-closed').addEventListener('change', load);
+
+  function edit(p) {
+    cur = p || null;
+    $('#ed').hidden = false; $('#ed-empty').hidden = true;
+    $('#ed-title').textContent = p ? 'Change ' + p.name : 'New plan';
+    $('#code').value = p ? p.code : ''; $('#name').value = p ? p.name : ''; $('#fee').value = p ? p.fee : '';
+    $('#months').value = p ? p.validityMonths : 12; $('#members').value = p ? p.maxMembers : 1;
+    $('#desc').value = p ? p.description || '' : ''; $('#terms').value = p ? p.terms || '' : ''; $('#active').checked = p ? p.active : true;
+    rows = p ? p.benefits.map((b) => ({ kind: b.kind, on: b.serviceId ? 'SERVICE' : b.groupCode ? 'GROUP' : 'ALL', groupCode: b.groupCode || '', serviceId: b.serviceId || null, value: b.kind === 'WALLET' ? b.amount : b.kind === 'FREE' ? b.quantity : b.pct }))
+      : [{ kind: 'DISCOUNT', on: 'ALL', groupCode: '', serviceId: null, value: 10 }];
+    drawBen();
+    $$('.hp-card').forEach((c) => c.classList.toggle('on', !!p && c.dataset.id === String(p.id)));
+    if (!can('plan.manage')) $$('#ed input, #ed select, #ed textarea, #ed button.btn-primary, #add-ben').forEach((x) => { x.disabled = true; });
+    $('#code').focus();
+  }
+  const svcLabel = (s) => `${s.name} · ${s.code}`;
+  function drawBen() {
+    $('#ben').innerHTML = rows.map((r, i) => {
+      const svc = setup.services.find((s) => s.id === r.serviceId);
+      const on = r.kind === 'WALLET' ? '<span class="help">—</span>' : r.kind === 'FREE' ? '<span class="help">One service</span>'
+        : `<select data-k="on">${[['ALL', 'All services'], ['GROUP', 'A service group'], ['SERVICE', 'One service']].map(([k, v]) => `<option value="${k}" ${r.on === k ? 'selected' : ''}>${v}</option>`).join('')}</select>`;
+      const what = r.kind === 'WALLET' || (r.kind === 'DISCOUNT' && r.on === 'ALL') ? ''
+        : r.kind === 'DISCOUNT' && r.on === 'GROUP' ? `<select data-k="groupCode"><option value="">Choose…</option>${setup.groups.map((g) => `<option value="${esc(g.code)}" ${g.code === r.groupCode ? 'selected' : ''}>${esc(g.name)}</option>`).join('')}</select>`
+        : `<input data-k="service" list="svc-list" placeholder="Type to find the service" value="${svc ? esc(svcLabel(svc)) : ''}">`;
+      const unit = r.kind === 'WALLET' ? '₹' : r.kind === 'FREE' ? 'times' : '%';
+      return `<tr data-i="${i}"><td><select data-k="kind">${[['DISCOUNT', 'Discount'], ['FREE', 'Free services'], ['WALLET', 'Wallet credit']].map(([k, v]) => `<option value="${k}" ${r.kind === k ? 'selected' : ''}>${v}</option>`).join('')}</select></td>
+        <td>${on}</td><td>${what}</td><td><div style="display:flex;gap:4px;align-items:center"><input data-k="value" type="number" min="0" step="${r.kind === 'FREE' ? 1 : 0.5}" value="${r.value ?? ''}"><span class="help">${unit}</span></div></td>
+        <td><button class="btn btn-ghost btn-sm" data-del title="Remove">${H.icon('trash')}</button></td></tr>`;
+    }).join('');
+  }
+  $('#ben').addEventListener('change', (e) => {
+    const tr = e.target.closest('[data-i]'); if (!tr) return;
+    const r = rows[Number(tr.dataset.i)], k = e.target.dataset.k;
+    if (k === 'kind') { r.kind = e.target.value; if (r.kind === 'FREE') r.on = 'SERVICE'; if (r.kind === 'DISCOUNT' && r.on === 'SERVICE' && !r.serviceId) r.on = 'ALL'; r.value = r.kind === 'FREE' ? 1 : r.kind === 'WALLET' ? 500 : 10; drawBen(); }
+    else if (k === 'on') { r.on = e.target.value; drawBen(); }
+    else if (k === 'groupCode') r.groupCode = e.target.value;
+    else if (k === 'service') { const s = setup.services.find((x) => svcLabel(x) === e.target.value); r.serviceId = s ? s.id : null; if (!s) ui.toast('Pick the service from the list', 'error'); }
+    else if (k === 'value') r.value = Number(e.target.value);
+  });
+  $('#ben').addEventListener('click', (e) => { const d = e.target.closest('[data-del]'); if (d) { rows.splice(Number(d.closest('[data-i]').dataset.i), 1); drawBen(); } });
+  $('#add-ben').addEventListener('click', () => { rows.push({ kind: 'FREE', on: 'SERVICE', groupCode: '', serviceId: null, value: 1 }); drawBen(); });
+  $('#new').addEventListener('click', () => edit(null));
+  $('#cancel').addEventListener('click', () => { cur = null; $('#ed').hidden = true; $('#ed-empty').hidden = false; $$('.hp-card').forEach((c) => c.classList.remove('on')); });
+
+  $('#save').addEventListener('click', async () => {
+    const body = {
+      code: $('#code').value.trim(), name: $('#name').value.trim(), fee: Number($('#fee').value || 0), validityMonths: Number($('#months').value), maxMembers: Number($('#members').value),
+      description: $('#desc').value.trim() || null, terms: $('#terms').value.trim() || null, active: $('#active').checked,
+      benefits: rows.map((r) => ({ kind: r.kind, groupCode: r.kind === 'DISCOUNT' && r.on === 'GROUP' ? r.groupCode || null : null,
+        serviceId: r.kind === 'FREE' || (r.kind === 'DISCOUNT' && r.on === 'SERVICE') ? r.serviceId : null,
+        pct: r.kind === 'DISCOUNT' ? r.value : null, quantity: r.kind === 'FREE' ? r.value : null, amount: r.kind === 'WALLET' ? r.value : null }))
+    };
+    try {
+      const r = await api.post('/api/plans' + (cur ? '?id=' + cur.id : ''), body);
+      ui.toast('Plan saved'); await load(); edit(plans.find((p) => p.id === r.id) || null);
+    } catch (e) { ui.toast(e.message, 'error'); }
+  });
+
+  (async () => {
+    $('#new').hidden = !can('plan.manage');
+    try { setup = await api.get('/api/plans/setup'); } catch (e) { ui.toast(e.message, 'error'); }
+    $('#svc-list').innerHTML = setup.services.map((s) => `<option value="${esc(svcLabel(s))}">`).join('');
+    await load();
+    const id = new URLSearchParams(location.search).get('id');
+    if (id) edit(plans.find((p) => String(p.id) === id));
+  })();
+})();
+</script>
+</body>
+</html>

@@ -195,6 +195,12 @@
             <div class="tot" id="totals"></div>
             <div id="split"></div>
           </section>
+          <section class="card" id="plan-card" style="display:none">
+            <label class="check" style="font-weight:600"><input type="checkbox" id="plan-on" checked> Use health plan <span id="plan-name"></span></label>
+            <select id="plan-sel" hidden style="margin-top:4px"></select>
+            <div class="hint" id="plan-hint"></div>
+            <div class="field" id="plan-w-wrap" hidden style="margin-top:4px"><label for="plan-w">Pay from the plan wallet (₹) <span class="hint" id="plan-w-has"></span></label><input id="plan-w" type="number" min="0" step="1"></div>
+          </section>
           <section class="card" id="disc-card">
             <div class="disc">
               <div class="field"><label for="d-code">Discount reason</label><select id="d-code" disabled></select><span class="err" role="alert"></span></div>
@@ -234,6 +240,30 @@
   let quote = null, seq = 0, quoteError = '';
   let request = null, pollTimer = null;   // discount approval
   let payTouched = false;
+  /* Health plans (change 090): plans covering the patient today; their benefits go on the lines, and the plan wallet can pay. */
+  let hp = [], walletTouched = false;
+  const planId = () => (hp.length && $('#plan-on').checked ? Number($('#plan-sel').value) || null : null);
+  const walletAmt = () => (planId() && quote && quote.planWallet > 0 && lines.length ? Math.max(0, Math.min(Number($('#plan-w').value || 0), quote.planWallet, patientShare())) : 0);
+  async function loadPlans(uhid) {
+    hp = []; walletTouched = false; $('#plan-w').value = '';
+    try { hp = (await api.get('/api/plans/for-patient?uhid=' + encodeURIComponent(uhid))).plans; } catch { hp = []; }
+    $('#plan-card').style.display = hp.length ? '' : 'none';
+    $('#plan-sel').innerHTML = hp.map((p) => `<option value="${p.enrolment.id}">${esc(p.enrolment.planName)} · ${esc(p.enrolment.enrolmentNo)}</option>`).join('');
+    $('#plan-sel').hidden = hp.length < 2;
+    $('#plan-on').checked = hp.length > 0;
+    planMode();
+  }
+  function planMode() {
+    const on = !!planId();
+    const p = hp.find((x) => x.enrolment.id === planId()) || hp[0];
+    $('#plan-name').textContent = p ? `${p.enrolment.planName} (${p.enrolment.enrolmentNo})` : '';
+    if (on) { lines.forEach((l) => { l.disc = null; }); $('#all-pct').value = ''; }
+    ['#all-pct', '#d-code', '#d-reason'].forEach((s) => { $(s).disabled = on || !patient; });
+    $('#disc-card').style.display = on ? 'none' : '';   // the plan sets the discount
+  }
+  $('#plan-on').addEventListener('change', () => { planMode(); requote(); });
+  $('#plan-sel').addEventListener('change', () => { walletTouched = false; planMode(); requote(); });
+  $('#plan-w').addEventListener('input', () => { walletTouched = true; if (!payTouched) pay.reset(Math.max(0, patientShare() - walletAmt())); balance(); });
   H.shell.isDirty = () => !!(patient && lines.length);
 
   const BT = { CASH: 'Cash', CREDIT: 'Credit', FREE: 'Free' };
@@ -261,6 +291,7 @@
     const org = ctx.payerType && ctx.payerType !== 'CASH' && ctx.payerType !== 'FREE';
     ['#w-emp', '#w-claim', '#w-policy'].forEach((s) => { $(s).hidden = !org; });
     $('#emp').value = ctx.employeeNo || ''; $('#policy').value = ctx.policyNo || ctx.memberId || ''; $('#claim').value = '';
+    await loadPlans(patient.uhid);
     drawPending(visitId);
     billType();
     requote();
@@ -485,8 +516,9 @@
         <td class="n">${svc && svc.allowPriceEdit ? `<input class="rate" type="number" min="0" step="0.01" data-k="rate" value="${l.rate ?? ''}" placeholder="Rate" aria-label="Rate">`
           : `${q.basePrice != null && q.unitPrice != null && q.basePrice > q.unitPrice ? `<span class="was" title="Hospital price">${Number(q.basePrice).toFixed(2)}</span>` : ''}${q.unitPrice != null ? Number(q.unitPrice).toFixed(2) : '…'}`}</td>
         <td class="n">${gross != null ? Number(gross).toFixed(2) : ''}</td>
-        <td class="n"><input class="num" type="number" min="0" max="100" step="0.5" data-k="pct" value="${dpct}" aria-label="Discount percent"></td>
-        <td class="n"><input class="num" type="number" min="0" step="1" data-k="disc" value="${l.disc ?? ''}" aria-label="Discount amount"></td>
+        ${planId() ? `<td class="n" colspan="2" title="Health plan benefit">${q.discountAmount ? `<span class="tag">Plan</span> ${Number(q.discountAmount).toFixed(2)}` : ''}</td>`
+          : `<td class="n"><input class="num" type="number" min="0" max="100" step="0.5" data-k="pct" value="${dpct}" aria-label="Discount percent"></td>
+        <td class="n"><input class="num" type="number" min="0" step="1" data-k="disc" value="${l.disc ?? ''}" aria-label="Discount amount"></td>`}
         <td class="n">${q.taxAmount ? Number(q.taxAmount).toFixed(2) : ''}</td>
         <td class="n"><strong>${q.netAmount != null ? Number(q.netAmount).toFixed(2) : ''}</strong></td>
         <td><button type="button" class="btn btn-ghost btn-sm" data-del aria-label="Remove" title="Remove">${H.icon('trash')}</button></td></tr>`;
@@ -527,7 +559,7 @@
 
   /* ================================================================ price from the server */
   const payload = () => {
-    const anyDisc = lines.some((l) => l.disc != null && Number(l.disc) > 0);
+    const anyDisc = !planId() && lines.some((l) => l.disc != null && Number(l.disc) > 0);
     return lines.map((l) => {
       const base = l.visitId ? { visitId: l.visitId, qty: 1 } : l.consultDoctorId ? { consultDoctorId: l.consultDoctorId, qty: 1 }
         : { serviceId: l.serviceId, qty: l.qty || 1, rate: l.rate ?? null, doctorId: l.doctorId || null };
@@ -543,7 +575,7 @@
     if (!patient || !lines.length || lines.some((l) => l.rate === null)) { if (!lines.length) quote = null; drawTotals(); return; }
     const my = ++seq;
     try {
-      const qt = await api.post('/api/billing/quote', { uhid: patient.uhid, tariffId: Number($('#tariff').value) || null, lines: payload(), discountAmount: null });
+      const qt = await api.post('/api/billing/quote', { uhid: patient.uhid, tariffId: Number($('#tariff').value) || null, lines: payload(), discountAmount: null, planEnrolmentId: planId() });
       if (my !== seq) return;
       quote = qt; quoteError = '';
       if (allPct() != null && lines.some((l, i) => l.disc == null && qt.lines[i])) { applyAllPct(); requote(); return; }
@@ -569,7 +601,12 @@
     $('#split').innerHTML = quote && lines.length && q.billType === 'CREDIT' ? `<div class="split"><span>${esc(who)} pays</span><span class="v">${B.money(q.creditAmount)}</span><span>Patient pays${q.copayPercent > 0 ? ` (co-pay ${q.copayPercent}%)` : ''}</span><span class="v">${B.money(q.patientAmount)}</span></div>`
       : quote && lines.length && q.billType === 'FREE' ? `<div class="split free"><span>Free · ${esc(who)}</span><span class="v">${B.money(q.freeAmount)}</span><span>Collected</span><span class="v">₹0.00</span></div>` : '';
     $('#payable').textContent = B.money(patientShare());
-    if (!payTouched) pay.reset(Math.max(0, patientShare()));
+    const pw = planId() && quote && lines.length ? quote.planWallet || 0 : 0;
+    $('#plan-w-wrap').hidden = !(pw > 0);
+    $('#plan-w-has').textContent = pw > 0 ? `has ${B.money(pw)}` : '';
+    if (pw > 0 && !walletTouched) $('#plan-w').value = Math.min(pw, patientShare());
+    $('#plan-hint').innerHTML = planId() && quote && lines.length ? (quote.planDiscount > 0 ? `Plan benefit on this bill: <b>${esc(B.money(quote.planDiscount))}</b>` : 'No plan benefit on these services') : (hp.length ? 'Plan not used on this bill' : '');
+    if (!payTouched) pay.reset(Math.max(0, patientShare() - walletAmt()));
     billType();
     drawApproval();
     balance();
@@ -577,7 +614,7 @@
 
   /* ================================================================ discount approval (above the role limit) */
   const discountReason = () => $('#d-reason').value.trim() || ($('#d-code').value ? H.lookupName('DISC_REASON', $('#d-code').value) : '');
-  function needsApproval() { return !!(quote && quote.discountPercent > limit); }
+  function needsApproval() { return !!(quote && !planId() && quote.discountPercent > limit); }
   function approvalValid() {
     return request && request.status === 'APPROVED' && Math.abs(request.grossAmount - quote.grossAmount) < 0.01 && quote.discountAmount <= request.approvedAmount
       && (request.tariffId || null) === (quote.tariffId || null);
@@ -627,7 +664,7 @@
   function balance() {
     const share = patientShare();
     const free = !!(quote && quote.billType === 'FREE');
-    const paid = free ? 0 : pay.sum;
+    const paid = free ? 0 : pay.sum + walletAmt();
     const bal = r2(share - paid);
     $('#b-paid').textContent = B.money(paid);
     $('#b-bal').textContent = B.money(bal);
@@ -643,7 +680,7 @@
     const why = !patient ? 'Choose the patient' : !lines.length ? 'Add services' : lines.some((l) => l.rate === null) ? 'Enter the rate for open-priced services'
       : lines.some((l) => { const s = svcOf(l); return s && s.doctorRequirement === 'REQUIRED' && !l.doctorId; }) ? 'Choose the doctor for the highlighted service'
       : quoteError ? quoteError : !quote ? 'Working out the price…'
-      : hasDisc && !discountReason() ? 'Choose the discount reason'
+      : hasDisc && !planId() && !discountReason() ? 'Choose the discount reason'
       : needsApproval() && !approvalValid() ? 'The discount needs approval'
       : refType() === 'INSIDE' && !$('#refdoc').value ? 'Choose the referring doctor'
       : refType() === 'OUTSIDE' && !$('#refby').value.trim() ? 'Enter the outside doctor or clinic'
@@ -668,7 +705,8 @@
         payments: free ? [] : pay.list, allowDue: $('#due-ok').checked, remarks: $('#remarks').value.trim() || null,
         referralType: refType(), referringDoctorId: Number($('#refdoc').value) || null, referredBy: $('#refby').value.trim() || null,
         employeeNo: $('#emp').value.trim() || null, claimNo: $('#claim').value.trim() || null, policyNo: $('#policy').value.trim() || null,
-        inpatientReason: ctx.admission ? ipReason : null
+        inpatientReason: ctx.admission ? ipReason : null,
+        planEnrolmentId: planId(), planWalletAmount: walletAmt() || null
       });
       if (print) B.printBill(bill);
       const handed = Number($('#cash-in').value || 0), cash = (bill.payments || []).filter((p) => p.mode === 'CASH').reduce((a, p) => a + p.amount, 0);
@@ -691,6 +729,7 @@
   function reset() {
     if (location.search) history.replaceState(null, '', location.pathname);
     patient = null; ctx = null; lines = []; quote = null; quoteError = ''; request = null; clearInterval(pollTimer); payTouched = false; picked = null;
+    hp = []; walletTouched = false; $('#plan-card').style.display = 'none'; $('#plan-w').value = ''; $('#disc-card').style.display = '';
     picker.clear(); $('#pt-pick').hidden = false; $('#pt-card').hidden = true; $('#pending').hidden = true;
     $('#tariff').value = ''; $('#tariff').disabled = true;
     ['#add-q', '#add-doc', '#add-qty', '#add-btn', '#all-pct', '#d-code', '#d-reason', '#cons-doc', '#cons-add'].forEach((s) => { $(s).disabled = true; });

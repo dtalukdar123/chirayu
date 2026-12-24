@@ -142,6 +142,11 @@ public sealed class TaskBoardService
                             WHERE au.Username = @u AND (ur.RoleId IN (SELECT rr.RoleId FROM bill.RefundRule rr WHERE rr.FacilityId = r.FacilityId AND ISNULL(rr.UpToAmount, -1) = ISNULL(r.RuleLimit, -1))
                                                         OR ur.RoleId IN (SELECT RoleId FROM sec.Role WHERE Code = 'ADMIN')))"),
         ["fo.refundpay"] = new(new[] { "bill.create" }, "SELECT COUNT(*) FROM bill.Refund WHERE FacilityId = @f AND Status = 'APPROVED'"),
+        // health plans (change 090): plans in force ending within 30 days and not renewed; people covered today
+        ["hp.expiring"] = new(new[] { "plan.enrol", "plan.manage" }, @"SELECT COUNT(*) FROM hp.Enrolment e WHERE e.FacilityId = @f AND e.Status = 'ACTIVE' AND e.EndDate >= @today
+              AND e.EndDate < DATEADD(day, 30, @today) AND NOT EXISTS (SELECT 1 FROM hp.Enrolment r WHERE r.RenewedFrom = e.EnrolmentId AND r.Status = 'ACTIVE')"),
+        ["hp.active"] = new(new[] { "plan.enrol", "plan.manage", "bill.create" }, @"SELECT COUNT(*) FROM hp.EnrolmentMember m JOIN hp.Enrolment e ON e.EnrolmentId = m.EnrolmentId
+             WHERE e.FacilityId = @f AND e.Status = 'ACTIVE' AND e.StartDate <= @today AND e.EndDate >= @today"),
         // patient records (change 086): pairs that look like one person, not yet merged or set aside
         ["fo.dups"] = new(new[] { "patient.merge" }, @"SELECT COUNT(*) FROM pat.Patient a JOIN pat.Patient b ON a.PatientId < b.PatientId AND a.FacilityId = b.FacilityId
               AND a.DateOfBirth = b.DateOfBirth AND (a.Mobile = b.Mobile OR a.SearchName = b.SearchName)

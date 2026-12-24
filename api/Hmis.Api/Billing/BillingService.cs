@@ -478,9 +478,29 @@ public sealed partial class BillingService
         await using var c = await _db.OpenAsync();
         var p = await FindPatient(c, null, b.Uhid);
         var terms = await OpdTermsAsync(c, null, p);
-        var q = await PriceAsync(c, null, facilityId, p.PatientId, b.TariffId, b.Lines, b.DiscountAmount, await OrgFeesAsync(c, null, terms));
+        var (q, plan) = await PriceWithPlanAsync(c, null, facilityId, p.PatientId, b.TariffId, b.Lines, b.DiscountAmount, await OrgFeesAsync(c, null, terms), b.PlanEnrolmentId);
         ApplyTerms(q, terms);
+        if (plan is not null && q.BillType != "CASH") throw Invalid("planEnrolmentId", "Health plan benefits are for self-pay bills");
         return q;
+    }
+
+    /// <summary>
+    /// Prices the bill; with a health plan (change 090) the plan's free services and discounts go on the lines as line
+    /// discounts. A plan's benefits are not combined with another discount.
+    /// </summary>
+    private async Task<(Quote Q, HealthPlanService.Applied? Plan)> PriceWithPlanAsync(SqlConnection c, IDbTransaction? tx, int facilityId, long patientId, int? tariffId,
+        List<LineInput>? lines, decimal? discountAmount, Dictionary<int, (decimal New, decimal FollowUp)>? orgFees, long? planEnrolmentId)
+    {
+        var q = await PriceAsync(c, tx, facilityId, patientId, tariffId, lines, discountAmount, orgFees);
+        if (planEnrolmentId is not { } eid) return (q, null);
+        if ((discountAmount ?? 0) > 0 || lines!.Any(l => (l.DiscountAmount ?? 0) > 0))
+            throw Invalid("planEnrolmentId", "A health plan's benefits cannot be combined with another discount. Remove the discount, or do not use the plan.");
+        var plan = await HealthPlanService.ApplyAsync(c, tx, patientId, eid, q);
+        if (plan.Total > 0)
+            q = await PriceAsync(c, tx, facilityId, patientId, tariffId, lines!.Select((l, i) => l with { DiscountAmount = plan.LineAmounts[i] }).ToList(), null, orgFees);
+        q.PlanEnrolmentId = plan.EnrolmentId; q.PlanNo = plan.EnrolmentNo; q.PlanName = plan.PlanName; q.PlanDiscount = q.DiscountAmount;
+        q.PlanWallet = plan.WalletBalance; q.PlanLineAmounts = plan.LineAmounts;
+        return (q, plan);
     }
 
     public async Task<decimal> DiscountLimitAsync(string username)
@@ -672,13 +692,20 @@ public sealed partial class BillingService
         if (admission is not null && inpatientReason is null)
             throw new OpdConflict($"{p.Name} is admitted now ({admission.IpNo}{(admission.WardName is null ? "" : ", " + admission.WardName)}{(admission.BedCode is null ? "" : " bed " + admission.BedCode)}). Give the reason for an OP bill.");
         var terms = await OpdTermsAsync(c, tx, p);
-        var q = await PriceAsync(c, tx, facilityId, p.PatientId, b.TariffId, b.Lines, b.DiscountAmount, await OrgFeesAsync(c, tx, terms));
+        var (q, plan) = await PriceWithPlanAsync(c, tx, facilityId, p.PatientId, b.TariffId, b.Lines, b.DiscountAmount, await OrgFeesAsync(c, tx, terms), b.PlanEnrolmentId);
         ApplyTerms(q, terms);
+        if (plan is not null && q.BillType != "CASH") throw Invalid("planEnrolmentId", "Health plan benefits are for self-pay bills");
+        var walletAmount = R2(b.PlanWalletAmount ?? 0);
+        if (walletAmount < 0) throw Invalid("planWalletAmount", "Enter the amount from the plan wallet");
+        if (walletAmount > 0 && plan is null) throw Invalid("planWalletAmount", "Choose the plan whose wallet pays");
+        if (walletAmount > 0 && walletAmount > plan!.WalletBalance) throw Invalid("planWalletAmount", $"The plan wallet has ₹{plan.WalletBalance:0.00}");
+        if (walletAmount > q.NetAmount) throw Invalid("planWalletAmount", "The wallet pays more than the bill");
         var reasonCode = Clean(b.DiscountReasonCode, 20)?.ToUpperInvariant();
         if (reasonCode is not null && await c.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM core.LookupValue WHERE TypeCode = 'DISC_REASON' AND Code = @reasonCode AND IsActive = 1",
                 new { reasonCode }, tx) == 0) throw Invalid("discountReasonCode", "Choose the discount reason from the list");
         var reason = Clean(b.DiscountReason, 200)
                      ?? (reasonCode is null ? null : await c.ExecuteScalarAsync<string?>("SELECT Name FROM core.LookupValue WHERE TypeCode = 'DISC_REASON' AND Code = @reasonCode", new { reasonCode }, tx));
+        if (plan is not null && q.DiscountAmount > 0) { reason = $"Health plan {plan.EnrolmentNo} · {plan.PlanName}"; reasonCode = null; }
         if (q.DiscountAmount > 0 && reason is null) throw Invalid("discountReason", "Give the reason for the discount");
         if (q.DiscountAmount == 0) { reason = null; reasonCode = null; }
 
@@ -693,7 +720,7 @@ public sealed partial class BillingService
         if (q.BillType == "CASH") { claimNo = null; }
 
         long? requestId = null;
-        if (q.DiscountPercent > limit)
+        if (plan is null && q.DiscountPercent > limit)   // a plan's benefits need no approval: the plan sets them (change 090)
         {
             if (b.DiscountRequestId is not { } rid)
                 throw new OpdConflict($"A discount of {q.DiscountPercent:0.##}% is above your limit of {limit:0.##}%. Send it for approval.");
@@ -710,7 +737,7 @@ public sealed partial class BillingService
 
         // The split comes from the patient's payer (ApplyTerms): Cash = the patient pays all, Credit = the organisation pays
         // all but the co-payment, Free = nobody pays. What the screen sent as a credit amount is not used.
-        var paid = payments.Sum(x => R2(x.Amount));
+        var paid = payments.Sum(x => R2(x.Amount)) + walletAmount;
         var credit = q.CreditAmount;
         var free = q.FreeAmount;
         if (q.BillType == "FREE" && payments.Count > 0) throw Invalid("payments", $"This is a free bill for {q.PayerName}. Nothing is collected.");
@@ -786,13 +813,15 @@ public sealed partial class BillingService
                     billId, lineNo = ++lineNo, ln.ServiceId, ln.ServiceCode, ln.ServiceName, ln.DoctorId, ln.VisitId, ln.OrderId, ln.Qty, ln.UnitPrice, ln.BasePrice,
                     ln.GrossAmount, ln.DiscountAmount, ln.TaxPercent, ln.TaxAmount, ln.NetAmount, ln.Remarks, PackageLineNo = (short?)ln.PackageLineNo, ln.PackageShare
                 }, tx);
-        if (payments.Count > 0)
+        string? receiptNo = null;
+        if (payments.Count > 0 || walletAmount > 0)
         {
-            var receiptNo = $"RCT/{fy}/{await NextNumber(c, tx, facilityId, "RECEIPT", fy):D6}";
+            receiptNo = $"RCT/{fy}/{await NextNumber(c, tx, facilityId, "RECEIPT", fy):D6}";
             foreach (var pm in payments)
                 await c.ExecuteAsync("INSERT bill.Payment (BillId, ReceiptNo, Mode, Amount, Reference, ReceivedBy) VALUES (@billId, @receiptNo, @mode, @amount, @reference, @by)",
                     new { billId, receiptNo, mode = pm.Mode!.ToUpperInvariant(), amount = R2(pm.Amount), reference = Clean(pm.Reference, 60), by }, tx);
         }
+        if (plan is not null) await HealthPlanService.RecordAsync(c, tx, plan, billId, p.PatientId, q.Lines, walletAmount, receiptNo, by);   // change 090
         var visitIds = saved.Where(x => x.VisitId is not null).Select(x => x.VisitId!.Value).ToArray();
         if (visitIds.Length > 0)
         {
@@ -864,6 +893,7 @@ public sealed partial class BillingService
             UPDATE emr.EncounterOrder SET Status = 'ORDERED', BillId = NULL WHERE BillId = @id AND Status = 'BILLED';",
             new { why, by, id }, tx);
         await FrontMoneyService.AfterBillCancelAsync(c, tx, id, why, by);   // change 087: back to the advance, or a refund to approve
+        await HealthPlanService.AfterBillCancelAsync(c, tx, id, by);        // change 090: plan benefits and wallet money given back
         await Lab.LabService.CancelOrdersForBill(c, tx, id, by);
         await Radiology.RadService.CancelForBill(c, tx, id, by);
         await BloodBank.BbService.CancelForBill(c, tx, id, by);
