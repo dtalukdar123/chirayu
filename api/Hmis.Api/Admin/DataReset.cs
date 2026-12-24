@@ -43,7 +43,7 @@ public sealed class DataResetService
     /// <summary>Schemas that hold only masters and access: never cleared. If one would have to be cleared, nothing is done.</summary>
     private static readonly HashSet<string> Protected = new(StringComparer.OrdinalIgnoreCase) { "core", "sec", "geo", "hr" };
     /// <summary>Numbers that start again (bill.Counter, fx.Counter kinds).</summary>
-    private static readonly string[] CounterKinds = { "BILL", "RECEIPT", "DEPOSIT", "IPBILL", "REFUND", "IPNO", "ER", "MLC", "MEDCERT", "PHBILL", "PHIND", "LABSAMPLE", "RADACC", "ADVANCE", "OPREFUND", "ESTIMATE", "CHECKUP", "HOMEVISIT", "PLAN", "PLANFEE", "PHRETURN", "BEDBOOK", "PREAUTH" };
+    private static readonly string[] CounterKinds = { "BILL", "RECEIPT", "DEPOSIT", "IPBILL", "REFUND", "IPNO", "ER", "MLC", "MEDCERT", "PHBILL", "PHIND", "LABSAMPLE", "RADACC", "ADVANCE", "OPREFUND", "ESTIMATE", "CHECKUP", "HOMEVISIT", "PLAN", "PLANFEE", "PHRETURN", "BEDBOOK", "PREAUTH", "PHSRETURN" };
     /// <summary>Columns that hold a patient's number without a foreign key, emptied when they can be.</summary>
     private static readonly (string Table, string Column)[] LooseLinks = { ("fx.MessageOutbox", "PatientId") };
 

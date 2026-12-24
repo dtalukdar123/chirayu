@@ -47,5 +47,29 @@ public static class PharmacyEndpoints
         g.MapGet("/return", (long id, IpBillingService s, HttpContext h) => Run(h, async (fac, by) => Results.Ok(await s.PharmacyReturnAsync(id, fac, by, AllStores(h)))));
         g.MapPost("/return/accept", (long id, ReturnDecisionIn body, IpBillingService s, HttpContext h) => Run(h, async (fac, by) => Results.Ok(await s.DecideReturnAsync(id, body, false, fac, by, AllStores(h)))));
         g.MapPost("/return/reject", (long id, ReturnDecisionIn body, IpBillingService s, HttpContext h) => Run(h, async (fac, by) => Results.Ok(await s.DecideReturnAsync(id, body, true, fac, by, AllStores(h)))));
+
+        // change 095: OP sale at the counter, returns, prescription review (permission phm.sale)
+        var o = app.MapGroup("/api/phm").RequireAuthorization(Permissions.PhmSale);
+        o.MapGet("/stores", (IpBillingService s, HttpContext h) => Run(h, async (fac, by) => Results.Ok(await s.PharmacyStoresAsync(fac, by, AllStores(h)))));
+        o.MapGet("/items", (int storeId, string? q, IpBillingService s, HttpContext h) => Run(h, async (fac, by) => Results.Ok(await s.OpItemsAsync(storeId, q, fac, by, AllStores(h)))));
+        o.MapPost("/sale", (IpBillingService.OpSaleIn body, IpBillingService s, HttpContext h) => Run(h, async (fac, by) =>
+            Results.Ok(await s.SellAsync(body, fac, by, AllStores(h), h.User.HasClaim("role", "ADMIN") || h.User.HasClaim("perm", Permissions.BillDiscountApprove)))));
+        o.MapGet("/sales", (int storeId, DateOnly? from, DateOnly? to, string? q, IpBillingService s, HttpContext h) =>
+            Run(h, async (fac, by) => Results.Ok(await s.SalesAsync(storeId, from, to, q, fac, by, AllStores(h)))));
+        o.MapGet("/sale", (long id, IpBillingService s, HttpContext h) => Run(h, async (fac, _) => Results.Ok(await s.SaleAsync(id, fac))));
+        o.MapPost("/sale/return", (long id, IpBillingService.SaleReturnIn body, IpBillingService s, HttpContext h) => Run(h, async (fac, by) => Results.Ok(await s.ReturnSaleAsync(id, body, fac, by, AllStores(h)))));
+        o.MapGet("/h1-register", (int storeId, DateOnly? from, DateOnly? to, IpBillingService s, HttpContext h) =>
+            Run(h, async (fac, by) => Results.Ok(await s.H1RegisterAsync(storeId, from, to, fac, by, AllStores(h)))));
+        o.MapGet("/rx-list", (DateOnly? date, string? status, string? q, IpBillingService s, HttpContext h) => Run(h, async (fac, _) => Results.Ok(await s.RxListAsync(date, status, q, fac))));
+        o.MapGet("/rx", (long encounterId, int? storeId, IpBillingService s, HttpContext h) => Run(h, async (fac, _) => Results.Ok(await s.RxAsync(encounterId, storeId, fac))));
+        o.MapPost("/rx/act", (long encounterId, IpBillingService.RxActionIn body, IpBillingService s, HttpContext h) =>
+            Run(h, async (fac, by) => { await s.RxActAsync(encounterId, body, fac, by); return Results.Ok(await s.RxAsync(encounterId, null, fac)); }));
+        // the doctor's side: queries from the pharmacy and the reply
+        app.MapGet("/api/phm/rx-queries", (string? all, IpBillingService s, HttpContext h) => Run(h, async (fac, by) =>
+            Results.Ok(await s.RxQueriesAsync(by, all is "1" && h.User.HasClaim("role", "ADMIN"), fac)))).RequireAuthorization(Permissions.EmrWrite);
+        app.MapPost("/api/phm/rx/reply", (long encounterId, ReplyBody body, IpBillingService s, HttpContext h) => Run(h, async (fac, by) =>
+        { await s.RxReplyAsync(encounterId, body.Reply, fac, by, h.User.HasClaim("role", "ADMIN")); return Results.NoContent(); })).RequireAuthorization(Permissions.EmrWrite);
     }
+
+    public sealed record ReplyBody(string? Reply);
 }

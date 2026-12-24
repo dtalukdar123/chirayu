@@ -59,6 +59,7 @@ public static class Permissions
     public const string AbdmManage = "abdm.manage";
     public const string IpBill = "ipbill.manage";
     public const string PhmIpIssue = "phm.ipissue";
+    public const string PhmSale = "phm.sale";   // change 095
     // Look-only permissions (change 057): reading lists and records of an area, no saving.
     public const string OpdView = "opd.view";
     public const string BillView = "bill.view";
@@ -85,7 +86,7 @@ public static class Permissions
         { PatientView, PatientRegister, PatientEdit, MastersLookups, MastersFacilities, AdminUsers, OpdBook, OpdQueue, OpdMasters, MastersEmployees,
           BillCreate, BillCancel, BillDiscountApprove, MastersBilling, FxFormsDesign, FxMenuDesign, FxReportsDesign, FxReportsSql, FxDataListsDesign, FxPrintsDesign, FxDashboardsDesign, FxMessagesManage,
           EmrView, EmrWrite, EmrMasters, LabCollect, LabResult, LabVerify, LabMasters, ScmMasters, ScmStockView, ScmOpening, IpdMasters, IpdAdmit, IpdPreAuth,
-          AssetsView, AssetsManage, MntWork, MntManage, ErDesk, ErClinical, ErManage, NurChart, NurView, NurManage, AbdmManage, IpBill, PhmIpIssue,
+          AssetsView, AssetsManage, MntWork, MntManage, ErDesk, ErClinical, ErManage, NurChart, NurView, NurManage, AbdmManage, IpBill, PhmIpIssue, PhmSale,
           OpdView, BillView, IpBillView, IpdView, LabView, ErView, MntView, MastersView, RadView, RadWork, RadReport, RadMasters, BbView, BbDonor, BbMo, BbLab, BbIssue, BbMasters, EmrAllDoctors, FxLayoutsDesign };
 
     /// <summary>Policy: any radiology permission.</summary>

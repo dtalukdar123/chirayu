@@ -1,0 +1,285 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OP sale · Pharmacy · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/opd-offline.js"></script>
+<script src="../assets/opd.js"></script>
+<script src="../assets/billing.js"></script>
+<style>
+  .ps { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 14px; align-items: start; }
+  @media (max-width: 1100px) { .ps { grid-template-columns: 1fr; } }
+  .ps .card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); padding: 12px 14px; }
+  .ps h3 { margin: 0 0 8px; font-size: var(--fs-sm); text-transform: uppercase; letter-spacing: .05em; color: var(--ink-3); font-weight: 600; }
+  .top { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: 12px; margin-bottom: 12px; }
+  .rxbar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 6px; }
+  .finder { position: relative; }
+  .hits { position: absolute; z-index: 20; left: 0; right: 0; top: 100%; background: var(--surface); border: 1px solid var(--line-strong); border-radius: var(--r-md); box-shadow: 0 8px 24px rgba(0,0,0,.12); max-height: 360px; overflow: auto; }
+  .hit { display: grid; grid-template-columns: minmax(0, 1fr) 80px 90px; gap: 8px; padding: 6px 10px; cursor: pointer; border-bottom: 1px solid var(--line); }
+  .hit:hover, .hit.on { background: var(--primary-tint); } .hit.out { color: var(--ink-3); }
+  .sub { display: block; color: var(--ink-3); font-size: var(--fs-xs); }
+  .n { text-align: right; font-variant-numeric: tabular-nums; }
+  td input.q { width: 70px; text-align: right; } td input.d { width: 64px; text-align: right; }
+  .sch { display: inline-block; font-size: 10px; font-weight: 700; padding: 0 5px; border-radius: 4px; background: #fdecec; color: #b42318; margin-left: 4px; }
+  .tot { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; font-variant-numeric: tabular-nums; }
+  .tot .b { font-weight: 700; font-size: var(--fs-lg); }
+  .note { background: var(--warn-tint, #fff6e0); border: 1px solid var(--warn-line, #f0d28c); color: var(--warn-ink, #7a5300); border-radius: var(--r-md); padding: 6px 8px; font-size: var(--fs-sm); margin: 8px 0; }
+  .payable { display: flex; justify-content: space-between; align-items: baseline; margin: 6px 0; } .payable strong { font-size: 1.6rem; }
+</style>
+</head>
+<body data-root="../" data-module="pharmacy" data-title="OP sale">
+<main id="page">
+  <div class="page-head"><div><div class="crumbs"></div><h1 class="page-title">OP sale</h1></div>
+    <div class="page-actions"><select id="store" style="width:auto" aria-label="Pharmacy"></select>
+      <a class="btn" href="rx-review.html">Prescription review</a><a class="btn" href="sales.html">Sales and returns</a>
+      <button class="btn" type="button" id="new">New sale</button></div></div>
+  <div class="page-body">
+    <div class="ps">
+      <div>
+        <div class="top">
+          <section class="card"><div id="pt"></div><div class="rxbar" id="rxbar"></div></section>
+          <section class="card" id="presc-card">
+            <h3>Prescription</h3>
+            <div id="rx-info" class="help">From the OPD consultation, or an outside prescription.</div>
+            <div class="fields" id="presc" style="margin-top:6px">
+              <div class="field w6"><label for="pname">Prescribing doctor</label><input id="pname" maxlength="120" placeholder="For an outside prescription"></div>
+              <div class="field w6"><label for="preg">Registration no.</label><input id="preg" maxlength="40"></div>
+              <div class="field w12"><label for="pref">Prescription ref.</label><input id="pref" maxlength="60" placeholder="Optional"></div>
+            </div>
+          </section>
+        </div>
+        <section class="card">
+          <div class="finder"><div class="field" style="margin:0"><label for="q">Add medicine (name, generic or code)</label><input id="q" type="search" autocomplete="off" disabled placeholder="Choose the patient first"></div>
+            <div class="hits" id="hits" hidden></div></div>
+          <div class="table-wrap" style="margin-top:10px"><table class="data"><thead><tr><th>Medicine</th><th class="n">Stock</th><th class="n">Rate</th><th class="n">Qty</th><th class="n">Disc %</th><th class="n">Amount</th><th></th></tr></thead>
+            <tbody id="lines"></tbody></table>
+            <div class="empty" id="empty"><strong>No medicines yet</strong>Load the patient's prescription or search for a medicine.</div></div>
+          <div id="batches" class="help" style="margin-top:6px"></div>
+        </section>
+      </div>
+      <aside class="card">
+        <h3>Bill</h3>
+        <div class="tot" id="tot"><span>Gross</span><span>₹0.00</span></div>
+        <div id="terms"></div>
+        <div class="payable"><span>Patient pays</span><strong id="payable">₹0.00</strong></div>
+        <div class="help" id="words" style="text-align:right"></div>
+        <div id="pay" style="margin-top:8px"></div>
+        <div class="field"><label for="remarks">Remarks</label><input id="remarks" maxlength="250"></div>
+        <div style="display:flex;gap:8px;margin-top:10px"><button class="btn btn-primary" id="save" style="flex:1" disabled>Save and print</button><button class="btn" id="save-only" disabled>Save</button></div>
+        <div class="help" id="why"></div>
+      </aside>
+    </div>
+  </div>
+</main>
+<script>
+(function () {
+  const H = HMIS, O = H.opd, B = H.billing;
+  const { $, $$, esc, api, ui } = H;
+  if (!H.shell.render()) return;
+  const params = new URLSearchParams(location.search);
+  let patient = null, encounterId = null, rx = null, lines = [], quote = null, quoteErr = '', hits = [], act = 0, payTouched = false, qTimer = null, sTimer = null;
+  const store = () => Number($('#store').value) || null;
+  const pay = B.paymentEditor($('#pay'), { onChange: () => { payTouched = true; check(); } });
+  const picker = O.patientPicker($('#pt'), { label: 'Patient (UHID, mobile or name)', onChange: (p) => setPatient(p) });
+
+  async function setPatient(p) {
+    if (p && rx && rx.head.uhid === p.uhid) { patient = p; $('#q').disabled = !store(); return; }   // set while loading a prescription
+    patient = p || null; encounterId = null; rx = null;
+    $('#q').disabled = !patient || !store();
+    $('#q').placeholder = patient ? 'Type at least 2 letters' : 'Choose the patient first';
+    $('#rxbar').innerHTML = ''; drawRx();
+    if (!patient) { requote(); return; }
+    try {
+      const list = await api.get('/api/phm/rx-list?status=all&q=' + encodeURIComponent(patient.uhid));
+      const open = list.filter((r) => r.uhid === patient.uhid && !['DISPENSED', 'NOTTAKEN'].includes(r.status));
+      $('#rxbar').innerHTML = open.map((r) => `<button class="btn btn-sm" type="button" data-enc="${r.encounterId}">Load prescription · Dr ${esc(r.doctorName)} · ${r.medicines} medicine${r.medicines === 1 ? '' : 's'}${r.status === 'QUERY' ? ' (query open)' : ''}</button>`).join('')
+        || '<span class="help">No OPD prescription today.</span>';
+    } catch { /* the list is a help only */ }
+    requote();
+    $('#q').focus();
+  }
+  $('#rxbar').addEventListener('click', (e) => { const b = e.target.closest('[data-enc]'); if (b) loadRx(Number(b.dataset.enc)); });
+
+  async function loadRx(id) {
+    try { rx = await api.get(`/api/phm/rx?encounterId=${id}&storeId=${store() || ''}`); } catch (e) { ui.toast(e.message, 'error'); return; }
+    if (!patient || patient.uhid !== rx.head.uhid) { lines = []; patient = { uhid: rx.head.uhid }; await picker.set(rx.head.uhid); $('#q').disabled = !store(); }
+    encounterId = id;
+    const missing = [];
+    rx.medicines.forEach((m) => {
+      if (!m.itemId) { missing.push(m.drugName); return; }
+      if (lines.some((l) => l.itemId === m.itemId)) return;
+      const qty = Math.max(1, Math.round(Number(m.qty) || 1));
+      lines.push({ itemId: m.itemId, name: m.itemName, schedule: m.schedule, stock: m.stock, rate: m.rate, maxDiscount: m.maxDiscount, qty: Math.min(qty, Math.max(1, Math.floor(m.stock || 0)) || qty), disc: 0, rxLine: m });
+    });
+    drawRx();
+    if (missing.length) ui.toast('Not in this pharmacy\'s list: ' + missing.join(', '), 'error');
+    drawLines(); requote();
+  }
+  function drawRx() {
+    const box = $('#rx-info');
+    if (!rx) { box.innerHTML = 'From the OPD consultation, or an outside prescription.'; $('#presc').hidden = false; return; }
+    const h = rx.head;
+    box.innerHTML = `<b>Dr ${esc(h.doctorName)}</b> · ${esc(h.visitNo)} · ${esc(H.fmtDate(h.visitDate))}
+      ${h.status === 'QUERY' ? `<div class="note">Query to the doctor waiting: ${esc(h.queryText)}</div>` : ''}${h.replyText ? `<div class="help">Doctor replied: ${esc(h.replyText)}</div>` : ''}
+      ${rx.allergies ? `<div class="note">Allergies: ${esc(rx.allergies)}</div>` : ''}
+      <div class="help" style="margin-top:4px">${rx.medicines.map((m) => `${esc(m.drugName)}${m.dose ? ' ' + esc(m.dose) : ''}${m.frequency ? ' · ' + esc(m.frequency) : ''}${m.days ? ' · ' + m.days + ' d' : ''}${m.qty ? ' · qty ' + Number(m.qty) : ''}`).join('<br>')}</div>
+      <button class="btn btn-ghost btn-sm" type="button" id="rx-off">Not from this prescription</button>`;
+    $('#presc').hidden = true;
+    $('#rx-off').addEventListener('click', () => { rx = null; encounterId = null; drawRx(); requote(); });
+  }
+
+  /* ---------------- finding medicines */
+  $('#q').addEventListener('input', () => {
+    clearTimeout(sTimer);
+    const q = $('#q').value.trim();
+    if (q.length < 2) { $('#hits').hidden = true; return; }
+    sTimer = setTimeout(async () => {
+      try { hits = await api.get(`/api/phm/items?storeId=${store()}&q=${encodeURIComponent(q)}`); } catch (e) { ui.toast(e.message, 'error'); return; }
+      act = 0; drawHits();
+    }, 250);
+  });
+  function drawHits() {
+    $('#hits').innerHTML = hits.map((h, i) => `<div class="hit ${i === act ? 'on' : ''} ${h.stock > 0 ? '' : 'out'}" data-i="${i}"><div><b>${esc(h.name)}</b>${h.schedule && ['H1', 'X'].includes(h.schedule) ? `<span class="sch">${esc(h.schedule)}</span>` : ''}
+        <span class="sub">${esc(h.generic || h.code)}${h.batchNo ? ' · batch ' + esc(h.batchNo) : ''}${h.expiry ? ' · exp ' + esc(H.fmtDate(String(h.expiry).slice(0, 10))) : ''}</span></div>
+        <div class="n">${h.stock > 0 ? Number(h.stock) + ' ' + esc(h.uom || '') : 'Out of stock'}</div><div class="n">${h.rate != null ? B.money(h.rate) : ''}</div></div>`).join('') || '<div class="hit out"><div>Nothing found</div></div>';
+    $('#hits').hidden = false;
+  }
+  $('#hits').addEventListener('click', (e) => { const r = e.target.closest('[data-i]'); if (r) add(hits[Number(r.dataset.i)]); });
+  $('#q').addEventListener('keydown', (e) => {
+    if ($('#hits').hidden) return;
+    if (e.key === 'ArrowDown') { e.preventDefault(); act = Math.min(hits.length - 1, act + 1); drawHits(); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); act = Math.max(0, act - 1); drawHits(); }
+    else if (e.key === 'Enter' && hits[act]) { e.preventDefault(); add(hits[act]); }
+    else if (e.key === 'Escape') $('#hits').hidden = true;
+  });
+  function add(h) {
+    $('#hits').hidden = true; $('#q').value = '';
+    if (!(h.stock > 0)) { ui.toast(`${h.name} is out of stock in this pharmacy`, 'error'); return; }
+    const same = lines.find((l) => l.itemId === h.id);
+    if (same) same.qty += 1;
+    else lines.push({ itemId: h.id, name: h.name, schedule: h.schedule, stock: h.stock, rate: h.rate, maxDiscount: h.maxDiscount, qty: 1, disc: 0 });
+    drawLines(); requote();
+    setTimeout(() => { const el = $(`#lines tr[data-i="${lines.findIndex((l) => l.itemId === h.id)}"] input.q`); if (el) { el.focus(); el.select(); } }, 50);
+  }
+
+  /* ---------------- lines and the bill */
+  function drawLines() {
+    $('#empty').hidden = lines.length > 0;
+    const q = quote && !quoteErr ? quote : null;
+    $('#lines').innerHTML = lines.map((l, i) => {
+      const amt = q ? q.lines.filter((x) => x.itemId === l.itemId).reduce((a, x) => a + x.amount, 0) : null;
+      return `<tr data-i="${i}"><td><b>${esc(l.name)}</b>${l.schedule && ['H1', 'X'].includes(l.schedule) ? `<span class="sch" title="Needs a prescription">Sch ${esc(l.schedule)}</span>` : ''}
+        ${l.rxLine ? `<span class="sub">Prescribed: ${esc(l.rxLine.drugName)}${l.rxLine.dose ? ' ' + esc(l.rxLine.dose) : ''}${l.rxLine.days ? ' · ' + l.rxLine.days + ' days' : ''}</span>` : ''}</td>
+        <td class="n">${Number(l.stock || 0)}</td><td class="n">${l.rate != null ? B.money(l.rate) : ''}</td>
+        <td class="n"><input class="q" type="number" min="1" max="9999" step="1" value="${l.qty}" aria-label="Quantity"></td>
+        <td class="n"><input class="d" type="number" min="0" max="100" step="0.5" value="${l.disc || ''}" placeholder="0" title="Up to ${Number(l.maxDiscount || 0)}% without approval" aria-label="Discount %"></td>
+        <td class="n">${amt != null ? B.money(amt) : ''}</td>
+        <td><button class="btn btn-ghost btn-sm" type="button" data-del aria-label="Remove">${H.icon('trash')}</button></td></tr>`;
+    }).join('');
+    const bt = q ? q.lines.filter((x) => lines.filter((l) => l.itemId === x.itemId).length && q.lines.filter((y) => y.itemId === x.itemId).length > 1) : [];
+    $('#batches').textContent = bt.length ? 'Split over batches: ' + bt.map((x) => `${x.itemName} ${x.qty} from ${x.batchNo || 'no batch'}`).join('; ') : '';
+  }
+  $('#lines').addEventListener('input', (e) => {
+    const tr = e.target.closest('tr'); if (!tr) return;
+    const l = lines[Number(tr.dataset.i)];
+    if (e.target.classList.contains('q')) l.qty = Math.max(0, Math.floor(Number(e.target.value) || 0));
+    if (e.target.classList.contains('d')) l.disc = Number(e.target.value) || 0;
+    requote(true);
+  });
+  $('#lines').addEventListener('click', (e) => { if (e.target.closest('[data-del]')) { lines.splice(Number(e.target.closest('tr').dataset.i), 1); drawLines(); requote(); } });
+
+  function payload(q) {
+    return { storeId: store(), uhid: patient && patient.uhid, encounterId, quote: q,
+      lines: lines.filter((l) => l.qty > 0).map((l) => ({ itemId: l.itemId, qty: l.qty, discountPercent: l.disc || 0 })),
+      prescriberName: encounterId ? null : $('#pname').value.trim() || null, prescriberRegNo: encounterId ? null : $('#preg').value.trim() || null,
+      rxRef: $('#pref').value.trim() || null, remarks: $('#remarks').value.trim() || null, payments: q ? [] : pay.list };
+  }
+  function requote(keepLines) {
+    clearTimeout(qTimer);
+    qTimer = setTimeout(async () => {
+      if (!patient || !lines.some((l) => l.qty > 0) || !store()) { quote = null; quoteErr = ''; draw(keepLines); return; }
+      try { quote = await api.post('/api/phm/sale', payload(true)); quoteErr = ''; }
+      catch (e) { quoteErr = e.message; }
+      draw(keepLines);
+    }, 250);
+  }
+  function draw(keepLines) {
+    if (!keepLines) drawLines();
+    else { const q = quote && !quoteErr ? quote : null; $$('#lines tr').forEach((tr) => { const l = lines[Number(tr.dataset.i)]; const amt = q ? q.lines.filter((x) => x.itemId === l.itemId).reduce((a, x) => a + x.amount, 0) : null; tr.children[5].textContent = amt != null ? B.money(amt) : ''; }); }
+    const q = quote && !quoteErr ? quote : null;
+    const r = (k, v, cls) => `<span class="${cls || ''}">${k}</span><span class="n ${cls || ''}">${v}</span>`;
+    $('#tot').innerHTML = q ? r('Gross', B.money(q.gross)) + (q.discount > 0 ? r('Discount', '−' + B.money(q.discount)) : '') + (q.roundOff ? r('Round off', B.money(q.roundOff)) : '')
+      + r('Net amount', B.money(q.net), 'b') + (q.gstIncluded > 0 ? r('<span class="sub">GST included</span>', `<span class="sub">${B.money(q.gstIncluded)}</span>`) : '')
+      + (q.creditAmount > 0 ? r(esc(q.payerName) + ' pays', B.money(q.creditAmount)) : '') : r('Gross', '₹0.00');
+    $('#terms').innerHTML = (q && q.billType === 'CREDIT' ? `<div class="help">Credit bill · ${esc(q.payerName)}${q.letterNo ? ' · letter ' + esc(q.letterNo) : ''}${q.copayPercent ? ' · co-pay ' + q.copayPercent + '%' : ''}</div>` : '')
+      + (q && q.note ? `<div class="note">${esc(q.note)}</div>` : '') + (quoteErr ? `<div class="note">${esc(quoteErr)}</div>` : '');
+    const due = q ? q.patientAmount : 0;
+    $('#payable').textContent = B.money(due);
+    $('#words').textContent = due > 0 ? B.words(due) : '';
+    if (!payTouched) pay.reset(due);
+    const needPresc = lines.some((l) => ['H1', 'X'].includes(l.schedule)) && !encounterId;
+    $('#presc-card').classList.toggle('invalid', needPresc && !($('#pname').value.trim() && $('#preg').value.trim()));
+    check();
+  }
+  function check() {
+    const q = quote && !quoteErr ? quote : null;
+    let why = '';
+    if (!store()) why = 'Choose the pharmacy';
+    else if (!patient) why = 'Choose the patient';
+    else if (!lines.some((l) => l.qty > 0)) why = 'Add the medicines';
+    else if (quoteErr) why = quoteErr;
+    else if (q && Math.abs(pay.sum - q.patientAmount) > 0.001) why = `Payments must come to ${B.money(q.patientAmount)}`;
+    $('#why').textContent = why;
+    $('#save').disabled = $('#save-only').disabled = !!why || !q;
+  }
+  ['#pname', '#preg'].forEach((s) => $(s).addEventListener('input', () => requote(true)));
+
+  async function save(print) {
+    if ($('#save').disabled) return;
+    $('#save').disabled = $('#save-only').disabled = true;
+    try {
+      const s = await api.post('/api/phm/sale', payload(false));
+      if (print) B.printPharmacy(s);
+      const d = ui.dialog({ title: `Pharmacy bill ${s.head.billNo} saved`, body: `<p style="margin:0">${esc(s.head.patientName)} · Net ${esc(B.money(s.head.netAmount))}${s.head.creditAmount > 0 ? ' · ' + esc(s.head.payerName) + ' ' + esc(B.money(s.head.creditAmount)) : ''} · Paid ${esc(B.money(s.head.paidAmount))}</p>`,
+        buttons: [{ label: print ? 'Print again' : 'Print', value: 'print' }, { label: 'New sale', value: 'new', primary: true }] });
+      d.beforeClose = (v) => { if (v === 'print') { B.printPharmacy(s); return false; } return true; };
+      await d.result;
+      reset();
+    } catch (e) { ui.toast(e.message, 'error'); check(); }
+  }
+  $('#save').addEventListener('click', () => save(true));
+  $('#save-only').addEventListener('click', () => save(false));
+  function reset() {
+    if (location.search) history.replaceState(null, '', location.pathname);
+    patient = null; encounterId = null; rx = null; lines = []; quote = null; quoteErr = ''; payTouched = false;
+    picker.clear(); $('#rxbar').innerHTML = ''; ['#pname', '#preg', '#pref', '#remarks'].forEach((s) => { $(s).value = ''; });
+    $('#q').disabled = true; drawRx(); drawLines(); draw(); picker.focus();
+  }
+  $('#new').addEventListener('click', reset);
+  H.shell.isDirty = () => lines.length > 0;
+  $('#store').addEventListener('change', () => { H.store.set('hmis.phmStore', store()); $('#q').disabled = !patient || !store(); requote(); });
+  document.addEventListener('click', (e) => { if (!e.target.closest('.finder')) $('#hits').hidden = true; });
+
+  (async () => {
+    try {
+      const s = await api.get('/api/phm/stores');
+      $('#store').innerHTML = s.map((x) => `<option value="${x.id}">${esc(x.name)}</option>`).join('');
+      const want = Number(params.get('storeId')) || H.store.get('hmis.phmStore', null);
+      if (want && s.some((x) => x.id === want)) $('#store').value = String(want);
+      if (!s.length) ui.toast('You are not assigned to a pharmacy. Ask the administrator to add you in the store master.', 'error');
+    } catch (e) { ui.toast(e.message, 'error'); }
+    drawLines(); draw();
+    if (params.get('encounterId')) await loadRx(Number(params.get('encounterId')));
+    else if (params.get('uhid')) await picker.set(params.get('uhid'));
+    else picker.focus();
+  })();
+})();
+</script>
+</body>
+</html>

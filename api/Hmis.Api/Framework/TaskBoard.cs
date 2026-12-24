@@ -203,6 +203,12 @@ public sealed class TaskBoardService
         ["nur.receive"] = new(Nur, $@"SELECT COUNT(*) FROM ipd.PharmacyIndent i WHERE i.AdmissionId IN ({MyInpatients}) AND EXISTS (SELECT 1 FROM ipd.PharmacyIssue x JOIN ipd.PharmacyIndentLine l ON l.LineId = x.LineId
               WHERE l.IndentId = i.IndentId AND (i.ReceivedAt IS NULL OR x.IssuedAt > i.ReceivedAt))"),
         ["nur.nodiet"] = new(Nur, $"SELECT COUNT(*) FROM ipd.Admission a WHERE a.AdmissionId IN ({MyInpatients}) AND NOT EXISTS (SELECT 1 FROM nur.DietOrder d WHERE d.AdmissionId = a.AdmissionId AND d.EndAt IS NULL)"),
+        // change 095: today's OPD prescriptions not yet sold, answered queries, queries waiting for the doctor
+        ["phm.rx"] = new(new[] { "phm.sale" }, @"SELECT COUNT(*) FROM emr.Encounter e JOIN opd.Visit v ON v.VisitId = e.VisitId LEFT JOIN phm.RxReview r ON r.EncounterId = e.EncounterId
+              WHERE v.FacilityId = @f AND e.Status = 'FINAL' AND v.VisitDate = @today
+                AND EXISTS (SELECT 1 FROM emr.EncounterMedicine m WHERE m.EncounterId = e.EncounterId) AND (r.Status IS NULL OR r.Status IN ('REVIEWED', 'ANSWERED'))"),
+        ["phm.answered"] = new(new[] { "phm.sale" }, "SELECT COUNT(*) FROM phm.RxReview r JOIN emr.Encounter e ON e.EncounterId = r.EncounterId JOIN opd.Visit v ON v.VisitId = e.VisitId WHERE v.FacilityId = @f AND r.Status = 'ANSWERED'"),
+        ["doc.rxquery"] = new(Emr, $"SELECT COUNT(*) FROM phm.RxReview r JOIN emr.Encounter e ON e.EncounterId = r.EncounterId WHERE r.Status = 'QUERY' AND e.DoctorId IN ({MyDoctor})"),
         ["phm.returns"] = new(new[] { "phm.ipissue" }, "SELECT COUNT(*) FROM ipd.PharmacyReturn WHERE FacilityId = @f AND Status = 'REQUESTED'"),
         ["nur.forms"] = new(Nur, $@"SELECT COUNT(*) FROM ipd.Admission a
             JOIN nur.FormSetting s ON s.FacilityId = a.FacilityId AND s.IsEnabled = 1 AND s.Due IN ('admission', 'every') AND s.Hours IS NOT NULL

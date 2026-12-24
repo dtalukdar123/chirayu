@@ -25,6 +25,12 @@ DROP TABLE IF EXISTS pat.PatientLetter;
 DROP TABLE IF EXISTS pat.PatientReferral;
 DROP TABLE IF EXISTS pat.RegistrationRule;
 -- Ward pharmacy requests (change 054); refer to med orders, charges, bills and stock batches
+-- Pharmacy OP sale (change 095): before billing
+DROP TABLE IF EXISTS phm.RxReview;
+DROP TABLE IF EXISTS phm.SaleReturnLine;
+DROP TABLE IF EXISTS phm.SaleReturn;
+DROP TABLE IF EXISTS phm.SaleLine;
+DROP TABLE IF EXISTS phm.SaleInfo;
 -- Bed booking, retained beds, pre-authorisation (change 093): before admissions
 DROP TABLE IF EXISTS ipd.PreAuthEvent;
 DROP TABLE IF EXISTS ipd.PreAuth;
@@ -326,6 +332,7 @@ DROP TABLE IF EXISTS core.Facility;
 DROP TABLE IF EXISTS core.Organisation;   -- change 022
 
 -- Schemas go last, and only if nothing else lives in them.
+IF SCHEMA_ID('phm')   IS NOT NULL AND NOT EXISTS (SELECT 1 FROM sys.objects WHERE schema_id = SCHEMA_ID('phm'))   EXEC('DROP SCHEMA phm');
 IF SCHEMA_ID('hp')    IS NOT NULL AND NOT EXISTS (SELECT 1 FROM sys.objects WHERE schema_id = SCHEMA_ID('hp'))    EXEC('DROP SCHEMA hp');
 IF SCHEMA_ID('rad')   IS NOT NULL AND NOT EXISTS (SELECT 1 FROM sys.objects WHERE schema_id = SCHEMA_ID('rad'))   EXEC('DROP SCHEMA rad');
 IF SCHEMA_ID('bb')    IS NOT NULL AND NOT EXISTS (SELECT 1 FROM sys.objects WHERE schema_id = SCHEMA_ID('bb'))    EXEC('DROP SCHEMA bb');

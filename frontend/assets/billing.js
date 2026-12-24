@@ -160,5 +160,45 @@
     H.brand.afterImages(f.contentDocument, () => { try { f.contentWindow.focus(); f.contentWindow.print(); } catch { /* blocked */ } setTimeout(() => f.remove(), 1000); });
   }
 
-  H.billing = { MODES, CARD_TYPES, modeName, cardName, payDetail, money, words, paymentEditor, printBill };
+  /** Pharmacy OP sale bill (change 095): medicine, batch, expiry, qty, MRP, rate, discount, amount; GST included in MRP. A5 portrait. */
+  function printPharmacy(s) {
+    const h = s.head, age = H.ageFrom(h.dob);
+    const active = (s.payments || []).filter((p) => p.status === 'ACTIVE');
+    const exp = (d) => (d ? String(d).slice(5, 7) + '/' + String(d).slice(2, 4) : '');
+    const gst = (s.lines || []).reduce((a, l) => a + (l.gstPercent > 0 ? l.amount * l.gstPercent / (100 + l.gstPercent) : 0), 0);
+    const rows = (s.lines || []).map((l, i) => `<tr><td>${i + 1}</td><td>${esc(l.itemName)}${l.schedule && l.schedule !== 'OTC' ? ` <span class="s">(Sch ${esc(l.schedule)})</span>` : ''}</td><td>${esc(l.batchNo || '')}</td><td>${esc(exp(l.expiry))}</td>
+      <td class="n">${l.qty}${l.returnedQty ? `<div class="s">-${l.returnedQty} back</div>` : ''}</td><td class="n">${Number(l.mrp).toFixed(2)}</td><td class="n">${l.discountPercent ? Number(l.discountPercent) + '%' : ''}</td><td class="n">${Number(l.amount).toFixed(2)}</td></tr>`).join('');
+    const t = (k, v, strong) => `<tr${strong ? ' class="b"' : ''}><td>${k}</td><td class="n">${v}</td></tr>`;
+    const html = `<!doctype html><html><head><meta charset="utf-8"><title>${esc(h.billNo)}</title><style>
+      @page { size: A5 portrait; margin: 8mm; } body { font: 9pt/1.35 Arial, sans-serif; color: #000; margin: 0; }
+      .t { text-align: center; font-weight: 700; margin: 3mm 0 2mm; border-top: 1px solid #000; border-bottom: 1px solid #000; padding: 1mm 0; letter-spacing: .06em; }
+      .meta { display: grid; grid-template-columns: 1fr 1fr; gap: 0 6mm; } table { width: 100%; border-collapse: collapse; margin-top: 3mm; font-size: inherit; }
+      th, td { padding: .8mm 1mm; vertical-align: top; } th { border-bottom: 1px solid #000; text-align: left; font-size: 8pt; } .n { text-align: right; white-space: nowrap; }
+      .tot { width: 55%; margin-left: auto; } .b td { font-weight: 700; border-top: 1px solid #000; } .s { font-size: 7.5pt; color: #333; } .w { margin-top: 2mm; font-style: italic; }
+      .sign { margin-top: 10mm; display: flex; justify-content: space-between; font-size: 8.5pt; }
+    </style></head><body>
+      ${H.brand.printHeader({ sub: esc(h.storeName) })}
+      <div class="t">${h.billType === 'CREDIT' ? 'PHARMACY CREDIT BILL' : 'PHARMACY BILL CUM RECEIPT'}</div>
+      <div class="meta"><div>Bill no: <b>${esc(h.billNo)}</b></div><div>Date: ${esc(H.fmtDateTime(h.billDate))}</div>
+        <div>Patient: <b>${esc(h.patientName)}</b></div><div>UHID: ${esc(h.uhid)}</div>
+        <div>Age / sex: ${esc([age ? age.text : '', h.gender || ''].filter(Boolean).join(' / '))}</div><div>Mobile: ${esc(h.mobile || '')}</div>
+        ${h.prescriber ? `<div style="grid-column:1/-1">Prescribed by: ${esc(h.prescriber)}${h.prescriberRegNo ? ' (Reg. ' + esc(h.prescriberRegNo) + ')' : ''}</div>` : ''}
+        ${h.payerName ? `<div style="grid-column:1/-1">${esc(h.payerName)}${h.letterNo ? ' · letter ' + esc(h.letterNo) : ''}</div>` : ''}</div>
+      <table><thead><tr><th>#</th><th>Medicine</th><th>Batch</th><th>Exp</th><th class="n">Qty</th><th class="n">MRP</th><th class="n">Disc</th><th class="n">Amount</th></tr></thead><tbody>${rows}</tbody></table>
+      <table class="tot">${t('Gross', Number(h.grossAmount).toFixed(2))}${h.discountAmount > 0 ? t('Discount', '-' + Number(h.discountAmount).toFixed(2)) : ''}
+        ${h.roundOff ? t('Round off', Number(h.roundOff).toFixed(2)) : ''}${t('Net amount', Number(h.netAmount).toFixed(2), true)}
+        ${h.creditAmount > 0 ? t('To be paid by ' + esc(h.payerName || 'the company'), Number(h.creditAmount).toFixed(2)) : ''}${t('Paid', Number(h.paidAmount).toFixed(2))}</table>
+      <div class="s">Prices include GST${gst > 0 ? ' (₹' + gst.toFixed(2) + ')' : ''}.</div>
+      <div class="w">${esc(words(h.paidAmount))} received.</div>
+      ${active.map((p) => `<div class="s">Receipt ${esc(p.receiptNo)}: ${esc(modeName(p.mode))} ${Number(p.amount).toFixed(2)}${payDetail(p)}</div>`).join('')}
+      <div class="sign"><span>Billed by: ${esc(h.createdBy)}</span><span>Pharmacist</span></div>
+    </body></html>`;
+    const f = document.createElement('iframe');
+    f.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0';
+    document.body.appendChild(f);
+    f.contentDocument.open(); f.contentDocument.write(html); f.contentDocument.close();
+    H.brand.afterImages(f.contentDocument, () => { try { f.contentWindow.focus(); f.contentWindow.print(); } catch { /* blocked */ } setTimeout(() => f.remove(), 1000); });
+  }
+
+  H.billing = { MODES, CARD_TYPES, modeName, cardName, payDetail, money, words, paymentEditor, printBill, printPharmacy };
 })();

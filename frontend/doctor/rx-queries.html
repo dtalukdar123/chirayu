@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pharmacy queries · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<style>
+  .qv { max-width: 900px; display: flex; flex-direction: column; gap: 10px; }
+  .qc { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); padding: 12px 14px; }
+  .qc.open { border-color: #f0b4ae; }
+  .sub { color: var(--ink-3); font-size: var(--fs-sm); }
+  .q { background: #fdecec; color: #7a1d14; border-radius: var(--r-md); padding: 6px 8px; margin: 6px 0; }
+  .a { background: #e7f6ec; color: #14532d; border-radius: var(--r-md); padding: 6px 8px; margin: 6px 0; }
+</style>
+</head>
+<body data-root="../" data-module="physician" data-title="Pharmacy queries">
+<main id="page">
+  <div class="page-head"><div><div class="crumbs"></div><h1 class="page-title">Pharmacy queries</h1></div></div>
+  <div class="page-body"><p class="help" style="margin:0 0 10px">Questions from the pharmacist about your OPD prescriptions. The pharmacy sells the medicines once you reply.</p><div class="qv" id="list"></div></div>
+</main>
+<script>
+(function () {
+  const H = HMIS;
+  const { $, $$, esc, api, ui } = H;
+  if (!H.shell.render()) return;
+  async function load() {
+    let rows = [];
+    try { rows = await api.get('/api/phm/rx-queries'); } catch (e) { ui.toast(e.message, 'error'); }
+    $('#list').innerHTML = rows.map((r) => `<div class="qc ${r.status === 'QUERY' ? 'open' : ''}"><b>${esc(r.patientName)}</b> <span class="sub">${esc(r.uhid)} · ${esc(r.visitNo)} · ${esc(H.fmtDate(r.visitDate))} · Dr ${esc(r.doctorName)}</span>
+        <div class="q"><b>${esc(r.queryBy)}</b> (${esc(H.fmtDateTime(r.queryAt))}): ${esc(r.queryText)}</div>
+        ${r.replyText ? `<div class="a"><b>Your reply</b> (${esc(H.fmtDateTime(r.replyAt))}): ${esc(r.replyText)}</div>` : `
+        <div style="display:flex;gap:8px;align-items:flex-end"><div class="field" style="flex:1;margin:0"><label for="r${r.encounterId}">Reply</label><input id="r${r.encounterId}" maxlength="500" placeholder="e.g. Confirmed, give as written / Change to 250 mg twice a day"></div>
+          <button class="btn btn-primary" data-id="${r.encounterId}">Send reply</button></div>`}</div>`).join('')
+      || '<div class="empty"><strong>No queries</strong>Nothing from the pharmacy in the last 7 days.</div>';
+  }
+  $('#list').addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-id]'); if (!b) return;
+    try { await api.post('/api/phm/rx/reply?encounterId=' + b.dataset.id, { reply: $('#r' + b.dataset.id).value.trim() }); ui.toast('Reply sent to the pharmacy'); load(); }
+    catch (ex) { ui.toast(ex.message, 'error'); }
+  });
+  load();
+})();
+</script>
+</body>
+</html>

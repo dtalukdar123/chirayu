@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Prescription review · Pharmacy · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<style>
+  .rg { display: grid; grid-template-columns: 400px 1fr; gap: 14px; align-items: start; } @media (max-width: 1100px) { .rg { grid-template-columns: 1fr; } }
+  .bar { display: flex; gap: 8px; align-items: flex-end; flex-wrap: wrap; margin-bottom: 10px; } .bar .field { margin: 0; }
+  .rl { display: flex; flex-direction: column; gap: 6px; }
+  .ri { text-align: left; border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; background: var(--surface); cursor: pointer; font: inherit; color: inherit; }
+  .ri.on { border-color: var(--primary); box-shadow: 0 0 0 2px var(--primary-tint); }
+  .sub { display: block; color: var(--ink-3); font-size: var(--fs-xs); } .n { text-align: right; font-variant-numeric: tabular-nums; }
+  .st { display: inline-block; padding: 1px 8px; border-radius: 10px; font-size: var(--fs-xs); font-weight: 600; background: #f1f1f1; color: #555; }
+  .st.NEW { background: #fff4e5; color: #b45309; } .st.REVIEWED { background: #eef2ff; color: #3730a3; } .st.QUERY { background: #fdecec; color: #b42318; }
+  .st.ANSWERED { background: #e0f2fe; color: #075985; } .st.DISPENSED, .st.PARTIAL { background: #e7f6ec; color: #1b7a3d; }
+  .warn { background: var(--warn-tint, #fff6e0); border: 1px solid var(--warn-line, #f0d28c); color: var(--warn-ink, #7a5300); border-radius: var(--r-md); padding: 6px 8px; margin: 6px 0; }
+  .miss { color: #b42318; }
+</style>
+</head>
+<body data-root="../" data-module="pharmacy" data-title="Prescription review">
+<main id="page">
+  <div class="page-head"><div><div class="crumbs"></div><h1 class="page-title">Prescription review</h1></div>
+    <div class="page-actions"><select id="store" style="width:auto" aria-label="Pharmacy"></select><a class="btn" href="op-sale.html">OP sale</a></div></div>
+  <div class="page-body">
+    <div class="bar"><div class="seg" id="tabs"></div><div class="field"><label for="date">Date</label><input id="date" type="date"></div>
+      <div class="field"><label for="q">UHID, mobile, patient or doctor</label><input id="q" type="search"></div><button class="btn" id="go">Show</button></div>
+    <div class="rg">
+      <section class="card"><div class="rl" id="list"></div></section>
+      <section class="card" id="det"><div class="empty"><strong>Pick a prescription</strong>Check the medicines, doses and allergies. Ask the doctor if something looks wrong, then sell.</div></section>
+    </div>
+  </div>
+</main>
+<script>
+(function () {
+  const H = HMIS;
+  const { $, $$, esc, api, ui } = H;
+  if (!H.shell.render()) return;
+  const params = new URLSearchParams(location.search);
+  const ST = { NEW: 'To review', REVIEWED: 'Reviewed', QUERY: 'Query to doctor', ANSWERED: 'Doctor replied', DISPENSED: 'Sold', PARTIAL: 'Part sold', NOTTAKEN: 'Not taken' };
+  let status = params.get('status') || 'open', cur = null;
+  $('#date').value = H.today();
+  $('#tabs').innerHTML = [['open', 'To do'], ['query', 'Queries'], ['done', 'Done'], ['all', 'All']].map(([k, v]) => `<label><input type="radio" name="t" value="${k}" ${k === status ? 'checked' : ''}><span>${v}</span></label>`).join('');
+  $('#tabs').addEventListener('change', () => { status = $('input[name=t]:checked').value; load(); });
+
+  async function load() {
+    try {
+      const rows = await api.get(`/api/phm/rx-list?date=${$('#date').value}&status=${status}&q=${encodeURIComponent($('#q').value.trim())}`);
+      $('#list').innerHTML = rows.map((r) => `<button class="ri ${cur && cur.head.encounterId === r.encounterId ? 'on' : ''}" data-id="${r.encounterId}"><b>${esc(r.patientName)}</b> <span class="st ${r.status}">${esc(ST[r.status] || r.status)}</span>
+          <span class="sub">${esc(r.uhid)} · Dr ${esc(r.doctorName)} · ${esc(r.visitNo)}</span><span class="sub">${r.medicines} medicine${r.medicines === 1 ? '' : 's'}${r.billNo ? ' · ' + esc(r.billNo) : ''}</span></button>`).join('')
+        || '<p class="help">Nothing here.</p>';
+    } catch (e) { ui.toast(e.message, 'error'); }
+  }
+  $('#go').addEventListener('click', load);
+  $('#date').addEventListener('change', load);
+  $('#q').addEventListener('keydown', (e) => { if (e.key === 'Enter') load(); });
+  $('#list').addEventListener('click', (e) => { const b = e.target.closest('[data-id]'); if (b) open(Number(b.dataset.id)); });
+
+  async function open(id) {
+    try { cur = await api.get(`/api/phm/rx?encounterId=${id}&storeId=${$('#store').value || ''}`); } catch (e) { ui.toast(e.message, 'error'); return; }
+    $$('.ri').forEach((b) => b.classList.toggle('on', Number(b.dataset.id) === id));
+    const h = cur.head, age = H.ageFrom(h.dob), sold = ['DISPENSED', 'PARTIAL'].includes(h.status);
+    $('#det').innerHTML = `<div style="display:flex;gap:8px;align-items:center"><h3 style="margin:0">${esc(h.patientName)}</h3><span class="st ${h.status}">${esc(ST[h.status] || h.status)}</span></div>
+      <p class="help" style="margin:2px 0 6px">${esc(h.uhid)}${age ? ' · ' + esc(age.text) : ''}${h.gender ? ' · ' + esc(H.lookupName('GENDER', h.gender)) : ''} · Dr ${esc(h.doctorName)} · ${esc(h.visitNo)} · ${esc(H.fmtDate(h.visitDate))}</p>
+      ${cur.allergies ? `<div class="warn"><b>Allergies:</b> ${esc(cur.allergies)}</div>` : ''}
+      ${h.queryText ? `<div class="warn"><b>Query</b> (${esc(h.queryBy)}, ${esc(H.fmtDateTime(h.queryAt))}): ${esc(h.queryText)}${h.replyText ? `<br><b>Doctor's reply</b> (${esc(H.fmtDateTime(h.replyAt))}): ${esc(h.replyText)}` : '<br>Waiting for the doctor.'}</div>` : ''}
+      <div class="table-wrap"><table class="data"><thead><tr><th>Prescribed</th><th>Dose and how</th><th class="n">Days</th><th class="n">Qty</th><th>In this pharmacy</th><th class="n">Stock</th></tr></thead><tbody>
+      ${cur.medicines.map((m) => `<tr><td><b>${esc(m.drugName)}</b>${m.generic ? `<span class="sub">${esc(m.generic)}</span>` : ''}</td>
+        <td>${esc([m.dose, m.frequency, m.route, m.instruction ? H.lookupName('MED_INSTR', m.instruction) : ''].filter(Boolean).join(' · '))}${m.remarks ? `<span class="sub">${esc(m.remarks)}</span>` : ''}</td>
+        <td class="n">${m.days || ''}</td><td class="n">${m.qty != null ? Number(m.qty) : ''}</td>
+        <td>${m.itemId ? esc(m.itemName) + (m.schedule && ['H1', 'X'].includes(m.schedule) ? ` <span class="st QUERY">Sch ${esc(m.schedule)}</span>` : '') : '<span class="miss">Not stocked</span>'}</td>
+        <td class="n">${m.itemId ? Number(m.stock || 0) : ''}</td></tr>`).join('')}</tbody></table></div>
+      ${h.note ? `<p class="help">Note: ${esc(h.note)}${h.reviewedBy ? ' · ' + esc(h.reviewedBy) : ''}</p>` : ''}
+      ${sold ? `<p>Sold on <a href="sales.html">${esc(h.billNo || '')}</a>.</p>` : `
+      <div class="field" style="margin-top:10px"><label for="txt">Note, or the query for the doctor</label><input id="txt" maxlength="500" placeholder="e.g. Dose of amoxicillin looks high for the age: please confirm"></div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px">
+        <a class="btn btn-primary" href="op-sale.html?encounterId=${h.encounterId}&storeId=${$('#store').value || ''}" ${h.status === 'QUERY' ? 'aria-disabled="true" style="pointer-events:none;opacity:.5"' : ''}>Sell these medicines</a>
+        <button class="btn" data-act="REVIEWED">Mark reviewed</button>
+        <button class="btn" data-act="QUERY" ${h.status === 'QUERY' ? 'disabled' : ''}>Send query to the doctor</button>
+        <button class="btn btn-ghost" data-act="NOTTAKEN">Patient did not buy</button></div>`}`;
+    $$('#det [data-act]').forEach((b) => b.addEventListener('click', async () => {
+      try { await api.post(`/api/phm/rx/act?encounterId=${h.encounterId}`, { action: b.dataset.act, text: $('#txt').value.trim() || null }); ui.toast(b.dataset.act === 'QUERY' ? 'Query sent to the doctor' : 'Saved'); await load(); open(h.encounterId); }
+      catch (e) { ui.toast(e.message, 'error'); }
+    }));
+  }
+  $('#store').addEventListener('change', () => { H.store.set('hmis.phmStore', Number($('#store').value)); if (cur) open(cur.head.encounterId); });
+  (async () => {
+    try {
+      const s = await api.get('/api/phm/stores');
+      $('#store').innerHTML = s.map((x) => `<option value="${x.id}">${esc(x.name)}</option>`).join('');
+      const want = H.store.get('hmis.phmStore', null); if (want && s.some((x) => x.id === want)) $('#store').value = String(want);
+    } catch (e) { ui.toast(e.message, 'error'); }
+    await load();
+    if (params.get('encounterId')) open(Number(params.get('encounterId')));
+  })();
+})();
+</script>
+</body>
+</html>
