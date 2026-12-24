@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Drug requests · Nursing · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<style>
+  .wk-kpi { display: flex; gap: 8px; flex-wrap: wrap; margin: 0 0 10px; }
+  .wk-kpi div { border: 1px solid var(--line); border-radius: 10px; padding: 6px 12px; background: var(--surface); min-width: 120px; }
+  .wk-kpi b { display: block; font-size: 17px; } .wk-kpi span { font-size: var(--fs-xs); color: var(--ink-3); }
+  .wk-bar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 8px; }
+  .sub { display: block; color: var(--ink-3); font-size: var(--fs-xs); }
+  .st { display: inline-block; padding: 1px 8px; border-radius: 10px; font-size: var(--fs-xs); font-weight: 600; background: #f1f1f1; color: #555; }
+  .st.PENDING { background: #fff4e5; color: #b45309; } .st.PARTIAL { background: #eef2ff; color: #3730a3; } .st.ISSUED { background: #e7f6ec; color: #1b7a3d; }
+  .pr { font-size: var(--fs-xs); font-weight: 700; color: #b42318; }
+  .late { color: #b42318; font-weight: 600; }
+</style>
+</head>
+<body data-root="../" data-module="nursing" data-title="Drug requests">
+<main id="page">
+  <div class="page-head"><div><div class="crumbs"></div><h1 class="page-title">Drug requests</h1></div>
+    <div class="page-actions"><select id="station" style="width:auto"></select><button class="btn" id="refresh">Refresh</button></div></div>
+  <div class="page-body">
+    <div class="wk-kpi" id="kpi"></div>
+    <div class="wk-bar"><div class="seg" id="tabs"></div><span class="help">To ask for more, open the patient's chart › Medicines.</span></div>
+    <div class="card"><div class="table-wrap"><table class="data"><thead><tr><th>Request</th><th>Patient</th><th>Pharmacy</th><th>Items (issued / asked)</th><th>Status</th><th></th></tr></thead>
+      <tbody id="rows"></tbody></table><div class="empty" id="empty" hidden><strong>Nothing here</strong>No requests in this view.</div></div></div>
+  </div>
+</main>
+<script>
+(function () {
+  const H = HMIS;
+  const { $, esc, api, ui } = H;
+  if (!H.shell.render()) return;
+  const P = new URLSearchParams(location.search);
+  let status = P.get('status') || 'open';
+  const ST = { PENDING: 'Waiting', PARTIAL: 'Part issued', ISSUED: 'Issued', CANCELLED: 'Cancelled' };
+  $('#tabs').innerHTML = [['open', 'Waiting for the pharmacy'], ['receive', 'Issued, to receive'], ['all', 'Last 3 days']]
+    .map(([k, v]) => `<label><input type="radio" name="t" value="${k}" ${k === status ? 'checked' : ''}><span>${v}</span></label>`).join('');
+  $('#tabs').addEventListener('change', () => { status = $('input[name=t]:checked').value; load(); });
+  const mins = (x) => Math.round((Date.now() - new Date(x).getTime()) / 60000);
+  const ago = (m) => m < 60 ? `${m} min` : m < 1440 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${Math.floor(m / 1440)} d`;
+
+  async function load() {
+    const st = $('#station').value;
+    let r; try { r = await api.get(`/api/nursing/requests?status=${status}${st ? '&stationId=' + st : ''}`); } catch (e) { ui.toast(e.message, 'error'); return; }
+    const c = r.counts || {};
+    $('#kpi').innerHTML = `<div title="Requests the pharmacy has not issued in full"><b>${c.open || 0}</b><span>waiting</span></div><div title="Urgent or STAT, waiting"><b>${c.urgent || 0}</b><span>urgent waiting</span></div>
+      <div title="Waiting more than two hours"><b>${c.late || 0}</b><span>over 2 hours</span></div><div title="Issued by the pharmacy, not yet received on the ward"><b>${c.toReceive || 0}</b><span>to receive</span></div>`;
+    $('#rows').innerHTML = r.items.map((x) => {
+      const m = mins(x.orderedAt), open = x.status === 'PENDING' || x.status === 'PARTIAL';
+      const toRecv = x.lastIssuedAt && (!x.receivedAt || new Date(x.lastIssuedAt) > new Date(x.receivedAt));
+      return `<tr><td><b>${esc(x.indentNo)}</b>${x.priority !== 'ROUTINE' ? ` <span class="pr">${esc(x.priority)}</span>` : ''}<span class="sub ${open && m > 120 ? 'late' : ''}">${esc(H.fmtDateTime(x.orderedAt))} · ${ago(m)} ago · ${esc(x.orderedBy)}</span></td>
+        <td><a href="chart.html?admissionId=${x.admissionId}">${esc(x.patientName)}</a><span class="sub">${esc(x.bedCode || '')} · ${esc(x.ipNo)}</span></td>
+        <td>${esc(x.storeName)}<span class="sub">${x.payMode === 'CASH' ? 'Paid at the pharmacy' : 'On the IP account'}</span></td>
+        <td style="max-width:340px">${esc(x.items || '')}</td>
+        <td><span class="st ${x.status}">${esc(ST[x.status] || x.status)}</span>${x.receivedAt ? `<span class="sub">Received ${esc(H.fmtDateTime(x.receivedAt))} · ${esc(x.receivedBy)}</span>` : ''}</td>
+        <td>${toRecv ? `<button class="btn btn-sm btn-primary" data-recv="${x.id}" data-no="${esc(x.indentNo)}">Received</button>` : ''}</td></tr>`;
+    }).join('');
+    $('#empty').hidden = r.items.length > 0;
+  }
+  $('#rows').addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-recv]'); if (!b) return;
+    if (!(await ui.confirm('Received ' + b.dataset.no, 'Confirm the ward has the medicines the pharmacy issued on this request.', 'Received'))) return;
+    try { await api.post('/api/nursing/requests/receive?id=' + b.dataset.recv, {}); ui.toast('Marked received'); load(); } catch (ex) { ui.toast(ex.message, 'error'); }
+  });
+  $('#station').addEventListener('change', load); $('#refresh').addEventListener('click', load);
+  (async () => {
+    try { const s = await api.get('/api/nursing/stations'); $('#station').innerHTML = (s.length > 1 ? '<option value="">All my stations</option>' : '') + s.map((x) => `<option value="${x.id}">${esc(x.name)}</option>`).join(''); } catch { /* list works without */ }
+    load();
+  })();
+})();
+</script>
+</body>
+</html>

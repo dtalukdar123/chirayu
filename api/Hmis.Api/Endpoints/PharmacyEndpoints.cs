@@ -42,5 +42,10 @@ public static class PharmacyEndpoints
         g.MapGet("/bill", (long id, IpBillingService s, BillingService b, HttpContext h) => Run(h, async (fac, _) =>
             await s.IsPharmacyBillAsync(id, fac) ? Results.Ok(await b.BillAsync(id)) : throw new NotFound("Pharmacy bill not found")));
         g.MapPost("/indent/cancel-line", (long id, ReasonBody body, IpBillingService s, HttpContext h) => Run(h, async (fac, by) => Results.Ok(await s.CancelIndentLineAsync(id, body.Reason, fac, by, AllStores(h)))));
+        // medicines back from the wards (change 092)
+        g.MapGet("/returns", (int storeId, string? status, IpBillingService s, HttpContext h) => Run(h, async (fac, by) => Results.Ok(await s.PharmacyReturnsAsync(storeId, status, fac, by, AllStores(h)))));
+        g.MapGet("/return", (long id, IpBillingService s, HttpContext h) => Run(h, async (fac, by) => Results.Ok(await s.PharmacyReturnAsync(id, fac, by, AllStores(h)))));
+        g.MapPost("/return/accept", (long id, ReturnDecisionIn body, IpBillingService s, HttpContext h) => Run(h, async (fac, by) => Results.Ok(await s.DecideReturnAsync(id, body, false, fac, by, AllStores(h)))));
+        g.MapPost("/return/reject", (long id, ReturnDecisionIn body, IpBillingService s, HttpContext h) => Run(h, async (fac, by) => Results.Ok(await s.DecideReturnAsync(id, body, true, fac, by, AllStores(h)))));
     }
 }

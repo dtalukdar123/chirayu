@@ -744,6 +744,20 @@ public sealed partial class ScmService
         return b.UnitCost;
     }
 
+    /// <summary>Stock coming back into the batch it left from (change 092: medicines returned by the ward).</summary>
+    internal static async Task StockBack(SqlConnection c, IDbTransaction tx, int facilityId, long batchId, decimal qty, string txnType, string refType, long refId, string refNo, string by)
+    {
+        if (qty <= 0) throw new ArgumentOutOfRangeException(nameof(qty));
+        var b = await c.QuerySingleOrDefaultAsync<BatchStock>(@"SELECT b.BatchId, b.StoreId, b.ItemId, b.Qty, b.UnitCost, b.BatchNo, i.Name AS ItemName
+              FROM scm.StockBatch b WITH (UPDLOCK, HOLDLOCK) JOIN scm.Item i ON i.ItemId = b.ItemId WHERE b.BatchId = @batchId", new { batchId }, tx)
+            ?? throw new NotFound("Stock batch not found");
+        var balance = b.Qty + qty;
+        await c.ExecuteAsync("UPDATE scm.StockBatch SET Qty = @balance, UpdatedAt = SYSUTCDATETIME() WHERE BatchId = @batchId", new { balance, batchId }, tx);
+        await c.ExecuteAsync(@"INSERT scm.StockTxn (FacilityId, StoreId, ItemId, BatchId, TxnType, RefType, RefId, RefNo, QtyIn, UnitCost, BalanceAfter, CreatedBy)
+            VALUES (@facilityId, @StoreId, @ItemId, @batchId, @txnType, @refType, @refId, @refNo, @qty, @UnitCost, @balance, @by)",
+            new { facilityId, b.StoreId, b.ItemId, batchId, txnType, refType, refId, refNo, qty, b.UnitCost, balance, by }, tx);
+    }
+
     private sealed class BatchStock
     {
         public long BatchId { get; set; }

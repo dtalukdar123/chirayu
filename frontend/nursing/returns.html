@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Drug returns · Nursing · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<style>
+  .rt-grid { display: grid; grid-template-columns: 300px 1fr; gap: 14px; align-items: start; } @media (max-width: 1000px) { .rt-grid { grid-template-columns: 1fr; } }
+  .pt-list { display: flex; flex-direction: column; gap: 4px; max-height: 70vh; overflow: auto; }
+  .pt { text-align: left; border: 1px solid var(--line); border-radius: 10px; padding: 6px 10px; background: var(--surface); cursor: pointer; font: inherit; color: inherit; }
+  .pt.on { border-color: var(--brand, #2563eb); box-shadow: 0 0 0 2px color-mix(in srgb, var(--brand, #2563eb) 25%, transparent); }
+  .sub { display: block; color: var(--ink-3); font-size: var(--fs-xs); }
+  .n { text-align: right; font-variant-numeric: tabular-nums; } td input.q { width: 70px; text-align: right; }
+  .st { display: inline-block; padding: 1px 8px; border-radius: 10px; font-size: var(--fs-xs); font-weight: 600; background: #f1f1f1; color: #555; }
+  .st.REQUESTED { background: #fff4e5; color: #b45309; } .st.ACCEPTED { background: #e7f6ec; color: #1b7a3d; } .st.PARTIAL { background: #eef2ff; color: #3730a3; } .st.REJECTED { background: #fdecec; color: #b42318; }
+  .rt { border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; margin-bottom: 8px; }
+  .rt header { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+</style>
+</head>
+<body data-root="../" data-module="nursing" data-title="Drug returns">
+<main id="page">
+  <div class="page-head"><div><div class="crumbs"></div><h1 class="page-title">Drug returns</h1></div>
+    <div class="page-actions"><select id="station" style="width:auto"></select></div></div>
+  <div class="page-body">
+    <div class="rt-grid">
+      <section class="card"><h3 style="margin:0 0 6px">Patients</h3><input type="search" id="q" placeholder="Bed, name or IP no." style="width:100%;margin-bottom:6px"><div class="pt-list" id="pts"></div></section>
+      <div>
+        <section class="card" id="new"><div class="empty"><strong>Pick a patient</strong>Medicines the pharmacy issued to the patient that can go back are listed here.</div></section>
+        <section class="card" style="margin-top:12px"><div style="display:flex;gap:8px;align-items:center;margin-bottom:6px"><h3 style="margin:0">Returns sent</h3><span style="flex:1"></span><div class="seg" id="tabs"></div></div><div id="list"></div></section>
+      </div>
+    </div>
+  </div>
+</main>
+<script>
+(function () {
+  const H = HMIS;
+  const { $, $$, esc, api, ui } = H;
+  if (!H.shell.render()) return;
+  const money = (n) => '₹' + Number(n || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const ST = { REQUESTED: 'With the pharmacy', ACCEPTED: 'Taken back', PARTIAL: 'Part taken back', REJECTED: 'Not taken back', CANCELLED: 'Withdrawn' };
+  let pts = [], cur = null, rows = [], tab = 'open';
+  $('#tabs').innerHTML = [['open', 'Waiting'], ['done', 'Decided (30 days)']].map(([k, v]) => `<label><input type="radio" name="t" value="${k}" ${k === tab ? 'checked' : ''}><span>${v}</span></label>`).join('');
+  $('#tabs').addEventListener('change', () => { tab = $('input[name=t]:checked').value; list(); });
+
+  async function patients() {
+    const st = $('#station').value;
+    try { pts = (await api.get('/api/nursing/diet' + (st ? '?stationId=' + st : ''))).patients; } catch (e) { ui.toast(e.message, 'error'); pts = []; }
+    drawPts();
+  }
+  function drawPts() {
+    const q = $('#q').value.trim().toLowerCase();
+    $('#pts').innerHTML = pts.filter((p) => !q || [p.bedCode, p.name, p.ipNo, p.uhid].join(' ').toLowerCase().includes(q))
+      .map((p) => `<button class="pt ${cur && cur.admissionId === p.admissionId ? 'on' : ''}" data-id="${p.admissionId}"><b>${esc(p.bedCode || '—')}</b> ${esc(p.name)}<span class="sub">${esc(p.ipNo)} · ${esc(p.wardName || '')}</span></button>`).join('')
+      || '<p class="help">No patients.</p>';
+  }
+  $('#q').addEventListener('input', drawPts);
+  $('#pts').addEventListener('click', (e) => { const b = e.target.closest('[data-id]'); if (b) pick(pts.find((p) => String(p.admissionId) === b.dataset.id)); });
+
+  async function pick(p) {
+    cur = p; drawPts();
+    try { rows = await api.get('/api/nursing/returnable?admissionId=' + p.admissionId); } catch (e) { ui.toast(e.message, 'error'); rows = []; }
+    $('#new').innerHTML = `<h3 style="margin:0 0 4px">Return medicines: ${esc(p.name)} <span class="help">${esc(p.bedCode || '')} · ${esc(p.ipNo)}</span></h3>
+      ${rows.length ? `<div class="table-wrap"><table class="data"><thead><tr><th>Medicine</th><th>Batch</th><th>Issued</th><th class="n">Can return</th><th class="n">Rate</th><th class="n">Return</th></tr></thead><tbody>
+        ${rows.map((r, i) => `<tr><td><b>${esc(r.itemName)}</b><span class="sub">${esc(r.indentNo)} · ${esc(r.storeName)} · ${r.payMode === 'CASH' ? 'paid at the pharmacy' : 'on the IP account'}</span></td>
+          <td>${esc(r.batchNo)}${r.expiry ? `<span class="sub">exp ${esc(H.fmtDate(String(r.expiry).slice(0, 10)))}</span>` : ''}</td><td>${esc(H.fmtDateTime(r.issuedAt))}</td>
+          <td class="n">${r.returnable}${r.pending ? `<span class="sub">${r.pending} already sent</span>` : ''}</td><td class="n">${money(r.unitRate)}</td>
+          <td class="n"><input class="q" type="number" min="0" max="${r.returnable}" step="1" data-i="${i}" value="0"></td></tr>`).join('')}</tbody></table></div>
+        <div style="display:flex;gap:8px;align-items:flex-end;margin-top:8px"><div class="field" style="flex:1;margin:0"><label for="why">Why are they returned?</label>
+          <input id="why" maxlength="200" placeholder="e.g. Medicine stopped; patient going home; changed to oral"></div>
+          <span class="help" id="val"></span><button class="btn btn-primary" id="send">Send to the pharmacy</button></div>`
+        : '<div class="empty"><strong>Nothing to return</strong>No medicines issued to this patient are still out with the ward.</div>'}`;
+    const total = () => $$('#new input.q').reduce((s, x) => s + Number(x.value || 0) * rows[Number(x.dataset.i)].unitRate, 0);
+    $$('#new input.q').forEach((x) => x.addEventListener('input', () => { $('#val').textContent = 'About ' + money(total()); }));
+    const send = $('#send');
+    if (send) send.addEventListener('click', async () => {
+      const lines = $$('#new input.q').map((x) => ({ issueId: rows[Number(x.dataset.i)].issueId, qty: Number(x.value || 0) })).filter((x) => x.qty > 0);
+      try {
+        const r = await api.post('/api/nursing/returns', { admissionId: cur.admissionId, reason: $('#why').value.trim(), lines });
+        ui.toast('Sent: ' + r.map((x) => x.returnNo).join(', ')); pick(cur); list();
+      } catch (e) { ui.toast(e.message, 'error'); }
+    });
+  }
+
+  async function list() {
+    const st = $('#station').value;
+    let r; try { r = await api.get(`/api/nursing/returns?status=${tab}${st ? '&stationId=' + st : ''}`); } catch (e) { ui.toast(e.message, 'error'); return; }
+    $('#list').innerHTML = r.map((x) => `<div class="rt"><header><b>${esc(x.returnNo)}</b><span class="st ${x.status}">${esc(ST[x.status] || x.status)}</span>
+        <span>${esc(x.patientName)} <span class="help">${esc(x.bedCode || '')} · ${esc(x.ipNo)}</span></span><span class="help">${esc(x.storeName)} · ${esc(H.fmtDateTime(x.requestedAt))} · ${esc(x.requestedBy)}</span>
+        <span style="flex:1"></span>${x.status === 'REQUESTED' ? `<button class="btn btn-sm btn-ghost" data-wd="${x.id}">Withdraw</button>` : ''}</header>
+      <span class="sub">${esc(x.reason)}${x.decisionNote ? ' · Pharmacy: ' + esc(x.decisionNote) : ''}${x.creditAmount ? ' · ' + money(x.creditAmount) + ' off the account' : ''}${x.refundAmount ? ' · ' + money(x.refundAmount) + ' to refund' : ''}</span>
+      <table class="mini" style="width:100%;margin-top:4px"><tbody>${x.lines.map((l) => `<tr><td>${esc(l.itemName)} <span class="help">${esc(l.batchNo)}</span></td><td class="n">${l.qty} sent</td>
+        <td class="n">${l.acceptedQty == null ? '' : l.acceptedQty + ' taken back'}</td><td>${esc(l.note || '')}</td></tr>`).join('')}</tbody></table></div>`).join('') || '<p class="help">None.</p>';
+  }
+  $('#list').addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-wd]'); if (!b) return;
+    if (!(await ui.confirm('Withdraw the return', 'The medicines stay with the ward.', 'Withdraw'))) return;
+    try { await api.post('/api/nursing/returns/withdraw?id=' + b.dataset.wd, {}); ui.toast('Withdrawn'); list(); if (cur) pick(cur); } catch (ex) { ui.toast(ex.message, 'error'); }
+  });
+  $('#station').addEventListener('change', () => { cur = null; patients(); list(); });
+  (async () => {
+    try { const s = await api.get('/api/nursing/stations'); $('#station').innerHTML = (s.length > 1 ? '<option value="">All my stations</option>' : '') + s.map((x) => `<option value="${x.id}">${esc(x.name)}</option>`).join(''); } catch { /* */ }
+    await patients(); list();
+    const a = new URLSearchParams(location.search).get('admissionId'); if (a) { const p = pts.find((x) => String(x.admissionId) === a); if (p) pick(p); }
+  })();
+})();
+</script>
+</body>
+</html>

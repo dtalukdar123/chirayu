@@ -143,12 +143,14 @@ t('hr.joining', 'Joining in the next 7 days', 'hr/joining.html', 'info')],
         t('nur.forms', 'NABH forms overdue', 'nursing/station.html', 'alert', 'Assessments past their time limit'),
         t('nur.sign', 'Forms waiting for my check', 'nursing/station.html', 'todo', 'Second-nurse checks, transfers, pre-op'),
         t('nur.tests', 'Investigations not done yet', 'nursing/station.html', 'todo'),
-        t('nur.patients', 'Patients in my stations', 'nursing/station.html', 'info')],
+        t('nur.patients', 'Patients in my stations', 'nursing/station.html', 'info'),
+        t('nur.receive', 'Medicines issued, not received', 'nursing/requests.html?status=receive', 'todo', 'Check and receive'),
+        t('nur.nodiet', 'Patients with no diet set', 'nursing/diet.html', 'todo')],
       groups: [
         { name: 'Ward work', screens: [s('Nursing station board', 'nursing/station.html')] },
         { name: 'Set-up', screens: [s('NABH forms set-up', 'nursing/forms-setup.html')] },
-        { name: 'Medication', screens: [s('Drug requests', null, 2), s('Drug returns', null, 2)] },
-        { name: 'Orders', screens: [s('Diet status', null, 2)] }
+        { name: 'Medication', screens: [s('Drug requests', 'nursing/requests.html'), s('Drug returns', 'nursing/returns.html')] },
+        { name: 'Orders', screens: [s('Diet status', 'nursing/diet.html')] }
       ]
     },
     {
@@ -294,11 +296,12 @@ t('hr.joining', 'Joining in the next 7 days', 'hr/joining.html', 'info')],
       summary: 'OP sales, IP issue and returns',
       tasks: [
         t('phm.queue', 'Prescriptions being prepared', 'pharmacy/pickup-queue.html', 'todo'),
+        t('phm.returns', 'Medicines returned by wards, to check', 'pharmacy/ip-return.html', 'todo'),
         t('ph.expired', 'Expired batches in stock', 'scm/stock.html?m=pharmacy', 'alert', 'Take them off the shelf'),
         t('ph.expiring', 'Batches expiring in 90 days', 'scm/stock.html?m=pharmacy', 'todo'),
         t('ph.low', 'Items below reorder level', 'scm/stock.html?m=pharmacy', 'todo')],
       groups: [
-        { name: 'Pharmacy', screens: [s('OP sale', null, 1), s('Pickup queue', 'pharmacy/pickup-queue.html'), s('IP issue', 'scm/ip-issue.html?m=pharmacy'), s('IP return', null, 2), s('Prescription review', null, 2)] },
+        { name: 'Pharmacy', screens: [s('OP sale', null, 1), s('Pickup queue', 'pharmacy/pickup-queue.html'), s('IP issue', 'scm/ip-issue.html?m=pharmacy'), s('IP return', 'pharmacy/ip-return.html'), s('Prescription review', null, 2)] },
         { name: 'Stock', screens: [s('Stock enquiry', 'scm/stock.html?m=pharmacy'), s('Opening stock', 'scm/opening.html?m=pharmacy')] },
         { name: 'Masters', screens: [s('Stores', 'admin/stores.html?m=pharmacy'), s('Item master', 'admin/items.html?m=pharmacy'), s('Vendors', 'admin/vendors.html?m=pharmacy'), s('Item groups, categories and PO approval', 'admin/scm-setup.html?m=pharmacy')] }
       ]

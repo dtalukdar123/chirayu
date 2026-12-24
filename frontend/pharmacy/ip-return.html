@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>IP return · Pharmacy · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<style>
+  .ir-grid { display: grid; grid-template-columns: 360px 1fr; gap: 14px; align-items: start; } @media (max-width: 1000px) { .ir-grid { grid-template-columns: 1fr; } }
+  .ir-list { display: flex; flex-direction: column; gap: 6px; }
+  .ir { text-align: left; border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; background: var(--surface); cursor: pointer; font: inherit; color: inherit; }
+  .ir.on { border-color: var(--brand, #2563eb); box-shadow: 0 0 0 2px color-mix(in srgb, var(--brand, #2563eb) 25%, transparent); }
+  .sub { display: block; color: var(--ink-3); font-size: var(--fs-xs); }
+  .n { text-align: right; font-variant-numeric: tabular-nums; } td input.q { width: 70px; text-align: right; } td input.nt { width: 100%; }
+  .st { display: inline-block; padding: 1px 8px; border-radius: 10px; font-size: var(--fs-xs); font-weight: 600; background: #f1f1f1; color: #555; }
+  .st.REQUESTED { background: #fff4e5; color: #b45309; } .st.ACCEPTED { background: #e7f6ec; color: #1b7a3d; } .st.PARTIAL { background: #eef2ff; color: #3730a3; } .st.REJECTED { background: #fdecec; color: #b42318; }
+</style>
+</head>
+<body data-root="../" data-module="pharmacy" data-title="IP return">
+<main id="page">
+  <div class="page-head"><div><div class="crumbs"></div><h1 class="page-title">Medicines returned by wards</h1></div>
+    <div class="page-actions"><select id="store" style="width:auto"></select></div></div>
+  <div class="page-body">
+    <div class="ir-grid">
+      <section class="card"><div class="seg" id="tabs" style="margin-bottom:8px"></div><div class="ir-list" id="list"></div></section>
+      <section class="card" id="det"><div class="empty"><strong>Pick a return</strong>Check the medicines and their batches, then take back what is fit to go back on the shelf.</div></section>
+    </div>
+  </div>
+</main>
+<script>
+(function () {
+  const H = HMIS;
+  const { $, $$, esc, api, ui } = H;
+  if (!H.shell.render()) return;
+  const money = (n) => '₹' + Number(n || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const ST = { REQUESTED: 'To check', ACCEPTED: 'Taken back', PARTIAL: 'Part taken back', REJECTED: 'Not taken back', CANCELLED: 'Withdrawn' };
+  let tab = 'open', items = [], cur = null;
+  $('#tabs').innerHTML = [['open', 'To check'], ['done', 'Decided (30 days)']].map(([k, v]) => `<label><input type="radio" name="t" value="${k}" ${k === tab ? 'checked' : ''}><span>${v}</span></label>`).join('');
+  $('#tabs').addEventListener('change', () => { tab = $('input[name=t]:checked').value; load(); });
+
+  async function load() {
+    if (!$('#store').value) return;
+    try { items = await api.get(`/api/pharmacy/returns?storeId=${$('#store').value}&status=${tab}`); } catch (e) { ui.toast(e.message, 'error'); return; }
+    $('#list').innerHTML = items.map((x) => `<button class="ir ${cur && cur.id === x.id ? 'on' : ''}" data-id="${x.id}"><b>${esc(x.returnNo)}</b> <span class="st ${x.status}">${esc(ST[x.status])}</span>
+        <span class="sub">${esc(x.patientName)} · ${esc(x.bedCode || '')} · ${esc(x.ipNo)}</span><span class="sub">${x.lineCount} item${x.lineCount === 1 ? '' : 's'} · about ${money(x.value)} · ${esc(H.fmtDateTime(x.requestedAt))} · ${esc(x.requestedBy)}</span></button>`).join('')
+      || '<p class="help">Nothing here.</p>';
+  }
+  $('#list').addEventListener('click', (e) => { const b = e.target.closest('[data-id]'); if (b) open(b.dataset.id); });
+
+  async function open(id) {
+    try { cur = await api.get('/api/pharmacy/return?id=' + id); } catch (e) { ui.toast(e.message, 'error'); return; }
+    $$('.ir').forEach((b) => b.classList.toggle('on', b.dataset.id === String(cur.id)));
+    const r = cur, isOpen = r.status === 'REQUESTED';
+    $('#det').innerHTML = `<h3 style="margin:0">${esc(r.returnNo)} <span class="st ${r.status}">${esc(ST[r.status])}</span></h3>
+      <p class="help" style="margin:4px 0 8px">${esc(r.patientName)} · ${esc(r.uhid)} · ${esc(r.bedCode || '')} · ${esc(r.ipNo)}<br>Sent ${esc(H.fmtDateTime(r.requestedAt))} by ${esc(r.requestedBy)}: ${esc(r.reason)}
+        ${r.decidedAt ? `<br>Decided ${esc(H.fmtDateTime(r.decidedAt))} by ${esc(r.decidedBy)}${r.decisionNote ? ': ' + esc(r.decisionNote) : ''}` : ''}</p>
+      <div class="table-wrap"><table class="data"><thead><tr><th>Medicine</th><th>Batch</th><th class="n">Sent</th><th class="n">Rate</th><th class="n">${isOpen ? 'Take back' : 'Taken back'}</th><th>${isOpen ? 'Why not all' : 'Note'}</th></tr></thead><tbody>
+      ${r.lines.map((l, i) => `<tr><td><b>${esc(l.itemName)}</b><span class="sub">${esc(l.indentNo)} · ${l.payMode === 'CASH' ? 'paid at the pharmacy: refund' : 'IP account: charge comes off'}</span></td>
+        <td>${esc(l.batchNo)}${l.expiry ? `<span class="sub">exp ${esc(H.fmtDate(String(l.expiry).slice(0, 10)))}</span>` : ''}</td><td class="n">${l.qty}</td><td class="n">${money(l.unitRate)}${l.discountPercent ? `<span class="sub">less ${l.discountPercent}%</span>` : ''}</td>
+        <td class="n">${isOpen ? `<input class="q" type="number" min="0" max="${l.qty}" step="1" data-i="${i}" value="${l.qty}">` : `${l.acceptedQty ?? 0}<span class="sub">${money(l.amount)}</span>`}</td>
+        <td>${isOpen ? `<input class="nt" data-n="${i}" maxlength="200" placeholder="e.g. strip cut; seal broken">` : esc(l.note || '')}</td></tr>`).join('')}</tbody></table></div>
+      ${isOpen ? `<div style="display:flex;gap:8px;align-items:flex-end;margin-top:8px"><div class="field" style="flex:1;margin:0"><label for="note">Note</label><input id="note" maxlength="200"></div>
+        <button class="btn btn-danger" id="reject">Take nothing back</button><button class="btn btn-primary" id="accept">Take back and update stock</button></div>`
+        : `<p style="margin-top:8px">${r.creditAmount ? `<b>${money(r.creditAmount)}</b> taken off the IP account. ` : ''}${r.refundAmount ? `<b>${money(r.refundAmount)}</b> sent for refund approval (Front Office › Refund approval).` : ''}</p>`}`;
+    if (!isOpen) return;
+    const lines = () => r.lines.map((l, i) => ({ lineId: l.id, qty: Number($(`input[data-i="${i}"]`).value || 0), note: $(`input[data-n="${i}"]`).value.trim() || null }));
+    $('#accept').addEventListener('click', async () => {
+      try { await api.post('/api/pharmacy/return/accept?id=' + r.id, { lines: lines(), note: $('#note').value.trim() || null }); ui.toast('Taken back; stock updated'); await load(); open(r.id); } catch (e) { ui.toast(e.message, 'error'); }
+    });
+    $('#reject').addEventListener('click', async () => {
+      try { await api.post('/api/pharmacy/return/reject?id=' + r.id, { note: $('#note').value.trim() || null }); ui.toast('Return not taken back'); await load(); open(r.id); } catch (e) { ui.toast(e.message, 'error'); }
+    });
+  }
+  $('#store').addEventListener('change', () => { cur = null; load(); });
+  (async () => {
+    try { const s = await api.get('/api/pharmacy/stores'); $('#store').innerHTML = s.map((x) => `<option value="${x.id}">${esc(x.name)}</option>`).join(''); } catch (e) { ui.toast(e.message, 'error'); }
+    load();
+  })();
+})();
+</script>
+</body>
+</html>
