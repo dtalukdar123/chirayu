@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Indent · Stores · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/scm-moves.js"></script>
+</head>
+<body data-root="../" data-module="inventory" data-title="Indent">
+<main id="page">
+  <div class="page-head"><div><div class="crumbs"></div><h1 class="page-title">Indent</h1></div>
+    <div class="page-actions"><label class="help" for="store">My store</label><select id="store" style="width:auto"></select></div></div>
+  <div class="page-body">
+    <div class="seg" id="tabs" style="margin-bottom:10px"><label><input type="radio" name="tab" value="new" checked><span>New indent</span></label><label><input type="radio" name="tab" value="list"><span>My indents</span></label></div>
+
+    <section class="card" id="new-view">
+      <div class="fields">
+        <div class="field w4"><label for="to">Indent from (supplying store)</label><select id="to"></select></div>
+        <div class="field w2"><label for="prio">Priority</label><select id="prio"><option value="NORMAL">Normal</option><option value="URGENT">Urgent</option></select></div>
+        <div class="field w2"><label for="need">Needed by</label><input id="need" type="date"></div>
+        <div class="field w4"><label for="rem">Remarks</label><input id="rem" maxlength="300"></div>
+        <div class="field w12 mv-find"><label for="q">Add item (name, generic or code)</label><input id="q" type="search" autocomplete="off" placeholder="Type at least 2 letters"><div class="mv-hits" id="hits" hidden></div></div>
+      </div>
+      <div class="table-wrap"><table class="data"><thead><tr><th>Item</th><th class="n">My stock</th><th class="n">Their stock</th><th class="n">Qty needed</th><th>Note</th><th></th></tr></thead><tbody id="lines"></tbody></table>
+        <div class="empty" id="empty"><strong>No items yet</strong>Search above and add what your store needs.</div></div>
+      <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:10px"><button class="btn btn-primary" id="send">Send indent</button></div>
+    </section>
+
+    <div id="list-view" hidden>
+      <div class="mv-bar"><div class="seg" id="st"><label><input type="radio" name="st" value="open" checked><span>Open</span></label><label><input type="radio" name="st" value="done"><span>Finished</span></label><label><input type="radio" name="st" value="all"><span>All (90 days)</span></label></div></div>
+      <div class="mv"><section class="card"><div class="mv-list" id="list"></div></section>
+        <section class="card" id="det"><div class="empty"><strong>Pick an indent</strong>See what was issued and what is still to come.</div></section></div>
+    </div>
+  </div>
+</main>
+<script>
+(function () {
+  const H = HMIS, M = H.scmMoves;
+  const { $, $$, esc, api, ui } = H;
+  if (!H.shell.render()) return;
+  let mine = [], all = [], lines = [], cur = null;
+  const store = () => Number($('#store').value) || null;
+  const tab = () => $('input[name=tab]:checked').value;
+  $('#tabs').addEventListener('change', () => { $('#new-view').hidden = tab() !== 'new'; $('#list-view').hidden = tab() !== 'list'; if (tab() === 'list') load(); });
+  $('#st').addEventListener('change', load);
+
+  function toStores() {
+    const me = mine.find((s) => s.id === store());
+    const opts = all.filter((s) => s.id !== store() && s.active !== false);
+    $('#to').innerHTML = opts.map((s) => `<option value="${s.id}">${esc(s.name)}</option>`).join('');
+    if (me && me.indentToStoreId && opts.some((s) => s.id === me.indentToStoreId)) $('#to').value = String(me.indentToStoreId);
+  }
+  M.finder($('#q'), $('#hits'), (q) => api.get(`/api/scm/indent-items?fromStoreId=${store()}&toStoreId=${$('#to').value}&q=${encodeURIComponent(q)}`),
+    (h) => `<div><b>${esc(h.name)}</b><span class="sub">${esc(h.generic || h.code)} · ${esc(h.uom)}</span></div><div class="n"><span class="sub">mine ${M.qty(h.myStock)}</span><span class="sub">theirs ${M.qty(h.theirStock)}</span></div>`,
+    (h) => {
+      if (lines.some((l) => l.itemId === h.id)) { ui.toast(h.name + ' is already on the indent'); return; }
+      const sugg = h.maxLevel ? Math.max(0, Number(h.maxLevel) - Number(h.myStock)) : 0;
+      lines.push({ itemId: h.id, name: h.name, uom: h.uom, myStock: h.myStock, theirStock: h.theirStock, qty: sugg || '', remarks: '' });
+      draw();
+      const el = $$('#lines input.q').at(-1); if (el) el.focus();
+    });
+  function draw() {
+    $('#empty').hidden = lines.length > 0;
+    $('#lines').innerHTML = lines.map((l, i) => `<tr data-i="${i}"><td><b>${esc(l.name)}</b><span class="sub">${esc(l.uom)}</span></td><td class="n">${M.qty(l.myStock)}</td>
+      <td class="n">${M.qty(l.theirStock)}</td><td class="n"><input class="q" type="number" min="0" step="any" value="${l.qty}" aria-label="Quantity"></td>
+      <td><input class="nt" maxlength="200" value="${esc(l.remarks)}" aria-label="Note"></td><td><button class="btn btn-ghost btn-sm" data-del aria-label="Remove">${H.icon('trash')}</button></td></tr>`).join('');
+  }
+  $('#lines').addEventListener('input', (e) => { const tr = e.target.closest('tr'); const l = lines[Number(tr.dataset.i)]; if (e.target.classList.contains('q')) l.qty = e.target.value; else l.remarks = e.target.value; });
+  $('#lines').addEventListener('click', (e) => { if (e.target.closest('[data-del]')) { lines.splice(Number(e.target.closest('tr').dataset.i), 1); draw(); } });
+  $('#send').addEventListener('click', async () => {
+    try {
+      const r = await api.post('/api/scm/indents', { fromStoreId: store(), toStoreId: Number($('#to').value), priority: $('#prio').value, neededBy: $('#need').value || null,
+        remarks: $('#rem').value.trim() || null, lines: lines.map((l) => ({ itemId: l.itemId, qty: Number(l.qty) || 0, remarks: l.remarks.trim() || null })) });
+      ui.toast(`Indent ${r.head.indentNo} sent to ${r.head.toStore}`);
+      lines = []; draw(); $('#rem').value = ''; $('#need').value = '';
+      $('input[name=tab][value=list]').checked = true; $('#tabs').dispatchEvent(new Event('change')); open(r.head.id);
+    } catch (e) { ui.toast(e.message, 'error'); }
+  });
+  H.shell.isDirty = () => lines.length > 0;
+
+  async function load() {
+    if (!store()) return;
+    try {
+      const rows = await api.get(`/api/scm/indents?storeId=${store()}&side=raised&status=${$('input[name=st]:checked').value}`);
+      $('#list').innerHTML = rows.map((d) => `<button class="mv-i ${d.priority === 'URGENT' ? 'urgent' : ''} ${cur && cur.head.id === d.id ? 'on' : ''}" data-id="${d.id}"><b>${esc(d.indentNo)}</b> ${M.tag(d.status)}${d.inTransit ? ' <span class="mv-st SENT">stock in transit</span>' : ''}
+        <span class="sub">to ${esc(d.toStore)} · ${d.lineCount} item${d.lineCount === 1 ? '' : 's'}${d.openLines && d.status !== 'SUBMITTED' ? ' · ' + d.openLines + ' still to come' : ''}</span><span class="sub">${esc(H.fmtDateTime(d.createdAt))} · ${esc(d.createdBy)}</span></button>`).join('')
+        || '<p class="help">No indents here.</p>';
+    } catch (e) { ui.toast(e.message, 'error'); }
+  }
+  $('#list').addEventListener('click', (e) => { const b = e.target.closest('[data-id]'); if (b) open(Number(b.dataset.id)); });
+  async function open(id) {
+    try { cur = await api.get('/api/scm/indent?id=' + id); } catch (e) { ui.toast(e.message, 'error'); return; }
+    $$('.mv-i').forEach((b) => b.classList.toggle('on', Number(b.dataset.id) === id));
+    const h = cur.head, isOpen = ['SUBMITTED', 'PARTIAL'].includes(h.status);
+    $('#det').innerHTML = `<div style="display:flex;gap:8px;align-items:center"><h3 style="margin:0">${esc(h.indentNo)}</h3>${M.tag(h.status)}${h.priority === 'URGENT' ? '<span class="mv-st SHORT">Urgent</span>' : ''}</div>
+      <p class="help" style="margin:4px 0 8px">${esc(h.fromStore)} → ${esc(h.toStore)} · ${esc(H.fmtDateTime(h.createdAt))} by ${esc(h.createdBy)}${h.neededBy ? ' · needed by ' + esc(H.fmtDate(h.neededBy)) : ''}${h.remarks ? '<br>' + esc(h.remarks) : ''}
+        ${h.closedAt ? `<br>${h.status === 'CANCELLED' ? 'Cancelled' : 'Closed'} ${esc(H.fmtDateTime(h.closedAt))} by ${esc(h.closedBy)}: ${esc(h.closeReason || '')}` : ''}</p>
+      <div class="table-wrap"><table class="data"><thead><tr><th>Item</th><th class="n">Asked</th><th class="n">Issued</th><th class="n">Still to come</th></tr></thead><tbody>
+      ${cur.lines.map((l) => `<tr><td><b>${esc(l.itemName)}</b>${l.remarks ? `<span class="sub">${esc(l.remarks)}</span>` : ''}</td><td class="n">${M.qty(l.qty)} ${esc(l.uom)}</td><td class="n">${M.qty(l.issuedQty)}</td><td class="n">${isOpen ? M.qty(Math.max(0, l.qty - l.issuedQty)) : '—'}</td></tr>`).join('')}</tbody></table></div>
+      ${cur.transfers.length ? `<p class="help" style="margin-top:8px">${cur.transfers.map((t) => `${esc(t.transferNo)} · ${M.tag(t.status)} · ${esc(H.fmtDateTime(t.sentAt))}${t.status === 'SENT' ? ` · <a href="receive.html?id=${t.id}">receive</a>` : ''}`).join('<br>')}</p>` : ''}
+      ${isOpen ? `<div style="display:flex;gap:8px;align-items:flex-end;margin-top:10px"><div class="field" style="flex:1;margin:0"><label for="why">Reason</label><input id="why" maxlength="200"></div>
+        ${h.status === 'SUBMITTED' && !cur.transfers.length ? '<button class="btn btn-danger" id="cancel">Cancel indent</button>' : ''}<button class="btn" id="close">Close: no more needed</button></div>` : ''}`;
+    const act = async (path, msg) => { try { await api.post(`/api/scm/indent/${path}?id=${h.id}`, { reason: $('#why').value.trim() }); ui.toast(msg); await load(); open(h.id); } catch (e) { ui.toast(e.message, 'error'); } };
+    if ($('#cancel')) $('#cancel').addEventListener('click', () => act('cancel', 'Indent cancelled'));
+    if ($('#close')) $('#close').addEventListener('click', () => act('close', 'Indent closed'));
+  }
+
+  (async () => {
+    mine = await M.storePicker($('#store'), () => { lines = []; draw(); toStores(); cur = null; load(); });
+    try { all = await api.get('/api/scm/stores'); } catch { all = mine; }
+    toStores(); draw();
+  })();
+})();
+</script>
+</body>
+</html>

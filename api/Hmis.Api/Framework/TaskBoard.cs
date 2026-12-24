@@ -17,6 +17,9 @@ public sealed class TaskBoardService
     private sealed record Def(string[] Perms, string Sql);
 
     private const string OpenTicket = "('OPEN', 'ASSIGNED', 'IN_PROGRESS', 'ON_HOLD')";
+    private const string MyStores = @"SELECT s.StoreId FROM scm.Store s WHERE EXISTS (SELECT 1 FROM scm.UserStore us JOIN sec.AppUser u ON u.UserId = us.UserId WHERE us.StoreId = s.StoreId AND u.Username = @u)
+        OR EXISTS (SELECT 1 FROM sec.UserRole ur JOIN sec.Role ro ON ro.RoleId = ur.RoleId JOIN sec.AppUser u ON u.UserId = ur.UserId WHERE u.Username = @u AND ro.Code = 'ADMIN')
+        OR EXISTS (SELECT 1 FROM sec.UserRole ur JOIN sec.RolePermission rp ON rp.RoleId = ur.RoleId JOIN sec.AppUser u ON u.UserId = ur.UserId WHERE u.Username = @u AND rp.PermissionCode = 'scm.masters')";
     private const string MyDoctor = "SELECT d.DoctorId FROM opd.Doctor d JOIN sec.AppUser u ON u.UserId = d.UserId WHERE u.Username = @u";
     private static string BelowReorder(string storeFilter) => $@"SELECT COUNT(*) FROM scm.ItemStoreLevel l JOIN scm.Store s ON s.StoreId = l.StoreId
         WHERE s.FacilityId = @f AND s.IsActive = 1 AND {storeFilter} AND l.ReorderLevel IS NOT NULL
@@ -100,6 +103,10 @@ public sealed class TaskBoardService
         ["ph.low"] = new(Scm, BelowReorder("s.StoreType = 'PHARMACY'")),
         ["ph.expiring"] = new(Scm, Expiring("s.StoreType = 'PHARMACY'", false)),
         ["ph.expired"] = new(Scm, Expiring("s.StoreType = 'PHARMACY'", true)),
+        // change 096: indents to issue, stock to receive, counts open — in the stores this user works in (all stores for the administrator and masters)
+        ["inv.toissue"] = new(new[] { "scm.issue" }, $"SELECT COUNT(*) FROM scm.Indent d WHERE d.FacilityId = @f AND d.Status IN ('SUBMITTED', 'PARTIAL') AND d.ToStoreId IN ({MyStores})"),
+        ["inv.toreceive"] = new(new[] { "scm.issue" }, $"SELECT COUNT(*) FROM scm.Transfer x WHERE x.FacilityId = @f AND x.Status = 'SENT' AND x.ToStoreId IN ({MyStores})"),
+        ["inv.counts"] = new(new[] { "scm.count", "scm.adjust" }, $"SELECT COUNT(*) FROM scm.StockCount k WHERE k.FacilityId = @f AND k.Status = 'OPEN' AND k.StoreId IN ({MyStores})"),
         ["inv.low"] = new(Scm, BelowReorder("s.StoreType <> 'PHARMACY'")),
         ["inv.expiring"] = new(Scm, Expiring("s.StoreType <> 'PHARMACY'", false)),
         ["inv.expired"] = new(Scm, Expiring("s.StoreType <> 'PHARMACY'", true)),

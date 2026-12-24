@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Issue against indent · Stores · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/scm-moves.js"></script>
+</head>
+<body data-root="../" data-module="inventory" data-title="Issue against indent">
+<main id="page">
+  <div class="page-head"><div><div class="crumbs"></div><h1 class="page-title">Issue against indent</h1></div>
+    <div class="page-actions"><label class="help" for="store">Issuing store</label><select id="store" style="width:auto"></select></div></div>
+  <div class="page-body">
+    <div class="mv-bar"><div class="seg" id="st"><label><input type="radio" name="st" value="open" checked><span>To issue</span></label><label><input type="radio" name="st" value="done"><span>Finished</span></label></div></div>
+    <div class="mv"><section class="card"><div class="mv-list" id="list"></div></section>
+      <section class="card" id="det"><div class="empty"><strong>Pick an indent</strong>Urgent indents are at the top. Stock goes out by first expiry; expired batches are not issued.</div></section></div>
+  </div>
+</main>
+<script>
+(function () {
+  const H = HMIS, M = H.scmMoves;
+  const { $, $$, esc, api, ui } = H;
+  if (!H.shell.render()) return;
+  let cur = null;
+  const store = () => Number($('#store').value) || null;
+  $('#st').addEventListener('change', load);
+  async function load() {
+    if (!store()) return;
+    try {
+      const rows = await api.get(`/api/scm/indents?storeId=${store()}&side=issue&status=${$('input[name=st]:checked').value}`);
+      $('#list').innerHTML = rows.map((d) => `<button class="mv-i ${d.priority === 'URGENT' ? 'urgent' : ''} ${cur && cur.head.id === d.id ? 'on' : ''}" data-id="${d.id}"><b>${esc(d.indentNo)}</b> ${M.tag(d.status)}
+        <span class="sub">from ${esc(d.fromStore)} · ${d.lineCount} item${d.lineCount === 1 ? '' : 's'}${d.neededBy ? ' · needed by ' + esc(H.fmtDate(d.neededBy)) : ''}</span><span class="sub">${esc(H.fmtDateTime(d.createdAt))} · ${esc(d.createdBy)}</span></button>`).join('')
+        || '<p class="help">Nothing to issue.</p>';
+    } catch (e) { ui.toast(e.message, 'error'); }
+  }
+  $('#list').addEventListener('click', (e) => { const b = e.target.closest('[data-id]'); if (b) open(Number(b.dataset.id)); });
+  async function open(id) {
+    try { cur = await api.get('/api/scm/indent?id=' + id); } catch (e) { ui.toast(e.message, 'error'); return; }
+    $$('.mv-i').forEach((b) => b.classList.toggle('on', Number(b.dataset.id) === id));
+    const h = cur.head, isOpen = ['SUBMITTED', 'PARTIAL'].includes(h.status);
+    $('#det').innerHTML = `<div style="display:flex;gap:8px;align-items:center"><h3 style="margin:0">${esc(h.indentNo)}</h3>${M.tag(h.status)}${h.priority === 'URGENT' ? '<span class="mv-st SHORT">Urgent</span>' : ''}</div>
+      <p class="help" style="margin:4px 0 8px">For <b>${esc(h.fromStore)}</b> · ${esc(H.fmtDateTime(h.createdAt))} by ${esc(h.createdBy)}${h.remarks ? '<br>' + esc(h.remarks) : ''}</p>
+      <div class="table-wrap"><table class="data"><thead><tr><th>Item</th><th class="n">Asked</th><th class="n">Issued</th><th class="n">In stock here</th><th class="n">Their stock</th>${isOpen ? '<th class="n">Issue now</th>' : ''}</tr></thead><tbody>
+      ${cur.lines.map((l, i) => { const left = Math.max(0, l.qty - l.issuedQty); return `<tr><td><b>${esc(l.itemName)}</b><span class="sub">${esc(l.itemCode)}${l.remarks ? ' · ' + esc(l.remarks) : ''}</span></td>
+        <td class="n">${M.qty(l.qty)} ${esc(l.uom)}</td><td class="n">${M.qty(l.issuedQty)}</td><td class="n ${l.available < left ? 'warn' : ''}">${M.qty(l.available)}</td><td class="n">${M.qty(l.askerStock)}</td>
+        ${isOpen ? `<td class="n">${left > 0 ? `<input class="q" type="number" min="0" max="${left}" step="any" data-i="${i}" value="${Math.min(left, l.available)}" aria-label="Issue now">` : '—'}</td>` : ''}</tr>`; }).join('')}</tbody></table></div>
+      ${cur.transfers.length ? `<p class="help" style="margin-top:8px">Sent: ${cur.transfers.map((t) => `${esc(t.transferNo)} ${M.tag(t.status)} ${M.money(t.totalValue)}`).join(' · ')}</p>` : ''}
+      ${isOpen ? `<div style="display:flex;gap:8px;align-items:flex-end;margin-top:10px;flex-wrap:wrap"><div class="field" style="flex:1;margin:0;min-width:220px"><label for="rem">Remarks / reason</label><input id="rem" maxlength="300"></div>
+        <button class="btn" id="close">Close short</button><button class="btn btn-primary" id="issue">Issue and print slip</button></div>` : ''}`;
+    if (!isOpen) return;
+    $('#issue').addEventListener('click', async () => {
+      const lines = $$('#det input.q').map((x) => ({ lineNum: cur.lines[Number(x.dataset.i)].lineNum, qty: Number(x.value) || 0 })).filter((x) => x.qty > 0);
+      try { const t = await api.post(`/api/scm/indent/issue?id=${h.id}`, { lines, remarks: $('#rem').value.trim() || null }); ui.toast(`${t.head.transferNo} sent to ${t.head.toStore}`); M.printSlip(t); await load(); open(h.id); }
+      catch (e) { ui.toast(e.message, 'error'); }
+    });
+    $('#close').addEventListener('click', async () => {
+      try { await api.post(`/api/scm/indent/close?id=${h.id}`, { reason: $('#rem').value.trim() }); ui.toast('Indent closed'); await load(); open(h.id); } catch (e) { ui.toast(e.message, 'error'); }
+    });
+  }
+  (async () => { await M.storePicker($('#store'), () => { cur = null; load(); }); await load(); const id = new URLSearchParams(location.search).get('id'); if (id) open(Number(id)); })();
+})();
+</script>
+</body>
+</html>
