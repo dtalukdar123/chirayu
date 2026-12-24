@@ -193,8 +193,8 @@ public sealed partial class ScmService
     }
 
     private static Task RefreshIndentStatus(SqlConnection c, IDbTransaction tx, long id) =>
-        c.ExecuteAsync(@"UPDATE d SET Status = CASE WHEN x.Open = 0 THEN 'ISSUED' WHEN x.Issued > 0 THEN 'PARTIAL' ELSE 'SUBMITTED' END
-              FROM scm.Indent d CROSS APPLY (SELECT SUM(CASE WHEN l.IssuedQty < l.Qty THEN 1 ELSE 0 END) AS Open, SUM(l.IssuedQty) AS Issued
+        c.ExecuteAsync(@"UPDATE d SET Status = CASE WHEN x.OpenLines = 0 THEN 'ISSUED' WHEN x.Issued > 0 THEN 'PARTIAL' ELSE 'SUBMITTED' END
+              FROM scm.Indent d CROSS APPLY (SELECT SUM(CASE WHEN l.IssuedQty < l.Qty THEN 1 ELSE 0 END) AS OpenLines, SUM(l.IssuedQty) AS Issued
                                                FROM scm.IndentLine l WHERE l.IndentId = d.IndentId) x
              WHERE d.IndentId = @id AND d.Status IN ('SUBMITTED', 'PARTIAL', 'ISSUED')", new { id }, tx);
 
