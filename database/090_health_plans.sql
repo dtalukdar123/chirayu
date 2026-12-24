@@ -1,6 +1,6 @@
 /* =====================================================================
    Change 090: Health Plans.
-     hp.Plan            a membership plan: fee, how long it lasts, how many family members it covers
+     hp.HealthPlan            a membership plan: fee, how long it lasts, how many family members it covers
      hp.PlanBenefit     what members get: DISCOUNT (a % off), FREE (a number of services free in the
                         plan's term) on every service, a service group or one service; WALLET (credit put
                         in the patient's wallet when they join, spent before their own money, not refundable)
@@ -19,9 +19,9 @@ SET XACT_ABORT ON;
 GO
 IF SCHEMA_ID('hp') IS NULL EXEC('CREATE SCHEMA hp');
 GO
-IF OBJECT_ID('hp.Plan') IS NULL
+IF OBJECT_ID('hp.HealthPlan') IS NULL
 BEGIN
-    CREATE TABLE hp.Plan (
+    CREATE TABLE hp.HealthPlan (
         PlanId         int IDENTITY(1,1) NOT NULL CONSTRAINT PK_HpPlan PRIMARY KEY,
         FacilityId     int            NOT NULL CONSTRAINT FK_HpPlan_Facility REFERENCES core.Facility (FacilityId),
         Code           varchar(20)    NOT NULL,
@@ -44,7 +44,7 @@ IF OBJECT_ID('hp.PlanBenefit') IS NULL
 BEGIN
     CREATE TABLE hp.PlanBenefit (
         BenefitId   int IDENTITY(1,1) NOT NULL CONSTRAINT PK_HpPlanBenefit PRIMARY KEY,
-        PlanId      int            NOT NULL CONSTRAINT FK_HpPlanBenefit_Plan REFERENCES hp.Plan (PlanId) ON DELETE CASCADE,
+        PlanId      int            NOT NULL CONSTRAINT FK_HpPlanBenefit_Plan REFERENCES hp.HealthPlan (PlanId) ON DELETE CASCADE,
         Kind        varchar(8)     NOT NULL CONSTRAINT CK_HpPlanBenefit_Kind CHECK (Kind IN ('DISCOUNT', 'FREE', 'WALLET')),
         GroupCode   varchar(20)    NULL,           -- a service group; NULL with no ServiceId = every service
         ServiceId   int            NULL CONSTRAINT FK_HpPlanBenefit_Service REFERENCES bill.Service (ServiceId),
@@ -63,7 +63,7 @@ BEGIN
         EnrolmentId  bigint IDENTITY(1,1) NOT NULL CONSTRAINT PK_HpEnrolment PRIMARY KEY,
         FacilityId   int            NOT NULL CONSTRAINT FK_HpEnrolment_Facility REFERENCES core.Facility (FacilityId),
         EnrolmentNo  varchar(30)    NOT NULL CONSTRAINT UQ_HpEnrolment_No UNIQUE,
-        PlanId       int            NOT NULL CONSTRAINT FK_HpEnrolment_Plan REFERENCES hp.Plan (PlanId),
+        PlanId       int            NOT NULL CONSTRAINT FK_HpEnrolment_Plan REFERENCES hp.HealthPlan (PlanId),
         PatientId    bigint         NOT NULL CONSTRAINT FK_HpEnrolment_Patient REFERENCES pat.Patient (PatientId),   -- the main member
         StartDate    date           NOT NULL,
         EndDate      date           NOT NULL,

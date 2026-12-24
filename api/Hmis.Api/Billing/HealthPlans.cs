@@ -80,7 +80,7 @@ public sealed class HealthPlanService
                 p.Description AS description, p.Terms AS terms, p.IsActive AS active, p.UpdatedAt AS updatedAt, ISNULL(p.UpdatedBy, p.CreatedBy) AS updatedBy,
                 (SELECT COUNT(*) FROM hp.Enrolment e WHERE e.PlanId = p.PlanId AND e.Status = 'ACTIVE' AND e.EndDate >= @today) AS activeCount,
                 (SELECT COUNT(*) FROM hp.Enrolment e WHERE e.PlanId = p.PlanId) AS enrolCount
-              FROM hp.Plan p WHERE p.FacilityId = @f AND (@all = 1 OR p.IsActive = 1) ORDER BY p.IsActive DESC, p.Name",
+              FROM hp.HealthPlan p WHERE p.FacilityId = @f AND (@all = 1 OR p.IsActive = 1) ORDER BY p.IsActive DESC, p.Name",
             new { f = who.FacilityId, all, today = TodayIst.ToDateTime(TimeOnly.MinValue) })).ToList();
         var ids = plans.Select(p => (int)p.id).ToArray();
         var benefits = ids.Length == 0 ? new List<dynamic>() : (await c.QueryAsync(BenefitSql + " WHERE b.PlanId IN @ids ORDER BY b.SortOrder, b.BenefitId", new { ids })).ToList();
@@ -146,12 +146,12 @@ public sealed class HealthPlanService
         if (clean.Count(x => x.Kind == "WALLET") > 1) throw Invalid("benefits", "Put the wallet credit in one line");
         if (clean.Where(x => x.Kind == "DISCOUNT").GroupBy(x => (x.Group, x.Service)).Any(g => g.Count() > 1)) throw Invalid("benefits", "The same discount is listed twice");
         if (clean.Where(x => x.Kind == "FREE").GroupBy(x => x.Service).Any(g => g.Count() > 1)) throw Invalid("benefits", "The same free service is listed twice");
-        if (await c.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM hp.Plan WHERE FacilityId = @f AND Code = @code AND PlanId <> ISNULL(@id, 0)", new { f = who.FacilityId, code, id }, tx) > 0)
+        if (await c.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM hp.HealthPlan WHERE FacilityId = @f AND Code = @code AND PlanId <> ISNULL(@id, 0)", new { f = who.FacilityId, code, id }, tx) > 0)
             throw Invalid("code", $"Another plan has the code {code}");
         var active = b.Active ?? true;
         if (id is { } pid)
         {
-            var n = await c.ExecuteAsync(@"UPDATE hp.Plan SET Code = @code, Name = @name, Fee = @fee, ValidityMonths = @m, MaxMembers = @mm, Description = @d, Terms = @t, IsActive = @active,
+            var n = await c.ExecuteAsync(@"UPDATE hp.HealthPlan SET Code = @code, Name = @name, Fee = @fee, ValidityMonths = @m, MaxMembers = @mm, Description = @d, Terms = @t, IsActive = @active,
                     UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @u WHERE PlanId = @pid AND FacilityId = @f",
                 new { code, name, fee, m = b.ValidityMonths, mm = b.MaxMembers, d = Clean(b.Description, 500), t = Clean(b.Terms, 1000), active, u = who.Username, pid, f = who.FacilityId }, tx);
             if (n == 0) throw new NotFound("Plan not found");
@@ -171,7 +171,7 @@ public sealed class HealthPlanService
         }
         else
         {
-            id = await c.ExecuteScalarAsync<int>(@"INSERT hp.Plan (FacilityId, Code, Name, Fee, ValidityMonths, MaxMembers, Description, Terms, IsActive, CreatedBy)
+            id = await c.ExecuteScalarAsync<int>(@"INSERT hp.HealthPlan (FacilityId, Code, Name, Fee, ValidityMonths, MaxMembers, Description, Terms, IsActive, CreatedBy)
                 OUTPUT INSERTED.PlanId VALUES (@f, @code, @name, @fee, @m, @mm, @d, @t, @active, @u)",
                 new { f = who.FacilityId, code, name, fee, m = b.ValidityMonths, mm = b.MaxMembers, d = Clean(b.Description, 500), t = Clean(b.Terms, 1000), active, u = who.Username }, tx);
         }
@@ -193,7 +193,7 @@ public sealed class HealthPlanService
         var main = await PatientAsync(c, tx, b.Uhid, who);
         if (main.Deceased) throw Invalid("uhid", $"{main.Name} is recorded as deceased");
         var plan = await c.QuerySingleOrDefaultAsync<(int Id, string Code, string Name, decimal Fee, byte Months, byte MaxMembers, bool Active)>(
-            "SELECT PlanId, Code, Name, Fee, ValidityMonths, MaxMembers, IsActive FROM hp.Plan WHERE PlanId = @id AND FacilityId = @f", new { id = b.PlanId, f = main.FacilityId }, tx);
+            "SELECT PlanId, Code, Name, Fee, ValidityMonths, MaxMembers, IsActive FROM hp.HealthPlan WHERE PlanId = @id AND FacilityId = @f", new { id = b.PlanId, f = main.FacilityId }, tx);
         if (plan.Id == 0) throw Invalid("planId", "Choose the plan");
         if (!plan.Active) throw Invalid("planId", $"The plan {plan.Name} is closed to new members");
         var today = TodayIst;
@@ -298,7 +298,7 @@ public sealed class HealthPlanService
             (SELECT COUNT(*) FROM hp.EnrolmentMember m WHERE m.EnrolmentId = e.EnrolmentId) AS memberCount,
             (SELECT ISNULL(SUM(w.Amount), 0) FROM hp.Wallet w WHERE w.EnrolmentId = e.EnrolmentId) AS wallet,
             (SELECT ISNULL(SUM(u.Amount), 0) FROM hp.Usage u WHERE u.EnrolmentId = e.EnrolmentId AND u.Status = 'OK') AS benefitGiven
-          FROM hp.Enrolment e JOIN hp.Plan pl ON pl.PlanId = e.PlanId JOIN pat.Patient p ON p.PatientId = e.PatientId";
+          FROM hp.Enrolment e JOIN hp.HealthPlan pl ON pl.PlanId = e.PlanId JOIN pat.Patient p ON p.PatientId = e.PatientId";
 
     public async Task<object> EnrolmentsAsync(HrCaller who, string? q, int? planId, string? state)
     {
@@ -374,7 +374,7 @@ public sealed class HealthPlanService
                 (SELECT ISNULL(SUM(u.Amount), 0) FROM hp.Usage u JOIN hp.PlanBenefit b ON b.BenefitId = u.BenefitId WHERE b.PlanId = pl.PlanId AND b.Kind = 'DISCOUNT' AND u.Status = 'OK' AND u.At >= @a AND u.At < @z) AS discount,
                 (SELECT ISNULL(SUM(u.Amount), 0) FROM hp.Usage u JOIN hp.PlanBenefit b ON b.BenefitId = u.BenefitId WHERE b.PlanId = pl.PlanId AND b.Kind = 'FREE' AND u.Status = 'OK' AND u.At >= @a AND u.At < @z) AS free,
                 (SELECT ISNULL(-SUM(w.Amount), 0) FROM hp.Wallet w JOIN hp.Enrolment e ON e.EnrolmentId = w.EnrolmentId WHERE e.PlanId = pl.PlanId AND w.Kind IN ('USE', 'RETURN') AND w.At >= @a AND w.At < @z) AS walletUsed
-              FROM hp.Plan pl WHERE pl.FacilityId = @fac ORDER BY pl.Name", new { a, z, fac = who.FacilityId });
+              FROM hp.HealthPlan pl WHERE pl.FacilityId = @fac ORDER BY pl.Name", new { a, z, fac = who.FacilityId });
         return new { from = f, to = t, rows };
     }
 
@@ -458,7 +458,7 @@ public sealed class HealthPlanService
     {
         var e = await c.QuerySingleOrDefaultAsync<(long Id, string No, string PlanName, string Status, DateTime Start, DateTime End)>(
             @"SELECT e.EnrolmentId, e.EnrolmentNo, p.Name, e.Status, CAST(e.StartDate AS datetime2), CAST(e.EndDate AS datetime2)
-                FROM hp.Enrolment e " + (tx is null ? "" : "WITH (UPDLOCK) ") + "JOIN hp.Plan p ON p.PlanId = e.PlanId WHERE e.EnrolmentId = @enrolmentId", new { enrolmentId }, tx);
+                FROM hp.Enrolment e " + (tx is null ? "" : "WITH (UPDLOCK) ") + "JOIN hp.HealthPlan p ON p.PlanId = e.PlanId WHERE e.EnrolmentId = @enrolmentId", new { enrolmentId }, tx);
         if (e.Id == 0) throw Invalid(field, "Choose the health plan");
         if (await c.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM hp.EnrolmentMember WHERE EnrolmentId = @enrolmentId AND PatientId = @patientId", new { enrolmentId, patientId }, tx) == 0)
             throw Invalid(field, $"The patient is not a member of plan {e.No}");

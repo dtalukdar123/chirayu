@@ -217,7 +217,7 @@ DROP TABLE IF EXISTS hp.Usage;
 DROP TABLE IF EXISTS hp.EnrolmentMember;
 DROP TABLE IF EXISTS hp.Enrolment;
 DROP TABLE IF EXISTS hp.PlanBenefit;
-DROP TABLE IF EXISTS hp.Plan;
+DROP TABLE IF EXISTS hp.HealthPlan;
 
 -- Billing (change 007)
 DROP PROCEDURE IF EXISTS bill.usp_NextNumber;
