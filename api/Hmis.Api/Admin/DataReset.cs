@@ -39,7 +39,7 @@ public sealed class DataResetService
     };
     /// <summary>Set-up kept even inside the schemas above.</summary>
     private static readonly HashSet<string> KeepAlways = new(StringComparer.OrdinalIgnoreCase)
-        { "pat.UhidCounter", "nur.FormSetting" };
+        { "pat.UhidCounter", "nur.FormSetting", "pat.RegistrationRule" };
     /// <summary>Schemas that hold only masters and access: never cleared. If one would have to be cleared, nothing is done.</summary>
     private static readonly HashSet<string> Protected = new(StringComparer.OrdinalIgnoreCase) { "core", "sec", "geo", "hr" };
     /// <summary>Numbers that start again (bill.Counter, fx.Counter kinds).</summary>

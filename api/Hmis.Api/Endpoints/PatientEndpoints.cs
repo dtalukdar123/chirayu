@@ -43,6 +43,31 @@ public static class PatientEndpoints
             catch (ValidationFailed v) { return Results.ValidationProblem(v.Errors, title: v.Message); }
         }).RequireAuthorization(Permissions.PatientRegister);
 
+        // change 094: company referral letters, the registration fee rule and a patient's registration status
+        g.MapGet("/letters", async (string uhid, PatientService svc) =>
+        {
+            try { return Results.Ok(await svc.LettersAsync(uhid)); }
+            catch (NotFound n) { return Results.Problem(title: n.Message, statusCode: 404); }
+        }).RequireAuthorization(Permissions.PatientView);
+        g.MapPost("/letters/cancel", async (long id, CancelLetterRequest body, PatientService svc, HttpContext http) =>
+        {
+            try { await svc.CancelLetterAsync(id, body.Reason, http.User.Username()); return Results.NoContent(); }
+            catch (ValidationFailed v) { return Results.ValidationProblem(v.Errors, title: v.Message); }
+            catch (NotFound n) { return Results.Problem(title: n.Message, statusCode: 404); }
+        }).RequireAuthorization(Permissions.PatientEdit);
+        g.MapGet("/registration-rule", async (PatientService svc, HttpContext http) =>
+            Results.Ok(await svc.RuleAsync(http.User.FacilityId()))).RequireAuthorization(Permissions.PatientView);
+        g.MapPut("/registration-rule", async (RegistrationRule body, PatientService svc, HttpContext http) =>
+        {
+            try { return Results.Ok(await svc.SaveRuleAsync(http.User.FacilityId(), body, http.User.Username())); }
+            catch (ValidationFailed v) { return Results.ValidationProblem(v.Errors, title: v.Message); }
+        }).RequireAuthorization(Permissions.MastersBilling);
+        g.MapGet("/registration-status", async (string uhid, PatientService svc, HttpContext http) =>
+        {
+            try { return Results.Ok(await svc.RegistrationStatusAsync(uhid, http.User.FacilityId())); }
+            catch (NotFound n) { return Results.Problem(title: n.Message, statusCode: 404); }
+        }).RequireAuthorization(Permissions.PatientView);
+
         // change 079: patient import from a sheet (Studio › Patient import), administrators only
         g.MapGet("/import/columns", () => Results.Ok(PatientImportService.Columns)).RequireAuthorization(p => p.RequireClaim("role", "ADMIN"));
         g.MapPost("/import", async (int? firstRow, Hmis.Api.Billing.ServiceImport body, PatientImportService svc, HttpContext http) =>

@@ -970,8 +970,7 @@ public sealed partial class IpBillingService
         {
             var receiptNo = $"RCT/{fy}/{await NextNumber(c, tx, facilityId, "RECEIPT", fy):D6}";
             foreach (var pm in payments)
-                await c.ExecuteAsync("INSERT bill.Payment (BillId, ReceiptNo, Mode, Amount, Reference, ReceivedBy) VALUES (@billId, @receiptNo, @mode, @amount, @reference, @by)",
-                    new { billId, receiptNo, mode = pm.Mode!.Trim().ToUpperInvariant(), amount = R2(pm.Amount), reference = Clean(pm.Reference, 60), by }, tx);
+                await BillingService.InsertPaymentAsync(c, tx, billId, receiptNo, pm with { Mode = pm.Mode!.Trim() }, by);
         }
         if (refund > 0)
         {

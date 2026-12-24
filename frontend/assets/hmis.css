@@ -654,6 +654,10 @@ tr.st-IN_CONSULT { background: var(--primary-tint); }
 .pay-row { display: grid; grid-template-columns: 104px 96px minmax(0, 1fr) 30px; gap: 4px; margin-bottom: 4px; }
 .pay-row select, .pay-row input { height: var(--ctl-h); border: 1px solid var(--line-strong); border-radius: var(--r-md); background: var(--surface); color: var(--ink); padding: 0 6px; font: inherit; min-width: 0; }
 .pay-row input[data-k="amount"] { text-align: right; }
+body.embedded { background: var(--surface); }
+body.embedded #page > .page-head { display: none; }
+.pay-card { grid-column: 1 / -1; display: grid; grid-template-columns: 104px minmax(0, 1fr) minmax(0, 1fr); gap: 4px; padding-left: 0; }   /* change 094: card type, bank, terminal */
+.pay-card select, .pay-card input { height: var(--ctl-h); border: 1px solid var(--line-strong); border-radius: var(--r-md); background: var(--surface); color: var(--ink); padding: 0 6px; font: inherit; min-width: 0; }
 .pay-row input:disabled { background: var(--surface-2); }
 .pay-tools { display: flex; align-items: center; gap: 8px; }
 .pay-tools .err { display: block; }
@@ -1216,3 +1220,10 @@ html[data-theme="dark"] .brand-mark.brand-app { background: none; }
 .page-head .bp-filter { width: 240px; margin: 0; }
 .page-head .bp-filter input { height: 32px; }
 .board-page .bp-body { padding-top: 8px; }
+
+/* change 094: OP bill on the registration screen */
+.reg-billing { margin-top: 12px; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--surface); overflow: hidden; }
+.reg-billing header { display: flex; gap: 10px; align-items: center; padding: 8px 12px; border-bottom: 1px solid var(--line); }
+.reg-billing header h2 { margin: 0; font-size: var(--fs-lg); font-weight: 600; }
+.reg-billing header .hint { color: var(--ink-3); font-size: var(--fs-sm); margin-right: auto; }
+.reg-billing iframe { width: 100%; height: max(640px, calc(100vh - 180px)); border: 0; display: block; }

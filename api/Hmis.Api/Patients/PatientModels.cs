@@ -45,6 +45,26 @@ public sealed class PatientDto
     public string? VipNote { get; set; }
     public string? Remarks { get; set; }
     public AddressDto? Address { get; set; }
+    /// <summary>Change 094: the permanent address when it differs from the present one (empty = same as present).</summary>
+    public AddressDto? PermanentAddress { get; set; }
+    /// <summary>Change 094: who referred the patient (up to four).</summary>
+    public List<ReferralDto> Referrals { get; set; } = new();
+    /// <summary>Change 094: where reports go (REPORT_TO list).</summary>
+    public string? ReportTo { get; set; }
+    /// <summary>Change 094: disability (Divyang) type and percentage.</summary>
+    public string? DisabilityCode { get; set; }
+    public int? DisabilityPercent { get; set; }
+    /// <summary>Change 094: a newborn's mother (her UHID), filled with her name on the way out.</summary>
+    public string? MotherUhid { get; set; }
+    public string? MotherPatientName { get; set; }
+    [System.Text.Json.Serialization.JsonIgnore] public long? MotherPatientId { get; set; }
+    /// <summary>Change 094: medico-legal case noted at registration.</summary>
+    public bool IsMlc { get; set; }
+    public string? MlcNumber { get; set; }
+    public string? MlcPoliceStation { get; set; }
+    public string? MlcNote { get; set; }
+    /// <summary>Change 094: the company's referral letter (LOA) now in use. Saved with a company or insurer payer.</summary>
+    public LetterDto? Letter { get; set; }
     public List<IdentifierDto> Identifiers { get; set; } = new();
     public List<KinDto> Kin { get; set; } = new();
     public PayerDto? Payer { get; set; }
@@ -74,6 +94,46 @@ public sealed class AddressDto
     public string? StateCode { get; set; }
     public string? Pin { get; set; }
     public string? CountryCode { get; set; }
+}
+
+public sealed class ReferralDto
+{
+    public string? Type { get; set; }       // REF_TYPE list
+    public int? DoctorId { get; set; }      // DOCTOR_IN: a doctor of this hospital
+    public string? Name { get; set; }       // filled from the doctor for DOCTOR_IN
+    public string? Place { get; set; }
+    public string? Phone { get; set; }
+    public string? Note { get; set; }
+}
+
+/// <summary>A company's referral letter (letter of authorisation) for one patient (change 094).</summary>
+public sealed class LetterDto
+{
+    public long? Id { get; set; }
+    public int? PayerId { get; set; }
+    public string? PayerName { get; set; }
+    public string? LetterNo { get; set; }
+    public DateOnly? IssueDate { get; set; }
+    public DateOnly? ValidTill { get; set; }
+    public decimal? SumInsured { get; set; }
+    public decimal? CreditLimit { get; set; }
+    public decimal? OrgPercent { get; set; }
+    public bool CoversConsult { get; set; } = true;
+    public bool CoversServices { get; set; } = true;
+    public bool CoversPharmacy { get; set; }
+    public bool CoversIp { get; set; }
+    public string? EmployeeName { get; set; }
+    public string? EmployeeCode { get; set; }
+    public string? Relation { get; set; }
+    public string? Grade { get; set; }
+    public string? Designation { get; set; }
+    public string? PolicyHolder { get; set; }
+    public string? Remarks { get; set; }
+    // read only
+    public string? Status { get; set; }
+    public decimal CreditUsed { get; set; }
+    public DateTime? CreatedAt { get; set; }
+    public string? CreatedBy { get; set; }
 }
 
 public sealed class IdentifierDto

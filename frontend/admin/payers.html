@@ -139,6 +139,7 @@
               <h3>Registration and OPD</h3>
               <div class="field w12"><div class="checks">
                 <label class="check"><input type="checkbox" id="o-registrationFeeWaived"> No registration charges</label>
+                <label class="check" title="OPD credit only when a valid referral letter (LOA) is entered in the patient's details"><input type="checkbox" id="o-letterRequired"> Referral letter needed for credit</label>
                 <label class="check"><input type="checkbox" id="o-consultFeeFromOrg"> OPD consultation fee from organisation</label>
                 <label class="check"><input type="checkbox" id="o-employeeDetailsOptional"> Employee details not mandatory</label>
                 <label class="check"><input type="checkbox" id="o-ccnRequired"> CCN number mandatory</label>
@@ -228,7 +229,7 @@
   const SELECTS = ['payerTypeCode', 'classification', 'category', 'mobileCode', 'stateCode', 'countryCode', 'claimSubmission'];
   const DATES = ['mouStart', 'mouEnd'];
   const NUMS = ['copayPercent', 'creditDays', 'creditLimit', 'dispatchBillDays', 'securityDepositPercent', 'purchaseAddOnPercent', 'kycLimit', 'freeFollowUpDays', 'freeFollowUpVisits'];
-  const CHECKS = ['active', 'isInternational', 'cashBillOpd', 'cashBillIpd', 'cashBillPharmacy', 'lowCostBrand', 'registrationFeeWaived', 'consultFeeFromOrg',
+  const CHECKS = ['active', 'isInternational', 'cashBillOpd', 'cashBillIpd', 'cashBillPharmacy', 'lowCostBrand', 'registrationFeeWaived', 'letterRequired', 'consultFeeFromOrg',
     'employeeDetailsOptional', 'ccnRequired', 'caseNoRequired', 'validityApplies', 'approvalRequired', 'depositNotRequired', 'estimateNotRequired',
     'noDischargeIndent', 'kycRequired', 'sendLabReports', 'hideBillsFromPatient'];
   const SEGS = { type: 'o-type', billingType: 'o-billingType', creditScope: 'o-creditScope', pharmacySaleBasis: 'o-pharmacySaleBasis' };

@@ -936,6 +936,15 @@
       const mod = menu().modules.find((m) => m.id === modId);
       const dom = mod ? domainOf(mod) : null;
       const page = $('#page');
+      // ?embed=1 inside another screen (change 094: OP bill inside registration): no top bar or menu.
+      if (new URLSearchParams(location.search).get('embed') === '1' && window.parent !== window) {
+        body.classList.add('embedded');
+        if (body.dataset.title) document.title = body.dataset.title + ' · ' + APP.name;
+        const lv0 = auth.pageLevels();
+        if (lv0) { body.classList.toggle('acc-no-create', !lv0.has('C')); body.classList.toggle('acc-no-modify', !lv0.has('M')); body.classList.toggle('acc-view-only', !lv0.has('C') && !lv0.has('M')); }
+        brand.paint();
+        return { session, module: mod, domain: dom };
+      }
       const app = document.createElement('div');
       // <body data-side="collapsed"> starts the page with the menu collapsed (busy screens such as the consultation).
       app.className = 'app' + (body.dataset.side === 'collapsed' || store.get('hmis.sideCollapsed', false) ? ' side-collapsed' : '');

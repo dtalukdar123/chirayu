@@ -397,7 +397,7 @@ t('hr.joining', 'Joining in the next 7 days', 'hr/joining.html', 'info')],
         { name: 'Clinical', screens: [s('Drug list', 'admin/drugs.html'), s('Medicine forms, routes and instructions', 'admin/lookups.html?type=MED_INSTR')] },
         { name: 'Wards and beds', screens: [s('Wards, rooms and beds', 'admin/wards.html'), s('Bed types and charges', 'admin/ipd-setup.html'), s('Nursing stations', 'admin/ipd-setup.html#ns')] },
         { name: 'Stores and purchase', screens: [s('Stores', 'admin/stores.html'), s('Item master', 'admin/items.html'), s('Vendors', 'admin/vendors.html'), s('Item groups, categories and PO approval', 'admin/scm-setup.html')] },
-        { name: 'Billing', screens: [s('Services and prices', 'admin/services.html'), s('Tariffs', 'admin/tariffs.html'), s('In-patient packages', 'billing/packages.html'), s('OP packages', 'billing/packages.html?type=OP'), s('Payer types', 'admin/payer-types.html'), s('Companies and insurers', 'admin/payers.html'), s('Service groups and types', 'admin/service-groups.html')] }
+        { name: 'Billing', screens: [s('Services and prices', 'admin/services.html'), s('Tariffs', 'admin/tariffs.html'), s('In-patient packages', 'billing/packages.html'), s('OP packages', 'billing/packages.html?type=OP'), s('Payer types', 'admin/payer-types.html'), s('Companies and insurers', 'admin/payers.html'), s('Registration fee and validity', 'admin/registration-setup.html'), s('Service groups and types', 'admin/service-groups.html')] }
       ]
     }
   ];
@@ -470,6 +470,7 @@ t('hr.joining', 'Joining in the next 7 days', 'hr/joining.html', 'info')],
     'admin/tariffs.html': a(['bill.view'], ['masters.billing'], ['masters.billing']),
     'admin/payers.html': a(['bill.view'], ['masters.billing'], ['masters.billing']),
     'admin/payer-types.html': a(['bill.view'], ['masters.billing'], ['masters.billing']),
+    'admin/registration-setup.html': a(['masters.billing'], ['masters.billing'], ['masters.billing']),
     'admin/service-groups.html': a(['bill.view'], ['masters.billing'], ['masters.billing']),
     'scm/ip-issue.html': a(null, ['phm.ipissue'], ['phm.ipissue']),
     'scm/stock.html': a(['scm.stock.view'], null, null),

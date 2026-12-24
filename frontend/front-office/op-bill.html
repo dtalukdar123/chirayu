@@ -211,6 +211,7 @@
           </section>
           <section class="card" id="pay-card">
             <div class="payable"><span>Patient pays</span><strong id="payable">₹0.00</strong></div>
+            <div class="hint" id="payable-words" style="text-align:right;margin:-2px 0 6px"></div>
             <div id="pay"></div>
             <div class="tender" id="tender"><div class="field"><label for="cash-in">Cash handed over</label><input id="cash-in" type="number" min="0" step="1" placeholder="₹"></div><div class="ret" id="ret"></div></div>
             <div class="bal"><span>Received</span><span class="v" id="b-paid">₹0.00</span><span>Balance</span><span class="v" id="b-bal">₹0.00</span></div>
@@ -233,6 +234,7 @@
   const { $, $$, esc, api, ui } = H;
   if (!H.shell.render()) return;
   const params = new URLSearchParams(location.search);
+  const EMBED = params.get('embed') === '1' && window.parent !== window;   // inside the registration screen (change 094)
   if (!H.auth.can('bill.create')) ui.toast('Your role cannot make bills', 'error');
 
   let patient = null, ctx = null, tariffs = [], services = [], doctors = [], limit = 0;
@@ -330,6 +332,12 @@
     if (ctx.totalDue > 0) chips.push(`<a class="chip warn" href="bills.html?uhid=${encodeURIComponent(ctx.uhid)}&due=1" title="${esc(ctx.dueBills.map((b) => b.billNo).join(', '))}">Dues: <b>${esc(B.money(ctx.totalDue))}</b> (${ctx.dueBills.length} bill${ctx.dueBills.length === 1 ? '' : 's'})</a>`);
     if (ctx.payerValidTill && ctx.payerValidTill < H.today()) chips.push(`<span class="chip warn">Payer card expired ${esc(H.fmtDate(ctx.payerValidTill))}</span>`);
     if (ctx.mouEnd) chips.push(`<span class="chip ${ctx.mouEnd < H.today() ? 'warn' : ''}">MOU till <b>${esc(H.fmtDate(ctx.mouEnd))}</b></span>`);
+    // change 094: the company's referral letter, and a registration fee due
+    if (ctx.letterNo) chips.push(`<span class="chip" title="${esc([ctx.letterCoversConsult ? 'Consultation' : '', ctx.letterCoversServices ? 'Services' : ''].filter(Boolean).join(' and ') + ' covered')}">Letter <b>${esc(ctx.letterNo)}</b> · till ${esc(H.fmtDate(ctx.letterValidTill))}${ctx.letterCreditLeft != null ? ' · credit left <b>' + esc(B.money(ctx.letterCreditLeft)) + '</b>' : ''}</span>`);
+    const rg = ctx.registration || {};
+    if (rg.due && rg.waived) chips.push(`<span class="chip">Registration fee waived by ${esc(ctx.payerName || 'the company')}</span>`);
+    else if (rg.due) chips.push(`<span class="chip warn" id="reg-chip">${rg.due === 'RENEW' ? 'Registration ran out' + (rg.validTill ? ' ' + esc(H.fmtDate(rg.validTill)) : '') + ' · renewal due' : 'Registration fee due'} <button type="button" class="btn btn-ghost btn-sm" id="reg-add">Add ${esc(rg.serviceName || 'fee')}</button></span>`);
+    else if (rg.validTill) chips.push(`<span class="chip">Registration valid till <b>${esc(H.fmtDate(rg.validTill))}</b></span>`);
     $('#pt-pick').hidden = true; $('#pt-card').hidden = false;
     $('#pt-card').innerHTML = `<div class="pt"><div class="av">${esc(initials)}</div>
       <div><div class="nm">${esc(ctx.patientName)} ${patient.isVip ? '<span class="tag vip">VIP</span>' : ''}</div>
@@ -338,6 +346,7 @@
       <div class="chips">${chips.join('')}</div>
       ${ctx.admission ? `<div class="ip-alert" id="ip-banner"><span>⚠</span><div><b>Admitted now:</b> ${esc(ipText(ctx.admission))}<br>OP bill reason: <b>${esc(ipReason)}</b></div><span class="sp"></span><button type="button" class="btn btn-ghost btn-sm" id="ip-change">Change reason</button></div>` : ''}`;
     $('#pt-change').addEventListener('click', () => reset());
+    if ($('#reg-add')) $('#reg-add').addEventListener('click', addRegFee);
     if (ctx.admission) $('#ip-change').addEventListener('click', async () => { if (await askInpatient()) drawPatient(); });
   }
   function drawPending(preselect) {
@@ -428,6 +437,18 @@
   }
   const refType = () => ($('#ref-type input:checked') || {}).value || 'SELF';
   $('#ref-type').addEventListener('change', () => { $('#w-refdoc').hidden = refType() !== 'INSIDE'; $('#w-refby').hidden = refType() !== 'OUTSIDE'; balance(); });
+
+  /* The registration (or renewal) fee due on this bill (change 094). */
+  function addRegFee() {
+    const rg = (ctx && ctx.registration) || {};
+    if (!rg.due || rg.waived || !rg.serviceId) return false;
+    if (lines.some((l) => l.serviceId === rg.serviceId)) return false;
+    const s = services.find((x) => x.id === rg.serviceId);
+    if (!s) { ui.toast(`${rg.serviceName || 'The registration fee'} is not in this unit's services`, 'error'); return false; }
+    lines.unshift({ serviceId: s.id, qty: 1, rate: s.allowPriceEdit ? null : undefined, doctorId: null, disc: null, remarks: '' });
+    requote();
+    return true;
+  }
 
   /* ================================================================ adding services */
   let hits = [], act = 0, picked = null;
@@ -601,6 +622,7 @@
     $('#split').innerHTML = quote && lines.length && q.billType === 'CREDIT' ? `<div class="split"><span>${esc(who)} pays</span><span class="v">${B.money(q.creditAmount)}</span><span>Patient pays${q.copayPercent > 0 ? ` (co-pay ${q.copayPercent}%)` : ''}</span><span class="v">${B.money(q.patientAmount)}</span></div>`
       : quote && lines.length && q.billType === 'FREE' ? `<div class="split free"><span>Free · ${esc(who)}</span><span class="v">${B.money(q.freeAmount)}</span><span>Collected</span><span class="v">₹0.00</span></div>` : '';
     $('#payable').textContent = B.money(patientShare());
+    $('#payable-words').textContent = patientShare() > 0 ? B.words(patientShare()) : '';
     const pw = planId() && quote && lines.length ? quote.planWallet || 0 : 0;
     $('#plan-w-wrap').hidden = !(pw > 0);
     $('#plan-w-has').textContent = pw > 0 ? `has ${B.money(pw)}` : '';
@@ -715,7 +737,10 @@
           ${handed > cash ? `<p style="margin:6px 0 0;font-size:var(--fs-lg)">Return to patient: <strong>${esc(B.money(handed - cash))}</strong></p>` : ''}`,
         buttons: [{ label: print ? 'Print again' : 'Print', value: 'print' }, { label: 'New bill', value: 'new', primary: true }] });
       d.beforeClose = (v) => { if (v === 'print') { B.printBill(bill); return false; } return true; };
+      if (EMBED) window.parent.postMessage({ hmis: 'bill-saved', billNo: bill.billNo, netAmount: bill.netAmount, paidAmount: bill.paidAmount, dueAmount: bill.dueAmount,
+        tokens: (bill.lines || []).filter((l) => l.visitId && l.tokenNo).map((l) => ({ tokenNo: l.tokenNo, doctorName: l.doctorName })) }, location.origin);
       await d.result;
+      if (EMBED) { patient = null; lines = []; window.parent.postMessage({ hmis: 'bill-closed' }, location.origin); return; }
       reset();
     } catch (ex) {
       ui.toast(ex.message, 'error');
@@ -770,6 +795,8 @@
       await choosePatient(uhid, params.get('visitId'));
       // From "Orders to bill": tick all the doctor's orders.
       if (params.get('orders') === 'all' && $('#orders-all')) $('#orders-all').click();
+      // From registration (change 094): the fee goes on the bill, then choose the consultation.
+      if (params.get('reg') === '1') { addRegFee(); if (!$('#cons-doc').disabled) $('#cons-doc').focus(); }
     }
     else picker.focus();
   })();

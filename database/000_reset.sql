@@ -19,6 +19,11 @@ END
 
 PRINT 'Removing HMIS objects from database ' + DB_NAME() + ' ...';
 
+-- Company letters and registration rules (change 094): the bill's link to a letter goes first
+IF OBJECT_ID('FK_Bill_Letter') IS NOT NULL ALTER TABLE bill.Bill DROP CONSTRAINT FK_Bill_Letter;
+DROP TABLE IF EXISTS pat.PatientLetter;
+DROP TABLE IF EXISTS pat.PatientReferral;
+DROP TABLE IF EXISTS pat.RegistrationRule;
 -- Ward pharmacy requests (change 054); refer to med orders, charges, bills and stock batches
 -- Bed booking, retained beds, pre-authorisation (change 093): before admissions
 DROP TABLE IF EXISTS ipd.PreAuthEvent;

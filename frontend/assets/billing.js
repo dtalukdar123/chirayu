@@ -15,6 +15,9 @@
     { code: 'NEFT', name: 'Bank transfer', ref: 'UTR / reference' }
   ];
   const OTHER_MODES = { ADVANCE: 'From the advance', WALLET: 'Plan wallet' };
+  /* Card payments also record the card type, bank and terminal (change 094). */
+  const CARD_TYPES = [{ code: 'DEBIT', name: 'Debit' }, { code: 'CREDIT', name: 'Credit' }, { code: 'INTL', name: 'International' }, { code: 'PREPAID', name: 'Prepaid' }];
+  const cardName = (c) => (CARD_TYPES.find((x) => x.code === c) || { name: c || '' }).name;
   const modeName = (c) => (MODES.find((m) => m.code === c) || { name: OTHER_MODES[c] || c }).name;
   const money = (n) => '₹' + Number(n || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
@@ -46,14 +49,21 @@
    * Returns { list, sum, setAmount(n) (sets the first row), reset(n), error(msg) }
    */
   function paymentEditor(el, opts = {}) {
-    let rows = [{ mode: 'CASH', amount: 0, reference: '' }];
+    const blank = (mode, amount) => ({ mode, amount: amount || 0, reference: '', cardType: 'DEBIT', bankName: '', terminalId: '' });
+    let rows = [blank('CASH')];
     el.classList.add('pay-editor');
+    const cardRow = (r) => r.mode !== 'CARD' ? '' : `<div class="pay-card">
+          <select data-k="cardType" aria-label="Card type">${CARD_TYPES.map((t) => `<option value="${t.code}" ${t.code === r.cardType ? 'selected' : ''}>${t.name}</option>`).join('')}</select>
+          <input data-k="bankName" type="text" maxlength="60" value="${esc(r.bankName)}" aria-label="Card bank" placeholder="Bank">
+          <input data-k="terminalId" type="text" maxlength="20" value="${esc(r.terminalId)}" aria-label="Card machine" placeholder="Card machine / TID">
+        </div>`;
     const draw = () => {
       el.innerHTML = rows.map((r, i) => `<div class="pay-row" data-i="${i}">
           <select data-k="mode" aria-label="Payment mode">${MODES.map((m) => `<option value="${m.code}" ${m.code === r.mode ? 'selected' : ''}>${m.name}</option>`).join('')}</select>
           <input data-k="amount" type="number" min="0" step="0.01" value="${r.amount || ''}" aria-label="Amount" placeholder="0.00">
           ${r.mode === 'CASH' ? '<span></span>' : `<input data-k="reference" type="text" maxlength="60" value="${esc(r.reference)}" aria-label="Reference" placeholder="${esc((MODES.find((m) => m.code === r.mode) || {}).ref)}">`}
           ${rows.length > 1 ? `<button type="button" class="btn btn-ghost btn-sm" data-del title="Remove" aria-label="Remove">${H.icon('trash')}</button>` : '<span></span>'}
+          ${cardRow(r)}
         </div>`).join('') + `<div class="pay-tools"><button type="button" class="btn btn-ghost btn-sm" data-add>+ Split payment</button><span class="err" role="alert"></span></div>`;
     };
     el.addEventListener('input', (e) => {
@@ -66,19 +76,28 @@
     });
     el.addEventListener('change', (e) => { if (e.target.dataset.k === 'mode') { const r = rows[Number(e.target.closest('[data-i]').dataset.i)]; r.mode = e.target.value; if (r.mode === 'CASH') r.reference = ''; draw(); if (opts.onChange) opts.onChange(); } });
     el.addEventListener('click', (e) => {
-      if (e.target.closest('[data-add]')) { rows.push({ mode: 'UPI', amount: 0, reference: '' }); draw(); const ins = $$('input[data-k="amount"]', el); ins[ins.length - 1].focus(); if (opts.onChange) opts.onChange(); }
+      if (e.target.closest('[data-add]')) { rows.push(blank('UPI')); draw(); const ins = $$('input[data-k="amount"]', el); ins[ins.length - 1].focus(); if (opts.onChange) opts.onChange(); }
       const del = e.target.closest('[data-del]');
       if (del) { rows.splice(Number(del.closest('[data-i]').dataset.i), 1); draw(); if (opts.onChange) opts.onChange(); }
     });
     draw();
     return {
-      get list() { return rows.filter((r) => Number(r.amount) > 0).map((r) => ({ mode: r.mode, amount: Math.round(Number(r.amount) * 100) / 100, reference: r.reference.trim() || null })); },
+      get list() {
+        return rows.filter((r) => Number(r.amount) > 0).map((r) => Object.assign({ mode: r.mode, amount: Math.round(Number(r.amount) * 100) / 100, reference: r.reference.trim() || null },
+          r.mode === 'CARD' ? { cardType: r.cardType || null, bankName: r.bankName.trim() || null, terminalId: r.terminalId.trim() || null } : {}));
+      },
       get sum() { return Math.round(rows.reduce((a, r) => a + (Number(r.amount) || 0), 0) * 100) / 100; },
       setAmount(n) { rows[0].amount = n; draw(); },
-      reset(n) { rows = [{ mode: 'CASH', amount: n || 0, reference: '' }]; draw(); },
+      reset(n) { rows = [blank('CASH', n)]; draw(); },
       error(msg) { el.classList.toggle('invalid', !!msg); $('.err', el).textContent = msg || ''; },
       set disabled(v) { $$('input, select, button', el).forEach((x) => { x.disabled = v || (x.dataset.k === 'reference' && rows[Number(x.closest('[data-i]') && x.closest('[data-i]').dataset.i)]?.mode === 'CASH'); }); }
     };
+  }
+
+  /** " (Debit card · HDFC · TID 1234 · ref)" for the receipt line. */
+  function payDetail(p) {
+    const bits = [p.cardType ? cardName(p.cardType) + ' card' : '', p.bankName || '', p.terminalId ? 'TID ' + p.terminalId : '', p.reference || ''].filter(Boolean);
+    return bits.length ? ' (' + esc(bits.join(' · ')) + ')' : '';
   }
 
   /** Prints an OP bill cum receipt: with the default print template (Studio › Print templates), else the built-in layout. */
@@ -131,7 +150,7 @@
         ${b.dueAmount > 0 ? t('Balance due', Number(b.dueAmount).toFixed(2), true) : ''}
       </table>
       <div class="w">${esc(words(b.paidAmount))} received.</div>
-      ${[...new Set(active.map((p) => p.receiptNo))].map((rn) => `<div class="pay">Receipt ${esc(rn)}: ${active.filter((p) => p.receiptNo === rn).map((p) => `${esc(modeName(p.mode))} ${Number(p.amount).toFixed(2)}${p.reference ? ' (' + esc(p.reference) + ')' : ''}`).join('; ')}</div>`).join('')}
+      ${[...new Set(active.map((p) => p.receiptNo))].map((rn) => `<div class="pay">Receipt ${esc(rn)}: ${active.filter((p) => p.receiptNo === rn).map((p) => `${esc(modeName(p.mode))} ${Number(p.amount).toFixed(2)}${payDetail(p)}`).join('; ')}</div>`).join('')}
       <div class="sign"><span>Billed by: ${esc(b.createdBy)}</span><span>Authorised signatory</span></div>
     </body></html>`;
     const f = document.createElement('iframe');
@@ -141,5 +160,5 @@
     H.brand.afterImages(f.contentDocument, () => { try { f.contentWindow.focus(); f.contentWindow.print(); } catch { /* blocked */ } setTimeout(() => f.remove(), 1000); });
   }
 
-  H.billing = { MODES, modeName, money, words, paymentEditor, printBill };
+  H.billing = { MODES, CARD_TYPES, modeName, cardName, payDetail, money, words, paymentEditor, printBill };
 })();

@@ -61,6 +61,8 @@ public sealed class Organisation
     // policies
     public bool ConsultFeeFromOrg { get; set; }
     public bool RegistrationFeeWaived { get; set; }
+    /// <summary>Change 094: OPD credit only with a valid referral letter (LOA) entered for the patient.</summary>
+    public bool LetterRequired { get; set; }
     public bool ApprovalRequired { get; set; }
     public bool EmployeeDetailsOptional { get; set; }
     public bool DepositNotRequired { get; set; }
@@ -142,6 +144,21 @@ internal sealed class OrgRules
     public decimal CopayPercent { get; set; }
     public DateOnly? MouEnd { get; set; }
     public bool ConsultFeeFromOrg { get; set; }
+    public bool LetterRequired { get; set; }
+}
+
+/// <summary>The referral letter a credit bill uses (change 094).</summary>
+internal sealed class LetterTerms
+{
+    public long Id { get; set; }
+    public string LetterNo { get; set; } = "";
+    public DateOnly ValidTill { get; set; }
+    public decimal? OrgPercent { get; set; }
+    public bool CoversConsult { get; set; }
+    public bool CoversServices { get; set; }
+    public decimal? CreditLimit { get; set; }
+    public decimal CreditUsed { get; set; }
+    public decimal? CreditLeft => CreditLimit is { } l ? Math.Max(0, l - CreditUsed) : null;
 }
 
 public sealed partial class BillingService
@@ -153,7 +170,7 @@ public sealed partial class BillingService
         "CopayPercent", "CreditDays", "CreditLimit", "DispatchBillDays", "SecurityDepositPercent", "MouNumber", "MouStart", "MouEnd",
         "ContactPerson", "Designation", "Phone1", "Phone2", "MobileCode", "Mobile", "Email", "Fax", "Website", "GstNo", "PanNo",
         "AddressLine", "City", "District", "StateCode", "CountryCode", "PinCode",
-        "ConsultFeeFromOrg", "RegistrationFeeWaived", "ApprovalRequired", "EmployeeDetailsOptional", "DepositNotRequired", "EstimateNotRequired",
+        "ConsultFeeFromOrg", "RegistrationFeeWaived", "LetterRequired", "ApprovalRequired", "EmployeeDetailsOptional", "DepositNotRequired", "EstimateNotRequired",
         "KycRequired", "KycLimit", "CcnRequired", "CaseNoRequired", "SendLabReports", "HideBillsFromPatient", "NoDischargeIndent", "LowCostBrand",
         "ValidityApplies", "FreeFollowUpDays", "FreeFollowUpVisits", "PharmacySaleBasis", "PurchaseAddOnPercent", "ClaimSubmission",
         "CoverLetterHeader", "Remarks",
@@ -218,7 +235,7 @@ public sealed partial class BillingService
             Website = Clean(b.Website, 150), GstNo = Up(b.GstNo, 15), PanNo = Up(b.PanNo, 10),
             AddressLine = Clean(b.AddressLine, 300), City = Clean(b.City, 60), District = Clean(b.District, 60), StateCode = Up(b.StateCode, 20),
             CountryCode = Up(b.CountryCode, 20), PinCode = Clean(b.PinCode, 10),
-            ConsultFeeFromOrg = b.ConsultFeeFromOrg, RegistrationFeeWaived = b.RegistrationFeeWaived, ApprovalRequired = b.ApprovalRequired,
+            ConsultFeeFromOrg = b.ConsultFeeFromOrg, RegistrationFeeWaived = b.RegistrationFeeWaived, LetterRequired = b.LetterRequired, ApprovalRequired = b.ApprovalRequired,
             EmployeeDetailsOptional = b.EmployeeDetailsOptional, DepositNotRequired = b.DepositNotRequired, EstimateNotRequired = b.EstimateNotRequired,
             KycRequired = b.KycRequired, KycLimit = b.KycRequired && b.KycLimit is { } kl ? R2(kl) : null, CcnRequired = b.CcnRequired, CaseNoRequired = b.CaseNoRequired,
             SendLabReports = b.SendLabReports, HideBillsFromPatient = b.HideBillsFromPatient, NoDischargeIndent = b.NoDischargeIndent, LowCostBrand = b.LowCostBrand,
@@ -384,8 +401,16 @@ public sealed partial class BillingService
     // ================================================================== Cash, Credit or Free
 
     private static Task<OrgRules?> OrgRulesAsync(SqlConnection c, IDbTransaction? tx, int payerId) =>
-        c.QuerySingleOrDefaultAsync<OrgRules>(@"SELECT PayerId AS Id, Name, IsActive AS Active, BillingType, CreditScope, CashBillOpd, CopayPercent, MouEnd, ConsultFeeFromOrg
+        c.QuerySingleOrDefaultAsync<OrgRules>(@"SELECT PayerId AS Id, Name, IsActive AS Active, BillingType, CreditScope, CashBillOpd, CopayPercent, MouEnd, ConsultFeeFromOrg, LetterRequired
               FROM core.Payer WHERE PayerId = @payerId", new { payerId }, tx);
+
+    /// <summary>The patient's latest active letter from this payer, with the credit already used on it.</summary>
+    private static Task<LetterTerms?> LetterTermsAsync(SqlConnection c, IDbTransaction? tx, long patientId, int payerId) =>
+        c.QuerySingleOrDefaultAsync<LetterTerms>($@"SELECT TOP 1 l.LetterId AS Id, l.LetterNo, l.ValidTill, l.OrgPercent, l.CoversConsult, l.CoversServices, l.CreditLimit,
+                   ISNULL((SELECT SUM(b.CreditAmount) FROM bill.Bill b WHERE b.LetterId = l.LetterId AND b.Status = 'FINAL'), 0) AS CreditUsed
+              FROM pat.PatientLetter l {(tx is null ? "" : "WITH (UPDLOCK)")}
+             WHERE l.PatientId = @patientId AND l.PayerId = @payerId AND l.Status = 'ACTIVE'
+             ORDER BY l.IssueDate DESC, l.LetterId DESC", new { patientId, payerId }, tx);
 
     /// <summary>
     /// How an OPD bill for this patient is settled:
@@ -414,7 +439,21 @@ public sealed partial class BillingService
                 else if (r.MouEnd is { } end && end < Today) t.Note = $"The MOU with {r.Name} ended on {end:dd-MM-yyyy}, so this is a cash bill.";
                 else if (r.CashBillOpd) t.Note = $"{r.Name} patients pay for OPD themselves (cash bill for OPD).";
                 else if (r.CreditScope == "IPD") t.Note = $"{r.Name} gives credit for IPD only, so OPD is a cash bill.";
-                else { t.BillType = r.BillingType == "FREE" ? "FREE" : "CREDIT"; t.CopayPercent = r.BillingType == "FREE" ? 0 : r.CopayPercent; }
+                else
+                {
+                    // The referral letter (change 094): needed when the organisation says so; when there is one, its share and cover apply.
+                    var letter = await LetterTermsAsync(c, tx, p.PatientId, pid);
+                    if (letter is not null && letter.ValidTill < Today)
+                    {
+                        if (r.LetterRequired) { t.Note = $"Letter {letter.LetterNo} from {r.Name} ran out on {letter.ValidTill:dd-MM-yyyy}, so this is a cash bill. Enter the new letter in the patient's details."; return t; }
+                        letter = null;
+                    }
+                    if (letter is null && r.LetterRequired) { t.Note = $"{r.Name} gives credit only with a referral letter. Enter the letter in the patient's details, or bill as cash."; return t; }
+                    if (letter is { CoversConsult: false, CoversServices: false }) { t.Note = $"Letter {letter.LetterNo} does not cover OPD, so this is a cash bill."; return t; }
+                    t.BillType = r.BillingType == "FREE" ? "FREE" : "CREDIT";
+                    t.CopayPercent = r.BillingType == "FREE" ? 0 : letter?.OrgPercent is { } op ? 100 - op : r.CopayPercent;
+                    t.Letter = letter;
+                }
                 return t;
             }
             default:
@@ -451,9 +490,31 @@ public sealed partial class BillingService
                 q.FreeAmount = q.NetAmount; q.CreditAmount = 0; q.PatientAmount = 0;
                 break;
             case "CREDIT":
-                q.PatientAmount = Math.Round(q.NetAmount * t.CopayPercent / 100, 0, MidpointRounding.AwayFromZero);
-                q.CreditAmount = q.NetAmount - q.PatientAmount; q.FreeAmount = 0;
+            {
+                // With a referral letter (change 094) only what it covers is credit, up to the credit left on it.
+                var covered = q.NetAmount;
+                var notes = new List<string>();
+                if (t.Letter is { } L)
+                {
+                    q.LetterId = L.Id; q.LetterNo = L.LetterNo; q.LetterCreditLeft = L.CreditLeft;
+                    static bool IsConsult(QuoteLine l) => l.VisitId is not null || l.ConsultDoctorId is not null;
+                    var uncovered = q.Lines.Where(l => IsConsult(l) ? !L.CoversConsult : !L.CoversServices).Sum(l => l.NetAmount);
+                    if (uncovered > 0)
+                    {
+                        covered = Math.Max(0, q.NetAmount - uncovered);
+                        notes.Add($"Letter {L.LetterNo} does not cover {(L.CoversConsult ? "these services" : "consultations")}; the patient pays for them.");
+                    }
+                }
+                var org = covered - Math.Round(covered * t.CopayPercent / 100, 0, MidpointRounding.AwayFromZero);
+                if (t.Letter?.CreditLeft is { } left && org > left)
+                {
+                    notes.Add($"Only ₹{left:0.00} of credit is left on letter {t.Letter.LetterNo}; the patient pays the rest.");
+                    org = left;
+                }
+                q.CreditAmount = org; q.PatientAmount = q.NetAmount - org; q.FreeAmount = 0;
+                if (notes.Count > 0) q.BillTypeNote = string.Join(" ", new[] { q.BillTypeNote }.Concat(notes).Where(x => x is not null));
                 break;
+            }
             default:
                 q.PatientAmount = q.NetAmount; q.CreditAmount = 0; q.FreeAmount = 0;
                 break;
@@ -472,4 +533,5 @@ internal sealed class BillTerms
     public decimal CopayPercent { get; set; }
     public string? Note { get; set; }
     public OrgRules? Rules { get; set; }
+    public LetterTerms? Letter { get; set; }
 }
