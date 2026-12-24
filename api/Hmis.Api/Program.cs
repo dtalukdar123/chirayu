@@ -288,6 +288,7 @@ app.MapLabEndpoints();
 app.MapRadEndpoints();
 app.MapBbEndpoints();
 app.MapScmEndpoints();
+app.MapPurchaseEndpoints();   // change 097
 app.MapIpdEndpoints();
 app.MapAdmissionEndpoints();
 app.MapIpBillingEndpoints();
