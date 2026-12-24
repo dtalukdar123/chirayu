@@ -44,7 +44,9 @@
 <main id="page">
   <div class="page-head">
     <div><div class="crumbs"></div><h1 class="page-title">Sample collection</h1></div>
-    <div class="page-actions"><a class="btn" href="worklist.html">Lab worklist</a></div>
+    <div class="page-actions"><input id="room" maxlength="20" placeholder="Collection room" style="width:140px" title="Your collection room, shown on the waiting-area display">
+      <button class="btn" type="button" id="callnext">Call the next token</button><a class="btn btn-ghost" href="../queue/counter-display.html?q=LAB" target="_blank" rel="noopener">Waiting-area display</a>
+      <a class="btn" href="worklist.html">Lab worklist</a></div>
   </div>
   <div class="page-body">
     <div class="cols sc-cols grow">
@@ -67,13 +69,29 @@
   const H = HMIS, L = H.lab, O = H.opd;
   const { $, $$, esc, api, ui, store } = H;
   if (!H.shell.render()) return;
-  let rows = [], current = null, show = 'PENDING';
+  let rows = [], current = null, show = 'PENDING', tokens = {}, waiting = 0;
+  /* sample-collection tokens (change 089): one open token per patient, closed by itself when nothing is left to collect */
+  $('#room').value = store.get('hmis.lab.room', '');
+  $('#room').addEventListener('change', () => store.set('hmis.lab.room', $('#room').value.trim()));
+  async function loadTokens() {
+    try { const q = await api.get('/api/fo/tokens?queue=LAB'); tokens = {}; q.rows.filter((r) => r.status === 'WAITING' || r.status === 'CALLED').forEach((r) => { if (r.uhid) tokens[r.uhid] = r; }); waiting = q.stats.waiting; }
+    catch (e) { tokens = {}; }
+    $('#callnext').textContent = waiting ? `Call the next token (${waiting} waiting)` : 'Call the next token';
+  }
+  const tokTag = (t) => (t ? `<span class="tag ${t.status === 'CALLED' ? 'ok' : ''}" title="${t.status === 'CALLED' ? 'Called to ' + esc(t.counter || '') : 'Waiting'}">${esc(t.token)}</span>` : '');
+  async function callTok(id) {
+    const room = $('#room').value.trim(); if (!room) { ui.toast('Type your collection room first', 'error'); $('#room').focus(); return; }
+    store.set('hmis.lab.room', room);
+    try { const r = await api.post('/api/fo/token/call', { queue: 'LAB', counter: room, tokenId: id || null }); ui.toast(`${r.token} called to ${r.counter}`); await loadTokens();
+      const t = Object.values(tokens).find((x) => x.id === r.id); if (t) { current = t.uhid; show = 'PENDING'; } draw(); } catch (e) { ui.toast(e.message, 'error'); }
+  }
+  $('#callnext').addEventListener('click', () => callTok(null));
   const DOT = { EDTA: '#9b59b6', SST: '#f1c40f', PLAIN: '#e74c3c', CITRATE: '#5dade2', FLUORIDE: '#95a5a6', HEPARIN: '#27ae60', STERILE: '#ecf0f1' };
 
   async function load(quiet) {
     const q = new URLSearchParams({ date: $('#f-date').value || H.today() });
     if ($('#f-q').value.trim()) q.set('q', $('#f-q').value.trim());
-    try { rows = await api.get('/api/lab/collection?' + q.toString()); draw(); } catch (e) { if (!quiet) ui.toast(e.message, 'error'); }
+    try { rows = await api.get('/api/lab/collection?' + q.toString()); await loadTokens(); draw(); } catch (e) { if (!quiet) ui.toast(e.message, 'error'); }
   }
   function patients() {
     const by = {};
@@ -91,9 +109,10 @@
     const pend = all.filter((p) => p.pending), done = all.filter((p) => !p.pending);
     $('#chips').innerHTML = `<button type="button" class="chip" data-show="PENDING" aria-pressed="${show === 'PENDING'}">To collect<b>${pend.length}</b></button>
       <button type="button" class="chip" data-show="DONE" aria-pressed="${show === 'DONE'}">Collected<b>${done.length}</b></button>`;
-    const list = (show === 'PENDING' ? pend : done).sort((a, b) => (b.urgent - a.urgent) || String(a.first).localeCompare(String(b.first)));
+    const tk = (p) => (tokens[p.uhid] ? (tokens[p.uhid].status === 'CALLED' ? 2 : 1) : 0);
+    const list = (show === 'PENDING' ? pend : done).sort((a, b) => (tk(b) - tk(a)) || (b.urgent - a.urgent) || String(a.first).localeCompare(String(b.first)));
     $('#list').innerHTML = list.length ? list.map((p) => `<button type="button" class="doc-item pt-item ${current === p.uhid ? 'active' : ''}" data-uhid="${esc(p.uhid)}">
-        <span class="n">${esc(p.name)} ${p.isVip ? '<span class="tag vip">VIP</span>' : ''}${p.urgent ? '<span class="tag danger">urgent</span>' : ''}<span class="cnt">${p.pending ? p.pending + ' to collect' : p.done + ' collected'}</span></span>
+        <span class="n">${tokTag(tokens[p.uhid])} ${esc(p.name)} ${p.isVip ? '<span class="tag vip">VIP</span>' : ''}${p.urgent ? '<span class="tag danger">urgent</span>' : ''}<span class="cnt">${p.pending ? p.pending + ' to collect' : p.done + ' collected'}</span></span>
         <span class="m">${esc(p.uhid)} · ${esc(O.ageSex(p))}${p.ipNo ? ' · <b>' + esc(p.ipNo) + '</b>' + (p.wardBed ? ' · ' + esc(p.wardBed) : '') : ''}</span>
         <span class="m">${esc([...new Set(p.orders.map((o) => o.serviceName))].join(', ').slice(0, 90))}</span></button>`).join('')
       : `<div class="empty" style="padding:12px"><strong>${show === 'PENDING' ? 'Nothing to collect' : 'Nothing collected'}</strong>${show === 'PENDING' ? 'Lab tests appear here once they are billed (OP) or ordered on the ward (IP).' : 'Collected samples for the day show here.'}</div>`;
@@ -113,7 +132,9 @@
     $('#detail').innerHTML = `
       <div class="banner"><div><div class="nm">${esc(p.name)} ${p.isVip ? '<span class="tag vip">VIP</span>' : ''}</div>
         <div class="meta">${esc(p.uhid)} · ${esc(O.ageSex(p))}${p.mobile ? ' · ' + esc(p.mobile) : ''}${p.ipNo ? ' · In-patient ' + esc(p.ipNo) + (p.wardBed ? ', ' + esc(p.wardBed) : '') : ''}</div></div>
-        <div class="meta">${esc([...new Set(p.orders.map((o) => o.billNo))].join(', '))}</div></div>
+        <div class="meta">${esc([...new Set(p.orders.map((o) => o.billNo))].join(', '))}
+          ${pending.length && !p.ipNo ? (tokens[p.uhid] ? ` · token <b>${esc(tokens[p.uhid].token)}</b> <button type="button" class="btn btn-sm" data-tcall="${tokens[p.uhid].id}">${tokens[p.uhid].status === 'CALLED' ? 'Call again' : 'Call'}</button>`
+            : (H.auth.can('lab.collect') ? ' <button type="button" class="btn btn-sm" data-tgive>Give a token</button>' : '')) : ''}</div></div>
       <div class="col-scroll" style="flex:1">
         ${pending.length ? `<div class="tubes">${Object.entries(groups).map(([k, list]) => {
           const [st, ct] = k.split('|');
@@ -130,6 +151,17 @@
         <button type="button" class="btn btn-primary" id="collect" ${H.auth.can('lab.collect') ? '' : 'disabled title="Your role cannot collect samples"'}>Collect and print labels</button></div>` : ''}`;
     const c = $('#collect');
     if (c) c.addEventListener('click', collect);
+    const tc = $('[data-tcall]', $('#detail')); if (tc) tc.addEventListener('click', () => callTok(Number(tc.dataset.tcall)));
+    const tg = $('[data-tgive]', $('#detail'));
+    if (tg) tg.addEventListener('click', async () => {
+      try {
+        const r = await api.post('/api/fo/token', { purpose: 'LAB', uhid: p.uhid });
+        const w = window.open('', '_blank', 'width=360,height=420');
+        if (w) { w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>${esc(r.token)}</title><style>@page{size:80mm 90mm;margin:4mm}body{font:11pt Arial,sans-serif;text-align:center}h1{font-size:44pt;margin:6px 0}</style></head><body><b>${esc(H.config.hospitalName)}</b><br>Sample collection<h1>${esc(r.token)}</h1>${r.ahead} ahead of you<br><br><small>Please wait for your number on the screen.</small><script>window.onload=function(){window.print()}<\/script></body></html>`); w.document.close(); }
+        else ui.toast(`Token ${r.token}`);
+        await loadTokens(); draw();
+      } catch (e) { ui.toast(e.message, 'error'); }
+    });
   }
 
   async function collect() {

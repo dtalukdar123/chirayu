@@ -38,6 +38,7 @@ public static class FrontDeskEndpoints
     private static readonly string[] RosterEdit = { "opd.masters" };
     private static readonly string[] PkgEdit = { "masters.billing" };
     private static readonly string[] None = Array.Empty<string>();
+    private static readonly string[] QueueSee = { "opd.view", "opd.book", "opd.queue", "opd.masters", "patient.view", "patient.register", "bill.view", "lab.view", "lab.collect", "phm.counter", "phm.ipissue" };
 
     public static void MapFrontDeskEndpoints(this IEndpointRouteBuilder app)
     {
@@ -61,10 +62,11 @@ public static class FrontDeskEndpoints
         g.MapPost("/home/book", (HomeVisitInput b, FrontDeskService s, ClaimsPrincipal u) => Run(u, Desk, async w => Results.Ok(await s.HomeBookAsync(w, b))));
         g.MapPost("/home/update", (long id, HomeVisitUpdate b, FrontDeskService s, ClaimsPrincipal u) => Run(u, See, async w => { await s.HomeUpdateAsync(w, id, b); return Results.NoContent(); }));
 
-        g.MapGet("/tokens", (DateOnly? date, FrontDeskService s, ClaimsPrincipal u) => Run(u, See, async w => Results.Ok(await s.QueueAsync(w, date))));
-        g.MapPost("/token", (TokenInput b, FrontDeskService s, ClaimsPrincipal u) => Run(u, See, async w => Results.Ok(await s.TokenAsync(w, b))));
-        g.MapPost("/token/call", (TokenCallInput b, FrontDeskService s, ClaimsPrincipal u) => Run(u, Desk, async w => Results.Ok(await s.CallAsync(w, b))));
-        g.MapPost("/token/done", (long id, TokenDoneInput b, FrontDeskService s, ClaimsPrincipal u) => Run(u, Desk, async w => { await s.DoneAsync(w, id, b); return Results.NoContent(); }));
-        g.MapGet("/tokens/display", (FrontDeskService s, ClaimsPrincipal u) => Run(u, None, async w => Results.Ok(await s.DisplayAsync(w))));
+        // queue = REG (default), LAB or PHARM (change 089); the service checks who may work each desk
+        g.MapGet("/tokens", (DateOnly? date, string? queue, FrontDeskService s, ClaimsPrincipal u) => Run(u, QueueSee, async w => Results.Ok(await s.QueueAsync(w, date, queue))));
+        g.MapPost("/token", (TokenInput b, FrontDeskService s, ClaimsPrincipal u) => Run(u, QueueSee, async w => Results.Ok(await s.TokenAsync(w, b))));
+        g.MapPost("/token/call", (TokenCallInput b, FrontDeskService s, ClaimsPrincipal u) => Run(u, None, async w => Results.Ok(await s.CallAsync(w, b))));
+        g.MapPost("/token/done", (long id, TokenDoneInput b, FrontDeskService s, ClaimsPrincipal u) => Run(u, None, async w => { await s.DoneAsync(w, id, b); return Results.NoContent(); }));
+        g.MapGet("/tokens/display", (string? queue, FrontDeskService s, ClaimsPrincipal u) => Run(u, None, async w => Results.Ok(await s.DisplayAsync(w, queue))));
     }
 }
