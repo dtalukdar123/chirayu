@@ -63,7 +63,7 @@
   function diffCell(l) {
     if (l.countedQty == null) return '';
     const d = l.countedQty - l.systemQty;
-    return d === 0 ? '0' : `<span class="${d > 0 ? 'diff-plus' : 'diff-minus'}">${d > 0 ? '+' : ''}${M.qty(d)}</span><span class="sub">${M.money(d * l.unitCost)}</span>`;
+    return d === 0 ? '0' : `<span class="${d > 0 ? 'diff-plus' : 'diff-minus'}">${d > 0 ? '+' : ''}${M.qty(d)}</span><span class="sub">${d < 0 ? '−' : ''}${M.money(Math.abs(d * l.unitCost))}</span>`;
   }
   function show(k) {
     cur = k; dirty = false;
