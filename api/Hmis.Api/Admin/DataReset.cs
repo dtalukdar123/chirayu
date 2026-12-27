@@ -33,7 +33,7 @@ public sealed class DataResetService
         "emr.ScribeSession", "emr.Certificate", "emr.AdmissionAdvice",
         "er.Visit", "er.CaseSheet", "er.Event",
         "ipd.Admission", "ipd.AdmissionBed", "ipd.AdmissionPackage", "ipd.Deposit", "ipd.Refund", "ipd.PharmacyIndent", "ipd.PharmacyIndentLine", "ipd.PharmacyIssue",
-        "lab.LabOrder", "lab.Sample", "lab.Result",
+        "lab.LabOrder", "lab.Sample", "lab.Result", "lab.Dispatch",
         "rad.Study",
         "abdm.CallLog", "abdm.Message", "abdm.ProfileShare"
     };

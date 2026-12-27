@@ -194,6 +194,8 @@ DROP TABLE IF EXISTS scm.Manufacturer;
 DROP TABLE IF EXISTS scm.ItemCategory;
 DROP TABLE IF EXISTS scm.UserStore;
 DROP TABLE IF EXISTS scm.Store;
+DROP TABLE IF EXISTS lab.DispatchSample;
+DROP TABLE IF EXISTS lab.Dispatch;
 DROP TABLE IF EXISTS lab.Result;
 DROP TABLE IF EXISTS lab.InterpRule;
 DROP TABLE IF EXISTS lab.ProfileTest;

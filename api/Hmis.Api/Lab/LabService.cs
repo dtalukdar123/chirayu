@@ -116,7 +116,7 @@ public sealed partial class LabService
                p.GenderCode AS Gender, p.DateOfBirth AS Dob, p.Mobile, p.IsVip,
                lo.ServiceId, s.Code AS ServiceCode, lo.ServiceName, s.ServiceTypeId AS SectionId, st.Name AS SectionName, s.SampleTypeCode, s.ContainerCode,
                d.FullName AS DoctorName, lo.EncounterOrderId, lo.Priority, lo.Status, lo.SampleId, sm.SampleNo, sm.Status AS SampleStatus,
-               lo.OrderedAt, sm.CollectedAt, sm.CollectedBy, sm.ReceivedAt, lo.ResultedAt, lo.ResultedBy, lo.VerifiedAt, lo.VerifiedBy, lo.Comment, lo.Interpretation, lo.ProfileServiceId, lo.ProfileName, s.TatReportMin,
+               lo.OrderedAt, sm.CollectedAt, sm.CollectedBy, sm.CollectedPoint, dsp.DispatchNo, sm.ReceivedAt, lo.ResultedAt, lo.ResultedBy, lo.VerifiedAt, lo.VerifiedBy, lo.Comment, lo.Interpretation, lo.ProfileServiceId, lo.ProfileName, s.TatReportMin,
                (SELECT COUNT(*) FROM lab.Result r WHERE r.LabOrderId = lo.LabOrderId AND r.Flag IS NOT NULL) AS AbnormalCount,
                (SELECT COUNT(*) FROM lab.Result r WHERE r.LabOrderId = lo.LabOrderId AND r.Flag IN ('LL', 'HH')) AS CriticalCount
           FROM lab.LabOrder lo
@@ -129,7 +129,8 @@ public sealed partial class LabService
           JOIN bill.Service s ON s.ServiceId = lo.ServiceId
           LEFT JOIN bill.ServiceType st ON st.ServiceTypeId = s.ServiceTypeId
           LEFT JOIN opd.Doctor d ON d.DoctorId = lo.DoctorId
-          LEFT JOIN lab.Sample sm ON sm.SampleId = lo.SampleId";
+          LEFT JOIN lab.Sample sm ON sm.SampleId = lo.SampleId
+          OUTER APPLY (SELECT d.DispatchNo FROM lab.DispatchSample ds JOIN lab.Dispatch d ON d.DispatchId = ds.DispatchId WHERE ds.SampleId = lo.SampleId) dsp";
 
     /// <summary>Sample collection: tests waiting for a sample (last 7 days), and everything ordered on the chosen day.</summary>
     public async Task<IEnumerable<LabOrderDto>> CollectionAsync(int facilityId, DateOnly? date, string? q)
@@ -170,7 +171,7 @@ public sealed partial class LabService
 
     private const string SampleSql = @"
         SELECT sm.SampleId AS Id, sm.SampleNo, p.Uhid, CONCAT_WS(' ', p.FirstName, p.MiddleName, p.LastName) AS PatientName, p.GenderCode AS Gender, p.DateOfBirth AS Dob,
-               sm.SampleTypeCode, sm.ContainerCode, sm.Priority, sm.Status, sm.CollectedAt, sm.CollectedBy, sm.ReceivedAt, sm.RejectReason
+               sm.SampleTypeCode, sm.ContainerCode, sm.Priority, sm.Status, sm.CollectedAt, sm.CollectedBy, sm.ReceivedAt, sm.RejectReason, sm.CollectedPoint
           FROM lab.Sample sm JOIN pat.Patient p ON p.PatientId = sm.PatientId";
 
     private static async Task<SampleDto> LoadSample(SqlConnection c, IDbTransaction? tx, long id)
@@ -194,6 +195,16 @@ public sealed partial class LabService
         if (orders.Select(o => o.PatientId).Distinct().Count() > 1) throw Invalid("labOrderIds", "Collect one patient at a time");
         var done = orders.FirstOrDefault(o => o.Status != "ORDERED");
         if (done is not null) throw new OpdConflict($"{done.ServiceName} is already {done.Status.ToLowerInvariant()}. Refresh the list.");
+        var point = Clean(b.Point, 40);
+        HomeVisitRow? hv = null;
+        if (b.HomeVisitId is { } hvId)
+        {
+            hv = await c.QuerySingleOrDefaultAsync<HomeVisitRow>("SELECT HomeVisitId AS Id, VisitNo, PatientId, FacilityId, ServiceCode, Status, AssignedTo FROM opd.HomeVisit WITH (UPDLOCK) WHERE HomeVisitId = @hvId", new { hvId }, tx);
+            if (hv is null || hv.FacilityId != facilityId || hv.ServiceCode != "SAMPLE") throw new NotFound("Home collection visit not found");
+            if (hv.PatientId != orders[0].PatientId) throw Invalid("homeVisitId", "These tests are for another patient");
+            if (hv.Status is "DONE" or "CANCELLED") throw new OpdConflict($"Home visit {hv.VisitNo} is closed");
+            point = Clean("Home " + hv.VisitNo, 40);
+        }
         var today = Today;
         var result = new List<SampleDto>();
         foreach (var g in orders.GroupBy(o => (o.SampleTypeCode ?? "", o.ContainerCode ?? "")))
@@ -204,9 +215,9 @@ public sealed partial class LabService
             await c.ExecuteAsync("opd.usp_NextDailyNumber", p, tx, commandType: CommandType.StoredProcedure);
             var no = today.ToString("yyMMdd") + p.Get<int>("@Number").ToString("D4");
             var pr = g.Any(o => o.Priority == "URGENT") ? "URGENT" : "ROUTINE";
-            var sid = await c.ExecuteScalarAsync<long>(@"INSERT lab.Sample (SampleNo, FacilityId, PatientId, SampleTypeCode, ContainerCode, Priority, CollectedBy)
-                OUTPUT INSERTED.SampleId VALUES (@no, @facilityId, @pid, @st, @ct, @pr, @by)",
-                new { no, facilityId, pid = orders[0].PatientId, st = Clean(g.Key.Item1, 20), ct = Clean(g.Key.Item2, 20), pr, by }, tx);
+            var sid = await c.ExecuteScalarAsync<long>(@"INSERT lab.Sample (SampleNo, FacilityId, PatientId, SampleTypeCode, ContainerCode, Priority, CollectedBy, CollectedPoint, HomeVisitId)
+                OUTPUT INSERTED.SampleId VALUES (@no, @facilityId, @pid, @st, @ct, @pr, @by, @point, @hvId)",
+                new { no, facilityId, pid = orders[0].PatientId, st = Clean(g.Key.Item1, 20), ct = Clean(g.Key.Item2, 20), pr, by, point, hvId = hv?.Id }, tx);
             var gids = g.Select(o => o.Id).ToArray();
             var n = await c.ExecuteAsync("UPDATE lab.LabOrder SET Status = 'COLLECTED', SampleId = @sid WHERE LabOrderId IN @gids AND Status = 'ORDERED'", new { sid, gids }, tx);
             if (n != gids.Length) throw new OpdConflict("Someone else collected one of these tests just now. Refresh the list.");
@@ -217,6 +228,19 @@ public sealed partial class LabService
         await c.ExecuteAsync(@"UPDATE t SET Status = 'DONE', DoneAt = SYSUTCDATETIME(), DoneBy = @by FROM opd.RegToken t JOIN pat.Patient p ON p.Uhid = t.Uhid
              WHERE p.PatientId = @pid AND t.QueueCode = 'LAB' AND t.Status IN ('WAITING', 'CALLED')
                AND NOT EXISTS (SELECT 1 FROM lab.LabOrder lo WHERE lo.PatientId = @pid AND lo.Status = 'ORDERED')", new { pid = orders[0].PatientId, by }, tx);
+        // change 098: a home collection visit is done once nothing is left to collect for the patient
+        if (hv is not null)
+        {
+            var nos = string.Join(", ", result.Select(s => s.SampleNo));
+            var name = await c.ExecuteScalarAsync<string?>("SELECT DisplayName FROM sec.AppUser WHERE Username = @by", new { by }, tx);
+            await c.ExecuteAsync(@"UPDATE opd.HomeVisit SET AssignedTo = ISNULL(AssignedTo, @by), AssignedName = ISNULL(AssignedName, @name),
+                    Status = CASE WHEN EXISTS (SELECT 1 FROM lab.LabOrder lo WHERE lo.PatientId = @pid AND lo.Status = 'ORDERED') THEN CASE WHEN Status = 'BOOKED' THEN 'ASSIGNED' ELSE Status END ELSE 'DONE' END,
+                    Outcome = LEFT(CONCAT(Outcome + N'; ', N'Samples collected: ', @nos), 300),
+                    DoneAt = CASE WHEN EXISTS (SELECT 1 FROM lab.LabOrder lo WHERE lo.PatientId = @pid AND lo.Status = 'ORDERED') THEN DoneAt ELSE SYSUTCDATETIME() END,
+                    DoneBy = CASE WHEN EXISTS (SELECT 1 FROM lab.LabOrder lo WHERE lo.PatientId = @pid AND lo.Status = 'ORDERED') THEN DoneBy ELSE @by END,
+                    UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @by
+                 WHERE HomeVisitId = @id", new { id = hv.Id, pid = orders[0].PatientId, by, name = name ?? by, nos }, tx);
+        }
         await tx.CommitAsync();
         return result;
     }
@@ -233,7 +257,9 @@ public sealed partial class LabService
         if (x.Status == "COLLECTED")
         {
             await c.ExecuteAsync(@"UPDATE lab.Sample SET Status = 'RECEIVED', ReceivedAt = SYSUTCDATETIME(), ReceivedBy = @by WHERE SampleId = @id AND Status = 'COLLECTED';
-                UPDATE lab.LabOrder SET Status = 'RECEIVED' WHERE SampleId = @id AND Status = 'COLLECTED';", new { id = x.Id, by });
+                UPDATE lab.LabOrder SET Status = 'RECEIVED' WHERE SampleId = @id AND Status = 'COLLECTED';
+                UPDATE lab.DispatchSample SET Status = 'RECEIVED', ReceivedAt = SYSUTCDATETIME(), ReceivedBy = @by WHERE SampleId = @id AND Status IN ('SENT', 'MISSING');", new { id = x.Id, by });
+            await DispatchStatus(c, null, x.Id, by);
             await Audit(c, null, "LabSample", no, "U", new { status = "COLLECTED" }, new { status = "RECEIVED" }, by);
         }
         return await LoadSample(c, null, x.Id);
@@ -251,7 +277,9 @@ public sealed partial class LabService
         if (await c.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM lab.LabOrder WHERE SampleId = @id AND Status IN ('RESULTED', 'VERIFIED')", new { id }, tx) > 0)
             throw new OpdConflict("Results are already entered on this sample. Remove them first.");
         await c.ExecuteAsync(@"UPDATE lab.Sample SET Status = 'REJECTED', RejectReason = @why, RejectedAt = SYSUTCDATETIME(), RejectedBy = @by WHERE SampleId = @id;
-            UPDATE lab.LabOrder SET Status = 'ORDERED', SampleId = NULL WHERE SampleId = @id AND Status IN ('COLLECTED', 'RECEIVED');", new { id, why, by }, tx);
+            UPDATE lab.LabOrder SET Status = 'ORDERED', SampleId = NULL WHERE SampleId = @id AND Status IN ('COLLECTED', 'RECEIVED');
+            UPDATE lab.DispatchSample SET Status = 'REJECTED' WHERE SampleId = @id AND Status IN ('SENT', 'MISSING');", new { id, why, by }, tx);
+        await DispatchStatus(c, tx, id, by);
         await Audit(c, tx, "LabSample", s.SampleNo, "U", new { status = s.Status }, new { status = "REJECTED" }, by, why);
         await tx.CommitAsync();
         return await LoadSample(c, null, id);

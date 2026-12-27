@@ -224,8 +224,10 @@ t('hr.joining', 'Joining in the next 7 days', 'hr/joining.html', 'info')],
       tasks: [
         t('smp.pending', 'Tests waiting for a sample', 'lab/collection.html', 'todo'),
         t('smp.today', 'Samples collected today', 'lab/collection.html', 'info'),
-        t('lab.queue', 'Tokens waiting for sample collection', 'lab/collection.html', 'todo')],
-      groups: [{ name: 'Samples', screens: [s('Collect samples', 'lab/collection.html'), s('Dispatch to lab', null, 3), s('Home collection', null, 3)] }]
+        t('lab.queue', 'Tokens waiting for sample collection', 'lab/collection.html', 'todo'),
+        t('smp.tosend', 'Samples to send to the lab', 'lab/dispatch.html', 'todo'),
+        t('smp.home', 'Home collections to do', 'lab/home-collection.html', 'todo')],
+      groups: [{ name: 'Samples', screens: [s('Collect samples', 'lab/collection.html'), s('Dispatch to lab', 'lab/dispatch.html'), s('Home collection', 'lab/home-collection.html')] }]
     },
     {
       id: 'lab', name: 'Laboratory', domain: 'diagnostics', icon: 'lab', phase: 1,
@@ -233,11 +235,12 @@ t('hr.joining', 'Joining in the next 7 days', 'hr/joining.html', 'info')],
       tasks: [
         t('lab.critical', 'Critical results (48 h)', 'lab/worklist.html?show=CRIT', 'alert', 'Tell the doctor at once'),
         t('lab.receive', 'Samples to receive', 'lab/worklist.html', 'todo'),
+        t('lab.dispatches', 'Sample dispatches to receive', 'lab/dispatch.html?tab=sent&m=lab', 'todo'),
         t('lab.result', 'Results to enter', 'lab/worklist.html', 'todo'),
         t('lab.verify', 'Results to verify', 'lab/worklist.html', 'todo'),
         t('lab.verified', 'Reports released today', 'lab/worklist.html', 'info')],
       groups: [
-        { name: 'Bench', screens: [s('Lab worklist (receive, results, verify)', 'lab/worklist.html'), s('Critical results', 'lab/worklist.html?show=CRIT')] },
+        { name: 'Bench', screens: [s('Lab worklist (receive, results, verify)', 'lab/worklist.html'), s('Critical results', 'lab/worklist.html?show=CRIT'), s('Receive sample dispatches', 'lab/dispatch.html?tab=sent&m=lab')] },
         { name: 'Set-up', screens: [s('Lab tests and parameters', 'lab/tests.html'), s('Analyzer interface', null, 3)] }
       ]
     },

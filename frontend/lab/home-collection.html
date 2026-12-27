@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Home collection · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/tools.js"></script>
+<script src="../assets/staff-offline.js"></script>
+<script src="../assets/opd-offline.js"></script>
+<script src="../assets/billing-offline.js"></script>
+<script src="../assets/emr-offline.js"></script>
+<script src="../assets/lab-offline.js"></script>
+<script src="../assets/opd.js"></script>
+<script src="../assets/lab.js"></script>
+<style>
+  .hc-cols { grid-template-columns: 360px minmax(0, 1fr); }
+  .hc-tools { display: flex; gap: 6px; align-items: end; margin-bottom: 6px; }
+  .hc-tools .field { margin: 0; }
+  .banner { display: flex; justify-content: space-between; gap: 12px; align-items: flex-start; padding: 8px 12px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+  .banner .nm { font-size: 17px; font-weight: 700; } .banner .meta { color: var(--ink-2); font-size: var(--fs-sm); }
+  .banner .acts2 { display: flex; gap: 6px; flex-wrap: wrap; }
+  .tubes { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 8px; padding: 8px 12px; }
+  .tubebox { border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface); }
+  .tubebox > header { padding: 6px 10px; background: var(--surface-2); border-bottom: 1px solid var(--line); border-radius: var(--r-md) var(--r-md) 0 0; font-weight: 600; }
+  .tubebox label { display: flex; gap: 8px; align-items: baseline; padding: 5px 10px; border-top: 1px solid var(--line); cursor: pointer; font-size: var(--fs-sm); }
+  .tubebox label:first-of-type { border-top: 0; }
+  .acts { display: flex; gap: 8px; align-items: center; padding: 8px 12px; border-top: 1px solid var(--line); background: var(--surface-2); }
+  .acts .sp { flex: 1; color: var(--ink-2); font-size: var(--fs-sm); }
+  .sub { color: var(--ink-2); font-size: var(--fs-xs); }
+  h3.sec { margin: 10px 12px 4px; font-size: var(--fs-sm); }
+  @media (max-width: 1100px) { .hc-cols { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body data-root="../" data-module="sample" data-title="Home collection" class="fill-page">
+<main id="page">
+  <div class="page-head">
+    <div><div class="crumbs"></div><h1 class="page-title">Home collection</h1></div>
+    <div class="page-actions"><a class="btn" href="../front-office/home-care.html">Book a home visit</a><a class="btn" href="dispatch.html">Dispatch to lab</a></div>
+  </div>
+  <div class="page-body">
+    <div class="cols hc-cols grow">
+      <section class="card" aria-label="Visits">
+        <div class="hc-tools"><div class="field"><label for="f-date">Date</label><input id="f-date" type="date"></div>
+          <label class="check" style="margin-bottom:6px"><input type="checkbox" id="f-mine"> Only mine</label></div>
+        <div class="doc-list-items col-scroll" id="list" role="listbox" aria-label="Home visits"></div>
+      </section>
+      <section class="card" style="padding:0;display:flex;flex-direction:column;min-height:0" id="detail">
+        <div class="empty" style="margin:auto"><strong>Choose a visit</strong>Home sample collection visits booked at the front office show on the left.</div>
+      </section>
+    </div>
+  </div>
+</main>
+<script>
+(function () {
+  const H = HMIS, L = H.lab, O = H.opd;
+  const { $, $$, esc, api, ui, store } = H;
+  if (!H.shell.render()) return;
+  const canCollect = H.auth.can('lab.collect');
+  const ST = { BOOKED: ['', 'Booked'], ASSIGNED: ['info', 'Assigned'], ON_THE_WAY: ['warn', 'On the way'], DONE: ['ok', 'Done'], CANCELLED: ['muted', 'Cancelled'] };
+  const tag = (s) => `<span class="tag ${(ST[s] || [''])[0]}">${esc((ST[s] || ['', s])[1])}</span>`;
+  const slot = (h) => (h.timeFrom ? h.timeFrom + (h.timeTo ? '–' + h.timeTo : '') : 'Any time');
+  let rows = [], current = null, one = null;
+
+  async function load(quiet) {
+    try { rows = await api.get(`/api/lab/home?date=${$('#f-date').value || H.today()}${$('#f-mine').checked ? '&mine=1' : ''}`); drawList(); }
+    catch (e) { if (!quiet) ui.toast(e.message, 'error'); }
+  }
+  function drawList() {
+    $('#list').innerHTML = rows.length ? rows.map((h) => `<button type="button" class="doc-item ${current === h.id ? 'active' : ''}" data-id="${h.id}">
+        <span class="n"><strong>${esc(slot(h))}</strong> ${esc(h.patientName)} ${tag(h.status)}${h.visitDate < ($('#f-date').value || H.today()) ? ' <span class="tag danger">overdue</span>' : ''}</span>
+        <span class="m">${esc(h.visitNo)} · ${esc(h.uhid)}${h.assignedName ? ' · ' + esc(h.assignedName) : ''}</span>
+        <span class="m">${esc([h.address, h.pin].filter(Boolean).join(' · ').slice(0, 90))}</span>
+        <span class="m">${h.toCollect ? `<b>${h.toCollect} test${h.toCollect > 1 ? 's' : ''} to collect</b>` : 'No billed tests waiting'}${h.samples ? ' · ' + h.samples + ' sample' + (h.samples > 1 ? 's' : '') + ' taken' : ''}</span></button>`).join('')
+      : '<div class="empty" style="padding:12px"><strong>No home collections</strong>Visits for sample collection booked at the front office (Home care booking) show here.</div>';
+  }
+  $('#list').addEventListener('click', (e) => { const b = e.target.closest('[data-id]'); if (b) open(Number(b.dataset.id)); });
+
+  async function open(id) {
+    current = id; drawList();
+    try { one = await api.get('/api/lab/home/one?id=' + id); drawDetail(); } catch (e) { ui.toast(e.message, 'error'); }
+  }
+  function drawDetail() {
+    const h = one.visit, closed = h.status === 'DONE' || h.status === 'CANCELLED';
+    const pending = one.orders.filter((o) => o.status === 'ORDERED');
+    const groups = {};
+    pending.forEach((o) => { const k = (o.sampleTypeCode || '') + '|' + (o.containerCode || ''); (groups[k] = groups[k] || []).push(o); });
+    const samples = {};
+    one.orders.filter((o) => o.sampleId).forEach((o) => { (samples[o.sampleId] = samples[o.sampleId] || { id: o.sampleId, no: o.sampleNo, at: o.collectedAt, st: o.sampleTypeCode, ct: o.containerCode, dsp: o.dispatchNo, tests: [] }).tests.push(o); });
+    const maps = 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent([h.address, h.landmark, h.pin].filter(Boolean).join(', '));
+    $('#detail').innerHTML = `
+      <div class="banner"><div><div class="nm">${esc(h.patientName)} ${tag(h.status)}</div>
+        <div class="meta">${esc(h.uhid)} · ${esc(O.ageSex(h))} · visit ${esc(h.visitNo)} · ${esc(H.fmtDate(h.visitDate))} · ${esc(slot(h))}</div>
+        <div class="meta">${esc(h.address)}${h.landmark ? ' · near ' + esc(h.landmark) : ''}${h.pin ? ' · ' + esc(h.pin) : ''} · <a href="${maps}" target="_blank" rel="noopener">Map</a></div>
+        <div class="meta">${esc(h.contactName || h.patientName)} · <a href="tel:${esc(h.contactPhone)}">${esc(h.contactPhone)}</a>${h.charges != null ? ' · visit charges ₹' + esc(h.charges) : ''}${h.assignedName ? ' · going: <b>' + esc(h.assignedName) + '</b>' : ''}</div>
+        ${h.details ? `<div class="meta">Asked for: ${esc(h.details)}</div>` : ''}${h.outcome ? `<div class="meta">Done: ${esc(h.outcome)}</div>` : ''}${h.cancelReason ? `<div class="meta">Cancelled: ${esc(h.cancelReason)}</div>` : ''}</div>
+        ${!closed && canCollect ? `<div class="acts2">${h.assignedTo !== ((H.auth.session() || {}).user || {}).username ? '<button type="button" class="btn btn-sm" data-st="ASSIGNED">Take this visit</button>' : ''}
+          ${h.status !== 'ON_THE_WAY' ? '<button type="button" class="btn btn-sm" data-st="ON_THE_WAY">On the way</button>' : ''}
+          <button type="button" class="btn btn-sm btn-ghost" data-st="DONE">Close without samples</button>
+          ${!Object.keys(samples).length ? '<button type="button" class="btn btn-sm btn-ghost" data-st="CANCELLED">Cancel visit</button>' : ''}</div>` : ''}</div>
+      <div class="col-scroll" style="flex:1">
+        ${closed && !pending.length ? '' : '<h3 class="sec">Tests to collect</h3>'}
+        ${closed && !pending.length ? '' : pending.length ? `<div class="tubes">${Object.entries(groups).map(([k, list]) => { const [st, ct] = k.split('|');
+          return `<div class="tubebox"><header>${esc(L.tube(st, ct))}</header>${list.map((o) => `<label><input type="checkbox" data-id="${o.id}" checked ${closed ? 'disabled' : ''}> <span>${esc(o.serviceName)}${o.priority === 'URGENT' ? ' <span class="tag danger">urgent</span>' : ''}</span><span class="sub" style="margin-left:auto">${esc(o.billNo)}</span></label>`).join('')}</div>`; }).join('')}</div>`
+          : `<div class="empty" style="padding:12px"><strong>No billed tests waiting</strong>Bill the tests first (OP bill for ${esc(h.uhid)}), then they show here to collect.</div>`}
+        ${Object.keys(samples).length ? `<h3 class="sec">Samples taken on this visit</h3><div style="padding:0 12px 12px"><table class="data"><thead><tr><th>Sample no.</th><th>Tube</th><th>Tests</th><th>Collected</th><th>Status</th><th></th></tr></thead><tbody>
+          ${Object.values(samples).map((s) => `<tr data-sample="${s.id}"><td><strong>${esc(s.no)}</strong></td><td>${esc(L.tube(s.st, s.ct))}</td><td>${esc(s.tests.map((t) => t.serviceName).join(', '))}</td>
+            <td>${esc(H.fmtDateTime(s.at))}</td><td>${L.statusTag(s.tests[0].status)}${s.dsp ? `<div class="sub">in dispatch ${esc(s.dsp)}</div>` : ''}</td><td style="text-align:right"><button type="button" class="btn btn-sm" data-label>Label</button></td></tr>`).join('')}</tbody></table></div>` : ''}
+      </div>
+      <div class="acts"><span class="sp">${closed ? 'This visit is closed.' : 'Once every waiting test is collected, the visit is closed as done by itself. Send the samples to the lab from Dispatch to lab.'}</span>
+        <a class="btn" href="../front-office/op-bill.html?uhid=${encodeURIComponent(h.uhid)}" target="_blank" rel="noopener">Bill tests</a>
+        ${pending.length && !closed ? `<label class="check">Labels per tube <input id="copies" type="number" min="1" max="5" value="${store.get('hmis.lab.copies', 1)}" style="width:52px"></label>
+        <button type="button" class="btn btn-primary" id="collect" ${canCollect ? '' : 'disabled title="Your role cannot collect samples"'}>Collect and print labels</button>` : ''}</div>`;
+    const c = $('#collect'); if (c) c.addEventListener('click', collect);
+  }
+  $('#detail').addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-st]');
+    if (b) {
+      const st = b.dataset.st, body = { status: st };
+      if (st === 'DONE') { const o = await O.askReason('Close the visit', 'What happened (for example: patient not at home, sample refused, tests to be done at the hospital)?', 'Close visit'); if (!o) return; body.outcome = o; }
+      if (st === 'CANCELLED') { const r = await O.askReason('Cancel the visit', 'Why is the visit cancelled?', 'Cancel visit'); if (!r) return; body.reason = r; }
+      try { await api.post('/api/lab/home/status?id=' + current, body); ui.toast({ ASSIGNED: 'The visit is yours', ON_THE_WAY: 'Marked on the way', DONE: 'Visit closed', CANCELLED: 'Visit cancelled' }[st]); await load(true); await open(current); }
+      catch (ex) { ui.toast(ex.message, 'error'); }
+      return;
+    }
+    const tr = e.target.closest('tr[data-sample]');
+    if (tr && e.target.closest('[data-label]')) { try { L.printLabels([await api.get('/api/lab/samples/one?id=' + tr.dataset.sample)], 1); } catch (ex) { ui.toast(ex.message, 'error'); } }
+  });
+  async function collect() {
+    const ids = $$('#detail input[type=checkbox][data-id]:checked').map((x) => Number(x.dataset.id));
+    if (!ids.length) { ui.toast('Tick the tests to collect', 'error'); return; }
+    const copies = Math.max(1, Math.min(5, Number($('#copies').value) || 1)); store.set('hmis.lab.copies', copies);
+    $('#collect').disabled = true;
+    try {
+      const samples = await api.post('/api/lab/collect', { labOrderIds: ids, homeVisitId: current });
+      L.printLabels(samples, copies);
+      ui.toast(`${samples.length} sample${samples.length > 1 ? 's' : ''} collected: ${samples.map((s) => s.sampleNo).join(', ')}`);
+      await load(true); await open(current);
+    } catch (ex) { ui.toast(ex.message, 'error'); $('#collect').disabled = false; }
+  }
+  $('#f-date').addEventListener('change', () => load());
+  $('#f-mine').addEventListener('change', () => { store.set('hmis.lab.homemine', $('#f-mine').checked ? 1 : 0); load(); });
+
+  (async () => {
+    if (!H.auth.can('lab.collect') && !H.auth.can('lab.result')) { ui.toast('Your role cannot use home collection', 'error'); return; }
+    $('#f-date').value = H.today(); $('#f-mine').checked = !!store.get('hmis.lab.homemine', 0);
+    await O.loadLookups();
+    await load();
+    const id = Number(new URLSearchParams(location.search).get('id')); if (id) open(id);
+  })();
+  H.tools.attach({ info: { what: 'Home sample collection visits (booked at the front office as Home care › Sample collection). Take a visit, mark yourself on the way, and collect the patient\'s billed tests at home: each tube gets its sample number and label, marked as collected at "Home" with the visit number.', verify: 'The visit closes as done by itself once every waiting test is collected. Samples then go to the lab through Dispatch to lab.' } });
+})();
+</script>
+</body>
+</html>
