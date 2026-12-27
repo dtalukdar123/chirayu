@@ -20,7 +20,7 @@ public sealed partial class HrTimeService
 {
     internal sealed class ShiftRow { public int Id { get; set; } public string Code { get; set; } = ""; public string Name { get; set; } = ""; public TimeSpan Start { get; set; } public TimeSpan End { get; set; } public int Break { get; set; } public int Grace { get; set; } public bool Active { get; set; } }
     private static async Task<Dictionary<int, ShiftRow>> ShiftsAsync(SqlConnection c, int fac, IDbTransaction? tx = null) =>
-        (await c.QueryAsync<ShiftRow>("SELECT ShiftId AS Id, Code, Name, StartTime AS Start, EndTime AS [End], BreakMinutes AS Break, GraceMinutes AS Grace, IsActive AS Active FROM hr.Shift WHERE FacilityId = @fac", new { fac }, tx)).ToDictionary(s => s.Id);
+        (await c.QueryAsync<ShiftRow>("SELECT ShiftId AS Id, Code, Name, StartTime AS Start, EndTime AS [End], BreakMinutes AS [Break], GraceMinutes AS Grace, IsActive AS Active FROM hr.Shift WHERE FacilityId = @fac", new { fac }, tx)).ToDictionary(s => s.Id);
 
     private static int IsoDow(DateOnly d) => d.DayOfWeek == DayOfWeek.Sunday ? 7 : (int)d.DayOfWeek;
 
