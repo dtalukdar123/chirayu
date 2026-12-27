@@ -129,7 +129,7 @@
         <div class="doc-list-items col-scroll" id="list">${list.length ? list.map((d) => `<button type="button" class="doc-item ${current === d.id ? 'active' : ''}" data-id="${d.id}">
           <span class="n"><strong>${esc(d.dispatchNo)}</strong> ${tag(DST, d.status)}${d.urgent ? ' <span class="tag danger">urgent</span>' : ''}</span>
           <span class="m">${esc(d.fromPoint)} · ${esc(H.fmtDateTime(d.sentAt))}</span>
-          <span class="m">${d.samples} sample${d.samples > 1 ? 's' : ''} · ${d.received} received${d.missing ? ' · <b>' + d.missing + ' missing</b>' : ''}${d.carriedBy ? ' · ' + esc(d.carriedBy) : ''}</span></button>`).join('')
+          <span class="m">${d.samples} sample${d.samples > 1 ? 's' : ''} · ${d.received} received${d.missing ? ' · <b>' + d.missing + ' missing</b>' : ''}${d.rejected ? ' · ' + d.rejected + ' rejected' : ''}${d.carriedBy ? ' · ' + esc(d.carriedBy) : ''}</span></button>`).join('')
           : '<div class="empty" style="padding:12px"><strong>No dispatches</strong>Bags on the way to the lab, and those sent on the chosen day, show here.</div>'}</div>
       </section>
       <section class="card" style="padding:0;display:flex;flex-direction:column;min-height:0" id="detail">${cur ? detail() : '<div class="empty" style="margin:auto"><strong>Choose a dispatch</strong>Scan the number on the dispatch list to open it.</div>'}</section></div>`;
