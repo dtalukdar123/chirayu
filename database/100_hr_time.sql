@@ -246,14 +246,14 @@ INSERT hr.TimeSetting (FacilityId, DefaultShiftId)
 SELECT f.FacilityId, (SELECT ShiftId FROM hr.Shift s WHERE s.FacilityId = f.FacilityId AND s.Code = 'SH001') FROM core.Facility f
  WHERE NOT EXISTS (SELECT 1 FROM hr.TimeSetting x WHERE x.FacilityId = f.FacilityId);
 INSERT hr.LeaveType (FacilityId, Code, Name, DaysPerYear, Accrual, CarryForwardMax, MaxAtOnce, NoticeDays, HalfDay, Paid, NeedsBalance, CountsOffDays, GenderCode, SortOrder, CreatedBy)
-SELECT f.FacilityId, s.Code, s.Name, s.Days, s.Acc, s.Carry, s.MaxOnce, s.Notice, s.Half, s.Paid, s.Bal, s.Off, s.Gen, s.Sort, 'change-100'
+SELECT f.FacilityId, s.Code, s.Name, s.Days, s.Acc, s.Carry, s.MaxOnce, s.Notice, s.Half, s.Paid, s.Bal, s.OffDays, s.Gen, s.Sort, 'change-100'
   FROM core.Facility f CROSS JOIN (VALUES
     ('CL',  N'Casual leave',       12,  'YEARLY',  NULL, 3,    NULL, 1, 1, 1, 0, NULL, 10),
     ('SL',  N'Sick leave',         12,  'YEARLY',  36,   NULL, NULL, 1, 1, 1, 0, NULL, 20),
     ('EL',  N'Earned leave',       18,  'MONTHLY', 45,   NULL, 7,    0, 1, 1, 0, NULL, 30),
     ('ML',  N'Maternity leave',    182, 'FIXED',   NULL, NULL, NULL, 0, 1, 1, 1, 'F',  40),
     ('CO',  N'Compensatory off',   0,   'NONE',    NULL, 2,    NULL, 1, 1, 1, 0, NULL, 50),
-    ('LWP', N'Leave without pay',  0,   'NONE',    NULL, NULL, NULL, 1, 0, 0, 0, NULL, 60)) s (Code, Name, Days, Acc, Carry, MaxOnce, Notice, Half, Paid, Bal, Off, Gen, Sort)
+    ('LWP', N'Leave without pay',  0,   'NONE',    NULL, NULL, NULL, 1, 0, 0, 0, NULL, 60)) s (Code, Name, Days, Acc, Carry, MaxOnce, Notice, Half, Paid, Bal, OffDays, Gen, Sort)
  WHERE NOT EXISTS (SELECT 1 FROM hr.LeaveType x WHERE x.FacilityId = f.FacilityId);
 INSERT hr.InductionItem (FacilityId, Name, Owner, DueDays, StaffCategoryCode, SortOrder, CreatedBy)
 SELECT f.FacilityId, s.Name, s.Owner, s.Due, s.Cat, s.Sort, 'change-100'
