@@ -41,7 +41,7 @@
   function drawTabs() { T.tabs($('#tabs'), [['emps', 'Employees'], ['heads', 'Salary heads', S.components.filter((c) => c.active).length], ['rules', 'PF and ESI rules']], tab, (k) => { tab = k; render(); }); }
 
   async function emps() {
-    try { rows = await api.get(`/api/hr/pay/salaries?q=${encodeURIComponent(q)}&departmentId=${dep}&show=${show}`); } catch (e) { ui.toast(e.message, 'error'); return; }
+    try { const p = new URLSearchParams(); if (q) p.set('q', q); if (dep) p.set('departmentId', dep); if (show) p.set('show', show); rows = await api.get('/api/hr/pay/salaries?' + p); } catch (e) { ui.toast(e.message, 'error'); return; }
     $('#body').innerHTML = `<div class="hrt-bar"><div class="field"><label for="q">Find</label><input id="q" type="search" value="${esc(q)}" placeholder="Code or name"></div>
         <div class="field"><label for="dep">Department</label><select id="dep"></select></div>
         <div class="field"><label for="sh">Show</label><select id="sh"><option value="">Everyone</option><option value="NONE" ${show === 'NONE' ? 'selected' : ''}>No salary yet</option><option value="NOBANK" ${show === 'NOBANK' ? 'selected' : ''}>Bank transfer without an account</option></select></div>

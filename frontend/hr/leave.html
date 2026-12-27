@@ -114,7 +114,7 @@
   async function drawAll() {
     const st = $('#st') ? $('#st').value : '', dep = $('#dep') ? $('#dep').value : '', from = $('#fr') ? $('#fr').value : '', to = $('#to') ? $('#to').value : '';
     let rows = [];
-    try { rows = await api.get(`/api/hr/time/leave/list?scope=all&status=${st}&departmentId=${dep}&from=${from}&to=${to}`); } catch (e) { ui.toast(e.message, 'error'); }
+    try { const p = new URLSearchParams({ scope: 'all' }); if (st) p.set('status', st); if (dep) p.set('departmentId', dep); if (from) p.set('from', from); if (to) p.set('to', to); rows = await api.get('/api/hr/time/leave/list?' + p); } catch (e) { ui.toast(e.message, 'error'); }
     $('#body').innerHTML = `<div class="hrt-bar"><div class="field"><label for="st">Status</label><select id="st"><option value="">Any</option>${Object.entries(T.LSTATUS).map(([k, v]) => `<option value="${k}" ${k === st ? 'selected' : ''}>${v[1]}</option>`).join('')}</select></div>
         <div class="field"><label for="dep">Department</label><select id="dep"></select></div>
         <div class="field"><label for="fr">From</label><input type="date" id="fr" value="${esc(from)}"></div><div class="field"><label for="to">To</label><input type="date" id="to" value="${esc(to)}"></div>
