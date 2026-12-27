@@ -114,7 +114,7 @@ check("assign preview", r["saved"] == 0 and r["ready"] == 2 and r["rows"][0]["ct
 r = call("POST", "/api/hr/pay/assign", {"structureId": nid, "effectiveFrom": PPM.isoformat(), "amountMode": "SAME", "amount": 30000, "rows": [{"employeeId": A}, {"employeeId": B}], "note": "Structures", "save": True}, tok)
 check("assigned", r["saved"] == 2)
 r = call("POST", "/api/hr/pay/assign", {"structureId": nid, "effectiveFrom": PPM.isoformat(), "amountMode": "KEEP", "rows": [{"employeeId": B}]}, tok)
-check("keep uses present amount", r["rows"][0]["amount"] == 30000 and r["rows"][0]["error"] is None, r)
+check("keep uses present amount", r["rows"][0]["amount"] == 30000 and r["rows"][0].get("error") is None, r)
 one = call("GET", f"/api/hr/pay/salary?employeeId={A}", token=tok)["history"][0]
 check("salary saved from structure", one["structureId"] == nid and one["basisAmount"] == 30000 and one["ctc"] == 32161 and one["gross"] == 30000 and len(one["lines"]) == 7, one)
 up = call("POST", "/api/hr/pay/assign/upload", {"rows": [{"empCode": "STR003", "structure": "nurse", "amount": 18000, "effectiveFrom": PPM.isoformat()}, {"empCode": "NOPE", "structure": "MGR", "amount": 1, "effectiveFrom": PPM.isoformat()}], "save": True}, tok)
