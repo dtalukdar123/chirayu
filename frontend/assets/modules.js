@@ -386,7 +386,7 @@ t('hr.joining', 'Joining in the next 7 days', 'hr/joining.html', 'info')],
     {
       id: 'reports', name: 'Reports', domain: 'governance', icon: 'chart', phase: 6,
       summary: 'Report library and dashboards',
-      groups: [{ name: 'Reports', screens: [s('Analytics (all dashboards)', 'analytics.html'), s('Report library', 'framework/report.html', null, { open: true }), s('Designed reports', 'framework/layout.html', null, { open: true }), s('Census', null, 2), s('Revenue dashboards', null, 'F3')] }]
+      groups: [{ name: 'Reports', screens: [s('Analytics (all dashboards)', 'analytics.html'), s('Report library', 'framework/report.html', null, { open: true }), s('Designed reports', 'framework/layout.html', null, { open: true }), s('Census', 'reports/census.html'), s('Revenue dashboards', 'reports/revenue.html')] }]
     },
     {
       id: 'studio', name: 'Studio', domain: 'governance', icon: 'studio', phase: 'F',

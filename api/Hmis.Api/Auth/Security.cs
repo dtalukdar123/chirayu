@@ -89,13 +89,16 @@ public static class Permissions
     public const string BbLab = "bb.lab";
     public const string BbIssue = "bb.issue";
     public const string BbMasters = "bb.masters";
+    /// <summary>Change 099: census and revenue dashboards.</summary>
+    public const string RptCensus = "rpt.census";
+    public const string RptRevenue = "rpt.revenue";
 
     public static readonly string[] All =
         { PatientView, PatientRegister, PatientEdit, MastersLookups, MastersFacilities, AdminUsers, OpdBook, OpdQueue, OpdMasters, MastersEmployees,
           BillCreate, BillCancel, BillDiscountApprove, MastersBilling, FxFormsDesign, FxMenuDesign, FxReportsDesign, FxReportsSql, FxDataListsDesign, FxPrintsDesign, FxDashboardsDesign, FxMessagesManage,
           EmrView, EmrWrite, EmrMasters, LabCollect, LabResult, LabVerify, LabMasters, ScmMasters, ScmStockView, ScmOpening, ScmIndent, ScmIssue, ScmCount, ScmAdjust, ScmPr, ScmPo, ScmPoApprove, ScmGrn, IpdMasters, IpdAdmit, IpdPreAuth,
           AssetsView, AssetsManage, MntWork, MntManage, ErDesk, ErClinical, ErManage, NurChart, NurView, NurManage, AbdmManage, IpBill, PhmIpIssue, PhmSale,
-          OpdView, BillView, IpBillView, IpdView, LabView, ErView, MntView, MastersView, RadView, RadWork, RadReport, RadMasters, BbView, BbDonor, BbMo, BbLab, BbIssue, BbMasters, EmrAllDoctors, FxLayoutsDesign };
+          OpdView, BillView, IpBillView, IpdView, LabView, ErView, MntView, MastersView, RadView, RadWork, RadReport, RadMasters, BbView, BbDonor, BbMo, BbLab, BbIssue, BbMasters, EmrAllDoctors, FxLayoutsDesign, RptCensus, RptRevenue };
 
     /// <summary>Policy: any radiology permission.</summary>
     public const string RadAny = "rad.any";
