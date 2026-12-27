@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Attendance · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/tools.js"></script>
+<script src="../assets/hr-time.js"></script>
+</head>
+<body data-root="../" data-module="hrms" data-title="Attendance" class="fill-page">
+<main id="page">
+  <div class="page-head">
+    <div><div class="crumbs"></div><h1 class="page-title">Attendance</h1></div>
+    <div class="page-actions"><div class="chips" id="tabs"></div></div>
+  </div>
+  <div class="page-body" id="body" style="overflow:auto"><span class="help">Loading…</span></div>
+</main>
+<style>
+  table.mus { border-collapse: separate; border-spacing: 0; font-size: 11.5px; }
+  table.mus th, table.mus td { border-bottom: 1px solid var(--line); border-right: 1px solid var(--line); padding: 2px 3px; text-align: center; min-width: 24px; }
+  table.mus th:first-child, table.mus td:first-child { text-align: left; position: sticky; left: 0; background: var(--surface); min-width: 190px; padding: 2px 6px; z-index: 1; }
+  table.mus thead th { position: sticky; top: 0; background: var(--surface-2); z-index: 2; }
+  table.mus td.c-P { background: #e6f4ea; } table.mus td.c-A { background: #fde8e7; color: #b42318; font-weight: 600; } table.mus td.c-H, table.mus td.c-M { background: #fff4e0; }
+  table.mus td.c-L { background: #e3eefb; } table.mus td.c-O, table.mus td.c-HO { color: var(--ink-3); } table.mus td.man { box-shadow: inset 0 -2px 0 var(--primary); }
+  table.mus td.late { text-decoration: underline dotted; }
+  table.mus td.tot { font-variant-numeric: tabular-nums; font-weight: 600; background: var(--surface-2); }
+</style>
+<script>
+(function () {
+  const H = HMIS, T = H.hrt;
+  const { $, $$, esc, api, ui, store } = H;
+  if (!H.shell.render()) return;
+  const qs = new URLSearchParams(location.search);
+  let S, tab = qs.get('tab') || 'day', day = qs.get('date') || H.today(), month = qs.get('month') || H.today().slice(0, 7), dep = qs.get('departmentId') || store.get('hmis.hr.attdep', ''), show = qs.get('show') || '', D = null;
+
+  function drawTabs() {
+    const l = [['day', 'Day'], ['month', 'Month (muster)']];
+    if (S.can.manage) l.push(['punches', 'Biometric punches']);
+    T.tabs($('#tabs'), l, tab, (k) => { tab = k; render(); });
+  }
+  const depField = (all) => (S.can.manage || S.can.view ? `<div class="field"><label for="dep">Department</label><select id="dep"></select></div>`
+    : `<div class="field"><label>Department</label><input disabled value="${esc((S.me && S.me.department) || '')}"></div>`);
+  function wireDep(all, again) {
+    const s = $('#dep'); if (!s) return;
+    T.deptSelect(s, S.departments, dep, all ? { all: 'All departments' } : null);
+    if (!all && !s.value && S.departments.length) s.value = String(S.departments[0].id);
+    s.onchange = () => { dep = s.value; store.set('hmis.hr.attdep', dep); again(); };
+  }
+  async function process() {
+    const ok = await T.form('Work out attendance', [
+      { k: 'from', label: 'From', type: 'date', value: day < H.today() ? day : H.today(), req: true }, { k: 'to', label: 'To', type: 'date', value: day < H.today() ? day : H.today(), req: true },
+      { k: 'departmentId', label: 'Department', type: 'select', value: dep, options: [['', 'Everyone'], ...S.departments.map((d) => [d.id, d.name])] }],
+      (v) => api.post('/api/hr/time/attendance/process', { from: v.from, to: v.to, departmentId: v.departmentId ? Number(v.departmentId) : null }),
+      { ok: 'Work out', note: 'Each employee\'s days are worked out again from the roster, holidays, approved leave and the punches. Days corrected by hand are kept.' });
+    if (ok) { ui.toast(`${ok.days} days worked out for ${ok.employees} employees${ok.kept ? `; ${ok.kept} corrected days kept` : ''}`); render(); }
+  }
+
+  async function drawDay() {
+    try { D = await api.get(`/api/hr/time/attendance?date=${day}${dep ? '&departmentId=' + dep : ''}`); } catch (e) { ui.toast(e.message, 'error'); return; }
+    const cnt = {}; D.rows.forEach((r) => { const k = r.status || 'NONE'; cnt[k] = (cnt[k] || 0) + 1; });
+    const late = D.rows.filter((r) => r.late > 0).length;
+    const rows = D.rows.filter((r) => !show || (show === 'LATE' ? r.late > 0 : (r.status || 'NONE') === show));
+    $('#body').innerHTML = `<div class="hrt-bar"><div class="field"><label for="dt">Date</label><input type="date" id="dt" value="${day}" max="${H.today()}"></div>${depField(true)}
+        <span class="sp"></span>${S.can.manage ? '<button type="button" class="btn" id="proc">Work out attendance</button>' : ''}<button type="button" class="btn" id="csv">CSV</button></div>
+      <div class="chips" id="flt" style="margin-bottom:6px"><button type="button" class="chip" data-f="" aria-pressed="${!show}">Everyone<b>${D.rows.length}</b></button>
+        ${Object.keys(T.STATUS).filter((k) => cnt[k]).map((k) => `<button type="button" class="chip" data-f="${k}" aria-pressed="${show === k}">${esc(T.STATUS[k][1])}<b>${cnt[k]}</b></button>`).join('')}
+        ${late ? `<button type="button" class="chip" data-f="LATE" aria-pressed="${show === 'LATE'}">Late<b>${late}</b></button>` : ''}
+        ${cnt.NONE ? `<button type="button" class="chip" data-f="NONE" aria-pressed="${show === 'NONE'}">Not worked out<b>${cnt.NONE}</b></button>` : ''}</div>
+      ${rows.length ? `<table class="data"><thead><tr><th>Employee</th><th>Department</th><th>Shift</th><th>In</th><th>Out</th><th class="num">Worked</th><th class="num">Late</th><th class="num">Left early</th><th>Status</th><th></th></tr></thead><tbody>
+        ${rows.map((r) => `<tr data-e="${r.employeeId}"><td><b>${esc(r.name)}</b><div class="sub">${esc([r.code, r.designation].filter(Boolean).join(' · '))}</div></td><td>${esc(r.department || '')}</td>
+          <td>${r.shiftCode ? `${esc(r.shiftName)} <span class="sub">${r.shiftStart}–${r.shiftEnd}</span>` : '—'}</td><td>${T.time(r.inAt)}</td><td>${T.time(r.outAt)}</td>
+          <td class="num">${T.mins(r.worked)}</td><td class="num">${r.late ? r.late + ' min' : ''}</td><td class="num">${r.early ? r.early + ' min' : ''}</td>
+          <td>${T.statusTag(r.status)}${r.leaveCode ? ` <span class="sub">${esc(r.leaveCode)}</span>` : ''}${r.manual ? ' <span class="tag info" title="Corrected by HR">corrected</span>' : ''}${r.remarks ? `<div class="sub">${esc(r.remarks)}</div>` : ''}${!r.status && r.punches ? `<div class="sub">${r.punches} punches</div>` : ''}</td>
+          <td style="text-align:right">${S.can.manage ? '<button type="button" class="btn btn-sm" data-fix>Correct</button>' : ''}</td></tr>`).join('')}</tbody></table>`
+        : '<div class="empty"><strong>Nobody here</strong>Choose another date or filter.</div>'}`;
+    $('#dt').onchange = () => { day = $('#dt').value || H.today(); drawDay(); };
+    wireDep(true, drawDay);
+    $('#flt').onclick = (e) => { const b = e.target.closest('[data-f]'); if (b) { show = b.dataset.f; drawDay(); } };
+    const p = $('#proc'); if (p) p.onclick = process;
+    $('#csv').onclick = () => H.tools.csv.download(`attendance-${day}.csv`, ['code', 'name', 'department', 'shiftCode', 'inAt', 'outAt', 'worked', 'late', 'early', 'status', 'remarks'].map((k) => ({ key: k })), rows);
+    const tb = $('#body tbody'); if (tb) tb.onclick = (e) => { const tr = e.target.closest('tr[data-e]'); if (tr && e.target.closest('[data-fix]')) fix(D.rows.find((r) => r.employeeId === Number(tr.dataset.e)), day, drawDay); };
+  }
+  async function fix(r, date, again) {
+    const ok = await T.form(`Correct ${r.name}, ${H.fmtDate(date)}`, [
+      { k: 'status', label: 'Status', type: 'select', value: r.status || 'PRESENT', options: Object.entries(T.STATUS).map(([k, v]) => [k, v[1]]) },
+      { k: 'inAt', label: 'In (hh:mm)', type: 'time', value: T.time(r.inAt) }, { k: 'outAt', label: 'Out (hh:mm)', type: 'time', value: T.time(r.outAt) },
+      { k: 'remarks', label: 'Why (forgot to punch, on duty outside, …)', type: 'textarea', wide: true, req: true, max: 200 }],
+      (v) => api.put('/api/hr/time/attendance', { employeeId: r.employeeId, date, status: v.status, inAt: v.inAt, outAt: v.outAt, remarks: v.remarks }),
+      { ok: 'Save correction', note: 'A corrected day is kept when attendance is worked out again. To undo a correction, save it with the status it should have.' });
+    if (ok) { ui.toast('Day corrected'); again(); }
+  }
+
+  async function drawMonth() {
+    if (!dep && S.departments.length) dep = String((S.me && S.me.departmentId) || S.departments[0].id);
+    let M;
+    try { M = await api.get(`/api/hr/time/muster?month=${month}${dep ? '&departmentId=' + dep : ''}`); } catch (e) { ui.toast(e.message, 'error'); return; }
+    const first = new Date(M.from + 'T00:00'), n = new Date(M.to.slice(0, 10) + 'T00:00').getDate();
+    const hol = Object.fromEntries(M.holidays.map((h) => [Number(h.date.slice(8, 10)), h.name]));
+    const code = (c) => (c ? T.STATUS[c.s][2] : '');
+    $('#body').innerHTML = `<div class="hrt-bar"><div class="field"><label for="mo">Month</label><input type="month" id="mo" value="${month}"></div>${depField(false)}
+        <span class="sp"></span><span class="sub">P present · H half day · A absent · L leave · O weekly off · HO holiday · M missing punch · underlined: corrected by HR</span>
+        ${S.can.manage ? '<button type="button" class="btn" id="proc">Work out attendance</button>' : ''}<button type="button" class="btn" id="csv">CSV</button></div>
+      ${M.rows.length ? `<div style="overflow:auto;max-height:calc(100vh - 200px)"><table class="mus"><thead><tr><th>Employee</th>
+        ${Array.from({ length: n }, (_, i) => { const d = new Date(first); d.setDate(i + 1); return `<th title="${esc(hol[i + 1] || '')}" style="${hol[i + 1] ? 'background:#fff4e0' : ''}">${d.toLocaleDateString('en-IN', { weekday: 'narrow' })}<br>${i + 1}</th>`; }).join('')}
+        <th>P</th><th>H</th><th>A</th><th>L</th><th>O</th><th>HO</th><th>M</th><th>Late</th><th title="Present + weekly offs + holidays + paid leave + half days">Paid days</th></tr></thead><tbody>
+        ${M.rows.map((r) => `<tr><td><b>${esc(r.name)}</b><div class="sub">${esc(r.code)}</div></td>
+          ${r.cells.map((c) => `<td class="${c ? 'c-' + code(c) : ''} ${c && c.m ? 'man' : ''} ${c && c.late ? 'late' : ''}" title="${c ? esc(T.STATUS[c.s][1] + (c.l ? ' · ' + c.l : '') + (c.late ? ' · late' : '')) : 'Not worked out'}">${c ? esc(c.l && c.s === 'LEAVE' ? c.l : code(c)) : ''}</td>`).join('')}
+          <td class="tot">${r.present}</td><td class="tot">${r.half}</td><td class="tot">${r.absent}</td><td class="tot">${r.leave}</td><td class="tot">${r.off}</td><td class="tot">${r.holiday}</td><td class="tot">${r.missing}</td><td class="tot">${r.lateDays}</td><td class="tot">${T.n1(r.payable)}</td></tr>`).join('')}</tbody></table></div>`
+        : '<div class="empty"><strong>No employees</strong></div>'}`;
+    $('#mo').onchange = () => { month = $('#mo').value || month; drawMonth(); };
+    wireDep(false, drawMonth);
+    const p = $('#proc'); if (p) p.onclick = process;
+    $('#csv').onclick = () => {
+      const cols = [{ key: 'code' }, { key: 'name' }, ...Array.from({ length: n }, (_, i) => ({ key: String(i + 1), get: (r) => code(r.cells[i]) })),
+        ...['present', 'half', 'absent', 'leave', 'off', 'holiday', 'missing', 'lateDays', 'payable'].map((k) => ({ key: k }))];
+      H.tools.csv.download(`muster-${month}.csv`, cols, M.rows);
+    };
+  }
+
+  const HEAD = { code: ['empcode', 'employeecode', 'code', 'empid', 'employeeid', 'userid', 'enrollno', 'enrollmentno', 'cardno', 'id'], at: ['datetime', 'punchtime', 'punchdatetime', 'logtime', 'logdatetime', 'timestamp', 'attendancetime'],
+    date: ['date', 'punchdate', 'logdate', 'attendancedate'], time: ['time', 'punchtime', 'logtime', 'intime'], device: ['device', 'deviceid', 'devicename', 'terminal', 'machine', 'machineno'] };
+  const norm = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  async function drawPunches() {
+    let imps = []; try { imps = await api.get('/api/hr/time/punches/imports'); } catch (e) { ui.toast(e.message, 'error'); }
+    $('#body').innerHTML = `<div class="card" style="max-width:900px"><h3 style="margin:0 0 6px;font-size:var(--fs-sm)">Import from the biometric machine</h3>
+        <p class="help">Export the punches from the machine's software as a CSV file with the employee code and the date and time of each punch (one column, or a date column and a time column). The device name is optional. Each punch is kept once, so importing the same file again adds nothing.</p>
+        <div class="hrt-bar"><input type="file" id="file" accept=".csv,text/csv"><span class="sp"></span><button type="button" class="btn" id="man">Add a punch by hand</button></div>
+        <div id="prev"></div></div>
+      <h3 style="margin:14px 0 4px;font-size:var(--fs-sm)">Last imports</h3>
+      ${imps.length ? `<table class="data"><thead><tr><th>Imported</th><th>File</th><th>Punches from – to</th><th class="num">Rows</th><th class="num">Added</th><th class="num">Already there</th><th class="num">Code not found</th><th class="num">Not readable</th></tr></thead><tbody>
+        ${imps.map((i) => `<tr><td>${esc(H.fmtDateTime(i.importedAt))}<div class="sub">${esc(i.importedBy)}</div></td><td>${esc(i.fileName || '')}</td><td>${i.firstAt ? esc(H.fmtDate(i.firstAt) + ' – ' + H.fmtDate(i.lastAt)) : ''}</td>
+          <td class="num">${i.total}</td><td class="num">${i.added}</td><td class="num">${i.duplicates}</td><td class="num">${i.unmatched}${i.unmatchedCodes ? `<div class="sub">${esc(i.unmatchedCodes)}</div>` : ''}</td><td class="num">${i.unreadable}</td></tr>`).join('')}</tbody></table>`
+        : '<div class="empty"><strong>No imports yet</strong></div>'}`;
+    $('#file').onchange = async () => {
+      const f = $('#file').files[0]; if (!f) return;
+      const p = H.tools.csv.parse(await H.tools.csv.readFile(f));
+      const find = (keys) => p.headers.find((h) => keys.includes(norm(h)));
+      const hc = find(HEAD.code), ha = find(HEAD.at), hd = find(HEAD.date), ht = ha ? null : find(HEAD.time.filter((k) => k !== 'punchtime' && k !== 'logtime')) || find(HEAD.time), hv = find(HEAD.device);
+      if (!hc || !(ha || (hd && ht))) { $('#prev').innerHTML = `<div class="empty"><strong>The columns were not found</strong>The file needs an employee code column and a date-and-time column (or a date and a time column). Found: ${esc(p.headers.join(', '))}</div>`; return; }
+      const rows = p.rows.map((r) => ({ code: r[hc], at: ha ? r[ha] : `${r[hd]} ${r[ht]}`, device: hv ? r[hv] : null }));
+      $('#prev').innerHTML = `<p><b>${rows.length.toLocaleString('en-IN')}</b> punches found. Code from <b>${esc(hc)}</b>, time from <b>${esc(ha || hd + ' + ' + ht)}</b>${hv ? `, device from <b>${esc(hv)}</b>` : ''}.</p>
+        <table class="data"><thead><tr><th>Code</th><th>Date and time</th><th>Device</th></tr></thead><tbody>${rows.slice(0, 5).map((r) => `<tr><td>${esc(r.code)}</td><td>${esc(r.at)}</td><td>${esc(r.device || '')}</td></tr>`).join('')}</tbody></table>
+        <div style="margin-top:8px"><button type="button" class="btn btn-primary" id="imp">Import ${rows.length.toLocaleString('en-IN')} punches</button></div>`;
+      $('#imp').onclick = async () => {
+        $('#imp').disabled = true;
+        try {
+          const r = await api.post('/api/hr/time/punches/import', { fileName: f.name, rows });
+          ui.toast(`${r.added} punches added`);
+          await drawPunches();
+          $('#prev').innerHTML = `<p><b>${r.added}</b> added · ${r.duplicates} already there · ${r.unmatched} with a code not found${r.unmatchedCodes.length ? ` (${esc(r.unmatchedCodes.join(', '))})` : ''} · ${r.unreadable} not readable.
+            ${r.first ? `Punches from ${esc(H.fmtDate(r.first))} to ${esc(H.fmtDate(r.last))}. Now work out the attendance for those days (Day or Month).` : ''}</p>`;
+        } catch (e) { ui.toast(e.message, 'error'); $('#imp').disabled = false; }
+      };
+    };
+    $('#man').onclick = async () => {
+      let emp = null;
+      setTimeout(() => { const i = document.querySelector('dialog[open] #hf0'); if (i) T.empPicker(i, { onPick: (r) => { emp = r; } }); }, 50);
+      const ok = await T.form('Add a punch', [{ k: 'emp', label: 'Employee (code or name)', wide: true, req: true }, { k: 'at', label: 'Date and time', type: 'datetime-local', req: true }, { k: 'note', label: 'Note', max: 40 }],
+        (v) => { if (!emp) throw new Error('Pick the employee from the list'); return api.post('/api/hr/time/punches', { employeeId: emp.id, at: v.at.replace('T', ' '), note: v.note }); });
+      if (ok) ui.toast('Punch added');
+    };
+  }
+
+  async function render() { drawTabs(); if (tab === 'month') return drawMonth(); if (tab === 'punches' && S.can.manage) return drawPunches(); tab = 'day'; drawTabs(); return drawDay(); }
+  (async () => {
+    try { S = await T.setup(); } catch (e) { ui.toast(e.message, 'error'); return; }
+    if (!S.can.manage && !S.can.view && !S.can.roster) { $('#body').innerHTML = '<div class="empty"><strong>Not for your role</strong>Your own attendance is on the Leave screen.</div>'; return; }
+    render();
+  })();
+  H.tools.attach({ info: { what: 'Daily attendance worked out from the duty roster, holidays, approved leave and the biometric punches; the month\'s muster with paid days; importing punches from the machine. HR corrects a day (forgot to punch, on duty outside) with the reason; corrected days are kept when attendance is worked out again.' } });
+})();
+</script>
+</body>
+</html>

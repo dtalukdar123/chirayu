@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Shifts and duty roster · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/tools.js"></script>
+<script src="../assets/hr-time.js"></script>
+</head>
+<body data-root="../" data-module="hrms" data-title="Shifts and duty roster" class="fill-page">
+<main id="page">
+  <div class="page-head">
+    <div><div class="crumbs"></div><h1 class="page-title">Shifts and duty roster</h1></div>
+    <div class="page-actions"><div class="chips" id="tabs"></div></div>
+  </div>
+  <div class="page-body" id="body" style="overflow:auto"><span class="help">Loading…</span></div>
+</main>
+<style>
+  table.ros { border-collapse: separate; border-spacing: 0; font-size: var(--fs-sm); }
+  table.ros th, table.ros td { border-bottom: 1px solid var(--line); border-right: 1px solid var(--line); padding: 2px 3px; text-align: center; }
+  table.ros th:first-child, table.ros td:first-child { text-align: left; position: sticky; left: 0; background: var(--surface); z-index: 1; min-width: 200px; padding: 3px 8px; }
+  table.ros thead th { position: sticky; top: 0; background: var(--surface-2); z-index: 2; font-weight: 600; font-size: var(--fs-xs); }
+  table.ros th.hol, table.ros td.hol { background: #fff4e0; } table.ros th.we { color: var(--danger); }
+  table.ros select { width: 64px; height: 26px; padding: 0 2px; font-size: 12px; border-radius: 4px; border: 1px solid var(--line-strong); }
+  table.ros select.ch { outline: 2px solid var(--primary); }
+  table.ros .lv { display: block; font-size: 10px; }
+  .legend { display: flex; gap: 10px; flex-wrap: wrap; font-size: var(--fs-xs); color: var(--ink-2); }
+  .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 4px; vertical-align: -1px; }
+</style>
+<script>
+(function () {
+  const H = HMIS, T = H.hrt;
+  const { $, $$, esc, api, ui, store } = H;
+  if (!H.shell.render()) return;
+  let S, tab = new URLSearchParams(location.search).get('tab') || 'roster', R = null, changed = new Map();
+  const iso = (d) => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+  const monday = (s) => { const d = new Date(s + 'T00:00'); const k = (d.getDay() + 6) % 7; d.setDate(d.getDate() - k); return iso(d); };
+  const addDays = (s, n) => { const d = new Date(s + 'T00:00'); d.setDate(d.getDate() + n); return iso(d); };
+  const qs = new URLSearchParams(location.search);
+  let from = monday(qs.get('from') || H.today()), days = Number(store.get('hmis.hr.rosdays', 7)), dep = qs.get('departmentId') || store.get('hmis.hr.rosdep', '');
+
+  function drawTabs() { T.tabs($('#tabs'), [['roster', 'Duty roster'], ['shifts', 'Shifts', S.shifts.filter((s) => s.active).length]], tab, (k) => { if (changed.size && !confirm('Leave without saving the roster?')) return; changed.clear(); tab = k; render(); }); }
+
+  async function loadRoster() {
+    const q = new URLSearchParams({ from, days });
+    if (dep) q.set('departmentId', dep);
+    try { R = await api.get('/api/hr/time/roster?' + q); dep = String(R.departmentId); } catch (e) { R = null; ui.toast(e.message, 'error'); }
+  }
+  function cellVal(emp, date) {
+    const k = emp + '|' + date;
+    if (changed.has(k)) { const c = changed.get(k); return c.clear ? '' : c.off ? 'OFF' : String(c.shiftId); }
+    const c = R.cells.find((x) => x.employeeId === emp && x.date === date);
+    return c ? (c.shiftId == null ? 'OFF' : String(c.shiftId)) : '';
+  }
+  function drawRoster() {
+    const canPickDep = S.can.manage || S.can.view;
+    const active = S.shifts.filter((s) => s.active);
+    const def = S.shifts.find((s) => s.id === S.settings.defaultShiftId);
+    const wo = S.settings.weeklyOff;
+    const dates = R ? Array.from({ length: R.days }, (_, i) => addDays(R.from, i)) : [];
+    const hol = R ? Object.fromEntries(R.holidays.map((h) => [h.date, h.name])) : {};
+    $('#body').innerHTML = `<div class="hrt-bar">
+        <div class="field"><label for="dep">Department</label>${canPickDep ? '<select id="dep"></select>' : `<input disabled value="${esc((S.me && S.me.department) || '')}">`}</div>
+        <div class="field"><label for="fr">Starting</label><input type="date" id="fr" value="${from}"></div>
+        <div class="field"><label for="dy">Days</label><select id="dy">${[7, 14, 28].map((n) => `<option ${n === days ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
+        <button type="button" class="btn" id="prev" aria-label="Earlier">‹</button><button type="button" class="btn" id="next" aria-label="Later">›</button>
+        <span class="sp"></span>
+        ${R && R.canEdit ? `<button type="button" class="btn" id="copy" title="Copy the ${days} days before onto these days">Copy the previous ${days} days</button>
+        <button type="button" class="btn btn-primary" id="save" ${changed.size ? '' : 'disabled'}>Save${changed.size ? ` (${changed.size})` : ''}</button>` : ''}</div>
+      <div class="legend">${active.map((s) => `<span><i style="background:${esc(s.color || '#999')}"></i><b>${esc(s.code)}</b> ${esc(s.name)} ${s.start}–${s.end}</span>`).join('')}<span><b>OFF</b> weekly off</span>
+        <span>Empty: ${def ? esc(def.name) : 'default shift'}${wo ? `, off on ${['', 'Mondays', 'Tuesdays', 'Wednesdays', 'Thursdays', 'Fridays', 'Saturdays', 'Sundays'][wo]}` : ''}</span></div>
+      ${!R ? '' : R.employees.length ? `<div style="overflow:auto;margin-top:6px;max-height:calc(100vh - 230px)"><table class="ros"><thead><tr><th>Employee</th>
+        ${dates.map((d) => { const dt = new Date(d + 'T00:00'); const dw = (dt.getDay() + 6) % 7 + 1;
+          return `<th class="${hol[d] ? 'hol' : ''} ${dw === wo ? 'we' : ''}" title="${esc(hol[d] || '')}">${dt.toLocaleDateString('en-IN', { weekday: 'short' })}<br>${dt.getDate()}</th>`; }).join('')}</tr></thead><tbody>
+        ${R.employees.map((e) => `<tr><td><b>${esc(e.name)}</b><div class="sub">${esc([e.code, e.designation].filter(Boolean).join(' · '))}</div></td>
+          ${dates.map((d) => { const v = cellVal(e.id, d); const sh = active.find((s) => String(s.id) === v);
+            const lv = R.leaves.find((l) => l.employeeId === e.id && l.fromDate <= d && l.toDate >= d);
+            return `<td class="${hol[d] ? 'hol' : ''}">${R.canEdit ? `<select data-e="${e.id}" data-d="${d}" class="${changed.has(e.id + '|' + d) ? 'ch' : ''}" style="${sh ? `border-left:4px solid ${esc(sh.color || '#999')}` : ''}">
+              <option value="">–</option>${active.map((s) => `<option value="${s.id}" ${String(s.id) === v ? 'selected' : ''}>${esc(s.code)}</option>`).join('')}<option value="OFF" ${v === 'OFF' ? 'selected' : ''}>OFF</option></select>`
+              : `<span>${v === 'OFF' ? 'OFF' : sh ? esc(sh.code) : '–'}</span>`}
+              ${lv ? `<span class="lv tag ${lv.status === 'APPROVED' ? 'info' : 'warn'}" title="${lv.status === 'APPROVED' ? 'On leave' : 'Leave applied'}">${esc(lv.code)}${lv.status === 'APPROVED' ? '' : '?'}</span>` : ''}</td>`; }).join('')}</tr>`).join('')}</tbody></table></div>`
+        : '<div class="empty"><strong>No employees in this department</strong></div>'}`;
+    if (canPickDep) { T.deptSelect($('#dep'), S.departments, dep); $('#dep').onchange = async () => { if (!leaveOk()) { $('#dep').value = dep; return; } dep = $('#dep').value; store.set('hmis.hr.rosdep', dep); await loadRoster(); drawRoster(); }; }
+    $('#fr').onchange = () => go($('#fr').value);
+    $('#dy').onchange = async () => { if (!leaveOk()) return; days = Number($('#dy').value); store.set('hmis.hr.rosdays', days); await loadRoster(); drawRoster(); };
+    $('#prev').onclick = () => go(addDays(from, -days)); $('#next').onclick = () => go(addDays(from, days));
+    const sv = $('#save'); if (sv) sv.onclick = save;
+    const cp = $('#copy'); if (cp) cp.onclick = copy;
+    $$('#body select[data-e]').forEach((s) => s.addEventListener('change', () => {
+      const v = s.value, k = s.dataset.e + '|' + s.dataset.d;
+      changed.set(k, { employeeId: Number(s.dataset.e), date: s.dataset.d, shiftId: v && v !== 'OFF' ? Number(v) : null, off: v === 'OFF', clear: v === '' });
+      s.classList.add('ch'); const b = $('#save'); b.disabled = false; b.textContent = `Save (${changed.size})`;
+    }));
+  }
+  const leaveOk = () => !changed.size || confirm('Leave without saving the roster?') && (changed.clear(), true);
+  async function go(d) { if (!leaveOk()) return; from = d; await loadRoster(); drawRoster(); }
+  async function save() {
+    try { await api.put('/api/hr/time/roster', { departmentId: Number(dep), cells: [...changed.values()] }); ui.toast(`Roster saved (${changed.size} day${changed.size === 1 ? '' : 's'})`); changed.clear(); await loadRoster(); drawRoster(); }
+    catch (e) { ui.toast(e.message, 'error'); }
+  }
+  async function copy() {
+    if (changed.size && !confirm('Your unsaved changes will be lost. Copy anyway?')) return;
+    const d = ui.dialog({ title: 'Copy the roster', body: `Copy the roster of ${H.fmtDate(addDays(from, -days))} – ${H.fmtDate(addDays(from, -1))} onto ${H.fmtDate(from)} – ${H.fmtDate(addDays(from, days - 1))}? What is on these days now is replaced.`,
+      buttons: [{ label: 'Back', value: 'no' }, { label: 'Copy', value: 'yes', primary: true }] });
+    if (await d.result !== 'yes') return;
+    try { const r = await api.post('/api/hr/time/roster/copy', { departmentId: Number(dep), fromDate: addDays(from, -days), toDate: from, days }); ui.toast(`${r.copied} days copied`); changed.clear(); await loadRoster(); drawRoster(); }
+    catch (e) { ui.toast(e.message, 'error'); }
+  }
+
+  async function editShift(s) {
+    s = s || { breakMinutes: 0, graceMinutes: 10, active: true, color: '#2a78d6' };
+    const ok = await T.form(s.id ? `Shift ${s.code}` : 'New shift', [
+      { k: 'name', label: 'Name', value: s.name, req: true, max: 60 }, { k: 'color', label: 'Colour', type: 'color', value: s.color || '#2a78d6' },
+      { k: 'start', label: 'Starts', type: 'time', value: s.start, req: true }, { k: 'end', label: 'Ends (earlier than the start = next day)', type: 'time', value: s.end, req: true },
+      { k: 'breakMinutes', label: 'Break (minutes)', type: 'number', min: 0, max: 240, value: s.breakMinutes }, { k: 'graceMinutes', label: 'Late after (minutes of grace)', type: 'number', min: 0, max: 120, value: s.graceMinutes },
+      { k: 'active', label: 'In use', type: 'check', value: s.active !== false }],
+      (v) => api.post('/api/hr/time/shifts' + (s.id ? '?id=' + s.id : ''), v));
+    if (ok) { ui.toast('Shift saved'); S = await T.setup(null, true); render(); }
+  }
+  function drawShifts() {
+    $('#body').innerHTML = `${S.can.manage ? '<div class="hrt-bar"><span class="sp"></span><button type="button" class="btn btn-primary" id="new">New shift</button></div>' : ''}
+      <table class="data"><thead><tr><th>Code</th><th>Shift</th><th>Hours</th><th class="num">Break</th><th class="num">Grace</th><th></th></tr></thead><tbody>
+      ${S.shifts.map((s) => `<tr data-id="${s.id}"><td><span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:${esc(s.color || '#999')}"></span> <b>${esc(s.code)}</b></td>
+        <td>${esc(s.name)}${s.id === S.settings.defaultShiftId ? ' <span class="tag info">default</span>' : ''}${s.active ? '' : ' <span class="tag muted">not in use</span>'}</td>
+        <td>${s.start}–${s.end}${s.end <= s.start ? ' <span class="sub">(next day)</span>' : ''}</td><td class="num">${s.breakMinutes} min</td><td class="num">${s.graceMinutes} min</td>
+        <td style="text-align:right">${S.can.manage ? '<button type="button" class="btn btn-sm" data-edit>Change</button>' : ''}</td></tr>`).join('')}</tbody></table>`;
+    if (!S.can.manage) return;
+    $('#new').onclick = () => editShift(null);
+    $('#body tbody').onclick = (e) => { const tr = e.target.closest('tr[data-id]'); if (tr && e.target.closest('[data-edit]')) editShift(S.shifts.find((s) => s.id === Number(tr.dataset.id))); };
+  }
+
+  async function render() { drawTabs(); if (tab === 'shifts') drawShifts(); else { tab = 'roster'; drawTabs(); await loadRoster(); drawRoster(); } }
+  window.addEventListener('beforeunload', (e) => { if (changed.size) { e.preventDefault(); e.returnValue = ''; } });
+  (async () => {
+    try { S = await T.setup(); } catch (e) { ui.toast(e.message, 'error'); return; }
+    if (!S.can.manage && !S.can.view && !S.can.roster) { $('#body').innerHTML = '<div class="empty"><strong>Not for your role</strong></div>'; return; }
+    if (!dep && S.me && S.me.departmentId) dep = String(S.me.departmentId);
+    if (!dep && S.departments.length) dep = String(S.departments[0].id);
+    render();
+  })();
+  H.tools.attach({ info: { what: 'The duty roster: each employee\'s shift or weekly off for every day. A day left empty takes the default shift and weekly off from the attendance rules. Department in-charges make the roster of their own department; HR can make any. Approved and applied leave shows under the day.', verify: 'Attendance is worked out against the roster, so make it before the month starts.' } });
+})();
+</script>
+</body>
+</html>

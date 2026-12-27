@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Holidays and leave rules · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/tools.js"></script>
+<script src="../assets/hr-time.js"></script>
+</head>
+<body data-root="../" data-module="hrms" data-title="Holidays and leave rules" class="fill-page">
+<main id="page">
+  <div class="page-head">
+    <div><div class="crumbs"></div><h1 class="page-title">Holidays and leave rules</h1></div>
+    <div class="page-actions"><div class="chips" id="tabs"></div></div>
+  </div>
+  <div class="page-body" id="body" style="overflow:auto"><span class="help">Loading…</span></div>
+</main>
+<script>
+(function () {
+  const H = HMIS, T = H.hrt;
+  const { $, esc, api, ui } = H;
+  if (!H.shell.render()) return;
+  let S, tab = new URLSearchParams(location.search).get('tab') || 'holidays', year = new Date().getFullYear();
+  const DOW = [[0, 'No weekly off'], [1, 'Monday'], [2, 'Tuesday'], [3, 'Wednesday'], [4, 'Thursday'], [5, 'Friday'], [6, 'Saturday'], [7, 'Sunday']];
+  const ACC = { YEARLY: 'Every year (part year when joining)', MONTHLY: 'Each completed month', FIXED: 'Full days every year', NONE: 'Only what HR adds' };
+  const KIND = { NATIONAL: 'National', FESTIVAL: 'Festival', OPTIONAL: 'Optional' };
+  const yes = (b) => (b ? 'Yes' : 'No');
+
+  async function load(fresh) { S = await T.setup(year, fresh); }
+  function drawTabs() { T.tabs($('#tabs'), [['holidays', 'Holidays', S.holidays.length], ['types', 'Leave types'], ['rules', 'Attendance rules']], tab, (k) => { tab = k; render(); }); }
+
+  function holidays() {
+    $('#body').innerHTML = `<div class="hrt-bar"><div class="field"><label for="yr">Year</label><select id="yr">${[year + 1, year, year - 1].map((y) => `<option ${y === S.year ? 'selected' : ''}>${y}</option>`).join('')}</select></div>
+        ${S.can.manage ? `<div class="field"><label for="hd">Date</label><input type="date" id="hd"></div><div class="field" style="width:260px"><label for="hn">Holiday</label><input id="hn" maxlength="80"></div>
+        <div class="field"><label for="hk">Kind</label><select id="hk">${Object.entries(KIND).map(([k, v]) => `<option value="${k}" ${k === 'FESTIVAL' ? 'selected' : ''}>${v}</option>`).join('')}</select></div>
+        <button type="button" class="btn btn-primary" id="add">Add holiday</button>` : ''}</div>
+      ${S.holidays.length ? `<table class="data"><thead><tr><th>Date</th><th>Day</th><th>Holiday</th><th>Kind</th><th></th></tr></thead><tbody>
+        ${S.holidays.map((h) => `<tr data-id="${h.id}"><td>${esc(H.fmtDate(h.date))}</td><td>${esc(new Date(h.date.slice(0, 10) + 'T00:00').toLocaleDateString('en-IN', { weekday: 'long' }))}</td><td>${esc(h.name)}</td><td>${esc(KIND[h.kind] || h.kind)}</td>
+          <td style="text-align:right">${S.can.manage ? '<button type="button" class="btn btn-sm btn-ghost" data-rm>Remove</button>' : ''}</td></tr>`).join('')}</tbody></table>`
+        : `<div class="empty"><strong>No holidays for ${S.year}</strong>${S.can.manage ? 'Add the year\'s holidays above.' : ''}</div>`}
+      <p class="help">A holiday is not counted as leave, and an employee who works on it is marked present.</p>`;
+    $('#yr').onchange = async () => { year = Number($('#yr').value); await load(true); render(); };
+    if (!S.can.manage) return;
+    $('#add').onclick = async () => {
+      try { await api.post('/api/hr/time/holidays', { date: $('#hd').value || null, name: $('#hn').value, kind: $('#hk').value }); ui.toast('Holiday added'); await load(true); render(); }
+      catch (e) { ui.toast(e.message, 'error'); }
+    };
+    $('#body').onclick = async (e) => {
+      const tr = e.target.closest('tr[data-id]'); if (!tr || !e.target.closest('[data-rm]')) return;
+      const d = ui.dialog({ title: 'Remove holiday', body: 'Remove this holiday from the list?', buttons: [{ label: 'Back', value: 'no' }, { label: 'Remove', value: 'yes', danger: true }] });
+      if (await d.result !== 'yes') return;
+      try { await api.del('/api/hr/time/holidays?id=' + tr.dataset.id); ui.toast('Holiday removed'); await load(true); render(); } catch (ex) { ui.toast(ex.message, 'error'); }
+    };
+  }
+
+  async function editType(t) {
+    t = t || { accrual: 'YEARLY', halfDay: true, paid: true, needsBalance: true, active: true };
+    const ok = await T.form(t.id ? `Leave type: ${t.name}` : 'New leave type', [
+      { k: 'code', label: 'Code', value: t.code, req: true, max: 6, hint: 'For example CL, SL, EL' }, { k: 'name', label: 'Name', value: t.name, req: true, max: 60 },
+      { k: 'accrual', label: 'Credited', type: 'select', value: t.accrual, options: Object.entries(ACC) }, { k: 'daysPerYear', label: 'Days a year', type: 'number', step: '0.5', min: 0, value: t.daysPerYear },
+      { k: 'carryForwardMax', label: 'Most days carried to next year', type: 'number', step: '0.5', min: 0, value: t.carryForwardMax, hint: 'Empty: none carried' },
+      { k: 'maxAtOnce', label: 'Most days at a time', type: 'number', step: '0.5', min: 0.5, value: t.maxAtOnce, hint: 'Empty: no limit' },
+      { k: 'noticeDays', label: 'Apply this many days ahead', type: 'number', min: 0, max: 90, value: t.noticeDays },
+      { k: 'genderCode', label: 'Only for', type: 'select', value: t.genderCode || '', options: [['', 'Everyone'], ['F', 'Women'], ['M', 'Men']] },
+      { k: 'sortOrder', label: 'Order', type: 'number', value: t.sortOrder || 0 },
+      { k: 'halfDay', label: 'Can be taken for half a day', type: 'check', value: t.halfDay }, { k: 'paid', label: 'Paid leave', type: 'check', value: t.paid },
+      { k: 'needsBalance', label: 'Needs a balance (cannot go below zero)', type: 'check', value: t.needsBalance },
+      { k: 'countsOffDays', label: 'Holidays and weekly offs inside count as leave', type: 'check', value: t.countsOffDays },
+      { k: 'active', label: 'In use', type: 'check', value: t.active !== false }],
+      (v) => api.post('/api/hr/time/leave-types' + (t.id ? '?id=' + t.id : ''), { ...v, daysPerYear: v.daysPerYear || 0 }), { wide: true });
+    if (ok) { ui.toast('Leave type saved'); await load(true); render(); }
+  }
+  function types() {
+    $('#body').innerHTML = `${S.can.manage ? '<div class="hrt-bar"><span class="sp"></span><button type="button" class="btn btn-primary" id="new">New leave type</button></div>' : ''}
+      <table class="data"><thead><tr><th>Code</th><th>Leave</th><th>Credited</th><th class="num">Days a year</th><th class="num">Carry forward</th><th class="num">At a time</th><th class="num">Notice</th><th>Half day</th><th>Paid</th><th>Balance</th><th>For</th><th></th></tr></thead><tbody>
+      ${S.leaveTypes.map((t) => `<tr data-id="${t.id}" class="${t.active ? '' : 'muted'}"><td><b>${esc(t.code)}</b></td><td>${esc(t.name)}${t.active ? '' : ' <span class="tag muted">not in use</span>'}${t.countsOffDays ? '<div class="sub">holidays inside count</div>' : ''}</td>
+        <td>${esc(ACC[t.accrual])}</td><td class="num">${T.n1(t.daysPerYear)}</td><td class="num">${t.carryForwardMax == null ? '—' : T.n1(t.carryForwardMax)}</td><td class="num">${t.maxAtOnce == null ? '—' : T.n1(t.maxAtOnce)}</td>
+        <td class="num">${t.noticeDays ? t.noticeDays + ' days' : '—'}</td><td>${yes(t.halfDay)}</td><td>${yes(t.paid)}</td><td>${t.needsBalance ? 'Needed' : 'Not needed'}</td><td>${t.genderCode === 'F' ? 'Women' : t.genderCode === 'M' ? 'Men' : 'Everyone'}</td>
+        <td style="text-align:right">${S.can.manage ? '<button type="button" class="btn btn-sm" data-edit>Change</button>' : ''}</td></tr>`).join('')}</tbody></table>
+      <p class="help">Earned leave credited each month is added at the end of every completed month. In the joining year a month counts if the employee joined by the 15th. Balances brought forward and adjustments (such as compensatory off) are set in Leave › Employee balances.</p>`;
+    if (!S.can.manage) return;
+    $('#new').onclick = () => editType(null);
+    $('#body tbody').onclick = (e) => { const tr = e.target.closest('tr[data-id]'); if (tr && e.target.closest('[data-edit]')) editType(S.leaveTypes.find((t) => t.id === Number(tr.dataset.id))); };
+  }
+
+  function rules() {
+    const s = S.settings, dis = S.can.manage ? '' : 'disabled';
+    $('#body').innerHTML = `<div class="card" style="max-width:720px"><div class="hrt-form">
+      <div class="field"><label for="wo">Weekly off (when the roster says nothing)</label><select id="wo" ${dis}>${DOW.map(([v, l]) => `<option value="${v}" ${v === s.weeklyOff ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+      <div class="field"><label for="ds">Default shift (when the roster says nothing)</label><select id="ds" ${dis}>${S.shifts.filter((x) => x.active).map((x) => `<option value="${x.id}" ${x.id === s.defaultShiftId ? 'selected' : ''}>${esc(x.name)} ${x.start}–${x.end}</option>`).join('')}</select></div>
+      <div class="field"><label for="pp">Present when worked at least (% of the shift)</label><input type="number" id="pp" min="10" max="100" value="${s.presentPct}" ${dis}></div>
+      <div class="field"><label for="hp">Half day when worked at least (% of the shift)</label><input type="number" id="hp" min="5" max="99" value="${s.halfPct}" ${dis}></div>
+      <div class="field"><label for="pm">Probation (months from joining)</label><input type="number" id="pm" min="1" max="24" value="${s.probationMonths}" ${dis}></div>
+      </div>${S.can.manage ? '<div style="margin-top:10px"><button type="button" class="btn btn-primary" id="save">Save</button></div>' : ''}</div>
+      <p class="help">The first punch in a shift's window (three hours before it starts to six hours after it ends) is the in time and the last is the out time. One punch alone is a missing punch. Coming in after the grace minutes of the shift is late.</p>`;
+    if (!S.can.manage) return;
+    $('#save').onclick = async () => {
+      try { await api.put('/api/hr/time/settings', { weeklyOff: Number($('#wo').value), defaultShiftId: Number($('#ds').value) || null, presentPct: Number($('#pp').value), halfPct: Number($('#hp').value), probationMonths: Number($('#pm').value) });
+        ui.toast('Rules saved'); await load(true); render(); } catch (e) { ui.toast(e.message, 'error'); }
+    };
+  }
+
+  function render() { $('#body').onclick = null; drawTabs(); if (tab === 'types') types(); else if (tab === 'rules') rules(); else { tab = 'holidays'; drawTabs(); holidays(); } }
+  (async () => { try { await load(); } catch (e) { ui.toast(e.message, 'error'); return; } render(); })();
+  H.tools.attach({ info: { what: 'The year\'s holidays, the kinds of leave (days a year, how they are credited, carry forward and limits) and the attendance rules (weekly off, default shift, hours for a full or half day, probation months).' } });
+})();
+</script>
+</body>
+</html>

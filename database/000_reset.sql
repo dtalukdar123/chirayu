@@ -112,6 +112,19 @@ DROP TABLE IF EXISTS bill.Package;
 IF OBJECT_ID('ipd.FK_IpdAdmission_Tariff') IS NOT NULL ALTER TABLE ipd.Admission DROP CONSTRAINT FK_IpdAdmission_Tariff;
 DROP TABLE IF EXISTS ipd.Deposit;             -- change 030
 DROP TABLE IF EXISTS ipd.AdmissionBed;
+DROP TABLE IF EXISTS hr.Attendance;   -- change 100
+DROP TABLE IF EXISTS hr.LeaveApplication;
+DROP TABLE IF EXISTS hr.LeaveOpening;
+DROP TABLE IF EXISTS hr.LeaveType;
+DROP TABLE IF EXISTS hr.Holiday;
+DROP TABLE IF EXISTS hr.Punch;
+DROP TABLE IF EXISTS hr.PunchImport;
+DROP TABLE IF EXISTS hr.Roster;
+DROP TABLE IF EXISTS hr.Shift;
+DROP TABLE IF EXISTS hr.ProbationReview;
+DROP TABLE IF EXISTS hr.InductionDone;
+DROP TABLE IF EXISTS hr.InductionItem;
+DROP TABLE IF EXISTS hr.TimeSetting;
 DROP TABLE IF EXISTS hr.CbtPsychLog;   -- change 084
 DROP TABLE IF EXISTS hr.CbtSetting;
 DROP TABLE IF EXISTS hr.CbtLoginMiss;

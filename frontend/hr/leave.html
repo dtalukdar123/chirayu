@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Leave · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/tools.js"></script>
+<script src="../assets/hr-time.js"></script>
+</head>
+<body data-root="../" data-module="hrms" data-title="Leave" class="fill-page">
+<main id="page">
+  <div class="page-head">
+    <div><div class="crumbs"></div><h1 class="page-title">Leave</h1></div>
+    <div class="page-actions"><div class="chips" id="tabs"></div></div>
+  </div>
+  <div class="page-body" id="body" style="overflow:auto"><span class="help">Loading…</span></div>
+</main>
+<style>
+  .lv-bal { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 8px; margin-bottom: 10px; }
+  .lv-bal .b { border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface); padding: 6px 10px; }
+  .lv-bal .b .l { font-size: var(--fs-xs); color: var(--ink-2); } .lv-bal .b strong { font-size: 19px; display: block; line-height: 1.25; }
+  .lv-bal .b .s { font-size: 11px; color: var(--ink-3); }
+  .att { display: flex; gap: 2px; flex-wrap: wrap; margin: 4px 0 12px; }
+  .att span { width: 26px; text-align: center; font-size: 10.5px; border-radius: 4px; padding: 2px 0; border: 1px solid var(--line); background: var(--surface); }
+  .att span small { display: block; color: var(--ink-3); font-size: 9px; }
+</style>
+<script>
+(function () {
+  const H = HMIS, T = H.hrt;
+  const { $, $$, esc, api, ui } = H;
+  if (!H.shell.render()) return;
+  const qs = new URLSearchParams(location.search);
+  let S, tab = qs.get('tab') || 'mine', mine = null, pending = [], pick = null, year = new Date().getFullYear();
+
+  async function counts() { try { pending = await api.get('/api/hr/time/leave/list?scope=approve'); } catch { pending = []; } }
+  function drawTabs() {
+    const list = [['mine', 'My leave']];
+    if (pending.length || S.me || S.can.manage) list.push(['approve', 'To approve', pending.length]);
+    if (S.can.view) list.push(['all', 'All leave']);
+    if (S.can.manage) list.push(['emp', 'Employee balances']);
+    T.tabs($('#tabs'), list, tab, (k) => { tab = k; render(); });
+  }
+  const typeOpts = (bal) => bal.filter((b) => b.eligible).map((b) => [b.leaveTypeId, `${b.name}${b.needsBalance ? ` (${T.n1(b.available)} left)` : ''}`]);
+
+  async function apply(forEmp, bal) {
+    const r = await T.form(forEmp ? `Apply leave for ${forEmp.name}` : 'Apply for leave', [
+      { k: 'leaveTypeId', label: 'Leave', type: 'select', options: typeOpts(bal), req: true },
+      { k: 'halfDay', label: 'Half day', type: 'select', options: [['', 'Full days'], ['FIRST', 'First half (one day)'], ['SECOND', 'Second half (one day)']] },
+      { k: 'from', label: 'From', type: 'date', req: true, value: H.today() }, { k: 'to', label: 'To', type: 'date', value: H.today() },
+      { k: 'reason', label: 'Reason', type: 'textarea', wide: true, req: true, max: 300 },
+      { k: 'contact', label: 'Phone while on leave', max: 15 }],
+      (v) => api.post('/api/hr/time/leave/apply', { ...v, employeeId: forEmp ? forEmp.id : null, leaveTypeId: Number(v.leaveTypeId), to: v.halfDay ? v.from : (v.to || v.from) }),
+      { ok: 'Apply', note: 'Holidays and weekly offs inside the dates are not counted, except for leave that counts them (for example maternity).' });
+    if (r) { ui.toast(`Leave ${r.leaveNo} applied for ${T.n1(r.days)} day${r.days === 1 ? '' : 's'}`); return true; }
+    return false;
+  }
+
+  function balCards(bal) {
+    return `<div class="lv-bal">${bal.filter((b) => b.eligible).map((b) => `<div class="b" title="Brought forward ${T.n1(b.opening)} · earned ${T.n1(b.earned)} · adjusted ${T.n1(b.adjust)} · taken ${T.n1(b.taken)} · waiting ${T.n1(b.pending)}">
+      <span class="l">${esc(b.name)} (${esc(b.code)})</span><strong>${b.needsBalance ? T.n1(b.available) : '—'}</strong>
+      <span class="s">${b.needsBalance ? `${T.n1(b.taken)} taken${b.pending ? ` · ${T.n1(b.pending)} waiting` : ''}` : (b.paid ? 'as needed' : 'unpaid, as needed')}${b.taken && !b.needsBalance ? ` · ${T.n1(b.taken)} taken` : ''}</span></div>`).join('')}</div>`;
+  }
+  function appTable(rows, o) {
+    o = o || {};
+    if (!rows.length) return `<div class="empty" style="padding:14px"><strong>${esc(o.empty || 'No leave applications')}</strong></div>`;
+    return `<table class="data"><thead><tr><th>Leave no.</th>${o.who ? '<th>Employee</th>' : ''}<th>Leave</th><th>Dates</th><th class="num">Days</th><th>Reason</th><th>Status</th><th></th></tr></thead><tbody>
+      ${rows.map((a) => `<tr data-id="${a.id}"><td>${esc(a.leaveNo)}<div class="sub">${esc(H.fmtDate(a.appliedAt))}</div></td>
+        ${o.who ? `<td>${esc(a.name)}<div class="sub">${esc([a.code, a.designation, a.department].filter(Boolean).join(' · '))}</div></td>` : ''}
+        <td>${esc(a.leaveName)}</td><td>${esc(H.fmtDate(a.from))}${a.to !== a.from ? ' – ' + esc(H.fmtDate(a.to)) : ''}${a.halfDay ? `<div class="sub">${a.halfDay === 'FIRST' ? 'First' : 'Second'} half</div>` : ''}</td>
+        <td class="num">${T.n1(a.days)}</td><td>${esc(a.reason)}${a.decisionNote ? `<div class="sub">${esc(a.decidedBy || '')}: ${esc(a.decisionNote)}</div>` : ''}${a.cancelReason ? `<div class="sub">Cancelled: ${esc(a.cancelReason)}</div>` : ''}</td>
+        <td>${T.leaveTag(a.status)}${a.status === 'PENDING' ? `<div class="sub">with ${esc(a.approver || 'HR')}</div>` : a.decidedBy ? `<div class="sub">${esc(a.decidedBy)}</div>` : ''}</td>
+        <td style="text-align:right;white-space:nowrap">${o.decide && a.status === 'PENDING' ? '<button type="button" class="btn btn-sm btn-primary" data-ok>Approve</button> <button type="button" class="btn btn-sm" data-no>Not approve</button>' : ''}
+          ${o.cancel && ['PENDING', 'APPROVED'].includes(a.status) && (S.can.manage || a.status === 'PENDING' || a.from > H.today()) ? '<button type="button" class="btn btn-sm btn-ghost" data-cancel>Cancel</button>' : ''}</td></tr>`).join('')}</tbody></table>`;
+  }
+  function wireActions(el, after) {
+    el.addEventListener('click', async (e) => {
+      const tr = e.target.closest('tr[data-id]'); if (!tr) return; const id = tr.dataset.id;
+      try {
+        if (e.target.closest('[data-ok]')) { await api.post(`/api/hr/time/leave/decide?id=${id}`, { approve: true }); ui.toast('Leave approved'); }
+        else if (e.target.closest('[data-no]')) { const n = await T.reason('Not approve the leave', 'Why is the leave not approved?', 'Not approve'); if (!n) return; await api.post(`/api/hr/time/leave/decide?id=${id}`, { approve: false, note: n }); ui.toast('Leave not approved'); }
+        else if (e.target.closest('[data-cancel]')) { const n = await T.reason('Cancel the leave', 'Why is the leave cancelled?', 'Cancel leave'); if (!n) return; await api.post(`/api/hr/time/leave/cancel?id=${id}`, { reason: n }); ui.toast('Leave cancelled'); }
+        else return;
+        await counts(); await after();
+      } catch (ex) { ui.toast(ex.message, 'error'); }
+    });
+  }
+
+  async function drawMine() {
+    if (!S.me) { $('#body').innerHTML = '<div class="empty"><strong>Your login is not linked to an employee</strong>Ask HR to link your login to your employee record (Masters › Users), then you can apply for leave here.</div>'; return; }
+    try { mine = await api.get('/api/hr/time/leave/mine?year=' + year); } catch (e) { ui.toast(e.message, 'error'); return; }
+    let att = null; try { att = await api.get('/api/hr/time/muster?mine=1&month=' + H.today().slice(0, 7)); } catch { att = null; }
+    const row = att && att.rows[0];
+    $('#body').innerHTML = `<div class="hrt-bar"><div><strong>${esc(mine.employee.name)}</strong> <span class="sub">${esc(mine.employee.code)} · leave goes to ${esc(mine.employee.approver)}</span></div><span class="sp"></span>
+        <div class="field"><label for="yr">Year</label><select id="yr">${[year + 1, year, year - 1, year - 2].map((y) => `<option ${y === mine.year ? 'selected' : ''}>${y}</option>`).join('')}</select></div>
+        <button type="button" class="btn btn-primary" id="apply">Apply for leave</button></div>
+      ${balCards(mine.balances)}
+      ${row ? `<h3 style="font-size:var(--fs-sm);margin:0">My attendance this month <span class="sub">${row.present} present · ${row.half} half · ${row.absent} absent · ${row.leave} leave · ${row.lateDays} late</span></h3>
+        <div class="att">${row.cells.map((c, i) => `<span title="${c ? esc(T.STATUS[c.s][1]) : 'Not worked out'}" class="${c ? '' : 'muted'}" style="${c ? `background:var(--${{ ok: 'ok', warn: 'warn', danger: 'danger', info: 'primary', muted: 'surface-2' }[T.STATUS[c.s][0]]}-tint, #fff)` : ''}">${c ? esc(T.STATUS[c.s][2]) : '·'}<small>${i + 1}</small></span>`).join('')}</div>` : ''}
+      <h3 style="font-size:var(--fs-sm);margin:0 0 4px">My applications</h3><div id="apps">${appTable(mine.applications, { cancel: true })}</div>`;
+    $('#yr').onchange = () => { year = Number($('#yr').value); drawMine(); };
+    $('#apply').onclick = async () => { if (await apply(null, mine.balances)) drawMine(); };
+    wireActions($('#apps'), drawMine);
+  }
+  async function drawApprove() {
+    await counts(); drawTabs();
+    $('#body').innerHTML = `<p class="help">Leave applied by the people who report to you${S.can.manage ? ', and by employees with no reporting officer (to HR)' : ''}.</p><div id="apps">${appTable(pending, { who: true, decide: true, empty: 'Nothing waiting for your approval' })}</div>`;
+    wireActions($('#apps'), drawApprove);
+  }
+  async function drawAll() {
+    const st = $('#st') ? $('#st').value : '', dep = $('#dep') ? $('#dep').value : '', from = $('#fr') ? $('#fr').value : '', to = $('#to') ? $('#to').value : '';
+    let rows = [];
+    try { rows = await api.get(`/api/hr/time/leave/list?scope=all&status=${st}&departmentId=${dep}&from=${from}&to=${to}`); } catch (e) { ui.toast(e.message, 'error'); }
+    $('#body').innerHTML = `<div class="hrt-bar"><div class="field"><label for="st">Status</label><select id="st"><option value="">Any</option>${Object.entries(T.LSTATUS).map(([k, v]) => `<option value="${k}" ${k === st ? 'selected' : ''}>${v[1]}</option>`).join('')}</select></div>
+        <div class="field"><label for="dep">Department</label><select id="dep"></select></div>
+        <div class="field"><label for="fr">From</label><input type="date" id="fr" value="${esc(from)}"></div><div class="field"><label for="to">To</label><input type="date" id="to" value="${esc(to)}"></div>
+        <span class="sp"></span><button type="button" class="btn" id="csv">CSV</button></div><div id="apps">${appTable(rows, { who: true, decide: S.can.manage, cancel: S.can.manage, empty: 'No leave in these dates' })}</div>`;
+    T.deptSelect($('#dep'), S.departments, dep, { all: 'All departments' });
+    ['#st', '#dep', '#fr', '#to'].forEach((s) => { $(s).onchange = drawAll; });
+    $('#csv').onclick = () => H.tools.csv.download('leave.csv', ['leaveNo', 'code', 'name', 'department', 'leaveName', 'from', 'to', 'days', 'status', 'reason', 'approver'].map((k) => ({ key: k })), rows);
+    wireActions($('#apps'), drawAll);
+  }
+  async function drawEmp() {
+    $('#body').innerHTML = `<div class="hrt-bar"><div class="field" style="width:360px"><label for="emp">Employee</label><input id="emp" type="search" autocomplete="off" placeholder="Code or name" value="${pick ? esc(`${pick.name} (${pick.code})`) : ''}"></div>
+      <div class="field"><label for="yr2">Year</label><select id="yr2">${[year + 1, year, year - 1].map((y) => `<option ${y === year ? 'selected' : ''}>${y}</option>`).join('')}</select></div></div><div id="eb"></div>`;
+    T.empPicker($('#emp'), { onPick: (r) => { pick = r; showEmp(); } });
+    $('#yr2').onchange = () => { year = Number($('#yr2').value); if (pick) showEmp(); };
+    if (pick) showEmp();
+  }
+  async function showEmp() {
+    let x; try { x = await api.get(`/api/hr/time/leave/mine?employeeId=${pick.id}&year=${year}`); } catch (e) { ui.toast(e.message, 'error'); return; }
+    $('#eb').innerHTML = `<div class="hrt-bar"><div><strong>${esc(x.employee.name)}</strong> <span class="sub">${esc(x.employee.code)} · joined ${esc(H.fmtDate(x.employee.joined))} · reports to ${esc(x.employee.approver)}</span></div><span class="sp"></span>
+        <button type="button" class="btn btn-primary" id="apply2">Apply leave for this employee</button></div>
+      <table class="data"><thead><tr><th>Leave</th><th class="num">Brought forward</th><th class="num">Earned</th><th class="num">Adjusted</th><th class="num">Taken</th><th class="num">Waiting</th><th class="num">Left</th><th>Note</th><th></th></tr></thead><tbody>
+      ${x.balances.filter((b) => b.eligible).map((b) => `<tr data-t="${b.leaveTypeId}"><td>${esc(b.name)}</td><td class="num">${T.n1(b.opening)}</td><td class="num">${T.n1(b.earned)}</td><td class="num">${T.n1(b.adjust)}</td><td class="num">${T.n1(b.taken)}</td>
+        <td class="num">${T.n1(b.pending)}</td><td class="num"><b>${b.needsBalance ? T.n1(b.available) : '—'}</b></td><td>${esc(b.note || '')}</td><td style="text-align:right"><button type="button" class="btn btn-sm" data-edit>Change</button></td></tr>`).join('')}</tbody></table>
+      <h3 style="font-size:var(--fs-sm);margin:12px 0 4px">Applications in ${x.year}</h3><div id="apps">${appTable(x.applications, { decide: true, cancel: true })}</div>`;
+    $('#apply2').onclick = async () => { if (await apply(pick, x.balances)) showEmp(); };
+    wireActions($('#apps'), showEmp);
+    $('#eb tbody').addEventListener('click', async (e) => {
+      const tr = e.target.closest('tr[data-t]'); if (!tr || !e.target.closest('[data-edit]')) return;
+      const b = x.balances.find((y) => y.leaveTypeId === Number(tr.dataset.t));
+      const ok = await T.form(`${b.name}: ${x.year}`, [
+        { k: 'opening', label: 'Brought forward from last year', type: 'number', step: '0.5', min: 0, value: b.opening },
+        { k: 'adjust', label: 'Adjustment (+ added, − taken off)', type: 'number', step: '0.5', value: b.adjust },
+        { k: 'note', label: 'Why (needed for an adjustment)', wide: true, value: b.note, max: 200 }],
+        (v) => api.put('/api/hr/time/leave/opening', { employeeId: pick.id, leaveTypeId: b.leaveTypeId, year: x.year, opening: v.opening || 0, adjust: v.adjust || 0, note: v.note }));
+      if (ok) { ui.toast('Balance saved'); showEmp(); }
+    });
+  }
+
+  async function render() {
+    drawTabs();
+    if (tab === 'approve') return drawApprove();
+    if (tab === 'all' && S.can.view) return drawAll();
+    if (tab === 'emp' && S.can.manage) return drawEmp();
+    tab = 'mine'; drawTabs(); return drawMine();
+  }
+  (async () => {
+    try { S = await T.setup(); } catch (e) { ui.toast(e.message, 'error'); return; }
+    await counts(); render();
+  })();
+  H.tools.attach({ info: { what: 'Apply for leave and see what is left: casual, sick, earned and other leave as set in Holidays and leave rules. Leave goes to your reporting officer (or to HR when you have none). Approvers see the leave of their team under To approve. HR sees everyone, applies for an employee and sets balances brought forward.', verify: 'Holidays and weekly offs inside the dates are not counted unless the leave counts them. Approved leave shows on the attendance.' } });
+})();
+</script>
+</body>
+</html>
