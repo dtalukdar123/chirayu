@@ -47,6 +47,18 @@ public static class PayrollEndpoints
         g.MapPut("/salary/profile", (int employeeId, PayProfileEdit b, PayrollService s, HttpContext h) => Run(async () => { await s.SaveProfileAsync(Caller(h.User), employeeId, b); return null; }));
         g.MapPost("/salary", (int employeeId, SalaryEdit b, PayrollService s, HttpContext h) => Run(async () => await s.SaveSalaryAsync(Caller(h.User), employeeId, b)));
 
+        // salary structures (change 103)
+        g.MapGet("/structures", (PayrollService s, HttpContext h) => Run(async () => await s.StructuresAsync(Caller(h.User))));
+        g.MapPost("/structures", (int? id, StructureEdit b, PayrollService s, HttpContext h) => Run(async () => await s.SaveStructureAsync(Caller(h.User), id, b)));
+        g.MapPost("/structures/preview", (StructurePreview b, PayrollService s, HttpContext h) => Run(async () => await s.PreviewAsync(Caller(h.User), b)));
+        g.MapGet("/pick", (int? departmentId, string? category, string? designation, string? type, int? structureId, string? q, PayrollService s, HttpContext h) =>
+            Run(async () => await s.PickAsync(Caller(h.User), departmentId, category, designation, type, structureId, q)));
+        g.MapPost("/assign", (AssignBulk b, PayrollService s, HttpContext h) => Run(async () => await s.AssignAsync(Caller(h.User), b)));
+        g.MapPost("/assign/upload", (UploadBulk b, PayrollService s, HttpContext h) => Run(async () => await s.UploadAsync(Caller(h.User), b)));
+        g.MapPost("/revise", (RevisionBulk b, PayrollService s, HttpContext h) => Run(async () => await s.ReviseAsync(Caller(h.User), b)));
+        g.MapGet("/run/monthly", (int id, PayrollService s, HttpContext h) => Run(async () => await s.MonthlyAsync(Caller(h.User), id)));
+        g.MapPut("/run/monthly", (int id, MonthlySave b, PayrollService s, HttpContext h) => Run(async () => await s.SaveMonthlyAsync(Caller(h.User), id, b)));
+
         g.MapGet("/runs", (PayrollService s, HttpContext h) => Run(async () => await s.RunsAsync(Caller(h.User))));
         g.MapGet("/run", (string? month, PayrollService s, HttpContext h) => Run(async () => await s.RunAsync(Caller(h.User), month)));
         g.MapPost("/run", (PayRunCreate b, PayrollService s, HttpContext h) => Run(async () => await s.CreateRunAsync(Caller(h.User), b)));

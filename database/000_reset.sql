@@ -132,6 +132,8 @@ DROP TABLE IF EXISTS hr.PaySlip;
 DROP TABLE IF EXISTS hr.PayRun;
 DROP TABLE IF EXISTS hr.EmpPayLine;
 DROP TABLE IF EXISTS hr.EmpPay;
+DROP TABLE IF EXISTS hr.PayStructureLine;   -- change 103
+DROP TABLE IF EXISTS hr.PayStructure;
 DROP TABLE IF EXISTS hr.EmpPayProfile;
 DROP TABLE IF EXISTS hr.PayComponent;
 DROP TABLE IF EXISTS hr.PaySetting;

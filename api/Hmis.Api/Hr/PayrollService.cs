@@ -8,10 +8,11 @@ using Microsoft.Data.SqlClient;
 namespace Hmis.Api.Hr;
 
 public sealed record PaySettingEdit(decimal? PfRate, decimal? EpsRate, decimal? PfCeiling, bool? PfOnCeiling, decimal? EsiEeRate, decimal? EsiErRate, decimal? EsiLimit, string? DaysBasis);
-public sealed record PayComponentEdit(string? Name, string? Kind, string? CalcType, decimal? DefaultValue, bool? Taxable, bool? PfWage, bool? EsiWage, bool? Prorate, int? SortOrder, bool? Active);
+public sealed record PayComponentEdit(string? Name, string? Kind, string? CalcType, decimal? DefaultValue, bool? Taxable, bool? PfWage, bool? EsiWage, bool? Prorate, int? SortOrder, bool? Active,
+    string? Code = null, string? BaseCode = null, string? Formula = null, bool? InCtc = null);
 public sealed record PayProfileEdit(bool? PfApplicable, string? Uan, string? PfNo, string? EsiNo, string? Pan, string? PayMode, string? BankName, string? Ifsc, string? AccountNo, decimal? TdsMonthly);
 public sealed record SalaryLineEdit(int ComponentId, decimal Amount);
-public sealed record SalaryEdit(DateOnly? EffectiveFrom, decimal? MonthlyGross, List<SalaryLineEdit>? Lines, string? Note);
+public sealed record SalaryEdit(DateOnly? EffectiveFrom, decimal? MonthlyGross, List<SalaryLineEdit>? Lines, string? Note, int? StructureId = null, decimal? Amount = null);
 
 /// <summary>
 /// HRMS part 3 — payroll (change 101). Salary heads and each employee's salary (this file); the monthly payroll run, payslips
@@ -57,8 +58,9 @@ public sealed partial class PayrollService
     {
         public int Id { get; set; } public string Code { get; set; } = ""; public string Name { get; set; } = ""; public string Kind { get; set; } = ""; public string CalcType { get; set; } = "";
         public decimal DefaultValue { get; set; } public bool Taxable { get; set; } public bool PfWage { get; set; } public bool EsiWage { get; set; } public bool Prorate { get; set; } public int SortOrder { get; set; } public bool Active { get; set; }
+        public string? BaseCode { get; set; } public string? Formula { get; set; } public bool InCtc { get; set; } = true;
     }
-    private const string CompSql = @"SELECT ComponentId AS Id, Code, Name, Kind, CalcType, DefaultValue, Taxable, PfWage, EsiWage, Prorate, SortOrder, IsActive AS Active FROM hr.PayComponent";
+    private const string CompSql = @"SELECT ComponentId AS Id, Code, Name, Kind, CalcType, DefaultValue, Taxable, PfWage, EsiWage, Prorate, SortOrder, IsActive AS Active, BaseCode, Formula, InCtc FROM hr.PayComponent";
     private static async Task<List<Comp>> CompsAsync(SqlConnection c, int fac, IDbTransaction? tx = null) =>
         (await c.QueryAsync<Comp>(CompSql + " WHERE FacilityId = @fac ORDER BY SortOrder, ComponentId", new { fac }, tx)).ToList();
 
@@ -73,6 +75,8 @@ public sealed partial class PayrollService
             can = new { manage = Manage(w), view = View(w) }, me,
             settings = View(w) ? await SettingAsync(c, w.FacilityId) : null,
             components = View(w) ? await CompsAsync(c, w.FacilityId) : new List<Comp>(),
+            structures = View(w) ? await c.QueryAsync("SELECT StructureId AS id, Code AS code, Name AS name, Basis AS basis, IsActive AS active FROM hr.PayStructure WHERE FacilityId = @f ORDER BY Name", new { f = w.FacilityId }) : Enumerable.Empty<object>(),
+            designations = View(w) ? await c.QueryAsync("SELECT Code AS code, Name AS name FROM core.LookupValue WHERE TypeCode = 'DESIGNATION' AND IsActive = 1 ORDER BY SortOrder, Name") : Enumerable.Empty<object>(),
             departments = await c.QueryAsync("SELECT DepartmentId AS id, Name AS name FROM core.Department WHERE FacilityId = @f AND IsActive = 1 ORDER BY Name", new { f = w.FacilityId }),
             today = TodayIst
         };
@@ -98,53 +102,61 @@ public sealed partial class PayrollService
             new { f = w.FacilityId, s.PfRate, s.EpsRate, s.PfCeiling, s.PfOnCeiling, s.EsiEeRate, s.EsiErRate, s.EsiLimit, s.DaysBasis, u = w.Username });
     }
 
-    private static readonly string[] CalcTypes = { "FIXED", "PCT_BASIC", "PCT_GROSS", "BALANCE" };
+    private static readonly string[] CalcTypes = { "FIXED", "PCT", "FORMULA", "BALANCE", "MONTHLY" };
     public async Task<object> SaveComponentAsync(HrCaller w, int? id, PayComponentEdit b)
     {
         NeedManage(w);
         var name = Clean(b.Name, 60) ?? throw Invalid("name", "Name the salary head");
         var kind = (Clean(b.Kind, 4) ?? "EARN").ToUpperInvariant();
-        if (kind is not ("EARN" or "DED")) throw Invalid("kind", "Earning or deduction?");
+        if (kind is not ("EARN" or "DED" or "EMPR")) throw Invalid("kind", "Earning, deduction or employer contribution?");
         var calc = (Clean(b.CalcType, 10) ?? "FIXED").ToUpperInvariant();
+        if (calc is "PCT_BASIC" or "PCT_GROSS") calc = "PCT";
         if (!CalcTypes.Contains(calc)) throw Invalid("calcType", "Choose how it is worked out");
-        if (kind == "DED" && calc is "BALANCE") throw Invalid("calcType", "A deduction cannot be the balance of the gross");
+        if (kind != "EARN" && calc is "BALANCE") throw Invalid("calcType", "Only an earning can take the balance of the gross");
+        if (kind == "EMPR" && calc is "MONTHLY") throw Invalid("calcType", "An employer contribution is worked out, not entered each month");
         var val = b.DefaultValue ?? 0;
-        if (val < 0 || (calc.StartsWith("PCT") && val > 100)) throw Invalid("defaultValue", "Check the amount or %");
+        if (val < 0 || (calc == "PCT" && val > 100)) throw Invalid("defaultValue", "Check the amount or %");
+        var baseCode = calc == "PCT" ? (Clean(b.BaseCode, 10) ?? (b.CalcType?.ToUpperInvariant() == "PCT_BASIC" ? "BASIC" : "GROSS")).ToUpperInvariant() : null;
+        var formula = calc == "FORMULA" ? Clean(b.Formula, 300) : null;
+        if (calc == "FORMULA") { try { PayFormula.Parse(formula); } catch (PayFormula.Error x) { throw Invalid("formula", x.Message); } }
         await using var c = await _db.OpenAsync();
         await using var tx = (SqlTransaction)await c.BeginTransactionAsync();
-        if (calc == "BALANCE" && await c.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM hr.PayComponent WHERE FacilityId = @f AND CalcType = 'BALANCE' AND IsActive = 1 AND ComponentId <> ISNULL(@id, 0)", new { f = w.FacilityId, id }, tx) > 0)
-            throw Invalid("calcType", "Only one head can take the balance of the gross");
-        var p = new { f = w.FacilityId, id, name, kind, calc, val, tax = b.Taxable ?? kind == "EARN", pf = b.PfWage ?? false, esi = b.EsiWage ?? kind == "EARN", pro = b.Prorate ?? true, sort = b.SortOrder ?? 100, act = b.Active ?? true, u = w.Username };
+        var p = new { f = w.FacilityId, id, name, kind, calc, val, baseCode, formula, tax = b.Taxable ?? kind == "EARN", pf = kind == "EARN" && (b.PfWage ?? false), esi = kind == "EARN" && (b.EsiWage ?? true),
+            pro = b.Prorate ?? true, sort = b.SortOrder ?? 100, act = b.Active ?? true, ctc = b.InCtc ?? true, u = w.Username };
         if (id is not null)
         {
-            if (await c.ExecuteAsync(@"UPDATE hr.PayComponent SET Name = @name, Kind = @kind, CalcType = @calc, DefaultValue = @val, Taxable = @tax, PfWage = @pf, EsiWage = @esi, Prorate = @pro, SortOrder = @sort, IsActive = @act
-                 WHERE ComponentId = @id AND FacilityId = @f", p, tx) == 0) throw new NotFound("Salary head not found");
+            if (await c.ExecuteAsync(@"UPDATE hr.PayComponent SET Name = @name, Kind = @kind, CalcType = @calc, DefaultValue = @val, BaseCode = @baseCode, Formula = @formula, Taxable = @tax, PfWage = @pf, EsiWage = @esi,
+                    Prorate = @pro, SortOrder = @sort, IsActive = @act, InCtc = @ctc WHERE ComponentId = @id AND FacilityId = @f", p, tx) == 0) throw new NotFound("Salary head not found");
         }
         else
         {
-            var n = await c.ExecuteScalarAsync<int>("SELECT COUNT(*) + 1 FROM hr.PayComponent WITH (UPDLOCK, HOLDLOCK) WHERE FacilityId = @f", new { f = w.FacilityId }, tx);
-            string code;
-            do { code = "PC" + n.ToString("D3"); n++; } while (await c.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM hr.PayComponent WHERE FacilityId = @f AND Code = @code", new { f = w.FacilityId, code }, tx) > 0);
-            id = await c.ExecuteScalarAsync<int>(@"INSERT hr.PayComponent (FacilityId, Code, Name, Kind, CalcType, DefaultValue, Taxable, PfWage, EsiWage, Prorate, SortOrder, IsActive, CreatedBy)
-                OUTPUT INSERTED.ComponentId VALUES (@f, @code, @name, @kind, @calc, @val, @tax, @pf, @esi, @pro, @sort, @act, @u)", new { p.f, code, name, kind, calc, val, p.tax, p.pf, p.esi, p.pro, p.sort, p.act, u = w.Username }, tx);
+            var code = Clean(b.Code, 10)?.ToUpperInvariant();
+            if (code is not null)
+            {
+                if (!char.IsAsciiLetterUpper(code[0]) || code.Any(ch => !(char.IsAsciiLetterUpper(ch) || char.IsAsciiDigit(ch) || ch == '_'))) throw Invalid("code", "The code has letters, digits and _, and starts with a letter (for example DA, NIGHT_ALW)");
+                if (PayFormula.IsReserved(code)) throw Invalid("code", $"{code} cannot be a code");
+                if (await c.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM hr.PayComponent WHERE FacilityId = @f AND Code = @code", new { f = w.FacilityId, code }, tx) > 0) throw Invalid("code", "Another head has this code");
+            }
+            else
+            {
+                var n = await c.ExecuteScalarAsync<int>("SELECT COUNT(*) + 1 FROM hr.PayComponent WITH (UPDLOCK, HOLDLOCK) WHERE FacilityId = @f", new { f = w.FacilityId }, tx);
+                do { code = "PC" + n.ToString("D3"); n++; } while (await c.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM hr.PayComponent WHERE FacilityId = @f AND Code = @code", new { f = w.FacilityId, code }, tx) > 0);
+            }
+            id = await c.ExecuteScalarAsync<int>(@"INSERT hr.PayComponent (FacilityId, Code, Name, Kind, CalcType, DefaultValue, BaseCode, Formula, Taxable, PfWage, EsiWage, Prorate, SortOrder, IsActive, InCtc, CreatedBy)
+                OUTPUT INSERTED.ComponentId VALUES (@f, @code, @name, @kind, @calc, @val, @baseCode, @formula, @tax, @pf, @esi, @pro, @sort, @act, @ctc, @u)",
+                new { p.f, code, name, kind, calc, val, baseCode, formula, p.tax, p.pf, p.esi, p.pro, p.sort, p.act, p.ctc, u = w.Username }, tx);
         }
         await tx.CommitAsync();
         return new { id };
     }
 
-    /// <summary>Splits a monthly gross into the active earning heads by their rules: % of gross, % of basic, fixed (as far as the gross goes), the balance.</summary>
-    private static List<(Comp C, decimal Amount)> Split(List<Comp> comps, decimal gross)
+    /// <summary>Splits a monthly gross into the active earning heads by their own rules (as one structure).</summary>
+    private static List<(Comp C, decimal Amount)> Split(List<Comp> comps, decimal gross, PaySet? s = null)
     {
-        var earn = comps.Where(x => x.Active && x.Kind == "EARN").ToList();
-        var r = new Dictionary<int, decimal>();
-        var basic = earn.FirstOrDefault(x => x.Code == "BASIC");
-        foreach (var x in earn.Where(x => x.CalcType == "PCT_GROSS")) r[x.Id] = R0(gross * x.DefaultValue / 100);
-        var basicAmt = basic is not null && r.TryGetValue(basic.Id, out var ba) ? ba : basic?.CalcType == "FIXED" ? basic.DefaultValue : 0;
-        foreach (var x in earn.Where(x => x.CalcType == "PCT_BASIC")) r[x.Id] = R0(basicAmt * x.DefaultValue / 100);
-        foreach (var x in earn.Where(x => x.CalcType == "FIXED")) { var left = Math.Max(0, gross - r.Values.Sum()); r[x.Id] = Math.Min(x.DefaultValue, left); }
-        var bal = earn.FirstOrDefault(x => x.CalcType == "BALANCE");
-        if (bal is not null) r[bal.Id] = Math.Max(0, gross - r.Values.Sum());
-        return earn.Select(x => (x, r.GetValueOrDefault(x.Id))).ToList();
+        var earn = comps.Where(x => x.Active && x.Kind == "EARN" && x.CalcType != "MONTHLY").ToList();
+        var st = new Struct { Basis = "GROSS", Lines = earn.Select(x => new SLine { ComponentId = x.Id, CalcType = x.CalcType, Value = x.DefaultValue, BaseCode = x.BaseCode, Formula = x.Formula, SortOrder = x.SortOrder }).ToList() };
+        var r = Evaluate(st, comps.ToDictionary(x => x.Id), gross, null, s ?? new PaySet(), false);
+        return r.Lines;
     }
 
     public async Task<object> SplitAsync(HrCaller w, decimal gross)
@@ -189,10 +201,13 @@ public sealed partial class PayrollService
         var pays = (await c.QueryAsync<(int Id, DateTime From, decimal Gross, string? Note, DateTime At, string By)>(
             "SELECT EmpPayId, EffectiveFrom, MonthlyGross, Note, CreatedAt, CreatedBy FROM hr.EmpPay WHERE EmployeeId = @employeeId ORDER BY EffectiveFrom DESC", new { employeeId })).ToList();
         var lines = (await c.QueryAsync<(int Pay, int Comp, decimal Amount)>("SELECT l.EmpPayId, l.ComponentId, l.Amount FROM hr.EmpPayLine l JOIN hr.EmpPay p ON p.EmpPayId = l.EmpPayId WHERE p.EmployeeId = @employeeId", new { employeeId })).ToLookup(x => x.Pay);
+        var sinfo = (await c.QueryAsync<(int Pay, int? Sid, string? Sname, string? Basis, decimal? Amount, decimal? Ctc)>(@"SELECT p.EmpPayId, p.StructureId, s.Name, p.Basis, p.BasisAmount, p.MonthlyCtc
+              FROM hr.EmpPay p LEFT JOIN hr.PayStructure s ON s.StructureId = p.StructureId WHERE p.EmployeeId = @employeeId", new { employeeId })).ToDictionary(x => x.Pay);
         return new
         {
             employee = e, profile,
-            history = pays.Select(p => new { id = p.Id, effectiveFrom = DateOnly.FromDateTime(p.From), gross = p.Gross, note = p.Note, at = p.At, by = p.By, lines = lines[p.Id].Select(l => new { componentId = l.Comp, amount = l.Amount }) })
+            history = pays.Select(p => new { id = p.Id, effectiveFrom = DateOnly.FromDateTime(p.From), gross = p.Gross, note = p.Note, at = p.At, by = p.By, lines = lines[p.Id].Select(l => new { componentId = l.Comp, amount = l.Amount }),
+                structureId = sinfo[p.Id].Sid, structure = sinfo[p.Id].Sname, basis = sinfo[p.Id].Basis, basisAmount = sinfo[p.Id].Amount, ctc = sinfo[p.Id].Ctc })
         };
     }
 
@@ -224,6 +239,13 @@ public sealed partial class PayrollService
     {
         NeedManage(w);
         var from = b.EffectiveFrom ?? throw Invalid("effectiveFrom", "From which date?");
+        if (b.StructureId is { } sid)
+        {
+            var res = await AssignAsync(w, new AssignBulk(sid, from, "EACH", null, new() { new AssignRow(employeeId, b.Amount ?? b.MonthlyGross) }, b.Note, true));
+            dynamic d = res;
+            if ((int)d.saved == 0) { foreach (var r in d.rows) throw Invalid("amount", (string)r.error); }
+            return new { saved = true };
+        }
         var gross = b.MonthlyGross ?? 0;
         if (gross <= 0 || gross > 10_000_000) throw Invalid("monthlyGross", "Enter the monthly gross");
         var lines = (b.Lines ?? new()).Where(l => l.Amount > 0).ToList();
@@ -237,9 +259,7 @@ public sealed partial class PayrollService
         if (lines.Any(l => !comps.ContainsKey(l.ComponentId))) throw Invalid("lines", "One of the salary heads is not set up");
         var earn = lines.Where(l => comps[l.ComponentId].Kind == "EARN").Sum(l => l.Amount);
         if (Math.Abs(earn - gross) > 1) throw Invalid("lines", $"The earnings add up to ₹{earn:0.##}, not the gross ₹{gross:0.##}");
-        if (await c.ExecuteScalarAsync<int>(@"SELECT COUNT(*) FROM hr.PaySlip s JOIN hr.PayRun r ON r.RunId = s.RunId WHERE s.EmployeeId = @employeeId AND r.Status <> 'DRAFT' AND r.PayMonth >= DATEFROMPARTS(@y, @m, 1)",
-                new { employeeId, y = from.Year, m = from.Month }, tx) > 0)
-            throw new OpdConflict("The payroll from that month is already locked. Give the change from a later date, or add the difference as arrears.");
+        if (emp.Doj is { } dj && from < DateOnly.FromDateTime(dj)) throw Invalid("effectiveFrom", "The date is before the date of joining");
         var old = await c.ExecuteScalarAsync<int?>("SELECT EmpPayId FROM hr.EmpPay WHERE EmployeeId = @employeeId AND EffectiveFrom = @d", new { employeeId, d = from.ToDateTime(TimeOnly.MinValue) }, tx);
         if (old is { } oid) { await c.ExecuteAsync("DELETE hr.EmpPayLine WHERE EmpPayId = @oid; DELETE hr.EmpPay WHERE EmpPayId = @oid;", new { oid }, tx); }
         var id = await c.ExecuteScalarAsync<int>("INSERT hr.EmpPay (EmployeeId, EffectiveFrom, MonthlyGross, Note, CreatedBy) OUTPUT INSERTED.EmpPayId VALUES (@employeeId, @d, @gross, @note, @u)",
