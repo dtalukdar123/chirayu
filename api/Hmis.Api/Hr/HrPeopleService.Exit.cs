@@ -18,6 +18,10 @@ public sealed partial class HrPeopleService
     public static readonly string[] NoDuesAreas = { "DEPT", "IT", "STORES", "LIBRARY", "FINANCE", "ADMIN", "HR" };
     private static readonly string[] SepKinds = { "RESIGNATION", "TERMINATION", "RETIREMENT", "CONTRACT_END", "DEATH", "ABSCONDING" };
     private static readonly string[] ExitReasons = { "BETTER_PAY", "HIGHER_STUDY", "RELOCATION", "FAMILY", "HEALTH", "WORKLOAD", "MANAGER", "GROWTH", "RETIREMENT", "OTHER" };
+    private const string LoanDueSql = @"SELECT ISNULL(SUM(ln.Amount - ISNULL(x.Recovered, 0)), 0) FROM hr.Loan ln
+        OUTER APPLY (SELECT SUM(l.Amount) AS Recovered FROM hr.PaySlipLine l JOIN hr.PaySlip p ON p.SlipId = l.SlipId JOIN hr.PayRun r ON r.RunId = p.RunId
+                      WHERE l.Source = 'LOAN' AND l.RefId = ln.LoanId AND r.Status <> 'DRAFT') x
+        WHERE ln.EmployeeId = @e AND ln.Status = 'ACTIVE'";
     private static decimal R0(decimal x) => Math.Round(x, 0, MidpointRounding.AwayFromZero);
 
     private const string SepSql = $@"
@@ -75,8 +79,7 @@ public sealed partial class HrPeopleService
                 LeaveDays AS leaveDays, LeaveEncash AS leaveEncash, ServiceYears AS serviceYears, Gratuity AS gratuity, NoticeShortDays AS noticeShortDays, NoticeRecovery AS noticeRecovery,
                 LoanRecovery AS loanRecovery, NoDuesRecovery AS noDuesRecovery, OtherEarn AS otherEarn, OtherDed AS otherDed, OtherNote AS otherNote, NetPayable AS netPayable, Notes AS notes,
                 ComputedAt AS computedAt, ApprovedAt AS approvedAt, ApprovedBy AS approvedBy, PaidOn AS paidOn, PaidRef AS paidRef FROM hr.Settlement WHERE SeparationId = @id", new { id }) : null;
-        var loans = View(w) ? await c.ExecuteScalarAsync<decimal>(@"SELECT ISNULL(SUM(ln.Amount - ISNULL((SELECT SUM(l.Amount) FROM hr.PaySlipLine l JOIN hr.PaySlip p ON p.SlipId = l.SlipId JOIN hr.PayRun r ON r.RunId = p.RunId
-                  WHERE l.Source = 'LOAN' AND l.RefId = ln.LoanId AND r.Status <> 'DRAFT'), 0)), 0) FROM hr.Loan ln WHERE ln.EmployeeId = @emp AND ln.Status = 'ACTIVE'", new { emp }) : 0m;
+        var loans = View(w) ? await c.ExecuteScalarAsync<decimal>(LoanDueSql, new { e = emp }) : 0m;
         return new
         {
             separation = s, noDues = dues, settlement = settle, loanBalance = loans,
@@ -255,8 +258,7 @@ public sealed partial class HrPeopleService
         var served = lwd.DayNumber - DateOnly.FromDateTime(s.Sub).DayNumber;
         var shortDays = s.Kind == "RESIGNATION" && !s.Waived ? Math.Max(0, s.Notice - served) : 0;
         var notice = R0(gross / 30 * shortDays);
-        var loans = await c.ExecuteScalarAsync<decimal>(@"SELECT ISNULL(SUM(ln.Amount - ISNULL((SELECT SUM(l.Amount) FROM hr.PaySlipLine l JOIN hr.PaySlip p ON p.SlipId = l.SlipId JOIN hr.PayRun r ON r.RunId = p.RunId
-              WHERE l.Source = 'LOAN' AND l.RefId = ln.LoanId AND r.Status <> 'DRAFT'), 0)), 0) FROM hr.Loan ln WHERE ln.EmployeeId = @e AND ln.Status = 'ACTIVE'", new { e = s.Emp }, tx);
+        var loans = await c.ExecuteScalarAsync<decimal>(LoanDueSql, new { e = s.Emp }, tx);
         var dues = await c.ExecuteScalarAsync<decimal>("SELECT ISNULL(SUM(Recovery), 0) FROM hr.NoDues WHERE SeparationId = @id", new { id }, tx);
         var oe = old.Status is null ? 0 : old.OE; var od = old.Status is null ? 0 : old.OD;
         var net = salary + encash + gratuity + oe - notice - loans - dues - od;
