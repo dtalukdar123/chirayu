@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Transfers and promotions · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/tools.js"></script>
+<script src="../assets/hr-time.js"></script>
+<script src="../assets/hr-people.js"></script>
+</head>
+<body data-root="../" data-module="hrms" data-title="Transfers and promotions" class="fill-page">
+<main id="page">
+  <div class="page-head">
+    <div><div class="crumbs"></div><h1 class="page-title">Transfers and promotions</h1></div>
+    <div class="page-actions"><button type="button" class="btn btn-primary" id="new" hidden>New transfer or promotion</button></div>
+  </div>
+  <div class="page-body" id="body" style="overflow:auto"><span class="help">Loading…</span></div>
+</main>
+<script>
+(function () {
+  const H = HMIS, T = H.hrt, P = H.hrp;
+  const { $, esc, api, ui } = H;
+  if (!H.shell.render()) return;
+  const KIND = { TRANSFER: ['info', 'Transfer'], PROMOTION: ['ok', 'Promotion'], REDESIGNATION: ['', 'Change of designation'] };
+  const ST = { PENDING: ['warn', 'From a later date'], APPLIED: ['ok', 'In effect'], CANCELLED: ['muted', 'Cancelled'] };
+  let S, list = [];
+
+  function letter(m) {
+    const d = (x) => esc(H.fmtDate(x));
+    const what = m.kind === 'TRANSFER' ? `you are transferred from the department of ${esc(m.fromDepartment || '')} to the department of <b>${esc(m.toDepartment || '')}</b>`
+      : `you are ${m.kind === 'PROMOTION' ? 'promoted' : 're-designated'} from ${esc(m.fromDesignation || '')} to <b>${esc(m.toDesignation || '')}</b>${m.toDepartment && m.toDepartment !== m.fromDepartment ? ` in the department of ${esc(m.toDepartment)}` : ''}`;
+    T.printLetter(KIND[m.kind][1], `<div class="r">Date: ${d(m.createdAt)}</div><p>Ref: ${esc(m.movementNo)}</p><p>To,<br><b>${esc(m.name)}</b><br>Employee code: ${esc(m.code)}</p>
+      <h2>${m.kind === 'TRANSFER' ? 'Transfer order' : m.kind === 'PROMOTION' ? 'Promotion letter' : 'Change of designation'}</h2>
+      <p>Dear ${esc(m.name)},</p><p>With effect from <b>${d(m.effectiveOn)}</b>, ${what}.${m.toReportsTo ? ` You will report to ${esc(m.toReportsTo)}.` : ''}</p>
+      ${m.kind === 'PROMOTION' ? '<p>We congratulate you and look forward to your continued contribution.</p>' : ''}<p>All other terms and conditions of your service remain the same.</p>
+      <div class="sg">For ${esc(H.config.hospitalName)}<br><br><br>Head, Human Resources</div>`);
+  }
+
+  async function create() {
+    const body = document.createElement('div');
+    body.className = 'hrt-form';
+    body.innerHTML = `<div class="field wide"><label for="me">Employee <span class="req">*</span></label><input id="me" placeholder="Name or code"><span class="help" id="now"></span></div>
+      <div class="field"><label for="mk">What</label><select id="mk">${Object.entries(KIND).map(([k, v]) => `<option value="${k}">${esc(v[1])}</option>`).join('')}</select></div>
+      <div class="field"><label for="mf">With effect from <span class="req">*</span></label><input id="mf" type="date" value="${H.today()}"></div>
+      <div class="field"><label for="md">To department</label><select id="md"><option value="">Same</option>${S.departments.map((d) => `<option value="${d.id}">${esc(d.name)}</option>`).join('')}</select></div>
+      <div class="field"><label for="mg">To designation</label><select id="mg"><option value="">Same</option>${S.designations.map((d) => `<option value="${esc(d.code)}">${esc(d.name)}</option>`).join('')}</select></div>
+      <div class="field wide"><label for="mr">Will report to</label><input id="mr" placeholder="Leave empty to keep the same reporting officer"></div>
+      <div class="field wide"><label for="mw">Reason (order no., appraisal, request …) <span class="req">*</span></label><textarea id="mw" rows="2" maxlength="300"></textarea></div>`;
+    let emp = null, rep = null;
+    T.empPicker(body.querySelector('#me'), { url: '/api/hr/people/employees', onPick: (r) => { emp = r; $('#now', body).textContent = `Now: ${[r.designation, r.department].filter(Boolean).join(' · ')}`; } });
+    T.empPicker(body.querySelector('#mr'), { url: '/api/hr/people/employees', onPick: (r) => { rep = r.id; } });
+    body.querySelector('#mr').addEventListener('input', () => { rep = null; });
+    const d = ui.dialog({ title: 'New transfer or promotion', body, wide: true, buttons: [{ label: 'Back', value: 'cancel' }, { label: 'Save', value: 'ok', primary: true }] });
+    d.beforeClose = async (v) => {
+      if (v !== 'ok') return true;
+      if (!emp) { ui.toast('Choose the employee', 'error'); return false; }
+      try {
+        const r = await api.post('/api/hr/people/movements', { employeeId: emp.id, kind: $('#mk', body).value, effectiveOn: $('#mf', body).value || null, toDepartmentId: Number($('#md', body).value) || null,
+          toDesignation: $('#mg', body).value || null, toReportsTo: rep, reason: $('#mw', body).value });
+        ui.toast(r.applied ? 'Saved and put into effect' : 'Saved: it takes effect on its date'); await render();
+        const m = list.find((x) => x.id === r.id); if (m) letter(m);
+        return true;
+      } catch (e) { ui.toast(e.message, 'error'); return false; }
+    };
+  }
+
+  async function render() {
+    try { list = await api.get('/api/hr/people/movements'); } catch (e) { $('#body').innerHTML = `<div class="empty"><strong>${esc(e.message)}</strong></div>`; return; }
+    $('#body').innerHTML = list.length ? `<table class="data"><thead><tr><th>No.</th><th>Employee</th><th>What</th><th>From</th><th>To</th><th>With effect from</th><th>Status</th><th></th></tr></thead><tbody>
+      ${list.map((m) => `<tr data-id="${m.id}"><td>${esc(m.movementNo)}</td><td><b>${esc(m.name)}</b><div class="sub">${P.who(m)}</div></td><td>${P.tag(KIND, m.kind)}<div class="sub">${esc(m.reason)}</div></td>
+        <td>${esc(m.fromDesignation || '')}<div class="sub">${esc(m.fromDepartment || '')}</div></td><td>${esc(m.toDesignation || '')}<div class="sub">${esc(m.toDepartment || '')}${m.toReportsTo ? ' · reports to ' + esc(m.toReportsTo) : ''}</div></td>
+        <td>${esc(H.fmtDate(m.effectiveOn))}</td><td>${P.tag(ST, m.status)}</td>
+        <td style="text-align:right;white-space:nowrap">${m.status !== 'CANCELLED' ? '<button type="button" class="btn btn-sm" data-l>Letter</button>' : ''}${m.status === 'PENDING' && S.can.manage ? ' <button type="button" class="btn btn-sm" data-c>Cancel</button>' : ''}</td></tr>`).join('')}</tbody></table>`
+      : '<div class="empty"><strong>No transfer or promotion recorded yet</strong></div>';
+    $('#body').onclick = async (e) => {
+      const tr = e.target.closest('tr[data-id]'); if (!tr) return;
+      const m = list.find((x) => x.id === Number(tr.dataset.id));
+      if (e.target.closest('[data-l]')) letter(m);
+      if (e.target.closest('[data-c]')) { try { await api.post('/api/hr/people/movements/cancel?id=' + m.id); ui.toast('Cancelled'); render(); } catch (x) { ui.toast(x.message, 'error'); } }
+    };
+  }
+  (async () => {
+    try { S = await P.setup(); } catch (e) { ui.toast(e.message, 'error'); return; }
+    if (!S.can.view) { $('#body').innerHTML = '<div class="empty"><strong>Not for your role</strong></div>'; return; }
+    $('#new').hidden = !S.can.manage; $('#new').onclick = create;
+    render();
+  })();
+  H.tools.attach({ info: { what: 'Transfers to another department, promotions and changes of designation, with the date they take effect. On that date the employee record (department, designation, reporting officer) changes by itself. Print the order or letter from the list.' } });
+})();
+</script>
+</body>
+</html>

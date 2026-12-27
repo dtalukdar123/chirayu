@@ -24,7 +24,7 @@ public sealed partial class HrTimeService
 
     internal sealed class LeaveRow { public int Id { get; set; } public int Fac { get; set; } public int Emp { get; set; } public int Type { get; set; } public DateTime From { get; set; } public DateTime To { get; set; } public decimal Days { get; set; } public string Status { get; set; } = ""; public int? Approver { get; set; } public string No { get; set; } = ""; }
     internal sealed class EmpInfo { public int Id { get; set; } public int Fac { get; set; } public string Name { get; set; } = ""; public string EmpCode { get; set; } = ""; public string? Gender { get; set; } public DateTime? Doj { get; set; } public int? ReportsTo { get; set; } public bool Active { get; set; } }
-    private static Task<EmpInfo?> EmpAsync(SqlConnection c, int id, IDbTransaction? tx = null) =>
+    internal static Task<EmpInfo?> EmpAsync(SqlConnection c, int id, IDbTransaction? tx = null) =>
         c.QuerySingleOrDefaultAsync<EmpInfo>($"SELECT e.EmployeeId AS Id, e.FacilityId AS Fac, {EmpName} AS Name, e.EmpCode, e.GenderCode AS Gender, e.DateOfJoining AS Doj, e.ReportsToEmployeeId AS ReportsTo, e.IsActive AS Active FROM hr.Employee e WHERE e.EmployeeId = @id", new { id }, tx);
 
     private static decimal Half(decimal x) => Math.Round(x * 2, MidpointRounding.AwayFromZero) / 2;
@@ -58,7 +58,7 @@ public sealed partial class HrTimeService
         public decimal Available => Opening + Earned + Adjust - Taken - Pending;
         public string? Note { get; set; }
     }
-    private static async Task<List<Balance>> BalancesAsync(SqlConnection c, EmpInfo e, int year, IDbTransaction? tx = null)
+    internal static async Task<List<Balance>> BalancesAsync(SqlConnection c, EmpInfo e, int year, IDbTransaction? tx = null)
     {
         var types = (await c.QueryAsync<LeaveTypeRow>(TypeSql + " WHERE FacilityId = @f AND IsActive = 1 ORDER BY SortOrder, Code", new { f = e.Fac }, tx)).ToList();
         var op = (await c.QueryAsync<(int T, decimal O, decimal A, string? N)>("SELECT LeaveTypeId, Opening, Adjust, Note FROM hr.LeaveOpening WHERE EmployeeId = @id AND LeaveYear = @year", new { id = e.Id, year }, tx))

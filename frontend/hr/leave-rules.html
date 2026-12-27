@@ -96,11 +96,12 @@
       <div class="field"><label for="pp">Present when worked at least (% of the shift)</label><input type="number" id="pp" min="10" max="100" value="${s.presentPct}" ${dis}></div>
       <div class="field"><label for="hp">Half day when worked at least (% of the shift)</label><input type="number" id="hp" min="5" max="99" value="${s.halfPct}" ${dis}></div>
       <div class="field"><label for="pm">Probation (months from joining)</label><input type="number" id="pm" min="1" max="24" value="${s.probationMonths}" ${dis}></div>
+      <div class="field"><label for="nd">Notice period on resignation (days)</label><input type="number" id="nd" min="0" max="180" value="${s.noticeDays}" ${dis}></div>
       </div>${S.can.manage ? '<div style="margin-top:10px"><button type="button" class="btn btn-primary" id="save">Save</button></div>' : ''}</div>
       <p class="help">The first punch in a shift's window (three hours before it starts to six hours after it ends) is the in time and the last is the out time. One punch alone is a missing punch. Coming in after the grace minutes of the shift is late.</p>`;
     if (!S.can.manage) return;
     $('#save').onclick = async () => {
-      try { await api.put('/api/hr/time/settings', { weeklyOff: Number($('#wo').value), defaultShiftId: Number($('#ds').value) || null, presentPct: Number($('#pp').value), halfPct: Number($('#hp').value), probationMonths: Number($('#pm').value) });
+      try { await api.put('/api/hr/time/settings', { weeklyOff: Number($('#wo').value), defaultShiftId: Number($('#ds').value) || null, presentPct: Number($('#pp').value), halfPct: Number($('#hp').value), probationMonths: Number($('#pm').value), noticeDays: Number($('#nd').value) });
         ui.toast('Rules saved'); await load(true); render(); } catch (e) { ui.toast(e.message, 'error'); }
     };
   }

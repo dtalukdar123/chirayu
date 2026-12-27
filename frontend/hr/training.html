@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Training and credentialing · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/tools.js"></script>
+<script src="../assets/hr-time.js"></script>
+<script src="../assets/hr-people.js"></script>
+</head>
+<body data-root="../" data-module="hrms" data-title="Training and credentialing" class="fill-page">
+<main id="page">
+  <div class="page-head">
+    <div><div class="crumbs"></div><h1 class="page-title">Training and credentialing</h1></div>
+    <div class="page-actions"><div class="chips" id="tabs"></div></div>
+  </div>
+  <div class="page-body" id="body" style="overflow:auto"><span class="help">Loading…</span></div>
+</main>
+<script>
+(function () {
+  const H = HMIS, T = H.hrt, P = H.hrp;
+  const { $, esc, api, ui } = H;
+  if (!H.shell.render()) return;
+  let S, tab = new URLSearchParams(location.search).get('tab') || 'expiring';
+  const URL_EMP = '/api/hr/people/employees';
+  const left = (r) => r.expiresOn == null ? '<span class="tag">Does not expire</span>' : r.daysLeft < 0 ? `<span class="tag danger">Expired ${-r.daysLeft} days ago</span>` : r.daysLeft <= 60 ? `<span class="tag warn">${r.daysLeft} days left</span>` : '<span class="tag ok">Valid</span>';
+
+  function drawTabs() {
+    const list = S.can.view ? [['expiring', 'Expiring or expired'], ['missing', 'Missing'], ['all', 'All credentials'], ['sessions', 'Training sessions'], ['types', 'Licence and certificate types'], ['mine', 'My credentials']] : [['mine', 'My credentials']];
+    T.tabs($('#tabs'), list, tab, (k) => { tab = k; render(); });
+  }
+  const typeOpts = () => S.credentialTypes.filter((t) => t.active).map((t) => [t.id, t.name]);
+
+  async function addCred(pre) {
+    pre = pre || {};
+    const body = document.createElement('div');
+    body.className = 'hrt-form';
+    body.innerHTML = `<div class="field wide"><label for="ce">Employee <span class="req">*</span></label><input id="ce" placeholder="Name or code" value="${esc(pre.name ? `${pre.name} (${pre.code})` : '')}"></div>
+      <div class="field"><label for="ct">Licence or certificate <span class="req">*</span></label><select id="ct">${typeOpts().map(([v, l]) => `<option value="${v}" ${v === pre.typeId ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></div>
+      <div class="field"><label for="cn">Number</label><input id="cn" maxlength="60"></div>
+      <div class="field"><label for="cb">Issued by</label><input id="cb" maxlength="100" placeholder="Council, AHA, NABH trainer …"></div>
+      <div class="field"><label for="ci">Issued on <span class="req">*</span></label><input id="ci" type="date" value="${H.today()}"></div>
+      <div class="field"><label for="cx">Valid till</label><input id="cx" type="date"><span class="help">Leave empty to work it out from the validity of the type</span></div>
+      <div class="field"><label for="co">Note</label><input id="co" maxlength="200"></div>`;
+    let emp = pre.employeeId || null;
+    T.empPicker(body.querySelector('#ce'), { url: URL_EMP, onPick: (r) => { emp = r.id; } });
+    const d = ui.dialog({ title: 'Add a licence or certificate', body, wide: true, buttons: [{ label: 'Back', value: 'cancel' }, { label: 'Save', value: 'ok', primary: true }] });
+    d.beforeClose = async (v) => {
+      if (v !== 'ok') return true;
+      if (!emp) { ui.toast('Choose the employee', 'error'); return false; }
+      try {
+        await api.post('/api/hr/people/credentials', { employeeId: emp, typeId: Number($('#ct', body).value), number: $('#cn', body).value, issuedBy: $('#cb', body).value, issuedOn: $('#ci', body).value || null, expiresOn: $('#cx', body).value || null, note: $('#co', body).value });
+        ui.toast('Saved'); render(); return true;
+      } catch (e) { ui.toast(e.message, 'error'); return false; }
+    };
+  }
+
+  async function newSession() {
+    const body = document.createElement('div');
+    body.innerHTML = `<div class="hrt-form">
+      <div class="field wide"><label for="st">Training <span class="req">*</span></label><input id="st" maxlength="150" placeholder="BLS refresher, fire safety drill, hand hygiene …"></div>
+      <div class="field"><label for="sd">Date <span class="req">*</span></label><input id="sd" type="date" value="${H.today()}"></div>
+      <div class="field"><label for="sh">Hours <span class="req">*</span></label><input id="sh" type="number" step="0.5" min="0.5" value="2"></div>
+      <div class="field"><label for="sy">Gives the certificate</label><select id="sy"><option value="">None</option>${typeOpts().map(([v, l]) => `<option value="${v}">${esc(l)}</option>`).join('')}</select></div>
+      <div class="field"><label for="sr">Trainer</label><input id="sr" maxlength="100"></div>
+      <div class="field"><label for="sv">Venue</label><input id="sv" maxlength="100"></div>
+      <div class="field wide"><label for="sa">Add employees</label><input id="sa" placeholder="Name or code"></div></div>
+      <div id="people" class="chips" style="margin-top:6px"></div>`;
+    const people = new Map();
+    const draw = () => { body.querySelector('#people').innerHTML = [...people.values()].map((p) => `<button type="button" class="chip" data-x="${p.id}" title="Remove">${esc(p.name)} ✕</button>`).join('') || '<span class="help">Nobody added yet</span>'; };
+    draw();
+    const inp = body.querySelector('#sa');
+    T.empPicker(inp, { url: URL_EMP, onPick: (r) => { people.set(r.id, r); inp.value = ''; draw(); } });
+    body.querySelector('#people').onclick = (e) => { const b = e.target.closest('[data-x]'); if (b) { people.delete(Number(b.dataset.x)); draw(); } };
+    const d = ui.dialog({ title: 'New training session', body, wide: true, buttons: [{ label: 'Back', value: 'cancel' }, { label: 'Save', value: 'ok', primary: true }] });
+    d.beforeClose = async (v) => {
+      if (v !== 'ok') return true;
+      try {
+        await api.post('/api/hr/people/sessions', { title: $('#st', body).value, sessionDate: $('#sd', body).value || null, hours: Number($('#sh', body).value) || null, typeId: Number($('#sy', body).value) || null,
+          trainer: $('#sr', body).value, venue: $('#sv', body).value, employeeIds: [...people.keys()] });
+        ui.toast('Training saved'); render(); return true;
+      } catch (e) { ui.toast(e.message, 'error'); return false; }
+    };
+  }
+
+  async function openSession(id) {
+    let x; try { x = await api.get('/api/hr/people/sessions/one?id=' + id); } catch (e) { ui.toast(e.message, 'error'); return; }
+    const s = x.session, body = document.createElement('div');
+    const past = String(s.date).slice(0, 10) <= H.today();
+    body.innerHTML = `<p class="help">${esc(H.fmtDate(s.date))} · ${s.hours} h${s.trainer ? ' · ' + esc(s.trainer) : ''}${s.venue ? ' · ' + esc(s.venue) : ''}${s.credential ? ` · gives <b>${esc(s.credential)}</b>` : ''}</p>
+      <table class="data"><thead><tr><th style="width:40px">Came</th><th>Employee</th></tr></thead><tbody>${x.people.map((p) => `<tr><td><input type="checkbox" data-p="${p.id}" ${p.attended ? 'checked' : ''} ${S.can.manage && past ? '' : 'disabled'} aria-label="Attended"></td><td><b>${esc(p.name)}</b><div class="sub">${P.who(p)}</div></td></tr>`).join('')}</tbody></table>
+      ${past ? '' : '<p class="help">Attendance is marked on or after the training date.</p>'}`;
+    const buttons = [{ label: 'Close', value: 'cancel' }];
+    if (S.can.manage && past) buttons.push({ label: 'Save attendance', value: 'ok', primary: true });
+    const d = ui.dialog({ title: s.title, body, wide: true, buttons });
+    d.beforeClose = async (v) => {
+      if (v !== 'ok') return true;
+      try {
+        const r = await api.post('/api/hr/people/sessions/mark?id=' + id, { attended: [...body.querySelectorAll('[data-p]:checked')].map((c) => Number(c.dataset.p)) });
+        ui.toast(`${r.attended} attended${r.credentialsGiven ? `, ${r.credentialsGiven} certificates given` : ''}`); render(); return true;
+      } catch (e) { ui.toast(e.message, 'error'); return false; }
+    };
+  }
+
+  async function editType(t) {
+    t = t || {};
+    const ok = await T.form(t.id ? 'Change the type' : 'New licence or certificate type', [
+      { k: 'name', label: 'Name', value: t.name, req: true, wide: true },
+      { k: 'validityMonths', label: 'Valid for (months)', type: 'number', min: 1, max: 240, value: t.validityMonths, hint: 'Empty: does not expire' },
+      { k: 'staffCategoryCode', label: 'Needed for staff category', type: 'select', value: t.staffCategoryCode || '', options: [['', 'Any'], ...((window.HMIS_LOOKUPS && window.HMIS_LOOKUPS.lookups.STAFF_CAT) || []).map((c) => [c.code, c.name])] },
+      { k: 'mandatory', label: 'Mandatory for that category', type: 'check', value: t.mandatory },
+      { k: 'active', label: 'In use', type: 'check', value: t.id ? t.active : true }],
+      (v) => api.post('/api/hr/people/credential-types' + (t.id ? '?id=' + t.id : ''), v));
+    if (ok) { S = await P.setup(true); render(); }
+  }
+
+  function credTable(list, opts) {
+    return list.length ? `<table class="data"><thead><tr>${opts.emp ? '<th>Employee</th>' : ''}<th>Licence or certificate</th><th>Number</th><th>Issued</th><th>Valid till</th><th></th>${S.can.manage && opts.emp ? '<th></th>' : ''}</tr></thead><tbody>
+      ${list.map((r, i) => `<tr data-i="${i}">${opts.emp ? `<td><b>${esc(r.name)}</b><div class="sub">${P.who(r)}</div></td>` : ''}<td>${esc(r.credential)}${r.note ? `<div class="sub">${esc(r.note)}</div>` : ''}</td><td>${esc(r.number || '')}</td>
+        <td>${esc(H.fmtDate(r.issuedOn))}<div class="sub">${esc(r.issuedBy || '')}</div></td><td>${r.expiresOn ? esc(H.fmtDate(r.expiresOn)) : ''}</td><td>${r.renewed ? '<span class="tag muted">Renewed</span>' : left(r)}</td>
+        ${S.can.manage && opts.emp ? '<td style="text-align:right"><button type="button" class="btn btn-sm" data-renew>Add renewal</button></td>' : ''}</tr>`).join('')}</tbody></table>`
+      : `<div class="empty"><strong>${esc(opts.empty)}</strong></div>`;
+  }
+
+  async function render() {
+    drawTabs();
+    const bar = (btns) => `<div class="hrt-bar"><span class="sp"></span>${S.can.manage ? btns : ''}</div>`;
+    try {
+      if (tab === 'types') {
+        $('#body').innerHTML = bar('<button type="button" class="btn btn-primary" id="add">New type</button>') + `<table class="data"><thead><tr><th>Name</th><th>Valid for</th><th>Needed for</th><th></th><th></th></tr></thead><tbody>
+          ${S.credentialTypes.map((t) => `<tr data-id="${t.id}"><td><b>${esc(t.name)}</b></td><td>${t.validityMonths ? t.validityMonths + ' months' : 'Does not expire'}</td><td>${esc(t.staffCategoryCode ? H.lookupName('STAFF_CAT', t.staffCategoryCode) : 'Any')}${t.mandatory ? ' <span class="tag warn">Mandatory</span>' : ''}</td>
+            <td>${t.active ? '' : '<span class="tag muted">Not in use</span>'}</td><td style="text-align:right">${S.can.manage ? '<button type="button" class="btn btn-sm" data-ed>Change</button>' : ''}</td></tr>`).join('')}</tbody></table>`;
+        $('#add') && ($('#add').onclick = () => editType());
+        $('#body').onclick = (e) => { const tr = e.target.closest('tr[data-id]'); if (tr && e.target.closest('[data-ed]')) editType(S.credentialTypes.find((t) => t.id === Number(tr.dataset.id))); };
+        return;
+      }
+      if (tab === 'sessions') {
+        const list = await api.get('/api/hr/people/sessions');
+        $('#body').innerHTML = bar('<button type="button" class="btn btn-primary" id="add">New training</button>') + (list.length ? `<table class="data"><thead><tr><th>Date</th><th>Training</th><th>Certificate</th><th class="num">Hours</th><th class="num">Attended</th><th></th></tr></thead><tbody>
+          ${list.map((s) => `<tr data-id="${s.id}"><td>${esc(H.fmtDate(s.date))}</td><td><b>${esc(s.title)}</b><div class="sub">${esc([s.trainer, s.venue].filter(Boolean).join(' · '))}</div></td><td>${esc(s.credential || '')}</td>
+            <td class="num">${s.hours}</td><td class="num">${s.attended} / ${s.invited}</td><td style="text-align:right"><button type="button" class="btn btn-sm" data-op>Open</button></td></tr>`).join('')}</tbody></table>` : '<div class="empty"><strong>No training recorded yet</strong></div>');
+        $('#add') && ($('#add').onclick = newSession);
+        $('#body').onclick = (e) => { const tr = e.target.closest('tr[data-id]'); if (tr) openSession(Number(tr.dataset.id)); };
+        return;
+      }
+      if (tab === 'missing') {
+        const list = await api.get('/api/hr/people/credentials?show=missing');
+        $('#body').innerHTML = `<p class="help">Employees without a valid licence or certificate that is mandatory for their staff category.</p>` + bar('') + (list.length ? `<table class="data"><thead><tr><th>Employee</th><th>Missing</th><th>Last one expired</th><th></th></tr></thead><tbody>
+          ${list.map((r, i) => `<tr data-i="${i}"><td><b>${esc(r.name)}</b><div class="sub">${P.who(r)}</div></td><td>${esc(r.credential)}</td><td>${r.lastExpired ? esc(H.fmtDate(r.lastExpired)) : '<span class="muted">Never recorded</span>'}</td>
+            <td style="text-align:right">${S.can.manage ? '<button type="button" class="btn btn-sm" data-renew>Add</button>' : ''}</td></tr>`).join('')}</tbody></table>` : '<div class="empty"><strong>Nobody is missing a mandatory credential</strong></div>');
+        $('#body').onclick = (e) => { const tr = e.target.closest('tr[data-i]'); if (tr && e.target.closest('[data-renew]')) addCred(list[Number(tr.dataset.i)]); };
+        return;
+      }
+      const show = tab === 'mine' ? 'mine' : tab;
+      const list = await api.get('/api/hr/people/credentials?show=' + show);
+      $('#body').innerHTML = (tab === 'mine' ? '' : bar('<button type="button" class="btn btn-primary" id="add">Add licence or certificate</button>'))
+        + credTable(list, { emp: tab !== 'mine', empty: tab === 'expiring' ? 'Nothing expires in the next 60 days' : tab === 'mine' ? 'No licence or certificate recorded for you. Give copies to HR.' : 'Nothing recorded yet' });
+      $('#add') && ($('#add').onclick = () => addCred());
+      $('#body').onclick = (e) => { const tr = e.target.closest('tr[data-i]'); if (tr && e.target.closest('[data-renew]')) addCred(list[Number(tr.dataset.i)]); };
+    } catch (e) { $('#body').innerHTML = `<div class="empty"><strong>${esc(e.message)}</strong></div>`; }
+  }
+  (async () => {
+    try { S = await P.setup(); } catch (e) { ui.toast(e.message, 'error'); return; }
+    if (!S.can.view) tab = 'mine';
+    render();
+  })();
+  H.tools.attach({ info: { what: 'Licences, registrations and certificates of employees (nursing council, BLS, ACLS, fire safety, NABH trainings) with their expiry, the mandatory ones missing for each staff category, and in-house training sessions. Marking attendance at a training that gives a certificate records it for everyone who came.' } });
+})();
+</script>
+</body>
+</html>

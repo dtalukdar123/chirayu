@@ -8,7 +8,7 @@ using Microsoft.Data.SqlClient;
 
 namespace Hmis.Api.Hr;
 
-public sealed record TimeSettingEdit(int? WeeklyOff, int? DefaultShiftId, int? ProbationMonths, int? PresentPct, int? HalfPct);
+public sealed record TimeSettingEdit(int? WeeklyOff, int? DefaultShiftId, int? ProbationMonths, int? PresentPct, int? HalfPct, int? NoticeDays = null);
 public sealed record ShiftEdit(string? Name, string? Start, string? End, int? BreakMinutes, int? GraceMinutes, string? Color, bool? Active);
 public sealed record HolidayEdit(DateOnly? Date, string? Name, string? Kind);
 public sealed record LeaveTypeEdit(string? Code, string? Name, decimal? DaysPerYear, string? Accrual, decimal? CarryForwardMax, decimal? MaxAtOnce, int? NoticeDays,
@@ -53,10 +53,10 @@ public sealed partial class HrTimeService
               FROM sec.AppUser u JOIN hr.Employee e ON e.EmployeeId = u.EmployeeId LEFT JOIN core.Department d ON d.DepartmentId = e.DepartmentId
              WHERE u.Username = @u AND e.FacilityId = @f", new { u = w.Username, f = w.FacilityId }, tx);
 
-    internal sealed class Setting { public int WeeklyOff { get; set; } public int? DefaultShiftId { get; set; } public int ProbationMonths { get; set; } public int PresentPct { get; set; } public int HalfPct { get; set; } }
+    internal sealed class Setting { public int WeeklyOff { get; set; } public int? DefaultShiftId { get; set; } public int ProbationMonths { get; set; } public int PresentPct { get; set; } public int HalfPct { get; set; } public int NoticeDays { get; set; } = 30; }
     private static async Task<Setting> SettingAsync(SqlConnection c, int fac, IDbTransaction? tx = null)
     {
-        var s = await c.QuerySingleOrDefaultAsync<Setting>("SELECT WeeklyOff, DefaultShiftId, ProbationMonths, PresentPct, HalfPct FROM hr.TimeSetting WHERE FacilityId = @fac", new { fac }, tx);
+        var s = await c.QuerySingleOrDefaultAsync<Setting>("SELECT WeeklyOff, DefaultShiftId, ProbationMonths, PresentPct, HalfPct, NoticeDays FROM hr.TimeSetting WHERE FacilityId = @fac", new { fac }, tx);
         return s ?? new Setting { WeeklyOff = 7, ProbationMonths = 6, PresentPct = 75, HalfPct = 40 };
     }
 
@@ -93,13 +93,15 @@ public sealed partial class HrTimeService
         if (off is < 0 or > 7) throw Invalid("weeklyOff", "Choose the weekly off day");
         if (prob is < 1 or > 24) throw Invalid("probationMonths", "Probation is 1 to 24 months");
         if (pres is < 10 or > 100 || half < 5 || half >= pres) throw Invalid("halfPct", "Half day must need fewer hours than a full day");
+        var notice = b.NoticeDays ?? 30;
+        if (notice is < 0 or > 180) throw Invalid("noticeDays", "Notice is 0 to 180 days");
         await using var c = await _db.OpenAsync();
         if (b.DefaultShiftId is { } sid && await c.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM hr.Shift WHERE ShiftId = @sid AND FacilityId = @f AND IsActive = 1", new { sid, f = w.FacilityId }) == 0)
             throw Invalid("defaultShiftId", "Choose an active shift");
         await c.ExecuteAsync(@"MERGE hr.TimeSetting AS t USING (SELECT @f AS FacilityId) s ON t.FacilityId = s.FacilityId
-            WHEN MATCHED THEN UPDATE SET WeeklyOff = @off, DefaultShiftId = @sid, ProbationMonths = @prob, PresentPct = @pres, HalfPct = @half, UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @u
-            WHEN NOT MATCHED THEN INSERT (FacilityId, WeeklyOff, DefaultShiftId, ProbationMonths, PresentPct, HalfPct, UpdatedAt, UpdatedBy) VALUES (@f, @off, @sid, @prob, @pres, @half, SYSUTCDATETIME(), @u);",
-            new { f = w.FacilityId, off, sid = b.DefaultShiftId, prob, pres, half, u = w.Username });
+            WHEN MATCHED THEN UPDATE SET WeeklyOff = @off, DefaultShiftId = @sid, ProbationMonths = @prob, PresentPct = @pres, HalfPct = @half, NoticeDays = @notice, UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @u
+            WHEN NOT MATCHED THEN INSERT (FacilityId, WeeklyOff, DefaultShiftId, ProbationMonths, PresentPct, HalfPct, NoticeDays, UpdatedAt, UpdatedBy) VALUES (@f, @off, @sid, @prob, @pres, @half, @notice, SYSUTCDATETIME(), @u);",
+            new { f = w.FacilityId, off, sid = b.DefaultShiftId, prob, pres, half, notice, u = w.Username });
     }
 
     private static TimeSpan? Hm(string? s) => TimeSpan.TryParseExact((s ?? "").Trim(), new[] { @"hh\:mm", @"h\:mm", @"hh\:mm\:ss" }, CultureInfo.InvariantCulture, out var t) && t < TimeSpan.FromDays(1) ? t : null;

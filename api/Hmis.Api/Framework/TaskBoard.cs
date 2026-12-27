@@ -165,6 +165,21 @@ public sealed class TaskBoardService
             AND cl.EmployeeId <> ISNULL((SELECT EmployeeId FROM sec.AppUser WHERE Username = @u), 0)"),
         ["hr.payrun"] = new(new[] { "hr.payroll.manage" }, "SELECT COUNT(*) FROM hr.PayRun WHERE FacilityId = @f AND Status = 'DRAFT'"),
         ["hr.paytopay"] = new(new[] { "hr.payroll.manage" }, "SELECT COUNT(*) FROM hr.PayRun WHERE FacilityId = @f AND Status = 'LOCKED'"),
+        // growth and separation (change 102)
+        ["hr.apprself"] = new(Array.Empty<string>(), @"SELECT COUNT(*) FROM hr.Appraisal a JOIN hr.AppraisalCycle y ON y.CycleId = a.CycleId WHERE y.FacilityId = @f AND y.Status = 'OPEN' AND a.Status = 'SELF'
+            AND a.EmployeeId = (SELECT EmployeeId FROM sec.AppUser WHERE Username = @u)"),
+        ["hr.apprteam"] = new(Array.Empty<string>(), @"SELECT COUNT(*) FROM hr.Appraisal a JOIN hr.AppraisalCycle y ON y.CycleId = a.CycleId WHERE y.FacilityId = @f AND y.Status = 'OPEN' AND a.Status = 'MANAGER'
+            AND a.ManagerEmployeeId = (SELECT EmployeeId FROM sec.AppUser WHERE Username = @u)"),
+        ["hr.apprhr"] = new(new[] { "hr.people.manage" }, "SELECT COUNT(*) FROM hr.Appraisal a JOIN hr.AppraisalCycle y ON y.CycleId = a.CycleId WHERE y.FacilityId = @f AND y.Status = 'OPEN' AND a.Status = 'HR'"),
+        ["hr.creds"] = new(new[] { "hr.people.manage" }, @"SELECT COUNT(*) FROM hr.Credential cr JOIN hr.Employee e ON e.EmployeeId = cr.EmployeeId WHERE e.FacilityId = @f AND e.IsActive = 1 AND cr.ExpiresOn <= DATEADD(DAY, 60, @today)
+            AND NOT EXISTS (SELECT 1 FROM hr.Credential n WHERE n.EmployeeId = cr.EmployeeId AND n.TypeId = cr.TypeId AND n.IssuedOn > cr.IssuedOn)"),
+        ["hr.resign"] = new(new[] { "hr.people.manage" }, "SELECT COUNT(*) FROM hr.Separation WHERE FacilityId = @f AND Status = 'SUBMITTED'"),
+        ["hr.nodues"] = new(Array.Empty<string>(), @"SELECT COUNT(DISTINCT s.SeparationId) FROM hr.Separation s JOIN hr.Employee e ON e.EmployeeId = s.EmployeeId JOIN hr.NoDues n ON n.SeparationId = s.SeparationId
+             WHERE s.FacilityId = @f AND s.Status = 'ACCEPTED' AND n.Cleared = 0
+               AND ((n.Area = 'DEPT' AND e.ReportsToEmployeeId = (SELECT EmployeeId FROM sec.AppUser WHERE Username = @u))
+                 OR (n.Area NOT IN ('DEPT', 'HR') AND EXISTS (SELECT 1 FROM sec.UserRole ur JOIN sec.RolePermission rp ON rp.RoleId = ur.RoleId JOIN sec.AppUser u ON u.UserId = ur.UserId WHERE u.Username = @u AND rp.PermissionCode IN ('hr.nodues', 'hr.people.manage')))
+                 OR (n.Area = 'HR' AND EXISTS (SELECT 1 FROM sec.UserRole ur JOIN sec.RolePermission rp ON rp.RoleId = ur.RoleId JOIN sec.AppUser u ON u.UserId = ur.UserId WHERE u.Username = @u AND rp.PermissionCode = 'hr.people.manage')))"),
+        ["hr.relieve"] = new(new[] { "hr.people.manage" }, "SELECT COUNT(*) FROM hr.Separation WHERE FacilityId = @f AND Status = 'ACCEPTED' AND LastWorkingDay < @today"),
         ["hr.myreq"] = new(new[] { "hr.hiring.request", "hr.hiring.manage" }, "SELECT COUNT(*) FROM hr.Requisition WHERE FacilityId = @f AND RaisedBy = @u AND Status = 'RETURNED'"),
         ["hr.new"] = new(new[] { "hr.hiring.manage", "hr.hiring.reviewall" }, "SELECT COUNT(*) FROM hr.Application WHERE FacilityId = @f AND Stage = 'APPLIED'"),
         // front desk (change 088): registration tokens waiting, today's check-ups not arrived, home visits today not done
