@@ -28,6 +28,7 @@
   .sl-lines input { text-align: right; }
   .sl-lines .h { font-size: var(--fs-xs); color: var(--ink-2); font-weight: 600; grid-column: 1 / -1; margin-top: 6px; }
   .kv { display: grid; grid-template-columns: 140px 1fr; gap: 2px 8px; font-size: var(--fs-sm); } .kv span:nth-child(odd) { color: var(--ink-2); }
+  #sed { min-width: 0; overflow: auto; } #sed .hrt-form { min-width: 0; } #sed table.data select, #sed table.data input { max-width: 100%; }
   @media (max-width: 1100px) { .sal-cols { grid-template-columns: 1fr; } }
 </style>
 <script>
@@ -140,7 +141,7 @@
     if (await d.result === 'ok') { ui.toast('Salary saved'); emps(); }
   }
   function calcTable(r) {
-    const row = (l, v, cls) => `<tr class="${cls || ''}"><td>${l}</td><td class="num">${P.money(v)}</td></tr>`;
+    const row = (l, v, cls) => `<tr class="${cls || ''}"><td>${l}</td><td class="num">${v < 0 ? '− ' + P.money(-v) : P.money(v)}</td></tr>`;
     const of = (k) => r.lines.filter((l) => l.kind === k);
     return `<table class="data"><tbody>${of('EARN').map((l) => row(esc(l.name), l.amount)).join('')}${row('<b>Monthly gross</b>', r.gross)}
       ${r.employeePf ? row('PF (employee)', -r.employeePf) : ''}${r.employeeEsi ? row('ESI (employee)', -r.employeeEsi) : ''}${of('DED').map((l) => row(esc(l.name), -l.amount)).join('')}
