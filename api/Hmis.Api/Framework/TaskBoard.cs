@@ -146,6 +146,18 @@ public sealed class TaskBoardService
               SELECT 1 FROM hr.MrfApproval a JOIN hr.MrfApprover p ON p.AuthorityCode = a.AuthorityCode AND p.IsActive = 1 AND p.FacilityId = r.FacilityId
                        AND p.Username = @u AND (p.DepartmentId IS NULL OR p.DepartmentId = r.DepartmentId)
                WHERE a.RequisitionId = r.RequisitionId AND a.Cycle = r.Cycle AND a.Status = 'PENDING')"),
+        // HRMS part 2 (change 100): induction items overdue, probation ending, leave waiting for me, yesterday's missing punches
+        ["hr.induct"] = new(new[] { "hr.time.manage" }, @"SELECT COUNT(*) FROM hr.Employee e WHERE e.FacilityId = @f AND e.IsActive = 1 AND e.DateOfJoining >= DATEADD(DAY, -365, @today)
+            AND EXISTS (SELECT 1 FROM hr.InductionItem i WHERE i.FacilityId = e.FacilityId AND i.IsActive = 1 AND (i.StaffCategoryCode IS NULL OR i.StaffCategoryCode = e.StaffCategoryCode)
+                AND DATEADD(DAY, i.DueDays, e.DateOfJoining) < @today AND NOT EXISTS (SELECT 1 FROM hr.InductionDone x WHERE x.EmployeeId = e.EmployeeId AND x.ItemId = i.ItemId))"),
+        ["hr.probation"] = new(new[] { "hr.time.manage" }, @"SELECT COUNT(*) FROM hr.Employee e WHERE e.FacilityId = @f AND e.IsActive = 1 AND e.DateOfJoining IS NOT NULL
+            AND ISNULL(e.ProbationStatus, 'PROBATION') IN ('PROBATION', 'EXTENDED')
+            AND COALESCE(e.ProbationEndDate, DATEADD(MONTH, ISNULL((SELECT ProbationMonths FROM hr.TimeSetting s WHERE s.FacilityId = e.FacilityId), 6), e.DateOfJoining)) <= DATEADD(DAY, 30, @today)"),
+        ["hr.leaveme"] = new(Array.Empty<string>(), @"SELECT COUNT(*) FROM hr.LeaveApplication la WHERE la.FacilityId = @f AND la.Status = 'PENDING'
+            AND (la.ApproverEmployeeId = (SELECT EmployeeId FROM sec.AppUser WHERE Username = @u)
+                 OR (la.ApproverEmployeeId IS NULL AND EXISTS (SELECT 1 FROM sec.UserRole ur JOIN sec.RolePermission rp ON rp.RoleId = ur.RoleId JOIN sec.AppUser u ON u.UserId = ur.UserId WHERE u.Username = @u AND rp.PermissionCode = 'hr.time.manage')))
+            AND la.EmployeeId <> ISNULL((SELECT EmployeeId FROM sec.AppUser WHERE Username = @u), 0)"),
+        ["hr.missing"] = new(new[] { "hr.time.manage" }, "SELECT COUNT(*) FROM hr.Attendance a JOIN hr.Employee e ON e.EmployeeId = a.EmployeeId WHERE e.FacilityId = @f AND a.WorkDate = DATEADD(DAY, -1, @today) AND a.Status = 'MISSING'"),
         ["hr.myreq"] = new(new[] { "hr.hiring.request", "hr.hiring.manage" }, "SELECT COUNT(*) FROM hr.Requisition WHERE FacilityId = @f AND RaisedBy = @u AND Status = 'RETURNED'"),
         ["hr.new"] = new(new[] { "hr.hiring.manage", "hr.hiring.reviewall" }, "SELECT COUNT(*) FROM hr.Application WHERE FacilityId = @f AND Stage = 'APPLIED'"),
         // front desk (change 088): registration tokens waiting, today's check-ups not arrived, home visits today not done

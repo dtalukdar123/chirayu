@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Probation and confirmation · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/tools.js"></script>
+<script src="../assets/hr-time.js"></script>
+</head>
+<body data-root="../" data-module="hrms" data-title="Probation and confirmation" class="fill-page">
+<main id="page">
+  <div class="page-head">
+    <div><div class="crumbs"></div><h1 class="page-title">Probation and confirmation</h1></div>
+    <div class="page-actions"><div class="chips" id="tabs"></div></div>
+  </div>
+  <div class="page-body" id="body" style="overflow:auto"><span class="help">Loading…</span></div>
+</main>
+<script>
+(function () {
+  const H = HMIS, T = H.hrt;
+  const { $, esc, api, ui } = H;
+  if (!H.shell.render()) return;
+  let S, tab = 'due', X = null;
+  const DEC = { CONFIRM: ['ok', 'Confirmed'], EXTEND: ['warn', 'Extended'], END: ['danger', 'Not confirmed'] };
+
+  async function load() { X = await api.get('/api/hr/time/probation' + (tab === 'all' ? '?show=all' : '')); }
+  function drawTabs() { T.tabs($('#tabs'), [['due', 'Ending in 30 days or past'], ['all', 'Everyone on probation'], ['decided', 'Decided (60 days)', X ? X.decided.length : null]], tab, async (k) => { tab = k; await render(); }); }
+
+  function letter(r, e) {
+    const d = (x) => esc(H.fmtDate(x));
+    const body = r.decision === 'CONFIRM'
+      ? `<h2>Confirmation of service</h2><p>Dear ${esc(e.name)},</p><p>We are pleased to inform you that, on review of your performance during the probation period, your services as <b>${esc(e.designation || '')}</b> in the department of ${esc(e.department || '')} are confirmed with effect from <b>${d(r.effectiveOn)}</b>.</p><p>All other terms and conditions of your appointment remain the same. We wish you a long and rewarding association with the hospital.</p>`
+      : r.decision === 'EXTEND'
+        ? `<h2>Extension of probation</h2><p>Dear ${esc(e.name)},</p><p>Your probation period as <b>${esc(e.designation || '')}</b> in the department of ${esc(e.department || '')}, which was to end on ${d(r.endDateBefore)}, is extended by <b>${r.months} month${r.months > 1 ? 's' : ''}</b>, up to <b>${d(r.endDateAfter)}</b>.</p><p>${esc(r.remarks)}</p><p>Your performance will be reviewed again before the end of the extended period.</p>`
+        : `<h2>Probation not confirmed</h2><p>Dear ${esc(e.name)},</p><p>On review of your performance during the probation period as <b>${esc(e.designation || '')}</b> in the department of ${esc(e.department || '')}, we regret to inform you that your services are not confirmed, with effect from <b>${d(r.effectiveOn)}</b>.</p><p>Please contact the HR department for the formalities.</p>`;
+    T.printLetter('Probation', `<div class="r">Date: ${d(H.today())}</div><p>To,<br><b>${esc(e.name)}</b><br>Employee code: ${esc(e.code)}</p>${body}<div class="sg">For ${esc(H.config.hospitalName)}<br><br><br>Head, Human Resources</div>`);
+  }
+  async function decide(e) {
+    const ok = await T.form(`Probation of ${e.name}`, [
+      { k: 'decision', label: 'Decision', type: 'select', value: 'CONFIRM', options: [['CONFIRM', 'Confirm the service'], ['EXTEND', 'Extend the probation'], ['END', 'Do not confirm']] },
+      { k: 'months', label: 'Extend by (months)', type: 'number', min: 1, max: 6, value: 3, hint: 'Only when extending' },
+      { k: 'rating', label: 'Performance (1 poor – 5 excellent)', type: 'select', value: '', options: [['', 'Not rated'], ['5', '5 Excellent'], ['4', '4 Good'], ['3', '3 Satisfactory'], ['2', '2 Needs improvement'], ['1', '1 Poor']] },
+      { k: 'effectiveOn', label: 'With effect from', type: 'date', value: e.endsOn.slice(0, 10) < H.today() ? e.endsOn.slice(0, 10) : H.today() },
+      { k: 'remarks', label: 'Remarks (performance, conduct, the reporting officer\'s view)', type: 'textarea', wide: true, req: true, max: 500 }],
+      (v) => api.post('/api/hr/time/probation/decide', { employeeId: e.id, decision: v.decision, months: v.decision === 'EXTEND' ? v.months : null, rating: v.rating ? Number(v.rating) : null, remarks: v.remarks, effectiveOn: v.effectiveOn }),
+      { ok: 'Save decision', note: `Probation ends on ${H.fmtDate(e.endsOn)}. Probation can be extended twice at most.` });
+    if (!ok) return;
+    ui.toast({ CONFIRM: 'Service confirmed', EXTEND: 'Probation extended', END: 'Marked not confirmed' }[ok.decision]);
+    const d = ui.dialog({ title: 'Print the letter?', body: 'Print the letter for the employee now?', buttons: [{ label: 'Later', value: 'no' }, { label: 'Print letter', value: 'yes', primary: true }] });
+    if (await d.result === 'yes') letter(ok, e);
+    await render();
+  }
+
+  async function render() {
+    try { await load(); } catch (e) { ui.toast(e.message, 'error'); return; }
+    drawTabs();
+    if (tab === 'decided') {
+      $('#body').innerHTML = X.decided.length ? `<table class="data"><thead><tr><th>Employee</th><th>Joined</th><th>Decision</th><th>With effect from</th><th>Rating</th><th>Remarks</th><th>By</th><th></th></tr></thead><tbody>
+        ${X.decided.map((r) => `<tr data-r="${r.reviewId}"><td><b>${esc(r.name)}</b><div class="sub">${esc(r.code)} · ${esc(r.designation || '')} · ${esc(r.department || '')}</div></td><td>${esc(H.fmtDate(r.joined))}</td>
+          <td><span class="tag ${DEC[r.decision][0]}">${DEC[r.decision][1]}</span>${r.decision === 'EXTEND' ? `<div class="sub">${r.months} months, to ${esc(H.fmtDate(r.endDateAfter))}</div>` : ''}</td>
+          <td>${esc(H.fmtDate(r.effectiveOn))}</td><td>${r.rating ? r.rating + ' / 5' : ''}</td><td>${esc(r.remarks)}</td><td>${esc(r.decidedBy)}<div class="sub">${esc(H.fmtDateTime(r.decidedAt))}</div></td>
+          <td style="text-align:right"><button type="button" class="btn btn-sm" data-print>Letter</button></td></tr>`).join('')}</tbody></table>`
+        : '<div class="empty"><strong>No decisions in the last 60 days</strong></div>';
+      $('#body').onclick = (e) => { const tr = e.target.closest('tr[data-r]'); if (!tr || !e.target.closest('[data-print]')) return; const r = X.decided.find((x) => x.reviewId === Number(tr.dataset.r)); letter(r, r); };
+      return;
+    }
+    $('#body').innerHTML = `<p class="help">Probation is ${X.months} months from joining (Holidays and leave rules › Attendance rules), or as extended.</p>
+      ${X.rows.length ? `<table class="data"><thead><tr><th>Employee</th><th>Reports to</th><th>Joined</th><th>Probation ends</th><th>Status</th><th></th></tr></thead><tbody>
+        ${X.rows.map((r) => `<tr data-id="${r.id}"><td><b>${esc(r.name)}</b><div class="sub">${esc(r.code)} · ${esc(r.designation || '')} · ${esc(r.department || '')}</div></td><td>${esc(r.reportsTo || '')}</td><td>${esc(H.fmtDate(r.joined))}</td>
+          <td>${esc(H.fmtDate(r.endsOn))}<div class="sub">${r.daysLeft < 0 ? `<b style="color:var(--danger)">${-r.daysLeft} days past</b>` : r.daysLeft === 0 ? 'today' : `in ${r.daysLeft} days`}</div></td>
+          <td>${r.status === 'EXTENDED' ? `<span class="tag warn">Extended${r.extensions > 1 ? ' twice' : ''}</span>` : '<span class="tag">On probation</span>'}</td>
+          <td style="text-align:right">${S.can.manage ? '<button type="button" class="btn btn-sm btn-primary" data-dec>Decide</button>' : ''}</td></tr>`).join('')}</tbody></table>`
+        : `<div class="empty"><strong>${tab === 'due' ? 'No probation ending in the next 30 days' : 'Nobody on probation'}</strong></div>`}`;
+    $('#body').onclick = (e) => { const tr = e.target.closest('tr[data-id]'); if (tr && e.target.closest('[data-dec]')) decide(X.rows.find((r) => r.id === Number(tr.dataset.id))); };
+  }
+  (async () => {
+    try { S = await T.setup(); } catch (e) { ui.toast(e.message, 'error'); return; }
+    if (!S.can.view) { $('#body').innerHTML = '<div class="empty"><strong>Not for your role</strong></div>'; return; }
+    render();
+  })();
+  H.tools.attach({ info: { what: 'Employees on probation and when it ends. HR confirms the service, extends the probation (by 1 to 6 months, twice at most) or does not confirm it, with remarks and a rating, and prints the letter.' } });
+})();
+</script>
+</body>
+</html>

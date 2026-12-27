@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Induction checklist · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/tools.js"></script>
+<script src="../assets/hr-time.js"></script>
+</head>
+<body data-root="../" data-module="hrms" data-title="Induction checklist" class="fill-page">
+<main id="page">
+  <div class="page-head">
+    <div><div class="crumbs"></div><h1 class="page-title">Induction checklist</h1></div>
+    <div class="page-actions"><div class="chips" id="tabs"></div></div>
+  </div>
+  <div class="page-body" id="body" style="overflow:auto"><span class="help">Loading…</span></div>
+</main>
+<style>
+  .in-cols { display: grid; grid-template-columns: 380px minmax(0, 1fr); gap: 10px; min-height: 0; }
+  .in-list button { display: block; width: 100%; text-align: left; border: 1px solid var(--line); background: var(--surface); border-radius: var(--r-md); padding: 6px 10px; margin-bottom: 6px; font: inherit; cursor: pointer; }
+  .in-list button.active { border-color: var(--primary); box-shadow: inset 0 0 0 1px var(--primary); }
+  .ck { display: grid; grid-template-columns: 28px minmax(0, 1fr) 90px 110px 1fr; gap: 6px; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--line); }
+  .ck.over .due { color: var(--danger); font-weight: 600; }
+  @media (max-width: 1000px) { .in-cols { grid-template-columns: 1fr; } }
+</style>
+<script>
+(function () {
+  const H = HMIS, T = H.hrt;
+  const { $, $$, esc, api, ui } = H;
+  if (!H.shell.render()) return;
+  let S, tab = 'joiners', rows = [], cur = Number(new URLSearchParams(location.search).get('employeeId')) || null, all = false;
+  const OWN = { HR: 'HR', IT: 'IT', DEPT: 'Department', ADMIN: 'Administration', QUALITY: 'Quality / training', OTHER: 'Other' };
+
+  function drawTabs() { T.tabs($('#tabs'), [['joiners', 'New joiners', rows.length || null], ['items', 'Checklist items', S.inductionItems.filter((i) => i.active).length]], tab, (k) => { tab = k; render(); }); }
+
+  async function joiners() {
+    try { rows = await api.get('/api/hr/time/induction' + (all ? '?show=all' : '')); } catch (e) { ui.toast(e.message, 'error'); return; }
+    drawTabs();
+    $('#body').innerHTML = `<div class="in-cols"><section><label class="check" style="margin-bottom:6px"><input type="checkbox" id="all" ${all ? 'checked' : ''}> Everyone who joined in the last year</label>
+        <div class="in-list" id="list">${rows.length ? rows.map((r) => `<button type="button" data-id="${r.id}" class="${cur === r.id ? 'active' : ''}"><b>${esc(r.name)}</b> ${r.overdue ? `<span class="tag danger">${r.overdue} overdue</span>` : r.done === r.items ? '<span class="tag ok">done</span>' : ''}
+          <div class="sub">${esc(r.code)} · ${esc(r.designation || '')} · ${esc(r.department || '')} · joined ${esc(H.fmtDate(r.joined))}</div>
+          <div class="sub">${r.done} of ${r.items} done</div><div class="hrt-prog"><i style="width:${r.items ? Math.round(100 * r.done / r.items) : 0}%"></i></div></button>`).join('')
+          : '<div class="empty"><strong>No new joiners</strong>Employees who joined in the last 90 days show here.</div>'}</div></section>
+      <section class="card" id="detail">${cur ? '' : '<div class="empty"><strong>Choose an employee</strong></div>'}</section></div>`;
+    $('#all').onchange = () => { all = $('#all').checked; joiners(); };
+    $('#list').onclick = (e) => { const b = e.target.closest('[data-id]'); if (b) { cur = Number(b.dataset.id); $$('#list button').forEach((x) => x.classList.toggle('active', x === b)); detail(); } };
+    if (cur) detail();
+  }
+  async function detail() {
+    let x; try { x = await api.get('/api/hr/time/induction/one?employeeId=' + cur); } catch (e) { ui.toast(e.message, 'error'); return; }
+    const e = x.employee, today = H.today();
+    $('#detail').innerHTML = `<div style="display:flex;justify-content:space-between;gap:8px"><div><strong style="font-size:16px">${esc(e.name)}</strong>
+        <div class="sub">${esc(e.code)} · ${esc(e.designation || '')} · ${esc(e.department || '')} · joined ${esc(H.fmtDate(e.joined))}</div></div>
+        <button type="button" class="btn" id="pr">Print checklist</button></div>
+      <div style="margin-top:8px">${x.items.map((i) => { const over = !i.doneAt && i.dueOn.slice(0, 10) < today;
+        return `<div class="ck ${over ? 'over' : ''}" data-i="${i.id}"><input type="checkbox" ${i.doneAt ? 'checked' : ''} ${S.can.manage ? '' : 'disabled'} aria-label="${esc(i.name)}">
+          <span>${esc(i.name)}</span><span class="sub">${esc(OWN[i.owner] || i.owner)}</span><span class="sub due">${i.doneAt ? 'done ' + esc(H.fmtDate(i.doneAt)) : 'by ' + esc(H.fmtDate(i.dueOn))}</span>
+          <span class="sub">${i.doneAt ? esc(i.doneByName || '') + (i.note ? ' · ' + esc(i.note) : '') : ''}</span></div>`; }).join('')}</div>`;
+    $('#pr').onclick = () => T.printLetter('Induction checklist', `<h2>Induction checklist</h2><table><tr><td>Name</td><td><b>${esc(e.name)}</b> (${esc(e.code)})</td></tr><tr><td>Designation</td><td>${esc(e.designation || '')}</td></tr>
+      <tr><td>Department</td><td>${esc(e.department || '')}</td></tr><tr><td>Date of joining</td><td>${esc(H.fmtDate(e.joined))}</td></tr></table>
+      <table style="width:100%;margin-top:14px;border:1px solid #000">${x.items.map((i, n) => `<tr style="border-bottom:1px solid #999"><td>${n + 1}.</td><td>${esc(i.name)}</td><td>${esc(OWN[i.owner] || i.owner)}</td><td>${i.doneAt ? '✓ ' + esc(H.fmtDate(i.doneAt)) : 'by ' + esc(H.fmtDate(i.dueOn))}</td><td style="width:110px">Sign</td></tr>`).join('')}</table>
+      <div class="sg">Employee ____________________ &nbsp; &nbsp; HR ____________________</div>`);
+    if (!S.can.manage) return;
+    $$('#detail .ck input').forEach((cb) => cb.addEventListener('change', async () => {
+      const id = Number(cb.closest('[data-i]').dataset.i);
+      let note = null;
+      if (cb.checked) { note = await T.form('Done', [{ k: 'note', label: 'Note (optional: card number, trainer, batch…)', wide: true, max: 200 }], (v) => v.note || '', { ok: 'Mark done' }); if (note === null) { cb.checked = false; return; } }
+      try { await api.post('/api/hr/time/induction/tick', { employeeId: cur, itemId: id, done: cb.checked, note: note || null }); await joiners(); } catch (ex) { ui.toast(ex.message, 'error'); cb.checked = !cb.checked; }
+    }));
+  }
+
+  async function editItem(i) {
+    i = i || { owner: 'HR', dueDays: 7, active: true };
+    const cats = (H.lookups && H.lookups.STAFF_CAT) || [];
+    const ok = await T.form(i.id ? 'Checklist item' : 'New checklist item', [
+      { k: 'name', label: 'What is to be done', value: i.name, req: true, wide: true, max: 150 },
+      { k: 'owner', label: 'Who does it', type: 'select', value: i.owner, options: Object.entries(OWN) }, { k: 'dueDays', label: 'Within (days of joining)', type: 'number', min: 0, max: 365, value: i.dueDays },
+      { k: 'staffCategoryCode', label: 'For', type: 'select', value: i.staffCategoryCode || '', options: [['', 'Every new joiner'], ['MEDICAL', 'Medical (doctors)'], ['NURSING', 'Nursing'], ['PARAMED', 'Paramedical and technical'], ['ADMIN', 'Administrative'], ['SUPPORT', 'Support services']] },
+      { k: 'sortOrder', label: 'Order', type: 'number', value: i.sortOrder || 0 }, { k: 'active', label: 'In use', type: 'check', value: i.active !== false }],
+      (v) => api.post('/api/hr/time/induction-items' + (i.id ? '?id=' + i.id : ''), v));
+    void cats;
+    if (ok) { ui.toast('Checklist item saved'); S = await T.setup(null, true); render(); }
+  }
+  function items() {
+    $('#body').innerHTML = `${S.can.manage ? '<div class="hrt-bar"><span class="sp"></span><button type="button" class="btn btn-primary" id="new">New item</button></div>' : ''}
+      <table class="data"><thead><tr><th>#</th><th>What is to be done</th><th>Who does it</th><th class="num">Within</th><th>For</th><th></th></tr></thead><tbody>
+      ${S.inductionItems.map((i, n) => `<tr data-id="${i.id}" class="${i.active ? '' : 'muted'}"><td>${n + 1}</td><td>${esc(i.name)}${i.active ? '' : ' <span class="tag muted">not in use</span>'}</td><td>${esc(OWN[i.owner] || i.owner)}</td>
+        <td class="num">${i.dueDays} days</td><td>${esc(i.staffCategoryCode ? H.lookupName('STAFF_CAT', i.staffCategoryCode) || i.staffCategoryCode : 'Everyone')}</td>
+        <td style="text-align:right">${S.can.manage ? '<button type="button" class="btn btn-sm" data-edit>Change</button>' : ''}</td></tr>`).join('')}</tbody></table>`;
+    if (!S.can.manage) return;
+    $('#new').onclick = () => editItem(null);
+    $('#body tbody').onclick = (e) => { const tr = e.target.closest('tr[data-id]'); if (tr && e.target.closest('[data-edit]')) editItem(S.inductionItems.find((i) => i.id === Number(tr.dataset.id))); };
+  }
+
+  function render() { drawTabs(); if (tab === 'items') items(); else joiners(); }
+  (async () => {
+    try { S = await T.setup(); } catch (e) { ui.toast(e.message, 'error'); return; }
+    if (!S.can.view) { $('#body').innerHTML = '<div class="empty"><strong>Not for your role</strong></div>'; return; }
+    render();
+  })();
+  H.tools.attach({ info: { what: 'What every new joiner must get or do in the first days (ID card, login, biometric enrolment, orientation, safety and infection-control training…), who does it and by when. HR ticks each item as it is done; items past their date show as overdue.' } });
+})();
+</script>
+</body>
+</html>
