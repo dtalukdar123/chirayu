@@ -40,6 +40,46 @@
   const ST = { DRAFT: ['warn', 'Draft'], LOCKED: ['info', 'Locked'], PAID: ['ok', 'Paid'] };
   const tag = (s) => `<span class="tag ${ST[s][0]}">${ST[s][1]}</span>`;
 
+  /** Heads entered each month (canteen, fines, night allowance …): a grid of employees and heads, or an Excel / CSV sheet. */
+  async function monthly(runId) {
+    let m; try { m = await api.get('/api/hr/pay/run/monthly?id=' + runId); } catch (e) { ui.toast(e.message, 'error'); return; }
+    if (!m.heads.length) { ui.toast('No salary head is entered each month. Add one under Salary structures › Salary heads.', 'error'); return; }
+    const val = {}; m.entries.forEach((x) => { val[x.employeeId + ':' + x.componentId] = x.amount; });
+    const body = document.createElement('div');
+    body.innerHTML = `<div class="hrt-bar"><input type="search" id="mh-q" placeholder="Find employee"><span class="sp"></span><input type="file" id="mh-f" accept=".xlsx,.xls,.csv,.txt" title="Sheet: Employee code, Head code, Amount"><button type="button" class="btn btn-sm btn-ghost" id="mh-t">Template</button></div>
+      <div style="max-height:60vh;overflow:auto"><table class="data"><thead><tr><th>Employee</th>${m.heads.map((h) => `<th class="num">${esc(h.name)}<div class="sub">${esc(h.code)} · ${h.kind === 'DED' ? 'deduction' : 'earning'}</div></th>`).join('')}</tr></thead><tbody>
+      ${m.employees.map((e) => `<tr data-e="${e.id}" data-s="${esc((e.code + ' ' + e.name).toLowerCase())}"><td><b>${esc(e.name)}</b><div class="sub">${esc(e.code)} · ${esc(e.department || '')}</div></td>${m.heads.map((h) => `<td class="num"><input type="number" min="0" step="1" style="width:90px" data-c="${h.id}" value="${val[e.id + ':' + h.id] || ''}"></td>`).join('')}</tr>`).join('')}</tbody></table></div>
+      <p class="help">Sheet columns: Employee code, Head code, Amount (first row headings). An empty amount removes it.</p>`;
+    const changed = new Set();
+    body.addEventListener('input', (e) => { if (e.target.dataset.c) changed.add(e.target.closest('tr').dataset.e + ':' + e.target.dataset.c); if (e.target.id === 'mh-q') { const q = e.target.value.toLowerCase(); body.querySelectorAll('tr[data-e]').forEach((tr) => { tr.hidden = q && !tr.dataset.s.includes(q); }); } });
+    body.querySelector('#mh-t').onclick = () => H.tools.csv.download('monthly-heads.csv', [{ key: 'Employee code', get: (e) => e.code }, ...m.heads.slice(0, 1).map((h) => ({ key: 'Head code', get: () => h.code })), { key: 'Amount', get: () => '' }], m.employees);
+    body.querySelector('#mh-f').onchange = async (ev) => {
+      const f = ev.target.files[0]; if (!f) return;
+      let grid;
+      try {
+        if (/\.(xlsx|xls)$/i.test(f.name)) {
+          if (!window.XLSX) await new Promise((ok, no) => { const sc = document.createElement('script'); sc.src = 'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js'; sc.onload = ok; sc.onerror = () => no(new Error('Could not load the Excel reader. Save the sheet as CSV.')); document.head.appendChild(sc); });
+          const wb = window.XLSX.read(await f.arrayBuffer(), { type: 'array' }); grid = window.XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: false });
+        } else grid = (await f.text()).split(/\r?\n/).filter((l) => l.trim()).map((l) => l.split(/,|\t/).map((x) => x.replace(/^"|"$/g, '').trim()));
+      } catch (x) { ui.toast(x.message, 'error'); return; }
+      let n = 0, bad = 0;
+      grid.slice(1).forEach((row) => {
+        const e = m.employees.find((x) => x.code.toUpperCase() === String(row[0] || '').trim().toUpperCase()); const h = m.heads.find((x) => x.code === String(row[1] || '').trim().toUpperCase());
+        const inp = e && h && body.querySelector(`tr[data-e="${e.id}"] input[data-c="${h.id}"]`);
+        if (!inp) { if (String(row[0] || '').trim()) bad++; return; }
+        inp.value = Number(String(row[2] || '').replace(/[,₹\s]/g, '')) || ''; changed.add(e.id + ':' + h.id); n++;
+      });
+      ui.toast(`${n} amounts filled from the sheet${bad ? `, ${bad} rows not matched` : ''}. Check and save.`, bad ? 'error' : undefined);
+    };
+    const d = ui.dialog({ title: 'Heads entered this month', body, wide: true, buttons: [{ label: 'Back', value: 'cancel' }, { label: 'Save and work out', value: 'ok', primary: true }] });
+    d.beforeClose = async (v) => {
+      if (v !== 'ok') return true;
+      const entries = [...changed].map((k) => { const [e, c] = k.split(':').map(Number); const inp = body.querySelector(`tr[data-e="${e}"] input[data-c="${c}"]`); return { employeeId: e, componentId: c, amount: Number(inp.value) || null }; });
+      if (!entries.length) return true;
+      try { const r = await api.put('/api/hr/pay/run/monthly?id=' + runId, { entries }); ui.toast(`Saved; ${r.employees} payslips worked out again`); load(); return true; } catch (x) { ui.toast(x.message, 'error'); return false; }
+    };
+  }
+
   async function load() {
     try { [X, runs] = await Promise.all([api.get('/api/hr/pay/run?month=' + month), api.get('/api/hr/pay/runs')]); } catch (e) { ui.toast(e.message, 'error'); return; }
     T.tabs($('#tabs'), runs.slice(0, 6).map((r) => [r.month, P.monthName(r.month).slice(0, 3) + ' ' + r.month.slice(0, 4) + (r.status === 'DRAFT' ? ' (draft)' : '')]), month, (k) => { month = k; load(); });
@@ -50,7 +90,7 @@
     let html = `<div class="hrt-bar"><div class="field"><label for="mo">Month</label><input type="month" id="mo" value="${month}"></div>
       ${r ? `<div><b>${esc(P.monthName(month))}</b> ${tag(r.status)} <span class="sub">${r.useAttendance ? 'unpaid days from the attendance' : 'paid in full (attendance not used)'} · worked out ${esc(H.fmtDateTime(r.workedAt))}${r.lockedAt ? ` · locked by ${esc(r.lockedBy)}` : ''}${r.paidOn ? ` · paid ${esc(H.fmtDate(r.paidOn))}${r.paidRef ? ' (' + esc(r.paidRef) + ')' : ''}` : ''}</span></div>` : ''}
       <span class="sp"></span>
-      ${r && can && r.status === 'DRAFT' ? '<button type="button" class="btn" id="re">Work out again</button><button type="button" class="btn btn-primary" id="lock">Lock the month</button>' : ''}
+      ${r && can && r.status === 'DRAFT' ? '<button type="button" class="btn" id="monthly">Monthly heads</button><button type="button" class="btn" id="re">Work out again</button><button type="button" class="btn btn-primary" id="lock">Lock the month</button>' : ''}
       ${r && can && r.status === 'LOCKED' ? '<button type="button" class="btn" id="unlock">Open again</button><button type="button" class="btn btn-primary" id="paid">Mark salary paid</button>' : ''}
       ${r && r.status !== 'DRAFT' ? '<button type="button" class="btn" id="bank">Bank file</button><button type="button" class="btn" id="printall">Print all payslips</button>' : ''}
       ${r ? '<button type="button" class="btn" id="reg">Salary register</button>' : ''}</div>`;
@@ -77,6 +117,7 @@
     $('#mo').onchange = () => { month = $('#mo').value || month; load(); };
     const on = (id, f) => { const b = $('#' + id); if (b) b.onclick = f; };
     on('make', async () => { $('#make').disabled = true; try { const x = await api.post('/api/hr/pay/run', { month, useAttendance: $('#att').checked }); ui.toast(`Payroll made for ${x.employees} employees`); load(); } catch (e) { ui.toast(e.message, 'error'); $('#make').disabled = false; } });
+    on('monthly', () => monthly(r.id));
     on('re', async () => { try { const x = await api.post('/api/hr/pay/run/recompute?id=' + r.id); ui.toast(`Worked out again for ${x.employees} employees`); load(); } catch (e) { ui.toast(e.message, 'error'); } });
     on('lock', async () => {
       const d = ui.dialog({ title: 'Lock the month', body: `Lock the payroll for ${P.monthName(month)}? Payslips become final and employees can see them; claims in it are marked paid and loans recovered in full are closed.`, buttons: [{ label: 'Back', value: 'no' }, { label: 'Lock', value: 'yes', primary: true }] });

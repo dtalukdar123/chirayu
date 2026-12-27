@@ -28,6 +28,7 @@
   .sl-lines input { text-align: right; }
   .sl-lines .h { font-size: var(--fs-xs); color: var(--ink-2); font-weight: 600; grid-column: 1 / -1; margin-top: 6px; }
   .kv { display: grid; grid-template-columns: 140px 1fr; gap: 2px 8px; font-size: var(--fs-sm); } .kv span:nth-child(odd) { color: var(--ink-2); }
+  #sed { min-width: 0; overflow: auto; } #sed .hrt-form { min-width: 0; } #sed table.data select, #sed table.data input { max-width: 100%; }
   @media (max-width: 1100px) { .sal-cols { grid-template-columns: 1fr; } }
 </style>
 <script>
@@ -35,10 +36,19 @@
   const H = HMIS, T = H.hrt, P = H.pay;
   const { $, $$, esc, api, ui } = H;
   if (!H.shell.render()) return;
-  let S, tab = 'emps', rows = [], cur = null, q = '', dep = '', show = '';
-  const CALC = { FIXED: 'Fixed amount', PCT_BASIC: '% of basic', PCT_GROSS: '% of gross', BALANCE: 'Balance of the gross' };
+  let S, tab = new URLSearchParams(location.search).get('tab') || 'emps', rows = [], cur = null, q = '', dep = '', show = '';
+  const CALC = { FIXED: 'Fixed amount', PCT: '% of', FORMULA: 'Formula', BALANCE: 'Balance of the gross', MONTHLY: 'Entered each month' };
+  const KIND = { EARN: 'Earning', DED: 'Deduction', EMPR: 'Employer contribution' };
+  const rule = (c) => c.calcType === 'FIXED' ? CALC.FIXED + ' ' + P.money(c.value != null ? c.value : c.defaultValue) : c.calcType === 'PCT' ? `${c.value != null ? c.value : c.defaultValue}% of ${c.baseCode || 'GROSS'}`
+    : c.calcType === 'FORMULA' ? c.formula || '' : CALC[c.calcType] || c.calcType;
+  const urlq = (o) => new URLSearchParams(Object.entries(o).filter(([, v]) => v !== '' && v != null)).toString();
 
-  function drawTabs() { T.tabs($('#tabs'), [['emps', 'Employees'], ['heads', 'Salary heads', S.components.filter((c) => c.active).length], ['rules', 'PF and ESI rules']], tab, (k) => { tab = k; render(); }); }
+  function drawTabs() {
+    const t = [['emps', 'Employees'], ['structs', 'Structures', S.structures.filter((x) => x.active).length]];
+    if (S.can.manage) t.push(['assign', 'Assign in bulk'], ['revise', 'Bulk revision']);
+    t.push(['heads', 'Salary heads', S.components.filter((c) => c.active).length], ['rules', 'PF and ESI rules']);
+    T.tabs($('#tabs'), t, tab, (k) => { tab = k; render(); });
+  }
 
   async function emps() {
     try { const p = new URLSearchParams(); if (q) p.set('q', q); if (dep) p.set('departmentId', dep); if (show) p.set('show', show); rows = await api.get('/api/hr/pay/salaries?' + p); } catch (e) { ui.toast(e.message, 'error'); return; }
@@ -66,34 +76,51 @@
     $('#detail').innerHTML = `<div style="display:flex;justify-content:space-between;gap:8px"><div><strong style="font-size:16px">${esc(e.name)}</strong><div class="sub">${esc([e.code, e.designation, e.department].filter(Boolean).join(' · '))} · joined ${esc(H.fmtDate(e.joined))}</div></div>
         ${S.can.manage ? '<div><button type="button" class="btn btn-primary btn-sm" id="sal">Change salary</button> <button type="button" class="btn btn-sm" id="prof">PF, bank and tax</button></div>' : ''}</div>
       <h3 style="font-size:var(--fs-sm);margin:10px 0 4px">Salary${now ? ` from ${esc(H.fmtDate(now.effectiveFrom))}` : ''}</h3>
-      ${now ? `<table class="data"><tbody>${now.lines.map((l) => { const cp = cname(l.componentId); return `<tr><td>${esc(cp.name)}${cp.kind === 'DED' ? ' <span class="sub">(deduction)</span>' : ''}</td><td class="num">${P.money(l.amount)}</td></tr>`; }).join('')}
-        <tr><td><b>Monthly gross</b></td><td class="num"><b>${P.money(now.gross)}</b></td></tr><tr><td class="sub">A year (CTC without employer PF / ESI)</td><td class="num sub">${P.money(now.gross * 12)}</td></tr></tbody></table>${now.note ? `<div class="sub">${esc(now.note)}</div>` : ''}`
+      ${now ? `<div class="sub">${now.structure ? `Structure <b>${esc(now.structure)}</b> · ${now.basis === 'CTC' ? 'CTC' : 'gross'} ${P.money(now.basisAmount)} a month` : 'Entered by hand'}</div><table class="data"><tbody>${now.lines.map((l) => { const cp = cname(l.componentId); return `<tr><td>${esc(cp.name)}${cp.kind === 'DED' ? ' <span class="sub">(deduction)</span>' : cp.kind === 'EMPR' ? ' <span class="sub">(employer, not paid)</span>' : ''}</td><td class="num">${P.money(l.amount)}</td></tr>`; }).join('')}
+        <tr><td><b>Monthly gross</b></td><td class="num"><b>${P.money(now.gross)}</b></td></tr>${now.ctc ? `<tr><td>Monthly CTC (with employer PF, ESI and contributions)</td><td class="num">${P.money(now.ctc)}</td></tr><tr><td class="sub">CTC a year</td><td class="num sub">${P.money(now.ctc * 12)}</td></tr>` : `<tr><td class="sub">Gross a year</td><td class="num sub">${P.money(now.gross * 12)}</td></tr>`}</tbody></table>${now.note ? `<div class="sub">${esc(now.note)}</div>` : ''}`
         : '<div class="empty" style="padding:10px"><strong>No salary yet</strong>The employee is left out of the payroll until a salary is set.</div>'}
       <h3 style="font-size:var(--fs-sm);margin:12px 0 4px">PF, bank and tax</h3>
       <div class="kv"><span>PF</span><span>${p.pfApplicable === false ? 'Not deducted' : 'Deducted'}${p.uan ? ' · UAN ' + esc(p.uan) : ''}${p.pfNo ? ' · ' + esc(p.pfNo) : ''}</span>
         <span>ESI no.</span><span>${esc(p.esiNo || '—')}</span><span>PAN</span><span>${esc(p.pan || '—')}</span>
         <span>Paid by</span><span>${(p.payMode || 'BANK') === 'BANK' ? (p.accountNo ? `${esc(p.bankName || 'Bank')} · ${esc(p.accountNo)} · ${esc(p.ifsc || '')}` : '<span class="tag danger">bank transfer, no account entered</span>') : esc(p.payMode === 'CHEQUE' ? 'Cheque' : 'Cash')}</span>
         <span>TDS</span><span>${p.tdsMonthly != null ? P.money(p.tdsMonthly) + ' a month (fixed)' : 'Worked out from the salary (new tax regime, an estimate)'}</span></div>
-      ${x.history.length > 1 ? `<h3 style="font-size:var(--fs-sm);margin:12px 0 4px">Earlier</h3><table class="data"><tbody>${x.history.slice(1).map((h) => `<tr><td>From ${esc(H.fmtDate(h.effectiveFrom))}</td><td class="num">${P.money(h.gross)}</td><td class="sub">${esc(h.note || '')}</td></tr>`).join('')}</tbody></table>` : ''}`;
+      ${x.history.length > 1 ? `<h3 style="font-size:var(--fs-sm);margin:12px 0 4px">Earlier</h3><table class="data"><tbody>${x.history.slice(1).map((h) => `<tr><td>From ${esc(H.fmtDate(h.effectiveFrom))}</td><td>${esc(h.structure || 'By hand')}</td><td class="num">${P.money(h.gross)}</td><td class="sub">${esc(h.note || '')}</td></tr>`).join('')}</tbody></table>` : ''}`;
     if (!S.can.manage) return;
     $('#sal').onclick = () => editSalary(e, now);
     $('#prof').onclick = () => editProfile(e, p);
   }
   async function editSalary(e, now) {
-    const comps = S.components.filter((c) => c.active);
+    const comps = S.components.filter((c) => c.active && c.calcType !== 'MONTHLY' && c.kind !== 'EMPR');
+    const sts = S.structures.filter((x) => x.active);
     const body = document.createElement('div');
     const first = H.today().slice(0, 8) + '01';
-    body.innerHTML = `<div class="hrt-form"><div class="field"><label for="sf">From</label><input type="date" id="sf" value="${first}"></div>
-        <div class="field"><label for="sg">Monthly gross (₹)</label><input type="number" id="sg" min="1" step="1" value="${now ? now.gross : ''}"></div>
-        <div class="field wide"><button type="button" class="btn btn-sm" id="split">Split the gross by the rules</button> <span class="sub" id="tot"></span></div>
+    let mode = now && !now.structureId ? 'HAND' : 'STRUCT';
+    body.innerHTML = `<div class="chips" id="mode"></div><div class="hrt-form" style="margin-top:8px"><div class="field"><label for="sf">From</label><input type="date" id="sf" value="${first}"></div>
         <div class="field wide"><label for="sn">Note (increment, promotion, correction…)</label><input id="sn" maxlength="200"></div></div>
-      <div class="sl-lines"><span class="h">Earnings</span>${comps.filter((c) => c.kind === 'EARN').map((c) => `<label for="c${c.id}">${esc(c.name)} <span class="sub">${esc(CALC[c.calcType])}${c.calcType.startsWith('PCT') ? ' ' + c.defaultValue + '%' : ''}</span></label><input type="number" id="c${c.id}" data-c="${c.id}" data-k="EARN" min="0" step="1">`).join('')}
-        ${comps.some((c) => c.kind === 'DED') ? `<span class="h">Deductions (fixed every month)</span>${comps.filter((c) => c.kind === 'DED').map((c) => `<label for="c${c.id}">${esc(c.name)}</label><input type="number" id="c${c.id}" data-c="${c.id}" data-k="DED" min="0" step="1">`).join('')}` : ''}</div>
-      <p class="help">PF, ESI and TDS are worked out by the payroll each month, so they are not entered here.</p>`;
+      <div id="m-struct"><div class="hrt-form"><div class="field"><label for="ss">Structure</label><select id="ss">${sts.map((x) => `<option value="${x.id}" ${now && now.structureId === x.id ? 'selected' : ''}>${esc(x.name)} (from ${x.basis === 'CTC' ? 'CTC' : 'gross'})</option>`).join('')}</select></div>
+        <div class="field"><label for="sa" id="sal-l">Monthly amount (₹)</label><input type="number" id="sa" min="1" step="1" value="${now ? (now.basisAmount || now.gross) : ''}"></div></div><div id="pv" style="margin-top:8px"></div></div>
+      <div id="m-hand"><div class="hrt-form"><div class="field"><label for="sg">Monthly gross (₹)</label><input type="number" id="sg" min="1" step="1" value="${now ? now.gross : ''}"></div>
+        <div class="field"><button type="button" class="btn btn-sm" id="split" style="margin-top:18px">Split by the heads' own rules</button></div><div class="field wide"><span class="sub" id="tot"></span></div></div>
+      <div class="sl-lines"><span class="h">Earnings</span>${comps.filter((c) => c.kind === 'EARN').map((c) => `<label for="c${c.id}">${esc(c.name)} <span class="sub">${esc(rule(c))}</span></label><input type="number" id="c${c.id}" data-c="${c.id}" data-k="EARN" min="0" step="1">`).join('')}
+        ${comps.some((c) => c.kind === 'DED') ? `<span class="h">Deductions (fixed every month)</span>${comps.filter((c) => c.kind === 'DED').map((c) => `<label for="c${c.id}">${esc(c.name)}</label><input type="number" id="c${c.id}" data-c="${c.id}" data-k="DED" min="0" step="1">`).join('')}` : ''}</div></div>
+      <p class="help">PF, ESI and TDS are worked out by the payroll each month. A date in a month already paid gives the difference as arrears in the next payroll.</p>`;
     if (now) now.lines.forEach((l) => { const i = body.querySelector('#c' + l.componentId); if (i) i.value = l.amount; });
-    const tot = () => { const g = Number(body.querySelector('#sg').value) || 0; const s = $$('input[data-k=EARN]', body).reduce((a, i) => a + (Number(i.value) || 0), 0);
-      body.querySelector('#tot').innerHTML = `Earnings add up to <b>${P.money(s)}</b>${g && Math.abs(s - g) > 1 ? ` <span class="tag danger">${s > g ? 'more' : 'less'} than the gross by ${P.money(Math.abs(s - g))}</span>` : ''}`; };
-    body.addEventListener('input', tot); tot();
+    const drawMode = () => { T.tabs(body.querySelector('#mode'), [['STRUCT', 'From a structure'], ['HAND', 'Enter by hand']], mode, (k) => { mode = k; drawMode(); });
+      body.querySelector('#m-struct').hidden = mode !== 'STRUCT'; body.querySelector('#m-hand').hidden = mode !== 'HAND'; };
+    drawMode();
+    const stOf = () => sts.find((x) => x.id === Number(body.querySelector('#ss').value));
+    const pv = H.debounce(async () => {
+      const st = stOf(); if (!st) return;
+      body.querySelector('#sal-l').textContent = `Monthly ${st.basis === 'CTC' ? 'CTC' : 'gross'} (₹)`;
+      const a = Number(body.querySelector('#sa').value);
+      if (!a) { body.querySelector('#pv').innerHTML = ''; return; }
+      try { body.querySelector('#pv').innerHTML = calcTable(await api.post('/api/hr/pay/structures/preview', { structureId: st.id, amount: a })); }
+      catch (ex) { body.querySelector('#pv').innerHTML = `<span class="tag danger">${esc(ex.message)}</span>`; }
+    }, 300);
+    body.querySelector('#ss').onchange = pv; body.querySelector('#sa').oninput = pv; pv();
+    const tot = () => { const g = Number(body.querySelector('#sg').value) || 0; const s2 = $$('input[data-k=EARN]', body).reduce((a, i) => a + (Number(i.value) || 0), 0);
+      body.querySelector('#tot').innerHTML = `Earnings add up to <b>${P.money(s2)}</b>${g && Math.abs(s2 - g) > 1 ? ` <span class="tag danger">${s2 > g ? 'more' : 'less'} than the gross by ${P.money(Math.abs(s2 - g))}</span>` : ''}`; };
+    body.querySelector('#m-hand').addEventListener('input', tot); tot();
     body.querySelector('#split').onclick = async () => {
       const g = Number(body.querySelector('#sg').value); if (!g) { ui.toast('Enter the monthly gross first', 'error'); return; }
       try { (await api.get('/api/hr/pay/split?gross=' + g)).forEach((x) => { const i = body.querySelector('#c' + x.componentId); if (i) i.value = x.amount; }); tot(); } catch (ex) { ui.toast(ex.message, 'error'); }
@@ -101,11 +128,26 @@
     const d = ui.dialog({ title: `Salary of ${e.name}`, body, wide: true, buttons: [{ label: 'Back', value: 'cancel' }, { label: 'Save salary', value: 'ok', primary: true }] });
     d.beforeClose = async (v) => {
       if (v !== 'ok') return true;
-      const lines = $$('input[data-c]', body).map((i) => ({ componentId: Number(i.dataset.c), amount: Number(i.value) || 0 })).filter((l) => l.amount > 0);
-      try { await api.post('/api/hr/pay/salary?employeeId=' + e.id, { effectiveFrom: body.querySelector('#sf').value || null, monthlyGross: Number(body.querySelector('#sg').value) || null, lines, note: body.querySelector('#sn').value.trim() || null }); return true; }
-      catch (ex) { ui.toast(ex.message, 'error'); return false; }
+      const from = body.querySelector('#sf').value || null, note = body.querySelector('#sn').value.trim() || null;
+      try {
+        if (mode === 'STRUCT') await api.post('/api/hr/pay/salary?employeeId=' + e.id, { effectiveFrom: from, structureId: Number(body.querySelector('#ss').value) || null, amount: Number(body.querySelector('#sa').value) || null, note });
+        else {
+          const lines = $$('input[data-c]', body).map((i) => ({ componentId: Number(i.dataset.c), amount: Number(i.value) || 0 })).filter((l) => l.amount > 0);
+          await api.post('/api/hr/pay/salary?employeeId=' + e.id, { effectiveFrom: from, monthlyGross: Number(body.querySelector('#sg').value) || null, lines, note });
+        }
+        return true;
+      } catch (ex) { ui.toast(ex.message, 'error'); return false; }
     };
     if (await d.result === 'ok') { ui.toast('Salary saved'); emps(); }
+  }
+  function calcTable(r) {
+    const row = (l, v, cls) => `<tr class="${cls || ''}"><td>${l}</td><td class="num">${v < 0 ? '− ' + P.money(-v) : P.money(v)}</td></tr>`;
+    const of = (k) => r.lines.filter((l) => l.kind === k);
+    return `<table class="data"><tbody>${of('EARN').map((l) => row(esc(l.name), l.amount)).join('')}${row('<b>Monthly gross</b>', r.gross)}
+      ${r.employeePf ? row('PF (employee)', -r.employeePf) : ''}${r.employeeEsi ? row('ESI (employee)', -r.employeeEsi) : ''}${of('DED').map((l) => row(esc(l.name), -l.amount)).join('')}
+      ${row('<b>Take-home before TDS and unpaid days</b>', r.net)}
+      ${r.employerPf ? row('<span class="sub">PF (employer)</span>', r.employerPf) : ''}${r.employerEsi ? row('<span class="sub">ESI (employer)</span>', r.employerEsi) : ''}${of('EMPR').map((l) => row(`<span class="sub">${esc(l.name)}</span>`, l.amount)).join('')}
+      ${row('<b>Monthly CTC</b>', r.ctc)}${row('<span class="sub">CTC a year</span>', r.ctc * 12)}</tbody></table>`;
   }
   async function editProfile(e, p) {
     const ok = await T.form(`PF, bank and tax: ${e.name}`, [
@@ -120,27 +162,249 @@
   }
 
   async function editHead(c) {
-    c = c || { kind: 'EARN', calcType: 'FIXED', taxable: true, esiWage: true, prorate: true, active: true, sortOrder: 100 };
+    c = c || { kind: 'EARN', calcType: 'FIXED', taxable: true, esiWage: true, prorate: true, active: true, sortOrder: 100, inCtc: true };
+    const codes = S.components.filter((x) => x.id !== c.id).map((x) => [x.code, `${x.code} (${x.name})`]);
     const ok = await T.form(c.id ? `Salary head: ${c.name}` : 'New salary head', [
-      { k: 'name', label: 'Name', value: c.name, req: true, max: 60 }, { k: 'kind', label: 'Kind', type: 'select', value: c.kind, options: [['EARN', 'Earning'], ['DED', 'Deduction']] },
-      { k: 'calcType', label: 'Worked out as', type: 'select', value: c.calcType, options: Object.entries(CALC) }, { k: 'defaultValue', label: 'Amount (₹) or %', type: 'number', min: 0, step: '0.01', value: c.defaultValue },
+      { k: 'name', label: 'Name', value: c.name, req: true, max: 60 }, { k: 'code', label: c.id ? 'Code (used in formulas)' : 'Code for formulas (letters, e.g. DA)', value: c.code, max: 10, hint: c.id ? 'The code cannot be changed' : 'Empty: given one' },
+      { k: 'kind', label: 'Kind', type: 'select', value: c.kind, options: Object.entries(KIND) },
+      { k: 'calcType', label: 'Usually worked out as', type: 'select', value: c.calcType, options: Object.entries(CALC) },
+      { k: 'defaultValue', label: 'Amount (₹) or %', type: 'number', min: 0, step: '0.01', value: c.defaultValue },
+      { k: 'baseCode', label: '% of', type: 'select', value: c.baseCode || 'GROSS', options: [['GROSS', 'Gross'], ['CTC', 'CTC'], ...codes] },
+      { k: 'formula', label: 'Formula', value: c.formula, wide: true, max: 300, hint: 'Heads by code, GROSS, CTC, + - * / ( ), 12%, MIN, MAX, ROUND, IF — e.g. MIN((BASIC+DA)*12%, 1800)' },
       { k: 'sortOrder', label: 'Order on the payslip', type: 'number', value: c.sortOrder },
-      { k: 'taxable', label: 'Taxable', type: 'check', value: c.taxable }, { k: 'pfWage', label: 'Counts for PF', type: 'check', value: c.pfWage }, { k: 'esiWage', label: 'Counts for ESI', type: 'check', value: c.esiWage },
-      { k: 'prorate', label: 'Cut for unpaid days', type: 'check', value: c.prorate }, { k: 'active', label: 'In use', type: 'check', value: c.active !== false }],
-      (v) => api.post('/api/hr/pay/components' + (c.id ? '?id=' + c.id : ''), v), { wide: true, note: 'The rule is only used to suggest the split of a new salary; each employee\'s amounts are kept as saved.' });
+      { k: 'taxable', label: 'Taxable', type: 'check', value: c.taxable }, { k: 'pfWage', label: 'PF is deducted on it', type: 'check', value: c.pfWage }, { k: 'esiWage', label: 'ESI is deducted on it', type: 'check', value: c.esiWage },
+      { k: 'prorate', label: 'Cut for unpaid days', type: 'check', value: c.prorate }, { k: 'inCtc', label: 'Counts in the CTC (employer contributions)', type: 'check', value: c.inCtc !== false },
+      { k: 'active', label: 'In use', type: 'check', value: c.active !== false }],
+      (v) => api.post('/api/hr/pay/components' + (c.id ? '?id=' + c.id : ''), v), { wide: true, note: 'Each structure can give the head its own rule. PF and ESI ticks apply to earnings; arrears of a head are taken for PF and ESI the same way.' });
     if (ok) { ui.toast('Salary head saved'); S = await P.setup(true); render(); }
   }
   function heads() {
     $('#body').innerHTML = `${S.can.manage ? '<div class="hrt-bar"><span class="sp"></span><button type="button" class="btn btn-primary" id="new">New salary head</button></div>' : ''}
-      <table class="data"><thead><tr><th>Code</th><th>Salary head</th><th>Kind</th><th>Worked out as</th><th>Taxable</th><th>PF</th><th>ESI</th><th>Cut for unpaid days</th><th></th></tr></thead><tbody>
-      ${S.components.map((c) => `<tr data-id="${c.id}" class="${c.active ? '' : 'muted'}"><td>${esc(c.code)}</td><td>${esc(c.name)}${c.active ? '' : ' <span class="tag muted">not in use</span>'}</td><td>${c.kind === 'EARN' ? 'Earning' : 'Deduction'}</td>
-        <td>${esc(CALC[c.calcType])}${c.calcType === 'FIXED' ? ' ' + P.money(c.defaultValue) : c.calcType.startsWith('PCT') ? ' ' + c.defaultValue + '%' : ''}</td>
-        <td>${c.taxable ? 'Yes' : 'No'}</td><td>${c.pfWage ? 'Yes' : 'No'}</td><td>${c.esiWage ? 'Yes' : 'No'}</td><td>${c.prorate ? 'Yes' : 'No'}</td>
+      <table class="data"><thead><tr><th>Code</th><th>Salary head</th><th>Kind</th><th>Usually worked out as</th><th>Taxable</th><th>PF</th><th>ESI</th><th>Cut for unpaid days</th><th></th></tr></thead><tbody>
+      ${S.components.map((c) => `<tr data-id="${c.id}" class="${c.active ? '' : 'muted'}"><td>${esc(c.code)}</td><td>${esc(c.name)}${c.active ? '' : ' <span class="tag muted">not in use</span>'}</td><td>${esc(KIND[c.kind])}</td>
+        <td>${esc(rule(c))}</td><td>${c.taxable ? 'Yes' : 'No'}</td><td>${c.pfWage ? 'Yes' : 'No'}</td><td>${c.esiWage ? 'Yes' : 'No'}</td><td>${c.prorate ? 'Yes' : 'No'}</td>
         <td style="text-align:right">${S.can.manage ? '<button type="button" class="btn btn-sm" data-edit>Change</button>' : ''}</td></tr>`).join('')}</tbody></table>`;
     if (!S.can.manage) return;
     $('#new').onclick = () => editHead(null);
     $('#body tbody').onclick = (e) => { const tr = e.target.closest('tr[data-id]'); if (tr && e.target.closest('[data-edit]')) editHead(S.components.find((c) => c.id === Number(tr.dataset.id))); };
   }
+
+  // ---------------------------------------------------------------- structures
+  let sList = [], sCur = null, sDraft = null;
+  async function structs() {
+    try { sList = await api.get('/api/hr/pay/structures'); } catch (e) { ui.toast(e.message, 'error'); return; }
+    if (sCur && !sDraft) { const x = sList.find((y) => y.id === sCur); sDraft = x ? JSON.parse(JSON.stringify(x)) : null; }
+    $('#body').innerHTML = `<div class="sal-cols"><div><div class="hrt-bar"><span class="sp"></span>${S.can.manage ? '<button type="button" class="btn btn-primary" id="snew">New structure</button>' : ''}</div>
+        <table class="data"><thead><tr><th>Structure</th><th>Worked from</th><th>Heads</th><th class="num">Employees</th></tr></thead><tbody>
+        ${sList.map((x) => `<tr data-id="${x.id}" class="${x.id === sCur ? 'active' : ''} ${x.active ? '' : 'muted'}" style="cursor:pointer"><td><b>${esc(x.name)}</b> <span class="sub">${esc(x.code)}</span>${x.active ? '' : ' <span class="tag muted">not in use</span>'}<div class="sub">${esc(x.description || '')}</div></td>
+          <td>${x.basis === 'CTC' ? 'CTC' : 'Gross'}</td><td class="sub">${x.lines.map((l) => esc((S.components.find((c) => c.id === l.componentId) || {}).code || '?')).join(', ')}</td><td class="num">${x.employees}</td></tr>`).join('')}</tbody></table></div>
+      <section class="card" id="sed">${sDraft ? '' : '<div class="empty"><strong>Choose a structure</strong>Its heads, their rules and a worked example show here.</div>'}</section></div>`;
+    $('#body tbody').onclick = (e) => { const tr = e.target.closest('tr[data-id]'); if (!tr) return; sCur = Number(tr.dataset.id); sDraft = null; structs(); };
+    const n = $('#snew'); if (n) n.onclick = () => { sCur = null; sDraft = { code: '', name: '', basis: 'GROSS', description: '', active: true, lines: [] }; structs(); };
+    if (sDraft) editor();
+  }
+  function editor() {
+    const d = sDraft, ro = !S.can.manage, dis = ro ? 'disabled' : '';
+    const comp = (id) => S.components.find((c) => c.id === id) || {};
+    const avail = S.components.filter((c) => c.active && c.calcType !== 'MONTHLY' && !d.lines.some((l) => l.componentId === c.id));
+    const bases = () => [['GROSS', 'Gross'], ...(d.basis === 'CTC' ? [['CTC', 'CTC']] : []), ...d.lines.map((l) => [comp(l.componentId).code, comp(l.componentId).code])];
+    $('#sed').innerHTML = `<div class="hrt-form"><div class="field"><label for="s-name">Name</label><input id="s-name" value="${esc(d.name)}" maxlength="80" ${dis}></div>
+        <div class="field"><label for="s-code">Code</label><input id="s-code" value="${esc(d.code)}" maxlength="12" ${dis}></div>
+        <div class="field"><label for="s-basis">Worked from</label><select id="s-basis" ${dis}><option value="GROSS" ${d.basis === 'GROSS' ? 'selected' : ''}>Monthly gross</option><option value="CTC" ${d.basis === 'CTC' ? 'selected' : ''}>Monthly CTC</option></select></div>
+        <label class="check"><input type="checkbox" id="s-act" ${d.active ? 'checked' : ''} ${dis}> In use</label>
+        <div class="field wide"><label for="s-desc">For whom (description)</label><input id="s-desc" value="${esc(d.description || '')}" maxlength="300" ${dis}></div></div>
+      <table class="data" style="margin-top:8px"><thead><tr><th>Head</th><th>Worked out as</th><th>Amount / % / formula</th><th></th></tr></thead><tbody id="s-lines">
+      ${d.lines.map((l, i) => { const c = comp(l.componentId); return `<tr data-i="${i}"><td>${esc(c.name)}<div class="sub">${esc(c.code)} · ${esc(KIND[c.kind])}</div></td>
+        <td><select data-f="calcType" ${dis}>${['FIXED', 'PCT', 'FORMULA', ...(c.kind === 'EARN' ? ['BALANCE'] : [])].map((k) => `<option value="${k}" ${l.calcType === k ? 'selected' : ''}>${esc(CALC[k])}</option>`).join('')}</select></td>
+        <td>${l.calcType === 'FIXED' ? `<input type="number" data-f="value" value="${l.value || 0}" min="0" style="width:110px" ${dis}>`
+          : l.calcType === 'PCT' ? `<input type="number" data-f="value" value="${l.value || 0}" min="0" max="100" step="0.01" style="width:80px" ${dis}> % of <select data-f="baseCode" ${dis}>${bases().filter(([k]) => k !== c.code).map(([k, n]) => `<option value="${esc(k)}" ${(l.baseCode || 'GROSS') === k ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>`
+          : l.calcType === 'FORMULA' ? `<input data-f="formula" value="${esc(l.formula || '')}" maxlength="300" style="width:100%" placeholder="e.g. MIN(BASIC*12%, 1800)" ${dis}>` : '<span class="sub">what is left of the gross</span>'}</td>
+        <td style="white-space:nowrap;text-align:right">${ro ? '' : `<button type="button" class="btn btn-sm btn-ghost" data-up title="Move up">↑</button><button type="button" class="btn btn-sm btn-ghost" data-x title="Remove">✕</button>`}</td></tr>`; }).join('')}</tbody></table>
+      ${ro ? '' : `<div class="hrt-bar" style="margin-top:6px"><select id="s-add"><option value="">Add a head…</option>${avail.map((c) => `<option value="${c.id}">${esc(c.name)} (${esc(KIND[c.kind])})</option>`).join('')}</select><span class="sp"></span>
+        <button type="button" class="btn btn-primary" id="s-save">Save structure</button></div>`}
+      <div class="hrt-bar" style="margin-top:10px"><div class="field"><label for="s-amt">Try with a monthly ${d.basis === 'CTC' ? 'CTC' : 'gross'} (₹)</label><input type="number" id="s-amt" value="${d.basis === 'CTC' ? 40000 : 30000}" min="1"></div></div><div id="s-pv"></div>
+      <p class="help">Heads entered each month (canteen, fines) are not part of a structure: enter them in the payroll. PF and ESI follow the PF and ESI rules on the heads ticked for them.</p>`;
+    const sync = () => {
+      d.name = $('#s-name').value; d.code = $('#s-code').value.toUpperCase(); d.basis = $('#s-basis').value; d.active = $('#s-act').checked; d.description = $('#s-desc').value;
+      $$('#s-lines tr').forEach((tr) => { const l = d.lines[Number(tr.dataset.i)]; tr.querySelectorAll('[data-f]').forEach((el) => { l[el.dataset.f] = el.dataset.f === 'value' ? Number(el.value) || 0 : el.value; }); });
+    };
+    const body = () => ({ code: d.code, name: d.name, basis: d.basis, description: d.description, active: d.active, lines: d.lines.map((l) => ({ componentId: l.componentId, calcType: l.calcType, value: l.value, baseCode: l.baseCode, formula: l.formula })) });
+    const pv = H.debounce(async () => {
+      sync();
+      if (!d.lines.length) { $('#s-pv').innerHTML = ''; return; }
+      try { $('#s-pv').innerHTML = calcTable(await api.post('/api/hr/pay/structures/preview', { draft: body(), amount: Number($('#s-amt').value) || 0 })); }
+      catch (e) { $('#s-pv').innerHTML = `<span class="tag danger">${esc(e.message)}</span>`; }
+    }, 350);
+    $('#sed').oninput = pv;
+    $('#sed').onchange = (e) => {
+      if (e.target.dataset.f === 'calcType' || e.target.id === 's-basis') { sync(); editor(); return; }
+      if (e.target.id === 's-add' && e.target.value) { sync(); const c = comp(Number(e.target.value)); d.lines.push({ componentId: c.id, calcType: c.calcType === 'MONTHLY' ? 'FIXED' : c.calcType, value: c.defaultValue, baseCode: c.baseCode, formula: c.formula }); editor(); return; }
+      pv();
+    };
+    $('#sed').onclick = async (e) => {
+      const tr = e.target.closest('tr[data-i]');
+      if (tr && e.target.closest('[data-x]')) { sync(); d.lines.splice(Number(tr.dataset.i), 1); editor(); return; }
+      if (tr && e.target.closest('[data-up]')) { sync(); const i = Number(tr.dataset.i); if (i > 0) [d.lines[i - 1], d.lines[i]] = [d.lines[i], d.lines[i - 1]]; editor(); return; }
+      if (e.target.id === 's-save') {
+        sync();
+        try { const r = await api.post('/api/hr/pay/structures' + (d.id ? '?id=' + d.id : ''), body()); ui.toast('Structure saved'); sCur = r.id; sDraft = null; S = await P.setup(true); drawTabs(); structs(); }
+        catch (x) { ui.toast(x.message, 'error'); }
+      }
+    };
+    pv();
+  }
+
+  // ---------------------------------------------------------------- picking employees (assign, revise)
+  const pick = { dep: '', cat: '', des: '', typ: '', sid: '', q: '', rows: [], sel: new Set() };
+  async function pickBar(el, onLoad) {
+    const L = (t) => ((window.HMIS_LOOKUPS && window.HMIS_LOOKUPS.lookups[t]) || []).map((x) => `<option value="${esc(x.code)}">${esc(x.name)}</option>`).join('');
+    el.innerHTML = `<div class="hrt-bar"><div class="field"><label for="p-dep">Department</label><select id="p-dep"></select></div>
+      <div class="field"><label for="p-cat">Staff category</label><select id="p-cat"><option value="">All</option>${L('STAFF_CAT')}</select></div>
+      <div class="field"><label for="p-des">Designation</label><select id="p-des"><option value="">All</option>${S.designations.map((x) => `<option value="${esc(x.code)}">${esc(x.name)}</option>`).join('')}</select></div>
+      <div class="field"><label for="p-typ">Employment type</label><select id="p-typ"><option value="">All</option>${L('EMP_TYPE')}</select></div>
+      <div class="field"><label for="p-sid">Present structure</label><select id="p-sid"><option value="">Any</option><option value="0">None (by hand)</option>${S.structures.map((x) => `<option value="${x.id}">${esc(x.name)}</option>`).join('')}</select></div>
+      <div class="field"><label for="p-q">Find</label><input id="p-q" type="search" placeholder="Code or name"></div></div>`;
+    T.deptSelect($('#p-dep', el), S.departments, pick.dep, { all: 'All departments' });
+    ['dep', 'cat', 'des', 'typ', 'sid', 'q'].forEach((k) => { const i = $('#p-' + k, el); i.value = pick[k]; });
+    const load = async () => {
+      ['dep', 'cat', 'des', 'typ', 'sid', 'q'].forEach((k) => { pick[k] = $('#p-' + k, el).value.trim(); });
+      try { pick.rows = await api.get('/api/hr/pay/pick?' + urlq({ departmentId: pick.dep, category: pick.cat, designation: pick.des, type: pick.typ, structureId: pick.sid, q: pick.q })); } catch (e) { ui.toast(e.message, 'error'); return; }
+      pick.sel = new Set(pick.rows.map((r) => r.id));
+      onLoad();
+    };
+    el.onchange = (e) => { if (e.target.id !== 'p-q') load(); };
+    $('#p-q', el).oninput = H.debounce(load, 350);
+    await load();
+  }
+  function pickTable(extra) {
+    return `<table class="data"><thead><tr><th style="width:30px"><input type="checkbox" id="p-all" ${pick.sel.size === pick.rows.length && pick.rows.length ? 'checked' : ''} aria-label="All"></th><th>Employee</th><th>Present structure</th><th class="num">Gross</th><th class="num">CTC</th>${extra ? extra.head : ''}</tr></thead><tbody>
+      ${pick.rows.map((r) => `<tr data-id="${r.id}"><td><input type="checkbox" data-p ${pick.sel.has(r.id) ? 'checked' : ''} aria-label="Choose"></td><td><b>${esc(r.name)}</b><div class="sub">${esc([r.code, r.designation, r.department].filter(Boolean).join(' · '))}</div></td>
+        <td>${esc(r.structure || (r.gross ? 'By hand' : ''))}${r.basis ? `<div class="sub">from ${r.basis === 'CTC' ? 'CTC' : 'gross'} ${P.money(r.basisAmount)}</div>` : ''}</td><td class="num">${r.gross ? P.money(r.gross) : '<span class="tag warn">none</span>'}</td><td class="num">${r.ctc ? P.money(r.ctc) : ''}</td>${extra ? extra.cell(r) : ''}</tr>`).join('')}</tbody></table>`;
+  }
+  function bindPick(el) {
+    el.addEventListener('change', (e) => {
+      if (e.target.id === 'p-all') { pick.sel = e.target.checked ? new Set(pick.rows.map((r) => r.id)) : new Set(); $$('[data-p]', el).forEach((c) => { c.checked = e.target.checked; }); }
+      else if (e.target.matches('[data-p]')) { const id = Number(e.target.closest('tr').dataset.id); if (e.target.checked) pick.sel.add(id); else pick.sel.delete(id); }
+      const n = $('#p-n'); if (n) n.textContent = `${pick.sel.size} of ${pick.rows.length} chosen`;
+    });
+  }
+  function resultTable(r) {
+    return `<p class="help">${r.saved ? `<b>${r.saved} saved.</b> ` : ''}${r.ready} ready${r.errors ? `, <span style="color:var(--danger)">${r.errors} with a problem</span>` : ''}.</p>
+      <table class="data"><thead><tr><th>Employee</th><th>From</th><th>Structure</th><th class="num">Gross / CTC entered</th><th class="num">Old gross</th><th class="num">New gross</th><th class="num">CTC</th><th class="num">Take-home</th><th></th></tr></thead><tbody>
+      ${r.rows.map((x) => `<tr><td><b>${esc(x.name)}</b> <span class="sub">${esc(x.code)}</span></td><td>${esc(H.fmtDate(x.effectiveFrom))}</td><td>${esc(x.structure || 'By hand')}</td><td class="num">${x.amount ? P.money(x.amount) : ''}</td>
+        <td class="num">${x.oldGross ? P.money(x.oldGross) : ''}</td><td class="num">${x.gross ? P.money(x.gross) : ''}</td><td class="num">${x.ctc ? P.money(x.ctc) : ''}</td><td class="num">${x.net ? P.money(x.net) : ''}</td>
+        <td>${x.error ? `<span class="tag danger">${esc(x.error)}</span>` : ''}</td></tr>`).join('')}
+      ${(r.bad || []).map((x) => `<tr><td>${esc(x.code || '')}</td><td>${esc(x.effectiveFrom || '')}</td><td>${esc(x.structure || '')}</td><td class="num">${x.amount ? P.money(x.amount) : ''}</td><td colspan="4"></td><td><span class="tag danger">${esc(x.error)}</span></td></tr>`).join('')}</tbody></table>`;
+  }
+
+  // ---------------------------------------------------------------- assign in bulk
+  let aMode = 'KEEP';
+  async function assign() {
+    const sts = S.structures.filter((x) => x.active);
+    $('#body').innerHTML = `<div class="card" style="margin-bottom:8px"><div class="hrt-bar"><div class="field"><label for="a-st">Structure</label><select id="a-st">${sts.map((x) => `<option value="${x.id}">${esc(x.name)} (from ${x.basis === 'CTC' ? 'CTC' : 'gross'})</option>`).join('')}</select></div>
+        <div class="field"><label for="a-from">From</label><input type="date" id="a-from" value="${H.today().slice(0, 8)}01"></div>
+        <div class="field"><label for="a-mode">Monthly amount</label><select id="a-mode"><option value="KEEP">Keep each one's present gross / CTC</option><option value="SAME">The same for everyone</option><option value="EACH">Enter for each employee</option></select></div>
+        <div class="field" id="a-amt-f"><label for="a-amt">Amount (₹)</label><input type="number" id="a-amt" min="1"></div>
+        <div class="field"><label for="a-note">Note</label><input id="a-note" maxlength="200" placeholder="e.g. New structure from April"></div>
+        <span class="sp"></span><button type="button" class="btn" id="a-up">Upload from Excel</button> <button type="button" class="btn" id="a-pv">Preview</button> <button type="button" class="btn btn-primary" id="a-save">Assign</button></div>
+        <span class="sub" id="p-n"></span></div><div id="a-pick"></div><div id="a-list"></div>`;
+    $('#a-mode').value = aMode;
+    const syncMode = () => { aMode = $('#a-mode').value; $('#a-amt-f').hidden = aMode !== 'SAME'; drawList(); };
+    const drawList = () => {
+      $('#a-list').innerHTML = pickTable(aMode === 'EACH' ? { head: '<th class="num">New gross / CTC (₹)</th>', cell: (r) => `<td class="num"><input type="number" data-amt="${r.id}" min="1" style="width:110px" value="${r.basisAmount || r.gross || ''}"></td>` } : null);
+      $('#p-n').textContent = `${pick.sel.size} of ${pick.rows.length} chosen`;
+    };
+    $('#a-mode').onchange = syncMode;
+    bindPick($('#a-list'));
+    await pickBar($('#a-pick'), drawList);
+    syncMode();
+    const go = async (save) => {
+      const rows = pick.rows.filter((r) => pick.sel.has(r.id)).map((r) => ({ employeeId: r.id, amount: aMode === 'EACH' ? Number(($(`[data-amt="${r.id}"]`) || {}).value) || null : null }));
+      if (!rows.length) { ui.toast('Choose the employees', 'error'); return; }
+      if (save) { const d = ui.dialog({ title: 'Assign the structure?', body: `${rows.length} employees get the structure from ${H.fmtDate($('#a-from').value)}. A date in a month already paid gives arrears in the next payroll.`, buttons: [{ label: 'Back', value: 'no' }, { label: 'Assign', value: 'yes', primary: true }] }); if (await d.result !== 'yes') return; }
+      try {
+        const r = await api.post('/api/hr/pay/assign', { structureId: Number($('#a-st').value) || null, effectiveFrom: $('#a-from').value || null, amountMode: aMode, amount: Number($('#a-amt').value) || null, rows, note: $('#a-note').value.trim() || null, save });
+        showResult(r, save);
+      } catch (e) { ui.toast(e.message, 'error'); }
+    };
+    $('#a-pv').onclick = () => go(false); $('#a-save').onclick = () => go(true);
+    $('#a-up').onclick = upload;
+  }
+  function showResult(r, save) {
+    const d = ui.dialog({ title: save ? 'Assigned' : 'Preview', body: resultTable(r), wide: true, buttons: [{ label: 'Close', value: 'ok', primary: true }] });
+    if (save) d.result.then(() => render());
+  }
+  async function readSheet(file) {
+    if (/\.(xlsx|xls)$/i.test(file.name)) {
+      if (!window.XLSX) await new Promise((ok, no) => { const sc = document.createElement('script'); sc.src = 'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js'; sc.onload = ok; sc.onerror = () => no(new Error('Could not load the Excel reader. Save the sheet as CSV and upload that.')); document.head.appendChild(sc); });
+      const wb = window.XLSX.read(await file.arrayBuffer(), { type: 'array', cellDates: true });
+      return window.XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: false, dateNF: 'yyyy-mm-dd' });
+    }
+    return (await file.text()).split(/\r?\n/).filter((l) => l.trim()).map((l) => l.split(/,|\t/).map((x) => x.replace(/^"|"$/g, '').trim()));
+  }
+  function isoDate(v) {
+    const s2 = String(v || '').trim(); let m;
+    if ((m = s2.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/))) return `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}`;
+    if ((m = s2.match(/^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})$/))) return `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`;
+    return null;
+  }
+  async function upload() {
+    const body = document.createElement('div');
+    body.innerHTML = `<p class="help">An Excel (.xlsx) or CSV sheet with the columns <b>Employee code, Structure, Monthly amount, From</b> (dd-mm-yyyy), the first row being the headings. The amount is the gross or the CTC, as the structure is worked from.</p>
+      <div class="hrt-bar"><input type="file" id="u-f" accept=".xlsx,.xls,.csv,.txt"><button type="button" class="btn btn-sm btn-ghost" id="u-t">Download a template</button></div><div id="u-r"></div>`;
+    let rows = [];
+    const d = ui.dialog({ title: 'Upload salaries from Excel', body, wide: true, buttons: [{ label: 'Back', value: 'cancel' }, { label: 'Save all', value: 'ok', primary: true }] });
+    body.querySelector('#u-t').onclick = () => H.tools.csv.download('salary-structures.csv', [{ key: 'Employee code', get: (r) => r.code }, { key: 'Structure', get: (r) => r.structure }, { key: 'Monthly amount', get: (r) => r.amount }, { key: 'From', get: (r) => r.from }],
+      pick.rows.length ? pick.rows.map((r) => ({ code: r.code, structure: (S.structures.find((x) => x.id === r.structureId) || S.structures[0] || {}).code, amount: r.basisAmount || r.gross || '', from: H.today().slice(0, 8) + '01' })) : [{ code: 'EMP001', structure: (S.structures[0] || {}).code, amount: 30000, from: H.today() }]);
+    body.querySelector('#u-f').onchange = async (e) => {
+      try {
+        const grid = await readSheet(e.target.files[0]);
+        rows = grid.slice(1).filter((r) => r && r.length && String(r[0] || '').trim()).map((r) => ({ empCode: String(r[0]).trim(), structure: String(r[1] || '').trim(), amount: Number(String(r[2] || '').replace(/[,₹\s]/g, '')) || null, effectiveFrom: isoDate(r[3]) }));
+        const r = await api.post('/api/hr/pay/assign/upload', { rows, save: false });
+        body.querySelector('#u-r').innerHTML = resultTable(r);
+      } catch (x) { ui.toast(x.message, 'error'); }
+    };
+    d.beforeClose = async (v) => {
+      if (v !== 'ok') return true;
+      if (!rows.length) { ui.toast('Choose the sheet first', 'error'); return false; }
+      try {
+        const r = await api.post('/api/hr/pay/assign/upload', { rows, save: true });
+        if (!r.saved) { body.querySelector('#u-r').innerHTML = resultTable(r); ui.toast('Correct the rows with a problem; nothing was saved', 'error'); return false; }
+        ui.toast(`${r.saved} salaries saved`); render(); return true;
+      } catch (x) { ui.toast(x.message, 'error'); return false; }
+    };
+  }
+
+  // ---------------------------------------------------------------- bulk revision
+  let rBy = 'PCT';
+  async function revise() {
+    $('#body').innerHTML = `<div class="card" style="margin-bottom:8px"><div class="hrt-bar">
+        <div class="field"><label for="r-by">Raise by</label><select id="r-by"><option value="PCT">A % for the employees chosen</option>${S.cycles.length ? '<option value="APPR">The increment % of an appraisal</option>' : ''}</select></div>
+        <div class="field" id="r-pct-f"><label for="r-pct">Increase (%)</label><input type="number" id="r-pct" min="0.1" max="200" step="0.1" value="5"></div>
+        <div class="field" id="r-cy-f"><label for="r-cy">Appraisal</label><select id="r-cy">${S.cycles.map((x) => `<option value="${x.id}">${esc(x.name)} (${x.increments} increments)</option>`).join('')}</select></div>
+        <div class="field"><label for="r-from">From</label><input type="date" id="r-from" value="${H.today().slice(0, 8)}01"></div>
+        <div class="field"><label for="r-note">Note</label><input id="r-note" maxlength="200" placeholder="e.g. Annual increment 2026-27"></div>
+        <span class="sp"></span><button type="button" class="btn" id="r-pv">Preview</button> <button type="button" class="btn btn-primary" id="r-save">Revise</button></div>
+        <p class="help">Each one's gross or CTC goes up by the %, in the same structure (a salary entered by hand goes up head by head). A date in a month already paid gives the difference as <b>arrears</b>, with PF and ESI, in the next payroll. With an appraisal, only those chosen below who were given an increment are revised.</p>
+        <span class="sub" id="p-n"></span></div><div id="r-pick"></div><div id="r-list"></div>`;
+    $('#r-by').value = rBy;
+    const sync = () => { rBy = $('#r-by').value; $('#r-pct-f').hidden = rBy !== 'PCT'; $('#r-cy-f').hidden = rBy !== 'APPR'; };
+    $('#r-by').onchange = sync; sync();
+    const drawList = () => { $('#r-list').innerHTML = pickTable(); $('#p-n').textContent = `${pick.sel.size} of ${pick.rows.length} chosen`; };
+    bindPick($('#r-list'));
+    await pickBar($('#r-pick'), drawList);
+    const go = async (save) => {
+      const ids = [...pick.sel];
+      if (!ids.length) { ui.toast('Choose the employees', 'error'); return; }
+      if (save) { const d = ui.dialog({ title: 'Revise the salaries?', body: `New salaries from ${H.fmtDate($('#r-from').value)} for the employees shown in the preview.`, buttons: [{ label: 'Back', value: 'no' }, { label: 'Revise', value: 'yes', primary: true }] }); if (await d.result !== 'yes') return; }
+      try {
+        const r = await api.post('/api/hr/pay/revise', { employeeIds: ids, pct: rBy === 'PCT' ? Number($('#r-pct').value) || null : null, cycleId: rBy === 'APPR' ? Number($('#r-cy').value) || null : null, effectiveFrom: $('#r-from').value || null, note: $('#r-note').value.trim() || null, save });
+        showResult(r, save);
+      } catch (e) { ui.toast(e.message, 'error'); }
+    };
+    $('#r-pv').onclick = () => go(false); $('#r-save').onclick = () => go(true);
+  }
+
   function rules() {
     const s = S.settings, dis = S.can.manage ? '' : 'disabled';
     const f = (id, label, v, step) => `<div class="field"><label for="${id}">${label}</label><input type="number" id="${id}" value="${v}" step="${step || '0.01'}" ${dis}></div>`;
@@ -158,13 +422,13 @@
       catch (e) { ui.toast(e.message, 'error'); }
     };
   }
-  function render() { drawTabs(); if (tab === 'heads') heads(); else if (tab === 'rules') rules(); else emps(); }
+  function render() { drawTabs(); if (tab === 'heads') heads(); else if (tab === 'rules') rules(); else if (tab === 'structs') structs(); else if (tab === 'assign') assign(); else if (tab === 'revise') revise(); else emps(); }
   (async () => {
     try { S = await P.setup(); } catch (e) { ui.toast(e.message, 'error'); return; }
     if (!S.can.view) { $('#body').innerHTML = '<div class="empty"><strong>Not for your role</strong>Your own payslips are under Payslips.</div>'; return; }
     render();
   })();
-  H.tools.attach({ info: { what: 'Each employee\'s monthly salary (from a date, split into salary heads), PF, ESI and PAN numbers, bank account and pay mode; the salary heads and their rules; PF and ESI rates.', verify: 'A salary change from a month whose payroll is locked is refused; give it from the next month or add arrears in the payroll.' } });
+  H.tools.attach({ info: { what: 'Salary structures: named sets of salary heads (earnings, deductions and employer contributions) with their rules (fixed, % of another head, a formula, or the balance), worked from a monthly gross or CTC. Assign them to employees in bulk or from an Excel sheet, revise salaries in bulk (with arrears for months already paid), and keep each employee\'s PF, ESI, PAN and bank details.' } });
 })();
 </script>
 </body>

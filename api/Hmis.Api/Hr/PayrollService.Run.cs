@@ -20,7 +20,7 @@ public sealed partial class PayrollService
     private sealed class EmpRow
     {
         public int Id { get; set; } public string EmpCode { get; set; } = ""; public string Name { get; set; } = ""; public string? Designation { get; set; } public string? Department { get; set; }
-        public DateTime? Doj { get; set; } public DateTime? Dol { get; set; } public int PayId { get; set; } public decimal Gross { get; set; }
+        public DateTime? Doj { get; set; } public DateTime? Dol { get; set; } public int PayId { get; set; } public decimal Gross { get; set; } public DateTime PayFrom { get; set; }
         public bool? PfApplicable { get; set; } public string? Uan { get; set; } public string? EsiNo { get; set; } public string? Pan { get; set; } public string? PayMode { get; set; }
         public string? BankName { get; set; } public string? Ifsc { get; set; } public string? AccountNo { get; set; } public decimal? TdsMonthly { get; set; }
     }
@@ -52,11 +52,11 @@ public sealed partial class PayrollService
         var onlyJson = only is null ? null : System.Text.Json.JsonSerializer.Serialize(only);
         var emps = (await c.QueryAsync<EmpRow>($@"
             SELECT e.EmployeeId AS Id, e.EmpCode, {EmpName} AS Name, dg.Name AS Designation, d.Name AS Department, e.DateOfJoining AS Doj, e.DateOfLeaving AS Dol,
-                   sp.EmpPayId AS PayId, sp.MonthlyGross AS Gross, pp.PfApplicable, pp.Uan, pp.EsiNo, pp.Pan, pp.PayMode, pp.BankName, pp.Ifsc, pp.AccountNo, pp.TdsMonthly
+                   sp.EmpPayId AS PayId, sp.MonthlyGross AS Gross, sp.EffectiveFrom AS PayFrom, pp.PfApplicable, pp.Uan, pp.EsiNo, pp.Pan, pp.PayMode, pp.BankName, pp.Ifsc, pp.AccountNo, pp.TdsMonthly
               FROM hr.Employee e LEFT JOIN core.Department d ON d.DepartmentId = e.DepartmentId
               LEFT JOIN core.LookupValue dg ON dg.TypeCode = 'DESIGNATION' AND dg.Code = e.DesignationCode
               LEFT JOIN hr.EmpPayProfile pp ON pp.EmployeeId = e.EmployeeId
-              CROSS APPLY (SELECT TOP 1 x.EmpPayId, x.MonthlyGross FROM hr.EmpPay x WHERE x.EmployeeId = e.EmployeeId AND x.EffectiveFrom <= @to ORDER BY x.EffectiveFrom DESC) sp
+              CROSS APPLY (SELECT TOP 1 x.EmpPayId, x.MonthlyGross, x.EffectiveFrom FROM hr.EmpPay x WHERE x.EmployeeId = e.EmployeeId AND x.EffectiveFrom <= @to ORDER BY x.EffectiveFrom DESC) sp
              WHERE e.FacilityId = @fac AND (e.IsActive = 1 OR e.DateOfLeaving >= @from)
                AND (e.DateOfJoining IS NULL OR e.DateOfJoining <= @to) AND (e.DateOfLeaving IS NULL OR e.DateOfLeaving >= @from)
                AND (@only IS NULL OR e.EmployeeId IN (SELECT value FROM OPENJSON(@only)))", new { p.fac, p.from, p.to, only = onlyJson }, tx)).ToList();
@@ -82,13 +82,28 @@ public sealed partial class PayrollService
         var claims = (await c.QueryAsync<(int Id, int Emp, string No, string Kind, decimal Amount)>(@"
             SELECT ClaimId, EmployeeId, ClaimNo, Kind, ISNULL(ApprovedAmount, Amount) FROM hr.Reimbursement
              WHERE EmployeeId IN (SELECT value FROM OPENJSON(@j)) AND Status = 'APPROVED' AND PaidRunId IS NULL", new { j = idsJson }, tx)).ToLookup(x => x.Emp);
-        var adjusts = (await c.QueryAsync<(int Emp, string Kind, string Name, decimal Amount)>("SELECT EmployeeId, Kind, Name, Amount FROM hr.PayAdjust WHERE RunId = @runId ORDER BY AdjustId", new { runId }, tx)).ToLookup(x => x.Emp);
+        var adjusts = (await c.QueryAsync<(int Emp, string Kind, string Name, decimal Amount, int? Comp)>("SELECT EmployeeId, Kind, Name, Amount, ComponentId FROM hr.PayAdjust WHERE RunId = @runId ORDER BY AdjustId", new { runId }, tx)).ToLookup(x => x.Emp);
+        // arrears (change 103): earlier paid months from the date of the present salary, paid at a lower rate
+        var past = (await c.QueryAsync<(int Slip, int Emp, DateTime Month, decimal Paid, byte Dim)>(@"SELECT s.SlipId, s.EmployeeId, r.PayMonth, s.PaidDays, s.DaysInMonth
+              FROM hr.PaySlip s JOIN hr.PayRun r ON r.RunId = s.RunId
+             WHERE r.FacilityId = @fac AND r.Status <> 'DRAFT' AND r.RunId <> @runId AND r.PayMonth < @from AND s.EmployeeId IN (SELECT value FROM OPENJSON(@j))",
+            new { p.fac, runId, p.from, j = idsJson }, tx)).ToList();
+        var payFromOf = emps.ToDictionary(x => x.Id, x => DateOnly.FromDateTime(x.PayFrom));
+        past = past.Where(x => DateOnly.FromDateTime(x.Month).AddMonths(1) > payFromOf[x.Emp]).ToList();
+        var pastJson = System.Text.Json.JsonSerializer.Serialize(past.Select(x => x.Slip));
+        var paidRates = (await c.QueryAsync<(int Slip, string Code, decimal Rate)>(@"
+            SELECT l.SlipId, l.Code, SUM(l.Rate) FROM hr.PaySlipLine l WHERE l.SlipId IN (SELECT value FROM OPENJSON(@pj)) AND l.Kind = 'EARN' AND l.Source = 'COMP' GROUP BY l.SlipId, l.Code
+            UNION ALL
+            SELECT l.RefId, l.Code, SUM(l.Rate) FROM hr.PaySlipLine l JOIN hr.PaySlip s ON s.SlipId = l.SlipId JOIN hr.PayRun r ON r.RunId = s.RunId
+             WHERE l.Source = 'ARREAR' AND r.Status <> 'DRAFT' AND r.RunId <> @runId AND l.RefId IN (SELECT value FROM OPENJSON(@pj)) GROUP BY l.RefId, l.Code", new { pj = pastJson, runId }, tx))
+            .GroupBy(x => (x.Slip, x.Code)).ToDictionary(g => g.Key, g => g.Sum(x => x.Rate));
+        var pastBy = past.ToLookup(x => x.Emp);
 
         var slips = new DataTable();
         foreach (var (n, t) in new (string, Type)[] { ("RunId", typeof(int)), ("EmployeeId", typeof(int)), ("EmpCode", typeof(string)), ("Name", typeof(string)), ("Designation", typeof(string)), ("Department", typeof(string)),
                  ("JoinedOn", typeof(DateTime)), ("Uan", typeof(string)), ("EsiNo", typeof(string)), ("Pan", typeof(string)), ("PayMode", typeof(string)), ("BankName", typeof(string)), ("Ifsc", typeof(string)), ("AccountNo", typeof(string)),
                  ("MonthlyGross", typeof(decimal)), ("DaysInMonth", typeof(byte)), ("PaidDays", typeof(decimal)), ("LopDays", typeof(decimal)), ("Earnings", typeof(decimal)), ("Deductions", typeof(decimal)), ("NetPay", typeof(decimal)),
-                 ("PfWage", typeof(decimal)), ("EsiWage", typeof(decimal)), ("EmployerPf", typeof(decimal)), ("EmployerEsi", typeof(decimal)), ("Remarks", typeof(string)) })
+                 ("PfWage", typeof(decimal)), ("EsiWage", typeof(decimal)), ("EmployerPf", typeof(decimal)), ("EmployerEsi", typeof(decimal)), ("Remarks", typeof(string)), ("EmpPayId", typeof(int)) })
             slips.Columns.Add(n, t);
         var allLines = new Dictionary<int, List<Line>>();
         object Db(object? v) => v ?? DBNull.Value;
@@ -119,7 +134,7 @@ public sealed partial class PayrollService
             {
                 var cp = comps[pl.Comp];
                 var amt = cp.Prorate ? R0(pl.Amount * factor) : (paid > 0 ? pl.Amount : 0);
-                lines.Add(new Line { Kind = cp.Kind, Source = "COMP", Code = cp.Code, Name = cp.Name, Rate = pl.Amount, Amount = amt });
+                lines.Add(new Line { Kind = cp.Kind == "EMPR" ? "ER" : cp.Kind, Source = "COMP", Code = cp.Code, Name = cp.Name, Rate = pl.Amount, Amount = amt });
                 if (cp.Kind == "EARN")
                 {
                     if (cp.PfWage) pfWage += amt;
@@ -127,7 +142,32 @@ public sealed partial class PayrollService
                     if (cp.Taxable) taxableFull += pl.Amount;
                 }
             }
+            foreach (var ad in adjusts[e.Id].Where(a => a.Comp is { } ac && comps.ContainsKey(ac)))
+            {
+                var cp = comps[ad.Comp!.Value];
+                lines.Add(new Line { Kind = cp.Kind == "DED" ? "DED" : "EARN", Source = "MONTH", Code = cp.Code, Name = cp.Name, Rate = ad.Amount, Amount = ad.Amount });
+                if (cp.Kind == "EARN") { if (cp.PfWage) pfWage += ad.Amount; if (cp.EsiWage) esiWage += ad.Amount; }
+            }
+            var newRates = payLines[e.PayId].Where(x => comps.TryGetValue(x.Comp, out var cq) && cq.Kind == "EARN").ToDictionary(x => comps[x.Comp].Code, x => (C: comps[x.Comp], Rate: x.Amount));
+            var payFrom = DateOnly.FromDateTime(e.PayFrom);
+            foreach (var ps in pastBy[e.Id].OrderBy(x => x.Month))
+            {
+                var pm = DateOnly.FromDateTime(ps.Month); var pend = pm.AddMonths(1).AddDays(-1);
+                var part = payFrom > pm ? (decimal)(pend.DayNumber - payFrom.DayNumber + 1) / pend.Day : 1;
+                foreach (var (code, nr) in newRates)
+                {
+                    var diff = nr.Rate - paidRates.GetValueOrDefault((ps.Slip, code));
+                    if (diff <= 0 || ps.Paid <= 0) continue;
+                    var amt = R0(diff * part * (nr.C.Prorate && ps.Dim > 0 ? ps.Paid / ps.Dim : 1));
+                    if (amt <= 0) continue;
+                    var nm = $"Arrears: {nr.C.Name} ({pm:MMM yyyy})";
+                    lines.Add(new Line { Kind = "EARN", Source = "ARREAR", Code = code, Name = nm.Length > 80 ? nm[..80] : nm, Rate = diff, Amount = amt, Ref = ps.Slip });
+                    if (nr.C.PfWage) pfWage += amt;
+                    if (nr.C.EsiWage) esiWage += amt;
+                }
+            }
             var remarks = new List<string>();
+            if (lines.Any(l => l.Source == "ARREAR")) remarks.Add("Arrears of the salary revision included");
             decimal erPf = 0, erEsi = 0;
             if (e.PfApplicable ?? true)
             {
@@ -154,7 +194,7 @@ public sealed partial class PayrollService
             var tds = paid <= 0 ? 0 : e.TdsMonthly ?? R0(AnnualTax(taxableFull * 12) / 12);
             if (tds > 0) lines.Add(new Line { Kind = "DED", Source = "TDS", Code = "TDS", Name = e.TdsMonthly is null ? "Income tax (TDS, estimated)" : "Income tax (TDS)", Rate = tds, Amount = tds });
             foreach (var cl in claims[e.Id]) lines.Add(new Line { Kind = "EARN", Source = "REIMB", Code = "REIMB", Name = $"Reimbursement {cl.No}", Rate = cl.Amount, Amount = cl.Amount, Ref = cl.Id });
-            foreach (var ad in adjusts[e.Id]) lines.Add(new Line { Kind = ad.Kind, Source = "ADJ", Code = "ADJ", Name = ad.Name, Rate = ad.Amount, Amount = ad.Amount });
+            foreach (var ad in adjusts[e.Id].Where(a => a.Comp is null)) lines.Add(new Line { Kind = ad.Kind, Source = "ADJ", Code = "ADJ", Name = ad.Name, Rate = ad.Amount, Amount = ad.Amount });
             var earn = lines.Where(l => l.Kind == "EARN").Sum(l => l.Amount);
             var room = earn - lines.Where(l => l.Kind == "DED").Sum(l => l.Amount);
             foreach (var ln in loans[e.Id])
@@ -174,7 +214,7 @@ public sealed partial class PayrollService
             if (earn - ded < 0) remarks.Add("Deductions are more than the pay");
             allLines[e.Id] = lines;
             slips.Rows.Add(runId, e.Id, e.EmpCode, e.Name, Db(e.Designation), Db(e.Department), Db(e.Doj), Db(e.Uan), Db(e.EsiNo), Db(e.Pan), e.PayMode ?? "BANK", Db(e.BankName), Db(e.Ifsc), Db(e.AccountNo),
-                e.Gross, (byte)dim, paid, lop, earn, ded, earn - ded, pfWage, esiWage, erPf, erEsi, remarks.Count == 0 ? DBNull.Value : string.Join("; ", remarks)[..Math.Min(300, string.Join("; ", remarks).Length)]);
+                e.Gross, (byte)dim, paid, lop, earn, ded, earn - ded, pfWage, esiWage, erPf, erEsi, remarks.Count == 0 ? DBNull.Value : string.Join("; ", remarks)[..Math.Min(300, string.Join("; ", remarks).Length)], e.PayId);
         }
         using (var bulk = new SqlBulkCopy(c, SqlBulkCopyOptions.CheckConstraints, tx) { DestinationTableName = "hr.PaySlip", BulkCopyTimeout = 300 })
         {
@@ -387,7 +427,7 @@ public sealed partial class PayrollService
                 s.PfWage AS pfWage, s.EsiWage AS esiWage, s.EmployerPf AS employerPf, s.EmployerEsi AS employerEsi, s.Remarks AS remarks
               FROM hr.PaySlip s JOIN hr.PayRun r ON r.RunId = s.RunId WHERE s.SlipId = @slipId", new { slipId });
         var lines = await c.QueryAsync("SELECT LineNum AS [lineNo], Kind AS kind, Source AS source, Code AS code, Name AS name, Rate AS rate, Amount AS amount, RefId AS refId FROM hr.PaySlipLine WHERE SlipId = @slipId ORDER BY LineNum", new { slipId });
-        var adjusts = View(w) ? await c.QueryAsync("SELECT AdjustId AS id, Kind AS kind, Name AS name, Amount AS amount, CreatedBy AS createdBy FROM hr.PayAdjust WHERE RunId = @r AND EmployeeId = @e ORDER BY AdjustId", new { r = head.Run, e = head.Emp }) : Enumerable.Empty<object>();
+        var adjusts = View(w) ? await c.QueryAsync("SELECT AdjustId AS id, Kind AS kind, Name AS name, Amount AS amount, CreatedBy AS createdBy FROM hr.PayAdjust WHERE RunId = @r AND EmployeeId = @e AND ComponentId IS NULL ORDER BY AdjustId", new { r = head.Run, e = head.Emp }) : Enumerable.Empty<object>();
         return new { slip, lines, adjustments = adjusts };
     }
 
