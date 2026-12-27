@@ -70,7 +70,7 @@
     if (!rows.length) return `<div class="empty" style="padding:14px"><strong>${esc(o.empty || 'No leave applications')}</strong></div>`;
     return `<table class="data"><thead><tr><th>Leave no.</th>${o.who ? '<th>Employee</th>' : ''}<th>Leave</th><th>Dates</th><th class="num">Days</th><th>Reason</th><th>Status</th><th></th></tr></thead><tbody>
       ${rows.map((a) => `<tr data-id="${a.id}"><td>${esc(a.leaveNo)}<div class="sub">${esc(H.fmtDate(a.appliedAt))}</div></td>
-        ${o.who ? `<td>${esc(a.name)}<div class="sub">${esc(a.code)} · ${esc(a.designation || '')} · ${esc(a.department || '')}</div></td>` : ''}
+        ${o.who ? `<td>${esc(a.name)}<div class="sub">${esc([a.code, a.designation, a.department].filter(Boolean).join(' · '))}</div></td>` : ''}
         <td>${esc(a.leaveName)}</td><td>${esc(H.fmtDate(a.from))}${a.to !== a.from ? ' – ' + esc(H.fmtDate(a.to)) : ''}${a.halfDay ? `<div class="sub">${a.halfDay === 'FIRST' ? 'First' : 'Second'} half</div>` : ''}</td>
         <td class="num">${T.n1(a.days)}</td><td>${esc(a.reason)}${a.decisionNote ? `<div class="sub">${esc(a.decidedBy || '')}: ${esc(a.decisionNote)}</div>` : ''}${a.cancelReason ? `<div class="sub">Cancelled: ${esc(a.cancelReason)}</div>` : ''}</td>
         <td>${T.leaveTag(a.status)}${a.status === 'PENDING' ? `<div class="sub">with ${esc(a.approver || 'HR')}</div>` : a.decidedBy ? `<div class="sub">${esc(a.decidedBy)}</div>` : ''}</td>

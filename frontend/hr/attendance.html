@@ -72,7 +72,7 @@
         ${late ? `<button type="button" class="chip" data-f="LATE" aria-pressed="${show === 'LATE'}">Late<b>${late}</b></button>` : ''}
         ${cnt.NONE ? `<button type="button" class="chip" data-f="NONE" aria-pressed="${show === 'NONE'}">Not worked out<b>${cnt.NONE}</b></button>` : ''}</div>
       ${rows.length ? `<table class="data"><thead><tr><th>Employee</th><th>Department</th><th>Shift</th><th>In</th><th>Out</th><th class="num">Worked</th><th class="num">Late</th><th class="num">Left early</th><th>Status</th><th></th></tr></thead><tbody>
-        ${rows.map((r) => `<tr data-e="${r.employeeId}"><td><b>${esc(r.name)}</b><div class="sub">${esc(r.code)} · ${esc(r.designation || '')}</div></td><td>${esc(r.department || '')}</td>
+        ${rows.map((r) => `<tr data-e="${r.employeeId}"><td><b>${esc(r.name)}</b><div class="sub">${esc([r.code, r.designation].filter(Boolean).join(' · '))}</div></td><td>${esc(r.department || '')}</td>
           <td>${r.shiftCode ? `${esc(r.shiftName)} <span class="sub">${r.shiftStart}–${r.shiftEnd}</span>` : '—'}</td><td>${T.time(r.inAt)}</td><td>${T.time(r.outAt)}</td>
           <td class="num">${T.mins(r.worked)}</td><td class="num">${r.late ? r.late + ' min' : ''}</td><td class="num">${r.early ? r.early + ' min' : ''}</td>
           <td>${T.statusTag(r.status)}${r.leaveCode ? ` <span class="sub">${esc(r.leaveCode)}</span>` : ''}${r.manual ? ' <span class="tag info" title="Corrected by HR">corrected</span>' : ''}${r.remarks ? `<div class="sub">${esc(r.remarks)}</div>` : ''}${!r.status && r.punches ? `<div class="sub">${r.punches} punches</div>` : ''}</td>

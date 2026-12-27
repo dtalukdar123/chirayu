@@ -61,7 +61,7 @@
     drawTabs();
     if (tab === 'decided') {
       $('#body').innerHTML = X.decided.length ? `<table class="data"><thead><tr><th>Employee</th><th>Joined</th><th>Decision</th><th>With effect from</th><th>Rating</th><th>Remarks</th><th>By</th><th></th></tr></thead><tbody>
-        ${X.decided.map((r) => `<tr data-r="${r.reviewId}"><td><b>${esc(r.name)}</b><div class="sub">${esc(r.code)} · ${esc(r.designation || '')} · ${esc(r.department || '')}</div></td><td>${esc(H.fmtDate(r.joined))}</td>
+        ${X.decided.map((r) => `<tr data-r="${r.reviewId}"><td><b>${esc(r.name)}</b><div class="sub">${esc([r.code, r.designation, r.department].filter(Boolean).join(' · '))}</div></td><td>${esc(H.fmtDate(r.joined))}</td>
           <td><span class="tag ${DEC[r.decision][0]}">${DEC[r.decision][1]}</span>${r.decision === 'EXTEND' ? `<div class="sub">${r.months} months, to ${esc(H.fmtDate(r.endDateAfter))}</div>` : ''}</td>
           <td>${esc(H.fmtDate(r.effectiveOn))}</td><td>${r.rating ? r.rating + ' / 5' : ''}</td><td>${esc(r.remarks)}</td><td>${esc(r.decidedBy)}<div class="sub">${esc(H.fmtDateTime(r.decidedAt))}</div></td>
           <td style="text-align:right"><button type="button" class="btn btn-sm" data-print>Letter</button></td></tr>`).join('')}</tbody></table>`
@@ -71,7 +71,7 @@
     }
     $('#body').innerHTML = `<p class="help">Probation is ${X.months} months from joining (Holidays and leave rules › Attendance rules), or as extended.</p>
       ${X.rows.length ? `<table class="data"><thead><tr><th>Employee</th><th>Reports to</th><th>Joined</th><th>Probation ends</th><th>Status</th><th></th></tr></thead><tbody>
-        ${X.rows.map((r) => `<tr data-id="${r.id}"><td><b>${esc(r.name)}</b><div class="sub">${esc(r.code)} · ${esc(r.designation || '')} · ${esc(r.department || '')}</div></td><td>${esc(r.reportsTo || '')}</td><td>${esc(H.fmtDate(r.joined))}</td>
+        ${X.rows.map((r) => `<tr data-id="${r.id}"><td><b>${esc(r.name)}</b><div class="sub">${esc([r.code, r.designation, r.department].filter(Boolean).join(' · '))}</div></td><td>${esc(r.reportsTo || '')}</td><td>${esc(H.fmtDate(r.joined))}</td>
           <td>${esc(H.fmtDate(r.endsOn))}<div class="sub">${r.daysLeft < 0 ? `<b style="color:var(--danger)">${-r.daysLeft} days past</b>` : r.daysLeft === 0 ? 'today' : `in ${r.daysLeft} days`}</div></td>
           <td>${r.status === 'EXTENDED' ? `<span class="tag warn">Extended${r.extensions > 1 ? ' twice' : ''}</span>` : '<span class="tag">On probation</span>'}</td>
           <td style="text-align:right">${S.can.manage ? '<button type="button" class="btn btn-sm btn-primary" data-dec>Decide</button>' : ''}</td></tr>`).join('')}</tbody></table>`

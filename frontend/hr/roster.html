@@ -77,7 +77,7 @@
       ${!R ? '' : R.employees.length ? `<div style="overflow:auto;margin-top:6px;max-height:calc(100vh - 230px)"><table class="ros"><thead><tr><th>Employee</th>
         ${dates.map((d) => { const dt = new Date(d + 'T00:00'); const dw = (dt.getDay() + 6) % 7 + 1;
           return `<th class="${hol[d] ? 'hol' : ''} ${dw === wo ? 'we' : ''}" title="${esc(hol[d] || '')}">${dt.toLocaleDateString('en-IN', { weekday: 'short' })}<br>${dt.getDate()}</th>`; }).join('')}</tr></thead><tbody>
-        ${R.employees.map((e) => `<tr><td><b>${esc(e.name)}</b><div class="sub">${esc(e.code)} · ${esc(e.designation || '')}</div></td>
+        ${R.employees.map((e) => `<tr><td><b>${esc(e.name)}</b><div class="sub">${esc([e.code, e.designation].filter(Boolean).join(' · '))}</div></td>
           ${dates.map((d) => { const v = cellVal(e.id, d); const sh = active.find((s) => String(s.id) === v);
             const lv = R.leaves.find((l) => l.employeeId === e.id && l.fromDate <= d && l.toDate >= d);
             return `<td class="${hol[d] ? 'hol' : ''}">${R.canEdit ? `<select data-e="${e.id}" data-d="${d}" class="${changed.has(e.id + '|' + d) ? 'ch' : ''}" style="${sh ? `border-left:4px solid ${esc(sh.color || '#999')}` : ''}">

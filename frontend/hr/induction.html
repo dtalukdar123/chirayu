@@ -43,7 +43,7 @@
     drawTabs();
     $('#body').innerHTML = `<div class="in-cols"><section><label class="check" style="margin-bottom:6px"><input type="checkbox" id="all" ${all ? 'checked' : ''}> Everyone who joined in the last year</label>
         <div class="in-list" id="list">${rows.length ? rows.map((r) => `<button type="button" data-id="${r.id}" class="${cur === r.id ? 'active' : ''}"><b>${esc(r.name)}</b> ${r.overdue ? `<span class="tag danger">${r.overdue} overdue</span>` : r.done === r.items ? '<span class="tag ok">done</span>' : ''}
-          <div class="sub">${esc(r.code)} · ${esc(r.designation || '')} · ${esc(r.department || '')} · joined ${esc(H.fmtDate(r.joined))}</div>
+          <div class="sub">${esc([r.code, r.designation, r.department].filter(Boolean).join(' · '))} · joined ${esc(H.fmtDate(r.joined))}</div>
           <div class="sub">${r.done} of ${r.items} done</div><div class="hrt-prog"><i style="width:${r.items ? Math.round(100 * r.done / r.items) : 0}%"></i></div></button>`).join('')
           : '<div class="empty"><strong>No new joiners</strong>Employees who joined in the last 90 days show here.</div>'}</div></section>
       <section class="card" id="detail">${cur ? '' : '<div class="empty"><strong>Choose an employee</strong></div>'}</section></div>`;
@@ -55,7 +55,7 @@
     let x; try { x = await api.get('/api/hr/time/induction/one?employeeId=' + cur); } catch (e) { ui.toast(e.message, 'error'); return; }
     const e = x.employee, today = H.today();
     $('#detail').innerHTML = `<div style="display:flex;justify-content:space-between;gap:8px"><div><strong style="font-size:16px">${esc(e.name)}</strong>
-        <div class="sub">${esc(e.code)} · ${esc(e.designation || '')} · ${esc(e.department || '')} · joined ${esc(H.fmtDate(e.joined))}</div></div>
+        <div class="sub">${esc([e.code, e.designation, e.department].filter(Boolean).join(' · '))} · joined ${esc(H.fmtDate(e.joined))}</div></div>
         <button type="button" class="btn" id="pr">Print checklist</button></div>
       <div style="margin-top:8px">${x.items.map((i) => { const over = !i.doneAt && i.dueOn.slice(0, 10) < today;
         return `<div class="ck ${over ? 'over' : ''}" data-i="${i.id}"><input type="checkbox" ${i.doneAt ? 'checked' : ''} ${S.can.manage ? '' : 'disabled'} aria-label="${esc(i.name)}">
