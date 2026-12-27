@@ -134,6 +134,7 @@ x = call("GET", f"/api/hr/pay/slip?id={adj['slipId']}", token=pay)
 check("arrears added", x["slip"]["earnings"] == 155000 and x["slip"]["net"] == 155000 - 12567 and len(x["adjustments"]) == 1 and x["slip"]["account"] == "xxxx7766", x["slip"])
 call("POST", f"/api/hr/pay/run/recompute?id={rid}", token=pay)
 check("arrears kept when worked out again", call("GET", f"/api/hr/pay/run?month={mk(PM)}", token=pay)["slips"][[s["employeeId"] for s in call("GET", f"/api/hr/pay/run?month={mk(PM)}", token=pay)["slips"]].index(C)]["earnings"] == 155000)
+sl = {s["employeeId"]: s for s in call("GET", f"/api/hr/pay/run?month={mk(PM)}", token=pay)["slips"]}
 bslip = sl[B]["id"]
 call("GET", f"/api/hr/pay/slip?id={bslip}", token=ub, expect=403)                      # not before the lock
 check("task: payroll not locked", call("GET", "/api/tasks?keys=hr.payrun", token=pay).get("hr.payrun") == 1)
