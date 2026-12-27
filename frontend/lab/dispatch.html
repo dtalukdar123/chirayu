@@ -1,0 +1,242 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dispatch to lab · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/tools.js"></script>
+<script src="../assets/staff-offline.js"></script>
+<script src="../assets/opd-offline.js"></script>
+<script src="../assets/billing-offline.js"></script>
+<script src="../assets/emr-offline.js"></script>
+<script src="../assets/lab-offline.js"></script>
+<script src="../assets/opd.js"></script>
+<script src="../assets/lab.js"></script>
+<style>
+  .dp-cols { grid-template-columns: 360px minmax(0, 1fr); }
+  .dp-tools { display: flex; gap: 6px; align-items: end; flex-wrap: wrap; margin-bottom: 6px; }
+  .dp-tools .field { margin: 0; }
+  .send { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)) auto; gap: 8px; align-items: end; padding: 8px 12px; border-top: 1px solid var(--line); background: var(--surface-2); }
+  .send .field { margin: 0; }
+  .banner { display: flex; justify-content: space-between; gap: 12px; align-items: flex-start; padding: 8px 12px; border-bottom: 1px solid var(--line); }
+  .banner .nm { font-size: 17px; font-weight: 700; } .banner .meta { color: var(--ink-2); font-size: var(--fs-sm); }
+  .rcv { display: flex; gap: 8px; align-items: end; padding: 8px 12px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+  .rcv .field { margin: 0; }
+  table.data td { vertical-align: middle; }
+  tr.ticked td { background: var(--ok-bg, #eaf7ee); }
+  .sub { color: var(--ink-2); font-size: var(--fs-xs); }
+  @media (max-width: 1100px) { .dp-cols { grid-template-columns: 1fr; } .send { grid-template-columns: 1fr 1fr; } }
+</style>
+</head>
+<body data-root="../" data-module="sample" data-title="Dispatch to lab" class="fill-page">
+<main id="page">
+  <div class="page-head">
+    <div><div class="crumbs"></div><h1 class="page-title">Dispatch to lab</h1></div>
+    <div class="page-actions"><div class="chips" id="tabs"></div><a class="btn" href="collection.html">Sample collection</a></div>
+  </div>
+  <div class="page-body" id="body"></div>
+</main>
+<script>
+(function () {
+  const H = HMIS, L = H.lab, O = H.opd;
+  const { $, $$, esc, api, ui, store } = H;
+  if (!H.shell.render()) return;
+  const qs = new URLSearchParams(location.search);
+  let tab = qs.get('tab') === 'sent' ? 'sent' : 'send';
+  const canSend = H.auth.can('lab.collect'), canRcv = H.auth.can('lab.result');
+  let toSend = { rows: [], points: [] }, ticked = new Set(), list = [], current = null, cur = null, got = new Set();
+  const LINE = { SENT: ['warn', 'On the way'], RECEIVED: ['ok', 'Received'], MISSING: ['danger', 'Missing'], REJECTED: ['muted', 'Rejected'] };
+  const DST = { SENT: ['warn', 'On the way'], PARTIAL: ['danger', 'Samples missing'], RECEIVED: ['ok', 'Received'] };
+  const tag = (m, s) => `<span class="tag ${(m[s] || [''])[0]}">${esc((m[s] || ['', s])[1])}</span>`;
+
+  function drawTabs() {
+    $('#tabs').innerHTML = `<button type="button" class="chip" data-tab="send" aria-pressed="${tab === 'send'}">To send<b>${toSend.rows.length}</b></button>
+      <button type="button" class="chip" data-tab="sent" aria-pressed="${tab === 'sent'}">Dispatches<b>${list.filter((d) => d.status !== 'RECEIVED').length}</b></button>`;
+  }
+  $('#tabs').addEventListener('click', (e) => { const b = e.target.closest('[data-tab]'); if (b) { tab = b.dataset.tab; render(); } });
+
+  /* ---------------------------------------------------------------- to send */
+  async function loadSend() {
+    const pt = store.get('hmis.lab.dpoint', '');
+    try { toSend = await api.get('/api/lab/dispatch/to-send' + (pt ? '?point=' + encodeURIComponent(pt) : '')); } catch (e) { ui.toast(e.message, 'error'); }
+    ticked = new Set([...ticked].filter((id) => toSend.rows.some((r) => r.id === id)));
+  }
+  function drawSend() {
+    const pt = store.get('hmis.lab.dpoint', ''), room = store.get('hmis.lab.room', '');
+    const pts = [...new Set([...(toSend.points || []), pt, room].filter(Boolean))].sort();
+    $('#body').innerHTML = `<section class="card grow" style="padding:0;display:flex;flex-direction:column;min-height:0">
+      <div class="rcv"><div class="field"><label for="f-pt">Collected at</label><select id="f-pt"><option value="">All collection points</option>${pts.map((p) => `<option ${p === pt ? 'selected' : ''}>${esc(p)}</option>`).join('')}</select></div>
+        <div class="field"><label for="f-scan">Scan a sample to tick it</label><input id="f-scan" type="search" autocomplete="off" placeholder="Sample no." style="width:180px"></div>
+        <label class="check"><input type="checkbox" id="all" ${toSend.rows.length && ticked.size === toSend.rows.length ? 'checked' : ''}> Tick all</label>
+        <span class="sub" style="margin-left:auto">${ticked.size} of ${toSend.rows.length} ticked</span></div>
+      <div class="col-scroll" style="flex:1">${toSend.rows.length ? `<table class="data"><thead><tr><th></th><th>Sample no.</th><th>Patient</th><th>Tube</th><th>Tests</th><th>Collected</th><th>At</th></tr></thead><tbody>
+        ${toSend.rows.map((r) => `<tr data-id="${r.id}" class="${ticked.has(r.id) ? 'ticked' : ''}"><td><input type="checkbox" ${ticked.has(r.id) ? 'checked' : ''} aria-label="Tick ${esc(r.sampleNo)}"></td>
+          <td><strong>${esc(r.sampleNo)}</strong>${r.priority === 'URGENT' ? ' <span class="tag danger">urgent</span>' : ''}</td><td>${esc(r.patientName)}<div class="sub">${esc(r.uhid)} · ${esc(O.ageSex(r))}</div></td>
+          <td>${esc(L.tube(r.sampleTypeCode, r.containerCode))}</td><td>${esc(r.tests || '')}</td><td>${esc(H.fmtDateTime(r.collectedAt))}<div class="sub">${esc(r.collectedBy)}</div></td><td>${esc(r.collectedPoint || '—')}</td></tr>`).join('')}</tbody></table>`
+        : `<div class="empty" style="padding:16px"><strong>Nothing to send</strong>Samples collected ${pt ? 'at ' + esc(pt) + ' ' : ''}and not yet in the lab show here. Samples taken in the lab's own collection room can simply be received there.</div>`}</div>
+      ${canSend ? `<div class="send">
+        <div class="field"><label for="d-from">Sent from</label><input id="d-from" maxlength="40" value="${esc(pt || room)}" placeholder="Collection room or ward"></div>
+        <div class="field"><label for="d-by">Carried by</label><input id="d-by" maxlength="80" value="${esc(store.get('hmis.lab.dcarrier', ''))}" placeholder="Porter or courier"></div>
+        <div class="field"><label for="d-temp">Box temperature</label><input id="d-temp" maxlength="20" placeholder="e.g. 2–8 °C, room temp."></div>
+        <div class="field"><label for="d-note">Note</label><input id="d-note" maxlength="300"></div>
+        <button type="button" class="btn btn-primary" id="send">Send and print list</button></div>` : ''}</section>`;
+    $('#f-pt').addEventListener('change', async () => { store.set('hmis.lab.dpoint', $('#f-pt').value); await loadSend(); render(); });
+    $('#all').addEventListener('change', () => { ticked = $('#all').checked ? new Set(toSend.rows.map((r) => r.id)) : new Set(); drawSend(); });
+    $('#f-scan').addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter') return; e.preventDefault();
+      const no = $('#f-scan').value.trim(), r = toSend.rows.find((x) => x.sampleNo === no);
+      if (!r) { ui.toast(`Sample ${no} is not in the list to send`, 'error'); $('#f-scan').select(); return; }
+      ticked.add(r.id); drawSend(); $('#f-scan').focus();
+    });
+    $('#body tbody') && $('#body tbody').addEventListener('click', (e) => {
+      const tr = e.target.closest('tr[data-id]'); if (!tr) return; const id = Number(tr.dataset.id);
+      if (ticked.has(id)) ticked.delete(id); else ticked.add(id); drawSend();
+    });
+    const s = $('#send'); if (s) s.addEventListener('click', send);
+  }
+  async function send() {
+    if (!ticked.size) { ui.toast('Tick the samples going in the bag', 'error'); return; }
+    const from = $('#d-from').value.trim(); if (!from) { ui.toast('Say where the samples are sent from', 'error'); $('#d-from').focus(); return; }
+    store.set('hmis.lab.dcarrier', $('#d-by').value.trim());
+    $('#send').disabled = true;
+    try {
+      const r = await api.post('/api/lab/dispatch', { sampleIds: [...ticked], fromPoint: from, carriedBy: $('#d-by').value.trim() || null, boxTemp: $('#d-temp').value.trim() || null, note: $('#d-note').value.trim() || null });
+      printList(r);
+      ui.toast(`Dispatch ${r.dispatch.dispatchNo}: ${r.lines.length} sample${r.lines.length > 1 ? 's' : ''} sent`);
+      ticked.clear(); await loadSend(); render();
+    } catch (e) { ui.toast(e.message, 'error'); $('#send').disabled = false; }
+  }
+
+  /* ---------------------------------------------------------------- dispatches */
+  async function loadList() {
+    try { list = await api.get('/api/lab/dispatches?date=' + ($('#f-date') ? $('#f-date').value : H.today())); } catch (e) { ui.toast(e.message, 'error'); }
+  }
+  async function openOne(id, no) {
+    try { cur = await api.get('/api/lab/dispatch/one?' + (id ? 'id=' + id : 'no=' + encodeURIComponent(no))); current = cur.dispatch.id; got = new Set(); drawSent(); }
+    catch (e) { ui.toast(e.message, 'error'); }
+  }
+  function drawSent() {
+    const date = $('#f-date') ? $('#f-date').value : H.today();
+    $('#body').innerHTML = `<div class="cols dp-cols grow">
+      <section class="card" aria-label="Dispatches">
+        <div class="dp-tools"><div class="field"><label for="f-date">Sent on</label><input id="f-date" type="date" value="${esc(date)}"></div>
+          <div class="field" style="flex:1"><label for="f-no">Scan the dispatch no.</label><input id="f-no" type="search" autocomplete="off" placeholder="D…"></div></div>
+        <div class="doc-list-items col-scroll" id="list">${list.length ? list.map((d) => `<button type="button" class="doc-item ${current === d.id ? 'active' : ''}" data-id="${d.id}">
+          <span class="n"><strong>${esc(d.dispatchNo)}</strong> ${tag(DST, d.status)}${d.urgent ? ' <span class="tag danger">urgent</span>' : ''}</span>
+          <span class="m">${esc(d.fromPoint)} · ${esc(H.fmtDateTime(d.sentAt))}</span>
+          <span class="m">${d.samples} sample${d.samples > 1 ? 's' : ''} · ${d.received} received${d.missing ? ' · <b>' + d.missing + ' missing</b>' : ''}${d.carriedBy ? ' · ' + esc(d.carriedBy) : ''}</span></button>`).join('')
+          : '<div class="empty" style="padding:12px"><strong>No dispatches</strong>Bags on the way to the lab, and those sent on the chosen day, show here.</div>'}</div>
+      </section>
+      <section class="card" style="padding:0;display:flex;flex-direction:column;min-height:0" id="detail">${cur ? detail() : '<div class="empty" style="margin:auto"><strong>Choose a dispatch</strong>Scan the number on the dispatch list to open it.</div>'}</section></div>`;
+    $('#f-date').addEventListener('change', async () => { await loadList(); drawTabs(); drawSent(); });
+    $('#f-no').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); const v = $('#f-no').value.trim(); if (v) openOne(null, v); } });
+    $('#list').addEventListener('click', (e) => { const b = e.target.closest('[data-id]'); if (b) openOne(Number(b.dataset.id)); });
+    if (cur) wireDetail();
+  }
+  function detail() {
+    const d = cur.dispatch, open = d.status !== 'RECEIVED' && canRcv;
+    const todo = cur.lines.filter((l) => l.lineStatus === 'SENT' || l.lineStatus === 'MISSING');
+    return `<div class="banner"><div><div class="nm">Dispatch ${esc(d.dispatchNo)} ${tag(DST, d.status)}</div>
+        <div class="meta">From ${esc(d.fromPoint)} · sent ${esc(H.fmtDateTime(d.sentAt))} by ${esc(d.sentByName)}${d.carriedBy ? ' · carried by ' + esc(d.carriedBy) : ''}${d.boxTemp ? ' · box ' + esc(d.boxTemp) : ''}</div>
+        ${d.note ? `<div class="meta">${esc(d.note)}</div>` : ''}${d.receivedAt ? `<div class="meta">Receiving started ${esc(H.fmtDateTime(d.receivedAt))} by ${esc(d.receivedBy)}${d.receiveNote ? ' · ' + esc(d.receiveNote) : ''}</div>` : ''}</div>
+        <div><button type="button" class="btn" id="print">Print list</button></div></div>
+      ${open && todo.length ? `<div class="rcv"><div class="field"><label for="r-scan">Scan each sample in the bag</label><input id="r-scan" type="search" autocomplete="off" placeholder="Sample no." style="width:180px"></div>
+        <span class="sub">${got.size} of ${todo.length} ticked</span><span style="flex:1"></span>
+        <button type="button" class="btn btn-primary" id="r-ok">Receive ticked</button>
+        <button type="button" class="btn" id="r-close" title="Samples not ticked are marked missing">Receive ticked, rest missing</button></div>` : ''}
+      <div class="col-scroll" style="flex:1"><table class="data"><thead><tr>${open && todo.length ? '<th></th>' : ''}<th>Sample no.</th><th>Patient</th><th>Tube</th><th>Tests</th><th>Collected</th><th>Status</th><th></th></tr></thead><tbody>
+        ${cur.lines.map((l) => { const can = open && (l.lineStatus === 'SENT' || l.lineStatus === 'MISSING');
+          return `<tr data-id="${l.id}" data-no="${esc(l.sampleNo)}" class="${got.has(l.id) ? 'ticked' : ''}">${open && todo.length ? `<td>${can ? `<input type="checkbox" ${got.has(l.id) ? 'checked' : ''} aria-label="Tick ${esc(l.sampleNo)}">` : ''}</td>` : ''}
+          <td><strong>${esc(l.sampleNo)}</strong>${l.priority === 'URGENT' ? ' <span class="tag danger">urgent</span>' : ''}</td><td>${esc(l.patientName)}<div class="sub">${esc(l.uhid)} · ${esc(O.ageSex(l))}</div></td>
+          <td>${esc(L.tube(l.sampleTypeCode, l.containerCode))}</td><td>${esc(l.tests || '')}</td><td>${esc(H.fmtDateTime(l.collectedAt))}<div class="sub">${esc(l.collectedBy)}</div></td>
+          <td>${tag(LINE, l.lineStatus)}${l.receivedAt ? `<div class="sub">${esc(H.fmtDateTime(l.receivedAt))}</div>` : ''}${l.rejectReason && l.lineStatus === 'REJECTED' ? `<div class="sub">${esc(l.rejectReason)}</div>` : ''}</td>
+          <td style="text-align:right">${l.lineStatus === 'MISSING' && canRcv ? '<button type="button" class="btn btn-sm btn-ghost" data-reject>Reject, collect again</button>' : ''}</td></tr>`; }).join('')}</tbody></table></div>`;
+  }
+  function wireDetail() {
+    $('#print').addEventListener('click', () => printList(cur));
+    const scan = $('#r-scan');
+    if (scan) {
+      scan.focus();
+      scan.addEventListener('keydown', (e) => {
+        if (e.key !== 'Enter') return; e.preventDefault();
+        const no = scan.value.trim(), l = cur.lines.find((x) => x.sampleNo === no);
+        if (!l) { ui.toast(`Sample ${no} is not in dispatch ${cur.dispatch.dispatchNo}`, 'error'); scan.select(); return; }
+        if (l.lineStatus === 'RECEIVED') { ui.toast(`Sample ${no} is already received`); scan.select(); return; }
+        if (l.lineStatus === 'REJECTED') { ui.toast(`Sample ${no} was rejected`, 'error'); scan.select(); return; }
+        got.add(l.id); drawSent(); $('#r-scan').focus();
+      });
+      $('#r-ok').addEventListener('click', () => receive(false));
+      $('#r-close').addEventListener('click', () => receive(true));
+    }
+    $('#detail tbody').addEventListener('click', async (e) => {
+      const tr = e.target.closest('tr[data-id]'); if (!tr) return; const id = Number(tr.dataset.id);
+      if (e.target.closest('[data-reject]')) {
+        const why = await O.askReason('Reject sample', `Sample ${tr.dataset.no} did not reach the lab. Its tests go back to "to collect" so a new sample can be taken.`, 'Reject sample');
+        if (!why) return;
+        try { await api.put('/api/lab/samples/reject?id=' + id, { reason: why }); ui.toast('Sample rejected. Collect a new one.'); await openOne(current); await loadList(); drawTabs(); drawSent(); } catch (ex) { ui.toast(ex.message, 'error'); }
+        return;
+      }
+      const cb = $('input[type=checkbox]', tr); if (!cb) return;
+      if (got.has(id)) got.delete(id); else got.add(id); drawSent();
+    });
+  }
+  async function receive(close) {
+    const todo = cur.lines.filter((l) => l.lineStatus === 'SENT' || l.lineStatus === 'MISSING');
+    if (!got.size && !close) { ui.toast('Scan or tick the samples that came', 'error'); return; }
+    let note = null;
+    if (close) {
+      const miss = todo.filter((l) => !got.has(l.id));
+      if (miss.length) {
+        note = await O.askReason('Samples missing', `${miss.length} sample${miss.length > 1 ? 's are' : ' is'} not ticked: ${miss.map((l) => l.sampleNo).join(', ')}. They will be marked missing. Write a note for the sender.`, 'Mark missing');
+        if (!note) return;
+      }
+    }
+    try {
+      cur = await api.post('/api/lab/dispatch/receive?id=' + current, { sampleIds: [...got], close, note });
+      ui.toast(`${got.size} sample${got.size === 1 ? '' : 's'} received in the lab`);
+      got = new Set(); await loadList(); drawTabs(); drawSent();
+    } catch (e) { ui.toast(e.message, 'error'); }
+  }
+
+  /* ---------------------------------------------------------------- print */
+  function printList(r) {
+    const d = r.dispatch;
+    const w = window.open('', '_blank', 'width=900,height=700');
+    if (!w) { ui.toast('Allow pop-ups to print the list', 'error'); return; }
+    w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>${esc(d.dispatchNo)}</title><style>
+      @page{size:A4;margin:12mm}body{font:10pt Arial,sans-serif;color:#000}h1{font-size:14pt;margin:0}table{width:100%;border-collapse:collapse;margin-top:8px}
+      th,td{border:1px solid #888;padding:3px 5px;text-align:left;vertical-align:top}th{background:#eee}.hd{display:flex;justify-content:space-between;gap:12px}.sg{display:flex;justify-content:space-between;margin-top:40px}
+      .bc svg{height:12mm}</style></head><body>
+      <div class="hd"><div><b>${esc(H.config.hospitalName)}</b><h1>Sample dispatch ${esc(d.dispatchNo)}</h1>
+        From ${esc(d.fromPoint)} to the laboratory · sent ${esc(H.fmtDateTime(d.sentAt))} by ${esc(d.sentByName)}<br>
+        ${d.carriedBy ? 'Carried by ' + esc(d.carriedBy) + ' · ' : ''}${d.boxTemp ? 'Box temperature ' + esc(d.boxTemp) + ' · ' : ''}${r.lines.length} samples${d.note ? '<br>' + esc(d.note) : ''}</div>
+        <div class="bc">${L.barcode ? L.barcode(d.dispatchNo) : ''}</div></div>
+      <table><thead><tr><th>#</th><th>Sample no.</th><th>Patient</th><th>UHID</th><th>Tube</th><th>Tests</th><th>Collected</th><th>Received ✓</th></tr></thead><tbody>
+      ${r.lines.map((l, i) => `<tr><td>${i + 1}</td><td><b>${esc(l.sampleNo)}</b>${l.priority === 'URGENT' ? ' URGENT' : ''}</td><td>${esc(l.patientName)}</td><td>${esc(l.uhid)}</td><td>${esc(L.tube(l.sampleTypeCode, l.containerCode))}</td>
+        <td>${esc(l.tests || '')}</td><td>${esc(H.fmtDateTime(l.collectedAt))}</td><td>${l.lineStatus && l.lineStatus !== 'SENT' ? esc((LINE[l.lineStatus] || ['', l.lineStatus])[1]) : ''}</td></tr>`).join('')}</tbody></table>
+      <div class="sg"><span>Handed over by ____________________</span><span>Carried by ____________________</span><span>Received in lab by ____________________ Time ______</span></div>
+      <script>window.onload=function(){window.print()}<\/script></body></html>`);
+    w.document.close();
+  }
+
+  async function render() {
+    if (tab === 'send') { await loadSend(); drawTabs(); drawSend(); }
+    else { await loadList(); drawTabs(); drawSent(); }
+  }
+  (async () => {
+    if (!H.auth.can('lab.collect') && !H.auth.can('lab.result')) { ui.toast('Your role cannot use sample dispatch', 'error'); return; }
+    await O.loadLookups();
+    if (tab === 'send') { try { list = await api.get('/api/lab/dispatches'); } catch { list = []; } } else await loadSend();
+    await render();
+    if (qs.get('no')) openOne(null, qs.get('no'));
+  })();
+  H.tools.attach({ info: { what: 'Collected samples sent from a collection room, ward or home visit to the lab in a bag or box. Tick or scan the samples going, then send: the dispatch gets a number and a list to print and send with the bag. In the lab, open the dispatch (scan its number), scan each sample that came, and receive them.', verify: 'Samples not in the bag are marked missing. A missing sample can still be received if it turns up, or rejected so a new sample is taken.' } });
+})();
+</script>
+</body>
+</html>

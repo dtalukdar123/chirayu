@@ -12,6 +12,9 @@ namespace Hmis.Api.Endpoints;
 ///   POST /api/lab/collect                          { labOrderIds } → samples with numbers (labels)
 ///   POST /api/lab/samples/receive?no=              receive a sample in the lab
 ///   PUT  /api/lab/samples/reject?id=               reject a sample (its tests go back to "to collect")
+///   GET  /api/lab/dispatch/to-send?point=, POST /api/lab/dispatch, GET /api/lab/dispatches?date=, /dispatch/one?id=|no=
+///   POST /api/lab/dispatch/receive?id=             { sampleIds, close } (change 098)
+///   GET  /api/lab/home?date=&mine=1, /home/one?id=, POST /home/status?id=   home sample collection (change 098)
 ///   GET  /api/lab/samples/one?id=|no=
 ///   GET  /api/lab/worklist?date=&sectionId=&q=     tests being worked on, and the day's verified tests
 ///   GET  /api/lab/sheet?sampleId=                  result sheet (ranges for this patient, previous values)
@@ -55,6 +58,24 @@ public static class LabEndpoints
             Run(http, async (fac, by) => Results.Ok(await svc.RejectAsync(id, body.Reason, fac, by)))).RequireAuthorization(Permissions.LabWork);
         g.MapGet("/samples/one", (long? id, string? no, LabService svc, HttpContext http) =>
             Run(http, async (fac, _) => Results.Ok(await svc.SampleAsync(id, no, fac)))).RequireAuthorization(Permissions.LabAny);
+
+        // change 098: dispatch to the lab, home collection
+        g.MapGet("/dispatch/to-send", (string? point, LabService svc, HttpContext http) =>
+            Run(http, async (fac, _) => Results.Ok(await svc.ToSendAsync(fac, point)))).RequireAuthorization(Permissions.LabAny);
+        g.MapPost("/dispatch", (DispatchCreate body, LabService svc, HttpContext http) =>
+            Run(http, async (fac, by) => Results.Ok(await svc.CreateDispatchAsync(body, fac, by)))).RequireAuthorization(Permissions.LabCollect);
+        g.MapGet("/dispatches", (DateOnly? date, LabService svc, HttpContext http) =>
+            Run(http, async (fac, _) => Results.Ok(await svc.DispatchesAsync(fac, date)))).RequireAuthorization(Permissions.LabAny);
+        g.MapGet("/dispatch/one", (long? id, string? no, LabService svc, HttpContext http) =>
+            Run(http, async (fac, _) => Results.Ok(await svc.DispatchAsync(id, no, fac)))).RequireAuthorization(Permissions.LabAny);
+        g.MapPost("/dispatch/receive", (long id, DispatchReceive body, LabService svc, HttpContext http) =>
+            Run(http, async (fac, by) => Results.Ok(await svc.ReceiveDispatchAsync(id, body, fac, by)))).RequireAuthorization(Permissions.LabResult);
+        g.MapGet("/home", (DateOnly? date, string? mine, LabService svc, HttpContext http) =>
+            Run(http, async (fac, by) => Results.Ok(await svc.HomeCollectionsAsync(fac, date, mine == "1", by)))).RequireAuthorization(Permissions.LabAny);
+        g.MapGet("/home/one", (long id, LabService svc, HttpContext http) =>
+            Run(http, async (fac, _) => Results.Ok(await svc.HomeCollectionAsync(id, fac)))).RequireAuthorization(Permissions.LabAny);
+        g.MapPost("/home/status", (long id, HomeCollectStatus body, LabService svc, HttpContext http) =>
+            Run(http, async (fac, by) => { await svc.HomeCollectionStatusAsync(id, body, fac, by); return Results.NoContent(); })).RequireAuthorization(Permissions.LabCollect);
 
         g.MapGet("/worklist", (DateOnly? date, int? sectionId, string? q, LabService svc, HttpContext http) =>
             Run(http, async (fac, _) => Results.Ok(await svc.WorklistAsync(fac, date, sectionId, q)))).RequireAuthorization(Permissions.LabAny);

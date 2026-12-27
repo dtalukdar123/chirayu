@@ -46,7 +46,7 @@
     <div><div class="crumbs"></div><h1 class="page-title">Sample collection</h1></div>
     <div class="page-actions"><input id="room" maxlength="20" placeholder="Collection room" style="width:140px" title="Your collection room, shown on the waiting-area display">
       <button class="btn" type="button" id="callnext">Call the next token</button><a class="btn btn-ghost" href="../queue/counter-display.html?q=LAB" target="_blank" rel="noopener">Waiting-area display</a>
-      <a class="btn" href="worklist.html">Lab worklist</a></div>
+      <a class="btn" href="dispatch.html">Dispatch to lab</a><a class="btn" href="worklist.html">Lab worklist</a></div>
   </div>
   <div class="page-body">
     <div class="cols sc-cols grow">
@@ -128,7 +128,7 @@
     const groups = {};
     pending.forEach((o) => { const k = (o.sampleTypeCode || '') + '|' + (o.containerCode || ''); (groups[k] = groups[k] || []).push(o); });
     const samples = {};
-    p.orders.filter((o) => o.sampleId).forEach((o) => { (samples[o.sampleId] = samples[o.sampleId] || { id: o.sampleId, no: o.sampleNo, status: o.sampleStatus, at: o.collectedAt, by: o.collectedBy, st: o.sampleTypeCode, ct: o.containerCode, tests: [] }).tests.push(o); });
+    p.orders.filter((o) => o.sampleId).forEach((o) => { (samples[o.sampleId] = samples[o.sampleId] || { id: o.sampleId, no: o.sampleNo, status: o.sampleStatus, at: o.collectedAt, by: o.collectedBy, pt: o.collectedPoint, st: o.sampleTypeCode, ct: o.containerCode, tests: [] }).tests.push(o); });
     $('#detail').innerHTML = `
       <div class="banner"><div><div class="nm">${esc(p.name)} ${p.isVip ? '<span class="tag vip">VIP</span>' : ''}</div>
         <div class="meta">${esc(p.uhid)} · ${esc(O.ageSex(p))}${p.mobile ? ' · ' + esc(p.mobile) : ''}${p.ipNo ? ' · In-patient ' + esc(p.ipNo) + (p.wardBed ? ', ' + esc(p.wardBed) : '') : ''}</div></div>
@@ -143,7 +143,7 @@
         }).join('')}</div>` : '<div class="empty" style="padding:16px"><strong>All samples collected</strong></div>'}
         ${Object.keys(samples).length ? `<div class="done"><h3 style="margin:8px 0 4px;font-size:var(--fs-sm)">Samples</h3><table class="data"><thead><tr><th>Sample no.</th><th>Tube</th><th>Tests</th><th>Collected</th><th>Status</th><th></th></tr></thead><tbody>
           ${Object.values(samples).map((s) => `<tr data-sample="${s.id}"><td><strong>${esc(s.no)}</strong></td><td>${esc(L.tube(s.st, s.ct))}</td><td>${esc(s.tests.map((t) => t.serviceName).join(', '))}</td>
-            <td>${esc(H.fmtDateTime(s.at))}<div class="sub">${esc(s.by || '')}</div></td><td>${L.statusTag(s.tests[0].status)}</td>
+            <td>${esc(H.fmtDateTime(s.at))}<div class="sub">${esc([s.by, s.pt].filter(Boolean).join(' · '))}</div></td><td>${L.statusTag(s.tests[0].status)}</td>
             <td style="text-align:right;white-space:nowrap"><button type="button" class="btn btn-sm" data-label>Label</button>${s.status !== 'REJECTED' && s.tests.every((t) => ['COLLECTED', 'RECEIVED'].includes(t.status)) ? '<button type="button" class="btn btn-sm btn-ghost" data-reject>Reject</button>' : ''}</td></tr>`).join('')}</tbody></table></div>` : ''}
       </div>
       ${pending.length ? `<div class="acts"><span class="sp">Each tube gets its own sample number and label.</span>
@@ -170,7 +170,7 @@
     const copies = Math.max(1, Math.min(5, Number($('#copies').value) || 1)); store.set('hmis.lab.copies', copies);
     const b = $('#collect'); b.disabled = true;
     try {
-      const samples = await api.post('/api/lab/collect', { labOrderIds: ids });
+      const samples = await api.post('/api/lab/collect', { labOrderIds: ids, point: $('#room').value.trim() || null });
       L.printLabels(samples, copies);
       ui.toast(`${samples.length} sample${samples.length > 1 ? 's' : ''} collected: ${samples.map((s) => s.sampleNo).join(', ')}`);
       await load(true);

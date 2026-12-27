@@ -134,6 +134,8 @@ public sealed class LabOrderDto
     public long? AdmissionId { get; set; }
     public string? IpNo { get; set; }
     public string? WardBed { get; set; }
+    public string? CollectedPoint { get; set; }
+    public string? DispatchNo { get; set; }
     public string Uhid { get; set; } = "";
     public string PatientName { get; set; } = "";
     public string? Gender { get; set; }
@@ -171,7 +173,8 @@ public sealed class LabOrderDto
     public int CriticalCount { get; set; }
 }
 
-public sealed record CollectRequest(List<long>? LabOrderIds);
+/// <summary>Point: the collection room or ward (change 098). HomeVisitId: collected on a home visit.</summary>
+public sealed record CollectRequest(List<long>? LabOrderIds, string? Point = null, long? HomeVisitId = null);
 public sealed record SampleReasonRequest(string? Reason);
 
 public sealed class SampleDto
@@ -190,6 +193,7 @@ public sealed class SampleDto
     public string CollectedBy { get; set; } = "";
     public DateTime? ReceivedAt { get; set; }
     public string? RejectReason { get; set; }
+    public string? CollectedPoint { get; set; }
     public List<string> Tests { get; set; } = new();
 }
 

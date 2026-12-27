@@ -72,6 +72,10 @@ public sealed class TaskBoardService
         // Samples and laboratory
         ["smp.pending"] = new(new[] { "lab.collect" }, "SELECT COUNT(*) FROM lab.LabOrder WHERE FacilityId = @f AND Status = 'ORDERED'"),
         ["smp.today"] = new(new[] { "lab.collect" }, "SELECT COUNT(*) FROM lab.Sample WHERE FacilityId = @f AND CollectedAt >= @dayStart"),
+        // change 098: collected samples not sent to the lab yet, home collections today, dispatches the lab has not received
+        ["smp.tosend"] = new(new[] { "lab.collect" }, "SELECT COUNT(*) FROM lab.Sample sm WHERE sm.FacilityId = @f AND sm.Status = 'COLLECTED' AND sm.CollectedPoint IS NOT NULL AND sm.CollectedAt >= DATEADD(DAY, -7, SYSUTCDATETIME()) AND NOT EXISTS (SELECT 1 FROM lab.DispatchSample ds WHERE ds.SampleId = sm.SampleId)"),
+        ["smp.home"] = new(new[] { "lab.collect" }, "SELECT COUNT(*) FROM opd.HomeVisit WHERE FacilityId = @f AND ServiceCode = 'SAMPLE' AND VisitDate <= @today AND Status IN ('BOOKED', 'ASSIGNED', 'ON_THE_WAY')"),
+        ["lab.dispatches"] = new(new[] { "lab.result", "lab.verify" }, "SELECT COUNT(*) FROM lab.Dispatch WHERE FacilityId = @f AND Status IN ('SENT', 'PARTIAL')"),
         ["lab.receive"] = new(new[] { "lab.result", "lab.verify", "lab.collect" }, "SELECT COUNT(*) FROM lab.LabOrder WHERE FacilityId = @f AND Status = 'COLLECTED'"),
         ["lab.result"] = new(new[] { "lab.result" }, "SELECT COUNT(*) FROM lab.LabOrder WHERE FacilityId = @f AND Status = 'RECEIVED'"),
         ["lab.verify"] = new(new[] { "lab.verify" }, "SELECT COUNT(*) FROM lab.LabOrder WHERE FacilityId = @f AND Status = 'RESULTED'"),
