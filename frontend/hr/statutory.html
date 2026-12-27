@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PF, ESI and TDS · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/tools.js"></script>
+<script src="../assets/hr-time.js"></script>
+<script src="../assets/hr-pay.js"></script>
+</head>
+<body data-root="../" data-module="hrms" data-title="PF, ESI and TDS" class="fill-page">
+<main id="page">
+  <div class="page-head">
+    <div><div class="crumbs"></div><h1 class="page-title">PF, ESI and TDS</h1></div>
+    <div class="page-actions"><div class="chips" id="tabs"></div></div>
+  </div>
+  <div class="page-body" id="body" style="overflow:auto"><span class="help">Loading…</span></div>
+</main>
+<script>
+(function () {
+  const H = HMIS, T = H.hrt, P = H.pay;
+  const { $, esc, api, ui } = H;
+  if (!H.shell.render()) return;
+  let S, tab = 'pf', runs = [], runId = null, X = null;
+  const sum = (rows, k) => rows.reduce((a, r) => a + (Number(r[k]) || 0), 0);
+  function drawTabs() { T.tabs($('#tabs'), [['pf', 'PF (ECR)'], ['esi', 'ESI'], ['tds', 'TDS']], tab, (k) => { tab = k; draw(); }); }
+  async function load() {
+    if (!runId) { $('#body').innerHTML = '<div class="empty"><strong>No locked payroll yet</strong>The statements are made from a locked month.</div>'; return; }
+    try { X = await api.get('/api/hr/pay/statements?runId=' + runId); } catch (e) { ui.toast(e.message, 'error'); return; }
+    draw();
+  }
+  function table(cols, rows) {
+    return rows.length ? `<table class="data"><thead><tr>${cols.map((c) => `<th class="${c.n ? 'num' : ''}">${esc(c.l)}</th>`).join('')}</tr></thead><tbody>
+      ${rows.map((r) => `<tr>${cols.map((c) => `<td class="${c.n ? 'num' : ''}">${esc(c.n ? P.n0(r[c.k]) : r[c.k] == null ? '—' : r[c.k])}</td>`).join('')}</tr>`).join('')}</tbody>
+      <tfoot><tr>${cols.map((c, i) => `<td class="${c.n ? 'num' : ''}"><b>${c.t ? P.n0(sum(rows, c.k)) : i === 0 ? 'Total' : ''}</b></td>`).join('')}</tr></tfoot></table>` : '<div class="empty"><strong>Nobody in this statement for the month</strong></div>';
+  }
+  function draw() {
+    drawTabs();
+    const bar = `<div class="hrt-bar"><div class="field"><label for="run">Month</label><select id="run">${runs.map((r) => `<option value="${r.id}" ${r.id === runId ? 'selected' : ''}>${esc(P.monthName(r.month))}</option>`).join('')}</select></div><span class="sp"></span><button type="button" class="btn btn-primary" id="dl"></button></div>`;
+    let html = bar, dl;
+    if (tab === 'pf') {
+      const miss = X.pf.filter((r) => !r.uan).length;
+      html += `${miss ? `<p><span class="tag warn">${miss} without a UAN</span> They are left out of the ECR file; enter the UAN in Salary structures.</p>` : ''}` + table([{ k: 'uan', l: 'UAN' }, { k: 'name', l: 'Name' }, { k: 'gross', l: 'Gross', n: 1, t: 1 }, { k: 'epfWages', l: 'EPF wages', n: 1, t: 1 }, { k: 'epsWages', l: 'EPS wages', n: 1, t: 1 },
+        { k: 'edliWages', l: 'EDLI wages', n: 1, t: 1 }, { k: 'eeShare', l: 'Employee share', n: 1, t: 1 }, { k: 'epsShare', l: 'EPS (employer)', n: 1, t: 1 }, { k: 'erShare', l: 'EPF difference (employer)', n: 1, t: 1 }, { k: 'ncpDays', l: 'Unpaid days', n: 1 }], X.pf);
+      dl = ['Download ECR file', () => {
+        const txt = X.pf.filter((r) => r.uan).map((r) => [r.uan, r.name, r.gross, r.epfWages, r.epsWages, r.edliWages, r.eeShare, r.epsShare, r.erShare, r.ncpDays, 0].map((v) => (typeof v === 'number' ? Math.round(v) : String(v).toUpperCase())).join('#~#')).join('\n');
+        const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([txt], { type: 'text/plain' })); a.download = `ECR-${X.month}.txt`; document.body.appendChild(a); a.click(); a.remove();
+      }];
+    } else if (tab === 'esi') {
+      html += table([{ k: 'esiNo', l: 'IP number' }, { k: 'name', l: 'Name' }, { k: 'days', l: 'Days paid', n: 1 }, { k: 'wages', l: 'ESI wages', n: 1, t: 1 }, { k: 'eeShare', l: 'Employee (0.75%)', n: 1, t: 1 }, { k: 'erShare', l: 'Employer (3.25%)', n: 1, t: 1 }], X.esi);
+      dl = ['Download ESI list', () => H.tools.csv.download(`ESI-${X.month}.csv`, [{ key: 'IP Number', get: (r) => r.esiNo }, { key: 'IP Name', get: (r) => r.name }, { key: 'No of Days', get: (r) => r.days }, { key: 'Total Monthly Wages', get: (r) => r.wages }, { key: 'Employee Contribution', get: (r) => r.eeShare }, { key: 'Employer Contribution', get: (r) => r.erShare }], X.esi)];
+    } else {
+      html += table([{ k: 'pan', l: 'PAN' }, { k: 'code', l: 'Code' }, { k: 'name', l: 'Name' }, { k: 'gross', l: 'Earnings', n: 1, t: 1 }, { k: 'tds', l: 'TDS', n: 1, t: 1 }], X.tds) + '<p class="help">Deposit the TDS by the 7th of next month (challan 281) and file Form 24Q every quarter. Worked-out TDS is an estimate on the new regime; employees with other income or investments should give a declaration and a fixed TDS.</p>';
+      dl = ['Download TDS list', () => H.tools.csv.download(`TDS-${X.month}.csv`, [{ key: 'PAN', get: (r) => r.pan }, { key: 'Code', get: (r) => r.code }, { key: 'Name', get: (r) => r.name }, { key: 'Earnings', get: (r) => r.gross }, { key: 'TDS', get: (r) => r.tds }], X.tds)];
+    }
+    $('#body').innerHTML = html;
+    $('#dl').textContent = dl[0]; $('#dl').onclick = dl[1];
+    $('#run').onchange = () => { runId = Number($('#run').value); load(); };
+  }
+  (async () => {
+    try { S = await P.setup(); } catch (e) { ui.toast(e.message, 'error'); return; }
+    if (!S.can.view) { $('#body').innerHTML = '<div class="empty"><strong>Not for your role</strong></div>'; return; }
+    try { runs = (await api.get('/api/hr/pay/runs')).filter((r) => r.status !== 'DRAFT'); } catch (e) { ui.toast(e.message, 'error'); }
+    runId = runs.length ? runs[0].id : null; drawTabs(); load();
+  })();
+  H.tools.attach({ info: { what: 'Statements from a locked month: the PF ECR file for the EPFO portal (#~# separated), the ESI contribution list, and the TDS deducted with PAN.' } });
+})();
+</script>
+</body>
+</html>

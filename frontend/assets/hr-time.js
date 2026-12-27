@@ -84,7 +84,7 @@
     const search = H.debounce(async () => {
       const q = input.value.trim();
       if (q.length < 2) { list.hidden = true; return; }
-      try { rows = await api.get(`/api/hr/time/employees?q=${encodeURIComponent(q)}${o.departmentId ? '&departmentId=' + o.departmentId : ''}`); } catch (e) { rows = []; }
+      try { rows = await api.get(`${o.url || '/api/hr/time/employees'}?q=${encodeURIComponent(q)}${o.departmentId ? '&departmentId=' + o.departmentId : ''}`); } catch (e) { rows = []; }
       list.innerHTML = rows.length ? rows.map((r, i) => `<button type="button" data-i="${i}"><b>${esc(r.name)}</b> <span class="muted">${esc(r.code)} · ${esc(r.designation || '')} · ${esc(r.department || '')}</span></button>`).join('')
         : '<div class="muted" style="padding:6px 8px">No employee found</div>';
       list.hidden = false;

@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Loans and advances · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/tools.js"></script>
+<script src="../assets/hr-time.js"></script>
+<script src="../assets/hr-pay.js"></script>
+</head>
+<body data-root="../" data-module="hrms" data-title="Loans and advances" class="fill-page">
+<main id="page">
+  <div class="page-head">
+    <div><div class="crumbs"></div><h1 class="page-title">Loans and advances</h1></div>
+    <div class="page-actions"><div class="chips" id="tabs"></div></div>
+  </div>
+  <div class="page-body" id="body" style="overflow:auto"><span class="help">Loading…</span></div>
+</main>
+<script>
+(function () {
+  const H = HMIS, T = H.hrt, P = H.pay;
+  const { $, esc, api, ui } = H;
+  if (!H.shell.render()) return;
+  let S, tab = 'ACTIVE', rows = [];
+  const ST = { ACTIVE: ['warn', 'Being recovered'], CLOSED: ['ok', 'Closed'], CANCELLED: ['muted', 'Cancelled'] };
+  async function load() {
+    try { rows = await api.get('/api/hr/pay/loans' + (tab ? '?status=' + tab : '')); } catch (e) { ui.toast(e.message, 'error'); return; }
+    T.tabs($('#tabs'), [['ACTIVE', 'Being recovered'], ['CLOSED', 'Closed'], ['', 'All']], tab, (k) => { tab = k; load(); });
+    $('#body').innerHTML = `${S.can.manage ? '<div class="hrt-bar"><span class="sp"></span><button type="button" class="btn btn-primary" id="new">Give a loan or advance</button></div>' : ''}
+      ${rows.length ? `<table class="data"><thead><tr><th>No.</th><th>Employee</th><th>Kind</th><th class="num">Amount</th><th class="num">Instalment</th><th>From</th><th class="num">Recovered</th><th class="num">Left</th><th>Status</th><th></th></tr></thead><tbody>
+        ${rows.map((l) => `<tr data-id="${l.id}"><td>${esc(l.loanNo)}<div class="sub">${esc(H.fmtDate(l.givenOn))}</div></td><td><b>${esc(l.name)}</b><div class="sub">${esc([l.code, l.department].filter(Boolean).join(' · '))}</div></td>
+          <td>${l.kind === 'LOAN' ? 'Loan' : 'Salary advance'}<div class="sub">${esc(l.reason)}</div></td><td class="num">${P.money(l.amount)}</td><td class="num">${P.money(l.emi)}</td><td>${esc(P.monthName(l.startMonth))}</td>
+          <td class="num">${P.money(l.recovered)}</td><td class="num"><b>${P.money(l.amount - l.recovered)}</b></td><td><span class="tag ${ST[l.status][0]}">${ST[l.status][1]}</span>${l.closeNote ? `<div class="sub">${esc(l.closeNote)}</div>` : ''}</td>
+          <td style="text-align:right;white-space:nowrap"><button type="button" class="btn btn-sm" data-view>Instalments</button>${S.can.manage && l.status === 'ACTIVE' ? ' <button type="button" class="btn btn-sm btn-ghost" data-close>Close</button>' : ''}</td></tr>`).join('')}</tbody></table>`
+        : '<div class="empty"><strong>No loans here</strong>Loans and salary advances given to employees are recovered from the payroll each month.</div>'}`;
+    const n = $('#new'); if (n) n.onclick = give;
+    const tb = $('#body tbody'); if (tb) tb.onclick = async (e) => {
+      const tr = e.target.closest('tr[data-id]'); if (!tr) return; const id = Number(tr.dataset.id);
+      if (e.target.closest('[data-view]')) {
+        const x = await api.get('/api/hr/pay/loan?id=' + id);
+        ui.dialog({ title: `${x.loan.loanNo}: ${x.loan.name}`, body: x.recoveries.length ? `<table class="data"><thead><tr><th>Month</th><th class="num">Recovered</th><th>Payroll</th></tr></thead><tbody>${x.recoveries.map((r) => `<tr><td>${esc(P.monthName(r.month))}</td><td class="num">${P.money(r.amount)}</td><td>${r.status === 'DRAFT' ? 'draft' : 'final'}</td></tr>`).join('')}</tbody></table>
+          <p>Left to recover: <b>${P.money(x.loan.amount - x.loan.recovered)}</b></p>` : '<p>Nothing recovered yet.</p>' });
+      }
+      if (e.target.closest('[data-close]')) {
+        const note = await T.reason('Close the loan', 'How is it settled (paid back in cash, written off…)? A loan with nothing recovered is cancelled.', 'Close loan'); if (!note) return;
+        try { await api.post('/api/hr/pay/loan/close?id=' + id, { note }); ui.toast('Loan closed'); load(); } catch (ex) { ui.toast(ex.message, 'error'); }
+      }
+    };
+  }
+  async function give() {
+    let emp = null;
+    setTimeout(() => { const i = document.querySelector('dialog[open] #hf0'); if (i) T.empPicker(i, { url: '/api/hr/pay/salaries', onPick: (r) => { emp = r; } }); }, 50);
+    const next = (() => { const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() + 1); return d.toISOString().slice(0, 7); })();
+    const ok = await T.form('Give a loan or salary advance', [
+      { k: 'emp', label: 'Employee (code or name)', wide: true, req: true }, { k: 'kind', label: 'Kind', type: 'select', options: [['ADVANCE', 'Salary advance'], ['LOAN', 'Loan']] },
+      { k: 'givenOn', label: 'Given on', type: 'date', value: H.today() }, { k: 'amount', label: 'Amount (₹)', type: 'number', min: 1, req: true }, { k: 'emi', label: 'Recover each month (₹)', type: 'number', min: 1, req: true },
+      { k: 'startMonth', label: 'Recover from', type: 'month', value: next, req: true }, { k: 'reason', label: 'Reason', type: 'textarea', wide: true, req: true, max: 300 }],
+      (v) => { if (!emp) throw new Error('Pick the employee from the list'); return api.post('/api/hr/pay/loans', { ...v, employeeId: emp.id }); });
+    if (ok) { ui.toast(`${ok.loanNo} given; recovered in ${ok.months} instalment${ok.months > 1 ? 's' : ''}`); load(); }
+  }
+  (async () => { try { S = await P.setup(); } catch (e) { ui.toast(e.message, 'error'); return; } if (!S.can.view) { $('#body').innerHTML = '<div class="empty"><strong>Not for your role</strong></div>'; return; } load(); })();
+  H.tools.attach({ info: { what: 'Loans and salary advances given to employees and the monthly instalment recovered by the payroll. A loan closes by itself once the payroll that recovers the last instalment is locked; HR can close one early.' } });
+})();
+</script>
+</body>
+</html>

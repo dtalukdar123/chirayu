@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Monthly payroll · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/tools.js"></script>
+<script src="../assets/hr-time.js"></script>
+<script src="../assets/hr-pay.js"></script>
+</head>
+<body data-root="../" data-module="hrms" data-title="Monthly payroll" class="fill-page">
+<main id="page">
+  <div class="page-head">
+    <div><div class="crumbs"></div><h1 class="page-title">Monthly payroll</h1></div>
+    <div class="page-actions"><div class="chips" id="tabs"></div></div>
+  </div>
+  <div class="page-body" id="body" style="overflow:auto"><span class="help">Loading…</span></div>
+</main>
+<style>
+  .slipbox { max-height: 60vh; overflow: auto; border: 1px solid var(--line); padding: 10px; background: #fff; }
+  .slipbox .lh { text-align: center; border-bottom: 2px solid #000; padding-bottom: 4px; margin-bottom: 6px; }
+  .slipbox table { width: 100%; border-collapse: collapse; font-size: 12.5px; } .slipbox .pay th, .slipbox .pay td { border: 1px solid #ccc; padding: 2px 5px; } .slipbox .n { text-align: right; }
+  .slipbox .net { margin-top: 6px; border: 1px solid #000; padding: 4px 6px; } .slipbox .er, .slipbox .ft { font-size: 11px; color: #555; margin-top: 4px; }
+  .mis-kpis { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; margin-bottom: 10px; }
+  .mis-kpi { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-md); padding: 6px 10px; } .mis-kpi span { font-size: var(--fs-xs); color: var(--ink-2); } .mis-kpi b { display: block; font-size: 18px; }
+</style>
+<script>
+(function () {
+  const H = HMIS, T = H.hrt, P = H.pay;
+  const { $, esc, api, ui } = H;
+  if (!H.shell.render()) return;
+  const qs = new URLSearchParams(location.search);
+  const prev = () => { const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - 1); return d.toISOString().slice(0, 7); };
+  let S, month = qs.get('month') || prev(), X = null, runs = [];
+  const ST = { DRAFT: ['warn', 'Draft'], LOCKED: ['info', 'Locked'], PAID: ['ok', 'Paid'] };
+  const tag = (s) => `<span class="tag ${ST[s][0]}">${ST[s][1]}</span>`;
+
+  async function load() {
+    try { [X, runs] = await Promise.all([api.get('/api/hr/pay/run?month=' + month), api.get('/api/hr/pay/runs')]); } catch (e) { ui.toast(e.message, 'error'); return; }
+    T.tabs($('#tabs'), runs.slice(0, 6).map((r) => [r.month, P.monthName(r.month).slice(0, 3) + ' ' + r.month.slice(0, 4) + (r.status === 'DRAFT' ? ' (draft)' : '')]), month, (k) => { month = k; load(); });
+    draw();
+  }
+  function draw() {
+    const r = X.run, can = S.can.manage;
+    let html = `<div class="hrt-bar"><div class="field"><label for="mo">Month</label><input type="month" id="mo" value="${month}"></div>
+      ${r ? `<div><b>${esc(P.monthName(month))}</b> ${tag(r.status)} <span class="sub">${r.useAttendance ? 'unpaid days from the attendance' : 'paid in full (attendance not used)'} · worked out ${esc(H.fmtDateTime(r.workedAt))}${r.lockedAt ? ` · locked by ${esc(r.lockedBy)}` : ''}${r.paidOn ? ` · paid ${esc(H.fmtDate(r.paidOn))}${r.paidRef ? ' (' + esc(r.paidRef) + ')' : ''}` : ''}</span></div>` : ''}
+      <span class="sp"></span>
+      ${r && can && r.status === 'DRAFT' ? '<button type="button" class="btn" id="re">Work out again</button><button type="button" class="btn btn-primary" id="lock">Lock the month</button>' : ''}
+      ${r && can && r.status === 'LOCKED' ? '<button type="button" class="btn" id="unlock">Open again</button><button type="button" class="btn btn-primary" id="paid">Mark salary paid</button>' : ''}
+      ${r && r.status !== 'DRAFT' ? '<button type="button" class="btn" id="bank">Bank file</button><button type="button" class="btn" id="printall">Print all payslips</button>' : ''}
+      ${r ? '<button type="button" class="btn" id="reg">Salary register</button>' : ''}</div>`;
+    if (!r) {
+      html += `<div class="card" style="max-width:640px"><strong>No payroll for ${esc(P.monthName(month))} yet</strong>
+        <p class="help">Making the payroll works out every employee's payslip from their salary, the month's attendance, approved reimbursements and loan instalments. It stays a draft you can check, change and work out again until you lock it.</p>
+        ${X.withoutSalary ? `<p><span class="tag warn">${X.withoutSalary} active employee${X.withoutSalary === 1 ? ' has' : 's have'} no salary</span> and will be left out. <a href="salary.html">Set salaries</a></p>` : ''}
+        ${can ? `<label class="check"><input type="checkbox" id="att" checked> Take unpaid days from the attendance (absent, half days, leave without pay)</label>
+        <div style="margin-top:8px"><button type="button" class="btn btn-primary" id="make">Make the payroll for ${esc(P.monthName(month))}</button></div>` : ''}</div>`;
+    } else {
+      const sl = X.slips, sum = (k) => sl.reduce((a, x) => a + (x[k] || 0), 0);
+      html += `<div class="mis-kpis"><div class="mis-kpi"><span>Employees</span><b>${sl.length}</b></div><div class="mis-kpi"><span>Earnings</span><b>${P.money(sum('earnings'))}</b></div>
+        <div class="mis-kpi"><span>Deductions</span><b>${P.money(sum('deductions'))}</b></div><div class="mis-kpi"><span>Net pay</span><b>${P.money(sum('net'))}</b></div>
+        <div class="mis-kpi" title="PF and ESI paid by the hospital besides the salary"><span>Employer PF + ESI</span><b>${P.money(sum('employerPf') + sum('employerEsi'))}</b></div></div>
+        ${X.withoutSalary ? `<p class="sub">${X.withoutSalary} active employee${X.withoutSalary === 1 ? '' : 's'} without a salary ${X.withoutSalary === 1 ? 'is' : 'are'} not in this payroll.</p>` : ''}
+        <div style="overflow:auto;max-height:calc(100vh - 290px)"><table class="data"><thead><tr><th>Employee</th><th class="num">Days paid</th><th class="num">Unpaid</th><th class="num">Earnings</th><th class="num">PF</th><th class="num">ESI</th><th class="num">TDS</th><th class="num">Loans</th><th class="num">Deductions</th><th class="num">Net pay</th><th></th></tr></thead><tbody>
+        ${sl.map((s) => `<tr data-id="${s.id}" style="cursor:pointer"><td><b>${esc(s.name)}</b><div class="sub">${esc([s.code, s.designation, s.department].filter(Boolean).join(' · '))}</div></td>
+          <td class="num">${P.n0(s.paidDays)}/${s.daysInMonth}</td><td class="num">${s.lopDays ? P.n0(s.lopDays) : ''}</td><td class="num">${P.n0(s.earnings)}${s.reimb ? `<div class="sub">incl. ${P.n0(s.reimb)} claims</div>` : ''}</td>
+          <td class="num">${s.pf ? P.n0(s.pf) : ''}</td><td class="num">${s.esi ? P.n0(s.esi) : ''}</td><td class="num">${s.tds ? P.n0(s.tds) : ''}</td><td class="num">${s.loan ? P.n0(s.loan) : ''}</td>
+          <td class="num">${P.n0(s.deductions)}</td><td class="num"><b>${P.n0(s.net)}</b></td><td>${s.remarks ? `<span class="tag warn" title="${esc(s.remarks)}">note</span>` : ''}</td></tr>`).join('')}</tbody>
+          <tfoot><tr><td><b>Total</b></td><td></td><td></td><td class="num"><b>${P.n0(sum('earnings'))}</b></td><td class="num">${P.n0(sum('pf'))}</td><td class="num">${P.n0(sum('esi'))}</td><td class="num">${P.n0(sum('tds'))}</td><td class="num">${P.n0(sum('loan'))}</td><td class="num">${P.n0(sum('deductions'))}</td><td class="num"><b>${P.n0(sum('net'))}</b></td><td></td></tr></tfoot></table></div>`;
+    }
+    $('#body').innerHTML = html;
+    $('#mo').onchange = () => { month = $('#mo').value || month; load(); };
+    const on = (id, f) => { const b = $('#' + id); if (b) b.onclick = f; };
+    on('make', async () => { $('#make').disabled = true; try { const x = await api.post('/api/hr/pay/run', { month, useAttendance: $('#att').checked }); ui.toast(`Payroll made for ${x.employees} employees`); load(); } catch (e) { ui.toast(e.message, 'error'); $('#make').disabled = false; } });
+    on('re', async () => { try { const x = await api.post('/api/hr/pay/run/recompute?id=' + r.id); ui.toast(`Worked out again for ${x.employees} employees`); load(); } catch (e) { ui.toast(e.message, 'error'); } });
+    on('lock', async () => {
+      const d = ui.dialog({ title: 'Lock the month', body: `Lock the payroll for ${P.monthName(month)}? Payslips become final and employees can see them; claims in it are marked paid and loans recovered in full are closed.`, buttons: [{ label: 'Back', value: 'no' }, { label: 'Lock', value: 'yes', primary: true }] });
+      if (await d.result !== 'yes') return;
+      try { await api.post('/api/hr/pay/run/lock?id=' + r.id); ui.toast('Payroll locked'); load(); } catch (e) { ui.toast(e.message, 'error'); }
+    });
+    on('unlock', async () => { const why = await T.reason('Open the payroll again', 'Why is the locked payroll opened again?', 'Open again'); if (!why) return; try { await api.post('/api/hr/pay/run/unlock?id=' + r.id, { reason: why }); ui.toast('Payroll is a draft again'); load(); } catch (e) { ui.toast(e.message, 'error'); } });
+    on('paid', async () => { const ok = await T.form('Salary paid', [{ k: 'paidOn', label: 'Paid on', type: 'date', value: H.today(), req: true }, { k: 'reference', label: 'Bank batch / reference', max: 60 }], (v) => api.post('/api/hr/pay/run/paid?id=' + r.id, v), { ok: 'Mark paid' }); if (ok) { ui.toast('Marked paid'); load(); } });
+    on('bank', async () => {
+      const st = await api.get('/api/hr/pay/statements?runId=' + r.id);
+      H.tools.csv.download(`salary-bank-${month}.csv`, [{ key: 'EmployeeCode', get: (x) => x.code }, { key: 'Name', get: (x) => x.name }, { key: 'Bank', get: (x) => x.bank }, { key: 'IFSC', get: (x) => x.ifsc }, { key: 'AccountNo', get: (x) => x.account }, { key: 'Amount', get: (x) => x.amount }], st.bank);
+      if (st.other.length) ui.toast(`${st.other.length} employee${st.other.length > 1 ? 's are' : ' is'} paid by cash or cheque and not in the bank file`);
+    });
+    on('reg', async () => {
+      const st = await api.get('/api/hr/pay/statements?runId=' + r.id);
+      const heads = [...new Set(st.register.map((x) => (x.kind === 'DED' ? '− ' : x.kind === 'ER' ? 'Employer: ' : '') + x.head))];
+      const by = {}; st.register.forEach((x) => { const k = x.code; (by[k] = by[k] || { code: x.code, name: x.name, department: x.department, paidDays: x.paidDays })[(x.kind === 'DED' ? '− ' : x.kind === 'ER' ? 'Employer: ' : '') + x.head] = x.amount; });
+      const net = Object.fromEntries(X.slips.map((s) => [s.code, s.net]));
+      H.tools.csv.download(`salary-register-${month}.csv`, [{ key: 'code' }, { key: 'name' }, { key: 'department' }, { key: 'paidDays' }, ...heads.map((h) => ({ key: h, get: (x) => x[h] || 0 })), { key: 'net', get: (x) => net[x.code] }], Object.values(by));
+    });
+    on('printall', async () => { const list = []; for (const s of X.slips) list.push(await api.get('/api/hr/pay/slip?id=' + s.id)); P.printSlips(list); });
+    const tb = $('#body tbody'); if (tb) tb.onclick = (e) => { const tr = e.target.closest('tr[data-id]'); if (tr) slip(Number(tr.dataset.id)); };
+  }
+  async function slip(id) {
+    let x; try { x = await api.get('/api/hr/pay/slip?id=' + id); } catch (e) { ui.toast(e.message, 'error'); return; }
+    const draft = x.slip.runStatus === 'DRAFT' && S.can.manage;
+    const body = document.createElement('div');
+    body.innerHTML = `<div class="slipbox">${P.slipHtml(x)}</div>
+      ${draft ? `<h3 style="font-size:var(--fs-sm);margin:10px 0 4px">Extra this month</h3>${x.adjustments.length ? `<table class="data"><tbody>${x.adjustments.map((a) => `<tr><td>${a.kind === 'EARN' ? 'Earning' : 'Deduction'}</td><td>${esc(a.name)}</td><td class="num">${P.money(a.amount)}</td><td style="text-align:right"><button type="button" class="btn btn-sm btn-ghost" data-rm="${a.id}">Remove</button></td></tr>`).join('')}</tbody></table>` : '<p class="sub">Nothing extra.</p>'}
+        <div class="hrt-bar"><div class="field"><label for="ak">Add</label><select id="ak"><option value="EARN">Earning</option><option value="DED">Deduction</option></select></div>
+          <div class="field" style="flex:1"><label for="an">What (arrears, bonus, canteen…)</label><input id="an" maxlength="80"></div><div class="field"><label for="aa">₹</label><input id="aa" type="number" min="1" style="width:110px"></div>
+          <button type="button" class="btn" id="add">Add</button></div>` : ''}`;
+    const d = ui.dialog({ title: `${x.slip.name}: ${P.monthName(x.slip.month)}`, body, wide: true, buttons: [{ label: 'Close', value: 'close' }, { label: 'Print', value: 'print', primary: true }] });
+    d.beforeClose = (v) => { if (v === 'print') { P.printSlips([x]); return false; } return true; };
+    body.addEventListener('click', async (e) => {
+      try {
+        if (e.target.closest('#add')) { const r = await api.post('/api/hr/pay/run/adjust?id=' + X.run.id, { employeeId: x.slip.employeeId, kind: body.querySelector('#ak').value, name: body.querySelector('#an').value, amount: Number(body.querySelector('#aa').value) || null }); d.close(); await load(); slip(r.slipId); }
+        const rm = e.target.closest('[data-rm]'); if (rm) { const r = await api.del('/api/hr/pay/run/adjust?id=' + rm.dataset.rm); d.close(); await load(); slip(r.slipId); }
+      } catch (ex) { ui.toast(ex.message, 'error'); }
+    });
+  }
+  (async () => {
+    try { S = await P.setup(); } catch (e) { ui.toast(e.message, 'error'); return; }
+    if (!S.can.view) { $('#body').innerHTML = '<div class="empty"><strong>Not for your role</strong>Your own payslips are under Payslips.</div>'; return; }
+    load();
+  })();
+  H.tools.attach({ info: { what: 'The month\'s payroll: each employee\'s payslip worked out from the salary, unpaid days in the attendance, PF, ESI, TDS, loan instalments and approved reimbursements. Check it, add arrears or recoveries, work it out again, then lock it; after paying, mark it paid. The bank file and salary register download as CSV.', verify: 'A locked month can be opened again (with the reason) until it is marked paid. Payroll months are locked in order.' } });
+})();
+</script>
+</body>
+</html>
