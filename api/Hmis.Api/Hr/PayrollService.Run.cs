@@ -427,7 +427,7 @@ public sealed partial class PayrollService
                 s.PfWage AS pfWage, s.EsiWage AS esiWage, s.EmployerPf AS employerPf, s.EmployerEsi AS employerEsi, s.Remarks AS remarks
               FROM hr.PaySlip s JOIN hr.PayRun r ON r.RunId = s.RunId WHERE s.SlipId = @slipId", new { slipId });
         var lines = await c.QueryAsync("SELECT LineNum AS [lineNo], Kind AS kind, Source AS source, Code AS code, Name AS name, Rate AS rate, Amount AS amount, RefId AS refId FROM hr.PaySlipLine WHERE SlipId = @slipId ORDER BY LineNum", new { slipId });
-        var adjusts = View(w) ? await c.QueryAsync("SELECT AdjustId AS id, Kind AS kind, Name AS name, Amount AS amount, CreatedBy AS createdBy FROM hr.PayAdjust WHERE RunId = @r AND EmployeeId = @e ORDER BY AdjustId", new { r = head.Run, e = head.Emp }) : Enumerable.Empty<object>();
+        var adjusts = View(w) ? await c.QueryAsync("SELECT AdjustId AS id, Kind AS kind, Name AS name, Amount AS amount, CreatedBy AS createdBy FROM hr.PayAdjust WHERE RunId = @r AND EmployeeId = @e AND ComponentId IS NULL ORDER BY AdjustId", new { r = head.Run, e = head.Emp }) : Enumerable.Empty<object>();
         return new { slip, lines, adjustments = adjusts };
     }
 

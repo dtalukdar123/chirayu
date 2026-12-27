@@ -76,6 +76,8 @@ public sealed partial class PayrollService
             settings = View(w) ? await SettingAsync(c, w.FacilityId) : null,
             components = View(w) ? await CompsAsync(c, w.FacilityId) : new List<Comp>(),
             structures = View(w) ? await c.QueryAsync("SELECT StructureId AS id, Code AS code, Name AS name, Basis AS basis, IsActive AS active FROM hr.PayStructure WHERE FacilityId = @f ORDER BY Name", new { f = w.FacilityId }) : Enumerable.Empty<object>(),
+            cycles = Manage(w) ? await c.QueryAsync(@"SELECT y.CycleId AS id, y.Name AS name, (SELECT COUNT(*) FROM hr.Appraisal a WHERE a.CycleId = y.CycleId AND a.Status = 'DONE' AND a.Recommendation = 'INCREMENT' AND a.IncrementPct > 0) AS increments
+                FROM hr.AppraisalCycle y WHERE y.FacilityId = @f ORDER BY y.PeriodTo DESC", new { f = w.FacilityId }) : Enumerable.Empty<object>(),
             designations = View(w) ? await c.QueryAsync("SELECT Code AS code, Name AS name FROM core.LookupValue WHERE TypeCode = 'DESIGNATION' AND IsActive = 1 ORDER BY SortOrder, Name") : Enumerable.Empty<object>(),
             departments = await c.QueryAsync("SELECT DepartmentId AS id, Name AS name FROM core.Department WHERE FacilityId = @f AND IsActive = 1 ORDER BY Name", new { f = w.FacilityId }),
             today = TodayIst
