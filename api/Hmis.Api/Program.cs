@@ -49,6 +49,7 @@ builder.Services.AddScoped<Hmis.Api.Hr.HiringService>();   // change 081
 builder.Services.AddScoped<Hmis.Api.Hr.CbtService>();      // change 084
 builder.Services.AddScoped<Hmis.Api.Hr.HrTimeService>();   // change 100
 builder.Services.AddScoped<Hmis.Api.Hr.PayrollService>();   // change 101
+builder.Services.AddScoped<Hmis.Api.Hr.HrPeopleService>();   // change 102
 builder.Services.AddScoped<Hmis.Api.Patients.PatientRecordsService>();   // change 086
 builder.Services.AddScoped<Hmis.Api.Billing.FrontMoneyService>();   // change 087
 builder.Services.AddScoped<Hmis.Api.Billing.HealthPlanService>();   // change 090
@@ -304,6 +305,7 @@ app.MapTaskEndpoints();
 app.MapHrEndpoints();   // change 081
 app.MapHrTimeEndpoints();   // change 100
 app.MapPayrollEndpoints();   // change 101
+app.MapHrPeopleEndpoints();   // change 102
 app.MapPatientRecordEndpoints();   // change 086
 app.MapFrontMoneyEndpoints();   // change 087
 app.MapHealthPlanEndpoints();   // change 090

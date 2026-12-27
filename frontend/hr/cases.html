@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Discipline and grievances · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/tools.js"></script>
+<script src="../assets/hr-time.js"></script>
+<script src="../assets/hr-people.js"></script>
+</head>
+<body data-root="../" data-module="hrms" data-title="Discipline and grievances" class="fill-page">
+<main id="page">
+  <div class="page-head">
+    <div><div class="crumbs"></div><h1 class="page-title">Discipline and grievances</h1></div>
+    <div class="page-actions"><div class="chips" id="tabs"></div><button type="button" class="btn" id="disc" hidden>New disciplinary case</button><button type="button" class="btn btn-primary" id="griev">Raise a grievance</button></div>
+  </div>
+  <div class="page-body" id="body" style="overflow:auto"><span class="help">Loading…</span></div>
+</main>
+<script>
+(function () {
+  const H = HMIS, T = H.hrt, P = H.hrp;
+  const { $, esc, api, ui } = H;
+  if (!H.shell.render()) return;
+  const KIND = { GRIEVANCE: ['info', 'Grievance'], DISCIPLINE: ['danger', 'Disciplinary'] };
+  const ST = { OPEN: ['warn', 'Open'], REVIEW: ['info', 'Under enquiry'], CLOSED: ['ok', 'Closed'] };
+  const CATS = {
+    GRIEVANCE: [['PAY', 'Pay and allowances'], ['LEAVE', 'Leave'], ['WORKLOAD', 'Workload or duty hours'], ['MANAGER', 'Reporting officer'], ['COLLEAGUE', 'A colleague'], ['HARASSMENT', 'Harassment'], ['FACILITIES', 'Facilities'], ['SAFETY', 'Safety at work'], ['OTHER', 'Other']],
+    DISCIPLINE: [['ABSENCE', 'Absent without leave'], ['LATE', 'Late coming'], ['CONDUCT', 'Misconduct'], ['NEGLIGENCE', 'Negligence in duty'], ['POLICY', 'Breach of policy'], ['PATIENT', 'Patient complaint'], ['OTHER', 'Other']] };
+  const ACT = [['RESOLVED', 'Resolved'], ['NONE', 'No action needed'], ['COUNSELLED', 'Counselled'], ['VERBAL_WARNING', 'Verbal warning'], ['WRITTEN_WARNING', 'Written warning'], ['SHOW_CAUSE', 'Show-cause notice'], ['SUSPENSION', 'Suspension'], ['TERMINATION', 'Termination']];
+  const cat = (k, c) => ((CATS[k] || []).find((x) => x[0] === c) || [c, c])[1];
+  const act = (a) => (ACT.find((x) => x[0] === a) || [a, a])[1];
+  let S, tab = 'mine', kind = '', list = [];
+
+  function drawTabs() { T.tabs($('#tabs'), S.can.view ? [['all', 'All cases'], ['mine', 'My grievances']] : [['mine', 'My grievances']], tab, (k) => { tab = k; render(); }); }
+
+  async function raise(k) {
+    const fields = [];
+    if (k === 'DISCIPLINE') fields.push({ k: 'emp', label: 'Employee', req: true, wide: true });
+    fields.push({ k: 'category', label: 'About', type: 'select', value: 'OTHER', options: CATS[k] }, { k: 'subject', label: 'Subject', req: true }, { k: 'details', label: 'What happened (dates, people, what you want done)', type: 'textarea', req: true, wide: true, max: 2000 });
+    let emp = null;
+    const p = T.form(k === 'DISCIPLINE' ? 'New disciplinary case' : 'Raise a grievance', fields, (v) => {
+      if (k === 'DISCIPLINE' && !emp) throw new Error('Choose the employee');
+      return api.post('/api/hr/people/cases', { kind: k, employeeId: emp, category: v.category, subject: v.subject, details: v.details });
+    }, { ok: k === 'DISCIPLINE' ? 'Open the case' : 'Send to HR', note: k === 'GRIEVANCE' ? 'Only HR sees your grievance. You will see the outcome here.' : '' });
+    if (k === 'DISCIPLINE') setTimeout(() => { const i = document.querySelector('.hrt-form #hf0'); if (i) { i.placeholder = 'Name or code'; T.empPicker(i, { url: '/api/hr/people/employees', onPick: (r) => { emp = r.id; } }); } }, 50);
+    const ok = await p;
+    if (ok) { ui.toast(`Case ${ok.caseNo} opened`); render(); }
+  }
+
+  async function open(id) {
+    let x; try { x = await api.get('/api/hr/people/cases/one?id=' + id); } catch (e) { ui.toast(e.message, 'error'); return; }
+    const k = x.case, body = document.createElement('div');
+    const can = S.can.manage && k.status !== 'CLOSED';
+    body.innerHTML = `<p class="help">${esc(k.caseNo)} · ${P.tag(KIND, k.kind)} · ${esc(cat(k.kind, k.category))} · ${P.tag(ST, k.status)}</p>
+      <div class="hrp-sec"><h3>${esc(k.subject)}</h3><p class="sub">${esc(k.name)} · ${P.who(k)} · raised by ${esc(k.raisedBy)} on ${esc(H.fmtDateTime(k.raisedAt))}</p><p style="white-space:pre-wrap">${esc(k.details)}</p></div>
+      ${x.notes.length ? `<div class="hrp-sec"><h3>Notes</h3>${x.notes.map((n) => `<p><span class="sub">${esc(H.fmtDateTime(n.at))} · ${esc(n.by)}</span><br>${esc(n.note)}</p>`).join('')}</div>` : ''}
+      ${k.status === 'CLOSED' ? `<div class="hrp-sec"><h3>Outcome</h3><p><b>${esc(act(k.action))}</b> · ${esc(H.fmtDateTime(k.closedAt))} · ${esc(k.closedBy || '')}</p><p style="white-space:pre-wrap">${esc(k.outcome)}</p></div>` : ''}
+      ${can ? `<div class="hrt-form"><div class="field wide"><label for="cn">Note (hearing, statement, enquiry finding)</label><textarea id="cn" rows="2" maxlength="1000"></textarea></div>
+        <div class="field"><label for="cs">Status</label><select id="cs">${Object.entries(ST).map(([s, v]) => `<option value="${s}" ${s === k.status ? 'selected' : ''}>${esc(v[1])}</option>`).join('')}</select></div>
+        <div class="field"><label for="ca">Action taken (when closing)</label><select id="ca">${ACT.map(([a, l]) => `<option value="${a}">${esc(l)}</option>`).join('')}</select></div>
+        <div class="field wide"><label for="co">Outcome (when closing)</label><textarea id="co" rows="2" maxlength="1000"></textarea></div></div>` : ''}`;
+    const buttons = [{ label: 'Close', value: 'cancel' }];
+    if (can) buttons.push({ label: 'Save', value: 'ok', primary: true });
+    const d = ui.dialog({ title: k.kind === 'GRIEVANCE' ? 'Grievance' : 'Disciplinary case', body, wide: true, buttons });
+    d.beforeClose = async (v) => {
+      if (v !== 'ok') return true;
+      try {
+        await api.post('/api/hr/people/cases/update?id=' + id, { note: $('#cn', body).value, status: $('#cs', body).value, action: $('#ca', body).value, outcome: $('#co', body).value });
+        ui.toast('Saved'); render(); return true;
+      } catch (e) { ui.toast(e.message, 'error'); return false; }
+    };
+  }
+
+  async function render() {
+    drawTabs();
+    try { list = await api.get('/api/hr/people/cases?' + new URLSearchParams(Object.entries({ scope: tab, kind }).filter(([, v]) => v))); } catch (e) { $('#body').innerHTML = `<div class="empty"><strong>${esc(e.message)}</strong></div>`; return; }
+    $('#body').innerHTML = (tab === 'all' ? `<div class="hrt-bar"><div class="field"><label for="kf">Kind</label><select id="kf"><option value="">All</option>${Object.entries(KIND).map(([k, v]) => `<option value="${k}" ${k === kind ? 'selected' : ''}>${esc(v[1])}</option>`).join('')}</select></div></div>` : '')
+      + (list.length ? `<table class="data"><thead><tr><th>No.</th><th>Employee</th><th>Kind</th><th>Subject</th><th>Raised</th><th>Status</th><th></th></tr></thead><tbody>
+      ${list.map((k) => `<tr data-id="${k.id}"><td>${esc(k.caseNo)}</td><td><b>${esc(k.name)}</b><div class="sub">${P.who(k)}</div></td><td>${P.tag(KIND, k.kind)}<div class="sub">${esc(cat(k.kind, k.category))}</div></td>
+        <td>${esc(k.subject)}</td><td>${esc(H.fmtDate(k.raisedAt))}<div class="sub">${esc(k.raisedBy)}</div></td><td>${P.tag(ST, k.status)}${k.action ? `<div class="sub">${esc(act(k.action))}</div>` : ''}</td>
+        <td style="text-align:right"><button type="button" class="btn btn-sm">Open</button></td></tr>`).join('')}</tbody></table>`
+      : `<div class="empty"><strong>${tab === 'mine' ? 'You have not raised a grievance' : 'No case yet'}</strong></div>`);
+    const kf = $('#kf'); if (kf) kf.onchange = () => { kind = kf.value; render(); };
+    $('#body').onclick = (e) => { const tr = e.target.closest('tr[data-id]'); if (tr && e.target.closest('button')) open(Number(tr.dataset.id)); };
+  }
+  (async () => {
+    try { S = await P.setup(); } catch (e) { ui.toast(e.message, 'error'); return; }
+    if (S.can.view) tab = 'all';
+    $('#disc').hidden = !S.can.manage; $('#disc').onclick = () => raise('DISCIPLINE');
+    $('#griev').onclick = () => raise('GRIEVANCE');
+    render();
+  })();
+  H.tools.attach({ info: { what: 'Grievances raised by employees (seen only by HR and the employee) and disciplinary cases opened by HR, with notes of hearings and enquiries and the action taken when the case is closed.' } });
+})();
+</script>
+</body>
+</html>

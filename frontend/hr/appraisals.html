@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Appraisals · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/tools.js"></script>
+<script src="../assets/hr-time.js"></script>
+<script src="../assets/hr-people.js"></script>
+</head>
+<body data-root="../" data-module="hrms" data-title="Appraisals" class="fill-page">
+<main id="page">
+  <div class="page-head">
+    <div><div class="crumbs"></div><h1 class="page-title">Appraisals</h1></div>
+    <div class="page-actions"><div class="chips" id="tabs"></div></div>
+  </div>
+  <div class="page-body" id="body" style="overflow:auto"><span class="help">Loading…</span></div>
+</main>
+<script>
+(function () {
+  const H = HMIS, T = H.hrt, P = H.hrp;
+  const { $, esc, api, ui } = H;
+  if (!H.shell.render()) return;
+  const ST = { SELF: ['warn', 'Self review'], MANAGER: ['info', 'With reporting officer'], HR: ['info', 'With HR'], DONE: ['ok', 'Done'] };
+  const REC = { NONE: ['muted', 'No change'], INCREMENT: ['ok', 'Increment'], PROMOTION: ['ok', 'Promotion'], PIP: ['danger', 'Improvement plan'] };
+  let S, tab = new URLSearchParams(location.search).get('tab') || 'mine', cycles = [], cycleId = null, status = '';
+
+  function drawTabs(team) {
+    const list = [['mine', 'My appraisal'], ['team', 'My team', team]];
+    if (S.can.view) list.push(['all', 'All employees']);
+    T.tabs($('#tabs'), list, tab, (k) => { tab = k; render(); });
+  }
+
+  function view(a, mode) {
+    const body = document.createElement('div');
+    const sec = (t, html) => `<div class="hrp-sec"><h3>${esc(t)}</h3>${html}</div>`;
+    const areas = S.areas;
+    const table = (r) => r ? `<table class="data"><tbody>${String(r).split(',').map((n, i) => `<tr><td>${esc(areas[i])}</td><td class="num">${n} · ${esc(P.RATE[n])}</td></tr>`).join('')}</tbody></table>` : '';
+    body.innerHTML = `<p class="help">${esc(a.cycle)} · ${P.who(a)} · reports to ${esc(a.manager || 'nobody (goes straight to HR)')}</p>
+      ${a.selfAt ? sec('Self review', table(a.selfRatings) + `<p>${esc(a.selfComments)}</p>`) : ''}
+      ${a.mgrAt ? sec('Reporting officer', table(a.mgrRatings) + `<p>${esc(a.mgrComments)}</p>`) : ''}
+      ${a.status === 'DONE' ? sec('HR', `<p>Final rating <b>${a.finalRating} / 5</b> · ${P.tag(REC, a.recommendation)}${a.incrementPct ? ` <b>${a.incrementPct}%</b>` : ''}</p><p>${esc(a.hrComments || '')}</p>`) : ''}
+      ${mode === 'self' || mode === 'manager' ? sec(mode === 'self' ? 'Rate yourself (1 poor – 5 excellent)' : 'Your rating (1 poor – 5 excellent)', '<div id="rt"></div><div class="field" style="margin-top:8px"><label for="cm">' + (mode === 'self' ? 'What went well, what was hard, what you want to learn next year' : 'Your assessment: strengths, areas to improve') + ' <span class="req">*</span></label><textarea id="cm" rows="4" maxlength="1000" style="width:100%"></textarea></div>') : ''}
+      ${mode === 'final' ? sec('Finalise', `<div class="hrt-form">
+        <div class="field"><label for="fr">Final rating (1–5) <span class="req">*</span></label><input id="fr" type="number" step="0.5" min="1" max="5" value="${a.mgrRatings ? (a.mgrRatings.split(',').reduce((x, y) => x + Number(y), 0) / 5).toFixed(1) : ''}"></div>
+        <div class="field"><label for="rc">Recommendation</label><select id="rc">${Object.entries(REC).map(([k, v]) => `<option value="${k}">${esc(v[1])}</option>`).join('')}</select></div>
+        <div class="field"><label for="ip">Increment %</label><input id="ip" type="number" step="0.5" min="0" max="100"></div>
+        <div class="field wide"><label for="hc">HR remarks</label><textarea id="hc" rows="2" maxlength="1000"></textarea></div></div>`) : ''}`;
+    if (mode === 'self' || mode === 'manager') P.rate(body.querySelector('#rt'), areas, mode === 'manager' ? a.mgrRatings : a.selfRatings);
+    const buttons = [{ label: mode ? 'Back' : 'Close', value: 'cancel' }];
+    if (mode) buttons.push({ label: mode === 'final' ? 'Finalise' : 'Send', value: 'ok', primary: true });
+    const d = ui.dialog({ title: `Appraisal of ${a.name}`, body, wide: true, buttons });
+    d.beforeClose = async (v) => {
+      if (v !== 'ok') return true;
+      try {
+        if (mode === 'final') {
+          await api.post('/api/hr/people/appraisals/final?id=' + a.id, { finalRating: Number($('#fr', body).value) || null, recommendation: $('#rc', body).value, incrementPct: Number($('#ip', body).value) || null, comments: $('#hc', body).value });
+        } else {
+          const r = P.readRate(body.querySelector('#rt'));
+          if (!r) { ui.toast('Rate every area', 'error'); return false; }
+          await api.post(`/api/hr/people/appraisals/${mode}?id=${a.id}`, { ratings: r, comments: $('#cm', body).value });
+        }
+        ui.toast(mode === 'final' ? 'Appraisal finalised' : 'Sent'); render(); return true;
+      } catch (e) { ui.toast(e.message, 'error'); return false; }
+    };
+  }
+
+  function rows(list, kind) {
+    return list.length ? `<table class="data"><thead><tr><th>Employee</th><th>Appraisal</th><th>Reports to</th><th>Self</th><th>Reporting officer</th><th>Status</th><th>Final</th><th></th></tr></thead><tbody>
+      ${list.map((a) => {
+        const act = kind === 'mine' && a.status === 'SELF' && a.cycleStatus === 'OPEN' ? ['self', 'Review myself']
+          : kind === 'team' && (a.status === 'MANAGER' || a.status === 'SELF') ? ['manager', 'Review']
+          : kind === 'all' && S.can.manage && a.status === 'HR' && a.cycleStatus === 'OPEN' ? ['final', 'Finalise'] : null;
+        return `<tr data-id="${a.id}"><td><b>${esc(a.name)}</b><div class="sub">${P.who(a)}</div></td><td>${esc(a.cycle)}<div class="sub">self review by ${esc(H.fmtDate(a.selfDue))}</div></td><td>${esc(a.manager || '')}</td>
+          <td>${P.stars(a.selfRatings)}</td><td>${P.stars(a.mgrRatings)}</td><td>${P.tag(ST, a.status)}</td><td>${a.finalRating ? `${a.finalRating} · ${P.tag(REC, a.recommendation)}` : ''}</td>
+          <td style="text-align:right"><button type="button" class="btn btn-sm" data-m="">Open</button>${act ? ` <button type="button" class="btn btn-sm btn-primary" data-m="${act[0]}">${act[1]}</button>` : ''}</td></tr>`;
+      }).join('')}</tbody></table>`
+      : `<div class="empty"><strong>${kind === 'mine' ? 'No appraisal for you yet' : kind === 'team' ? 'Nobody in your team to review' : 'No appraisal in this list'}</strong></div>`;
+  }
+
+  async function newCycle() {
+    const y = new Date().getFullYear(), apr = new Date().getMonth() >= 3 ? y - 1 : y - 2;
+    const ok = await T.form('New appraisal', [
+      { k: 'name', label: 'Name', value: `Annual appraisal ${apr + 1}-${String(apr + 2).slice(2)}`, req: true, wide: true },
+      { k: 'periodFrom', label: 'Period from', type: 'date', value: `${apr + 1}-04-01`, req: true }, { k: 'periodTo', label: 'Period to', type: 'date', value: `${apr + 2}-03-31`, req: true },
+      { k: 'selfDue', label: 'Self reviews by', type: 'date', value: new Date(Date.now() + 14 * 864e5).toISOString().slice(0, 10) }],
+      (v) => api.post('/api/hr/people/cycles', v), { ok: 'Start', note: 'Every active employee who joined at least three months before the period ends is included. Each one reviews themselves, then the reporting officer, then HR.' });
+    if (ok) { ui.toast(`Started for ${ok.employees} employees`); cycleId = ok.id; render(); }
+  }
+
+  async function render() {
+    let list, team = null;
+    try {
+      if (tab === 'all') { cycles = await api.get('/api/hr/people/cycles'); if (!cycleId && cycles.length) cycleId = cycles[0].id; }
+      const t = await api.get('/api/hr/people/appraisals?scope=team').catch(() => []);
+      team = t.filter((a) => a.status === 'MANAGER').length || null;
+      list = tab === 'team' ? t : tab === 'all' ? (cycleId ? await api.get(`/api/hr/people/appraisals?${new URLSearchParams(Object.entries({ scope: 'all', cycleId, status }).filter(([, v]) => v))}`) : []) : await api.get('/api/hr/people/appraisals?scope=mine');
+    } catch (e) { $('#body').innerHTML = `<div class="empty"><strong>${esc(e.message)}</strong></div>`; drawTabs(team); return; }
+    drawTabs(team);
+    const cy = cycles.find((c) => c.id === cycleId);
+    $('#body').innerHTML = (tab === 'all' ? `<div class="hrt-bar"><div class="field"><label for="cy">Appraisal</label><select id="cy">${cycles.map((c) => `<option value="${c.id}" ${c.id === cycleId ? 'selected' : ''}>${esc(c.name)}${c.status === 'CLOSED' ? ' (closed)' : ''}</option>`).join('')}</select></div>
+        <div class="field"><label for="st">Status</label><select id="st"><option value="">All</option>${Object.entries(ST).map(([k, v]) => `<option value="${k}" ${k === status ? 'selected' : ''}>${esc(v[1])}</option>`).join('')}</select></div>
+        ${cy ? `<span class="help">${cy.total} employees · ${cy.selfPending} self review · ${cy.managerPending} with reporting officers · ${cy.hrPending} with HR · ${cy.done} done</span>` : ''}<span class="sp"></span>
+        ${S.can.manage ? `${cy && cy.status === 'OPEN' ? '<button type="button" class="btn" id="close">Close appraisal</button>' : ''} <button type="button" class="btn btn-primary" id="new">New appraisal</button>` : ''}</div>` : '')
+      + rows(list, tab);
+    const on = (id, f) => { const el = $('#' + id); if (el) el.onclick = f; };
+    on('new', newCycle);
+    on('close', async () => { const d = ui.dialog({ title: 'Close the appraisal?', body: 'No more reviews can be sent after it is closed.', buttons: [{ label: 'Back', value: 'no' }, { label: 'Close it', value: 'yes', primary: true }] }); if (await d.result !== 'yes') return; try { await api.post('/api/hr/people/cycles/close?id=' + cycleId); render(); } catch (e) { ui.toast(e.message, 'error'); } });
+    const cs = $('#cy'); if (cs) cs.onchange = () => { cycleId = Number(cs.value); render(); };
+    const ss = $('#st'); if (ss) ss.onchange = () => { status = ss.value; render(); };
+    $('#body').onclick = (e) => { const b = e.target.closest('[data-m]'); const tr = e.target.closest('tr[data-id]'); if (b && tr) view(list.find((a) => a.id === Number(tr.dataset.id)), b.dataset.m); };
+  }
+  (async () => {
+    try { S = await P.setup(); } catch (e) { ui.toast(e.message, 'error'); return; }
+    if (tab === 'all' && !S.can.view) tab = 'mine';
+    render();
+  })();
+  H.tools.attach({ info: { what: 'Yearly appraisals. HR starts an appraisal for a period; each employee rates themselves on five areas, the reporting officer reviews, and HR finalises with a rating and a recommendation (increment, promotion or an improvement plan).' } });
+})();
+</script>
+</body>
+</html>

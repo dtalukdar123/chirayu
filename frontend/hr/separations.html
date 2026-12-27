@@ -1,0 +1,220 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Resignations and exits · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/tools.js"></script>
+<script src="../assets/hr-time.js"></script>
+<script src="../assets/hr-people.js"></script>
+</head>
+<body data-root="../" data-module="hrms" data-title="Resignations and exits" class="fill-page">
+<main id="page">
+  <div class="page-head">
+    <div><div class="crumbs"></div><h1 class="page-title">Resignations and exits</h1></div>
+    <div class="page-actions"><div class="chips" id="tabs"></div><button type="button" class="btn" id="rec" hidden>Record an exit</button></div>
+  </div>
+  <div class="page-body" id="body" style="overflow:auto"><span class="help">Loading…</span></div>
+</main>
+<script>
+(function () {
+  const H = HMIS, T = H.hrt, P = H.hrp;
+  const { $, esc, api, ui } = H;
+  if (!H.shell.render()) return;
+  const KIND = { RESIGNATION: ['', 'Resignation'], TERMINATION: ['danger', 'Termination'], RETIREMENT: ['info', 'Retirement'], CONTRACT_END: ['', 'End of contract'], DEATH: ['muted', 'Death'], ABSCONDING: ['danger', 'Absconding'] };
+  const ST = { SUBMITTED: ['warn', 'Waiting for HR'], ACCEPTED: ['info', 'Serving notice'], RELIEVED: ['ok', 'Relieved'], WITHDRAWN: ['muted', 'Withdrawn'], REJECTED: ['muted', 'Not accepted'] };
+  const AREA = { DEPT: 'Department (reporting officer)', IT: 'IT (login, devices)', STORES: 'Stores (issued items, uniforms)', LIBRARY: 'Library', FINANCE: 'Finance (advances, dues)', ADMIN: 'Administration (ID card, keys, locker, hostel)', HR: 'HR (documents, handover)' };
+  const REASON = [['BETTER_PAY', 'Better pay elsewhere'], ['HIGHER_STUDY', 'Higher studies'], ['RELOCATION', 'Moving to another city'], ['FAMILY', 'Family reasons'], ['HEALTH', 'Health'], ['WORKLOAD', 'Workload or duty hours'],
+    ['MANAGER', 'Reporting officer'], ['GROWTH', 'Career growth'], ['RETIREMENT', 'Retirement'], ['OTHER', 'Other']];
+  const EXQ = ['The work itself', 'Your reporting officer', 'Pay and benefits', 'Working conditions and facilities', 'Learning and growth'];
+  const SET = { DRAFT: ['warn', 'Draft'], APPROVED: ['info', 'Approved'], PAID: ['ok', 'Paid'] };
+  const money = (n) => '₹ ' + Number(n || 0).toLocaleString('en-IN', { minimumFractionDigits: 0, maximumFractionDigits: 2 });
+  const q = new URLSearchParams(location.search);
+  let S, tab = q.get('tab') || '', sel = q.get('id') ? Number(q.get('id')) : null, list = [];
+
+  function drawTabs(nd) {
+    const t = [];
+    if (S.can.view) t.push(['open', 'In progress'], ['relieved', 'Closed']);
+    if (S.can.view || S.can.nodues || nd) t.push(['nodues', 'No-dues to clear', nd || null]);
+    if (S.me) t.push(['mine', 'My resignation']);
+    T.tabs($('#tabs'), t, tab, (k) => { tab = k; sel = null; render(); });
+  }
+
+  async function submit(own) {
+    const fields = own ? [] : [{ k: 'emp', label: 'Employee', req: true, wide: true }, { k: 'kind', label: 'Kind of exit', type: 'select', value: 'RESIGNATION', options: Object.entries(KIND).map(([k, v]) => [k, v[1]]) },
+      { k: 'submittedOn', label: 'Dated', type: 'date', value: H.today() }];
+    fields.push({ k: 'reason', label: own ? 'Why are you leaving?' : 'Reason / reference', type: 'textarea', req: true, wide: true, max: 500 }, { k: 'requestedLastDay', label: own ? 'Last working day you ask for' : 'Requested last day', type: 'date' });
+    let emp = null;
+    const p = T.form(own ? 'Resign' : 'Record an exit', fields, (v) => {
+      if (!own && !emp) throw new Error('Choose the employee');
+      return api.post('/api/hr/people/separations', { employeeId: emp, kind: own ? 'RESIGNATION' : v.kind, submittedOn: own ? null : v.submittedOn, reason: v.reason, requestedLastDay: v.requestedLastDay });
+    }, { ok: own ? 'Send resignation' : 'Save', note: own ? `Your notice period is ${S.noticeDays || 30} days. HR fixes the last working day when accepting.` : '' });
+    if (!own) setTimeout(() => { const i = document.querySelector('.hrt-form #hf0'); if (i) { i.placeholder = 'Name or code'; T.empPicker(i, { url: '/api/hr/people/employees', onPick: (r) => { emp = r.id; } }); } }, 50);
+    const ok = await p;
+    if (ok) { ui.toast(`${ok.sepNo} sent. Notice ends on ${H.fmtDate(ok.noticeEnds)}.`); sel = ok.id; render(); }
+  }
+
+  const post = async (url, b, msg) => { try { const r = await api.post(url, b || {}); if (msg) ui.toast(msg); await render(); return r || true; } catch (e) { ui.toast(e.message, 'error'); return null; } };
+
+  async function detail() {
+    let x; try { x = await api.get('/api/hr/people/separations/one?id=' + sel); } catch (e) { $('#body').innerHTML = `<div class="empty"><strong>${esc(e.message)}</strong></div>`; return; }
+    const s = x.separation, c = x.can, st = x.settlement, id = s.id;
+    const sub = String(s.submittedOn).slice(0, 10);
+    const noticeEnd = new Date(new Date(sub).getTime() + s.noticeDays * 864e5).toISOString().slice(0, 10);
+    const sec = (t, html, right) => `<div class="hrp-sec"><h3><span>${esc(t)}</span><span>${right || ''}</span></h3>${html}</div>`;
+    const kv = (rows) => `<dl class="hrp-kv">${rows.filter((r) => r[1] != null && r[1] !== '').map(([k, v]) => `<dt>${esc(k)}</dt><dd>${v}</dd>`).join('')}</dl>`;
+    const allClear = x.noDues.length && x.noDues.every((n) => n.cleared);
+    const btn = (k, l, pr) => `<button type="button" class="btn btn-sm ${pr ? 'btn-primary' : ''}" data-a="${k}">${esc(l)}</button>`;
+    let acts = '';
+    if (c.manage && s.status === 'SUBMITTED') acts += btn('accept', 'Accept', true) + ' ' + btn('reject', 'Do not accept');
+    if ((c.manage || c.own) && (s.status === 'SUBMITTED' || s.status === 'ACCEPTED') && (!st || st.status === 'DRAFT')) acts += ' ' + btn('withdraw', c.own ? 'Withdraw my resignation' : 'Withdrawn');
+    if (c.manage && s.status === 'ACCEPTED') acts += ' ' + btn('relieve', 'Relieve', allClear && st && st.status !== 'DRAFT');
+    if (s.status === 'RELIEVED') acts += btn('rel', 'Relieving letter') + ' ' + btn('exp', 'Experience certificate');
+
+    const head = sec(`${s.name}`, kv([['Employee', P.who(s)], ['Reports to', esc(s.reportsTo || '')], ['Joined', esc(H.fmtDate(s.joined))], ['Kind', P.tag(KIND, s.kind)], ['Status', P.tag(ST, s.status)],
+      ['Dated', esc(H.fmtDate(s.submittedOn))], ['Reason', esc(s.reason)], ['Last day asked for', s.requestedLastDay ? esc(H.fmtDate(s.requestedLastDay)) : ''],
+      ['Notice', s.noticeDays ? `${s.noticeDays} days, up to ${esc(H.fmtDate(noticeEnd))}${s.noticeWaived ? ' <span class="tag">waived</span>' : ''}` : 'None'],
+      ['Last working day', s.lastWorkingDay ? `<b>${esc(H.fmtDate(s.lastWorkingDay))}</b>` : ''], ['HR note', esc(s.acceptNote || '')],
+      ['Relieved', s.relievedAt ? `${esc(H.fmtDateTime(s.relievedAt))} · ${esc(s.relievedBy || '')}` : '']]), `<span class="muted">${esc(s.sepNo)}</span>`)
+      + (acts ? `<div class="hrt-bar">${acts}</div>` : '');
+
+    const exit = s.status === 'ACCEPTED' || s.status === 'RELIEVED' ? sec('Exit interview', s.exitAt
+      ? kv([['Main reason', esc((REASON.find((r) => r[0] === s.exitReason) || ['', s.exitReason])[1])], ['Ratings', P.stars(s.exitRatings)], ['Would rejoin', s.wouldRejoin == null ? '' : s.wouldRejoin ? 'Yes' : 'No'], ['Comments', esc(s.exitComments || '')]])
+      : '<p class="help">Not done yet.</p>', (c.manage || c.own) ? btn('exit', s.exitAt ? 'Change' : 'Fill in') : '') : '';
+
+    const dues = x.noDues.length ? sec('No-dues clearance', `<table class="data"><tbody>${x.noDues.map((n) => {
+      const mine = n.area === 'DEPT' ? c.clearDept : n.area === 'HR' ? c.manage : c.clearOther;
+      return `<tr data-area="${n.area}"><td>${esc(AREA[n.area])}</td><td>${n.cleared ? `<span class="tag ok">Cleared</span><div class="sub">${esc(n.clearedBy || '')} · ${esc(H.fmtDateTime(n.clearedAt))}</div>` : '<span class="tag warn">Pending</span>'}</td>
+        <td class="num">${n.recovery ? `Recover ${money(n.recovery)}` : ''}<div class="sub">${esc(n.note || '')}</div></td>
+        <td style="text-align:right">${mine && s.status === 'ACCEPTED' && (!st || st.status === 'DRAFT') ? btn('clear', n.cleared ? 'Change' : 'Clear') : ''}</td></tr>`; }).join('')}</tbody></table>`,
+      `${x.noDues.filter((n) => n.cleared).length} of ${x.noDues.length} cleared`) : '';
+
+    let fnf = '';
+    if ((c.manage || S.can.view) && s.status !== 'SUBMITTED' && s.status !== 'WITHDRAWN' && s.status !== 'REJECTED') {
+      const line = (l, v, sign, sub) => `<tr><td>${esc(l)}${sub ? `<div class="sub">${esc(sub)}</div>` : ''}</td><td class="num">${sign}${money(v)}</td></tr>`;
+      fnf = sec('Full and final settlement', st ? `<table class="data hrp-money"><tbody>
+          ${line('Salary for the last month', st.salaryAmount, '', `${st.salaryDays} days on gross ${money(st.monthlyGross)} a month`)}
+          ${line('Earned leave encashed', st.leaveEncash, '', `${st.leaveDays} days × basic ${money(st.basic)} ÷ 30`)}
+          ${line('Gratuity', st.gratuity, '', `${st.serviceYears} years of service`)}
+          ${st.otherEarn ? line('Other earnings', st.otherEarn, '', st.otherNote) : ''}
+          ${line('Notice period not served', st.noticeRecovery, '− ', st.noticeShortDays ? `${st.noticeShortDays} days × gross ÷ 30` : '')}
+          ${line('Loans and advances still due', st.loanRecovery, '− ')}${line('Recoveries from no-dues', st.noDuesRecovery, '− ')}
+          ${st.otherDed ? line('Other deductions', st.otherDed, '− ', st.otherNote) : ''}
+          <tr class="t"><td>${st.netPayable < 0 ? 'Payable by the employee' : 'Net payable'}</td><td class="num">${money(Math.abs(st.netPayable))}</td></tr></tbody></table>
+          ${st.notes ? `<p class="help">${esc(st.notes)}</p>` : ''}${st.paidOn ? `<p class="help">Paid on ${esc(H.fmtDate(st.paidOn))}${st.paidRef ? ' · ' + esc(st.paidRef) : ''}</p>` : ''}`
+        : `<p class="help">${s.status === 'ACCEPTED' ? 'Not worked out yet.' : ''}</p>`,
+        (st ? P.tag(SET, st.status) + ' ' : '') + (c.manage && s.status === 'ACCEPTED' && (!st || st.status === 'DRAFT')
+          ? btn('fnf', st ? 'Work out again' : 'Work out') + (st ? ' ' + btn('other', 'Other lines') + ' ' + btn('approve', 'Approve', allClear) : '') : '')
+          + (c.manage && st && st.status === 'APPROVED' ? ' ' + btn('paid', 'Mark paid', true) : ''));
+    }
+    const hint = c.manage && s.status === 'ACCEPTED' ? `<p class="help">To relieve: ${[allClear ? null : 'every area clears the no-dues', st && st.status !== 'DRAFT' ? null : 'approve the settlement', s.lastWorkingDay && String(s.lastWorkingDay).slice(0, 10) <= H.today() ? null : 'wait for the last working day'].filter(Boolean).join(', ') || 'ready'}.</p>` : '';
+    $('#body').innerHTML = `<div class="hrt-bar"><button type="button" class="btn btn-sm btn-ghost" data-a="back">← Back to the list</button></div>
+      <div class="hrp-split"><div>${head}${hint}${exit}</div><div>${dues}${fnf}</div></div>`;
+
+    $('#body').onclick = async (e) => {
+      const b = e.target.closest('[data-a]'); if (!b) return;
+      const a = b.dataset.a;
+      if (a === 'back') { sel = null; render(); return; }
+      if (a === 'rel') { P.relieving(s); return; }
+      if (a === 'exp') { P.experience(s); return; }
+      if (a === 'accept') {
+        const def = s.requestedLastDay && String(s.requestedLastDay).slice(0, 10) > noticeEnd ? String(s.requestedLastDay).slice(0, 10) : noticeEnd;
+        const ok = await T.form('Accept the exit', [{ k: 'lastWorkingDay', label: 'Last working day', type: 'date', value: s.requestedLastDay ? String(s.requestedLastDay).slice(0, 10) : def, req: true },
+          { k: 'noticeWaived', label: 'Waive the notice not served (no recovery)', type: 'check' }, { k: 'note', label: 'Note', type: 'textarea', wide: true, max: 300 }],
+          (v) => api.post('/api/hr/people/separations/accept?id=' + id, v), { ok: 'Accept', note: `Notice of ${s.noticeDays} days ends on ${H.fmtDate(noticeEnd)}. No-dues clearance starts for every area.` });
+        if (ok) { ui.toast('Accepted'); render(); }
+        return;
+      }
+      if (a === 'reject' || a === 'withdraw') {
+        const r = await T.reason(a === 'reject' ? 'Do not accept' : 'Withdraw', a === 'reject' ? 'Why is it not accepted?' : 'Why is it withdrawn?', a === 'reject' ? 'Do not accept' : 'Withdraw');
+        if (r) post(`/api/hr/people/separations/${a}?id=${id}`, { note: r }, a === 'reject' ? 'Not accepted' : 'Withdrawn');
+        return;
+      }
+      if (a === 'exit') {
+        const body = document.createElement('div');
+        body.innerHTML = `<div class="hrt-form"><div class="field wide"><label for="xr">Main reason for leaving <span class="req">*</span></label><select id="xr">${REASON.map(([k, l]) => `<option value="${k}" ${k === s.exitReason ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></div></div>
+          <p class="help" style="margin:8px 0 2px">How satisfied were you (1 not at all – 5 very)?</p><div id="xq"></div>
+          <div class="hrt-form" style="margin-top:8px"><label class="check"><input type="checkbox" id="xj" ${s.wouldRejoin ? 'checked' : ''}> Would rejoin the hospital</label>
+          <div class="field wide"><label for="xc">What should we do better?</label><textarea id="xc" rows="3" maxlength="1000">${esc(s.exitComments || '')}</textarea></div></div>`;
+        P.rate(body.querySelector('#xq'), EXQ, s.exitRatings);
+        const d = ui.dialog({ title: 'Exit interview', body, wide: true, buttons: [{ label: 'Back', value: 'cancel' }, { label: 'Save', value: 'ok', primary: true }] });
+        d.beforeClose = async (v) => {
+          if (v !== 'ok') return true;
+          const r = P.readRate(body.querySelector('#xq')); if (!r) { ui.toast('Rate all five', 'error'); return false; }
+          try { await api.post('/api/hr/people/separations/exit-interview?id=' + id, { reason: $('#xr', body).value, ratings: r, wouldRejoin: $('#xj', body).checked, comments: $('#xc', body).value }); ui.toast('Saved'); render(); return true; }
+          catch (x2) { ui.toast(x2.message, 'error'); return false; }
+        };
+        return;
+      }
+      if (a === 'clear') {
+        const area = b.closest('tr').dataset.area, n = x.noDues.find((z) => z.area === area);
+        const ok = await T.form(AREA[area], [{ k: 'cleared', label: 'Nothing pending: cleared', type: 'check', value: n.cleared || !n.note },
+          { k: 'recovery', label: 'Amount to recover (₹)', type: 'number', min: 0, value: n.recovery || '' }, { k: 'note', label: 'What is pending or recovered', type: 'textarea', wide: true, value: n.note, max: 300 }],
+          (v) => api.post(`/api/hr/people/separations/nodues?id=${id}&area=${area}`, { cleared: v.cleared, recovery: v.recovery, note: v.note }));
+        if (ok) { ui.toast('Saved'); render(); }
+        return;
+      }
+      if (a === 'fnf') { post('/api/hr/people/separations/settlement?id=' + id, null, 'Settlement worked out'); return; }
+      if (a === 'other') {
+        const ok = await T.form('Other lines', [{ k: 'otherEarn', label: 'Other earnings (₹)', type: 'number', min: 0, value: st.otherEarn || '' }, { k: 'otherDed', label: 'Other deductions (₹)', type: 'number', min: 0, value: st.otherDed || '' },
+          { k: 'otherNote', label: 'What they are (bonus, arrears, unpaid month, notice pay …)', type: 'textarea', wide: true, value: st.otherNote, max: 300 }], (v) => api.post('/api/hr/people/separations/settlement/other?id=' + id, v));
+        if (ok) { ui.toast('Saved'); render(); }
+        return;
+      }
+      if (a === 'approve') { post('/api/hr/people/separations/settlement/approve?id=' + id, null, 'Settlement approved'); return; }
+      if (a === 'paid') {
+        const ok = await T.form('Settlement paid', [{ k: 'paidOn', label: 'Paid on', type: 'date', value: H.today(), req: true }, { k: 'reference', label: 'Cheque / UTR / voucher no.' }],
+          (v) => api.post('/api/hr/people/separations/settlement/paid?id=' + id, v), { note: 'Loans and advances still open are closed as recovered.' });
+        if (ok) { ui.toast('Marked paid'); render(); }
+        return;
+      }
+      if (a === 'relieve') {
+        const d = ui.dialog({ title: `Relieve ${s.name}?`, body: 'The employee record is closed with the last working day and the login is switched off. Leave applied for after that day is cancelled.', buttons: [{ label: 'Back', value: 'no' }, { label: 'Relieve', value: 'yes', primary: true }] });
+        if (await d.result === 'yes' && await post('/api/hr/people/separations/relieve?id=' + id, null, 'Relieved')) {
+          const d2 = ui.dialog({ title: 'Print the letters?', body: 'Print the relieving letter now?', buttons: [{ label: 'Later', value: 'no' }, { label: 'Relieving letter', value: 'yes', primary: true }] });
+          if (await d2.result === 'yes') P.relieving(Object.assign({}, s, { status: 'RELIEVED' }));
+        }
+      }
+    };
+  }
+
+  async function render() {
+    let nd = null;
+    try { const n = await api.get('/api/hr/people/separations?scope=nodues'); nd = n.length || null; if (tab === 'nodues') list = n; } catch (e) { /* not for this role */ }
+    drawTabs(nd);
+    if (sel) { await detail(); return; }
+    try {
+      if (tab === 'open') list = (await api.get('/api/hr/people/separations?scope=all')).filter((s) => s.status === 'SUBMITTED' || s.status === 'ACCEPTED');
+      else if (tab === 'relieved') list = (await api.get('/api/hr/people/separations?scope=all')).filter((s) => s.status !== 'SUBMITTED' && s.status !== 'ACCEPTED');
+      else if (tab === 'mine') list = await api.get('/api/hr/people/separations?scope=mine');
+    } catch (e) { $('#body').innerHTML = `<div class="empty"><strong>${esc(e.message)}</strong></div>`; return; }
+    const active = tab === 'mine' && list.some((s) => s.status === 'SUBMITTED' || s.status === 'ACCEPTED');
+    $('#body').innerHTML = (tab === 'mine' && !active ? `<div class="hrt-bar"><span class="help">To leave the hospital, send your resignation here. HR will accept it and fix your last working day.</span><span class="sp"></span><button type="button" class="btn btn-primary" id="resign">Resign</button></div>` : '')
+      + (list.length ? `<table class="data"><thead><tr><th>No.</th><th>Employee</th><th>Kind</th><th>Dated</th><th>Last working day</th><th>Status</th><th>No-dues</th><th>Settlement</th><th></th></tr></thead><tbody>
+      ${list.map((s) => `<tr data-id="${s.id}"><td>${esc(s.sepNo)}</td><td><b>${esc(s.name)}</b><div class="sub">${P.who(s)}</div></td><td>${P.tag(KIND, s.kind)}</td><td>${esc(H.fmtDate(s.submittedOn))}</td>
+        <td>${s.lastWorkingDay ? esc(H.fmtDate(s.lastWorkingDay)) : s.requestedLastDay ? `<span class="muted">asked ${esc(H.fmtDate(s.requestedLastDay))}</span>` : ''}</td><td>${P.tag(ST, s.status)}</td>
+        <td>${s.noDuesTotal ? `${s.noDuesCleared} / ${s.noDuesTotal}` : ''}</td><td>${s.settlementStatus ? P.tag(SET, s.settlementStatus) + (s.netPayable != null && tab !== 'nodues' ? `<div class="sub">${money(s.netPayable)}</div>` : '') : ''}</td>
+        <td style="text-align:right"><button type="button" class="btn btn-sm">Open</button></td></tr>`).join('')}</tbody></table>`
+      : (tab === 'mine' ? '' : `<div class="empty"><strong>${tab === 'nodues' ? 'No no-dues waiting for you' : tab === 'open' ? 'No resignation or exit in progress' : 'Nothing closed yet'}</strong></div>`));
+    const r = $('#resign'); if (r) r.onclick = () => submit(true);
+    $('#body').onclick = (e) => { const tr = e.target.closest('tr[data-id]'); if (tr && e.target.closest('button')) { sel = Number(tr.dataset.id); render(); } };
+  }
+  (async () => {
+    try { S = await P.setup(); } catch (e) { ui.toast(e.message, 'error'); return; }
+    try { const t = await H.hrt.setup(); S.noticeDays = t.settings && t.settings.noticeDays; } catch (e) { /* the notice period shows as 30 */ }
+    const map = { exit: 'open', settle: 'open', letters: 'relieved' };
+    tab = map[tab] || tab;
+    if (!tab) tab = S.can.view ? 'open' : S.can.nodues ? 'nodues' : 'mine';
+    $('#rec').hidden = !S.can.manage; $('#rec').onclick = () => submit(false);
+    render();
+  })();
+  H.tools.attach({ info: { what: 'Resignations and other exits. The employee resigns (or HR records the exit), HR accepts it and fixes the last working day, every area clears the no-dues, the exit interview is recorded, the full and final settlement is worked out (salary, earned leave, gratuity, notice and recoveries) and approved, and the employee is relieved with a relieving letter and an experience certificate.' } });
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HR dashboard · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/tools.js"></script>
+<script src="../assets/fx.js"></script>
+<script src="../assets/fx-dash.js"></script>
+<script src="../assets/mis.js"></script>
+</head>
+<body data-root="../" data-module="hrms" data-title="HR dashboard" class="fill-page">
+<main id="page">
+  <div class="page-head">
+    <div><div class="crumbs"></div><h1 class="page-title">Headcount and attrition</h1></div>
+    <div class="page-actions"><div class="mis-range"><label for="f">From</label><input type="date" id="f"><span class="muted">to</span><label class="visually-hidden" for="t">To</label><input type="date" id="t"></div></div>
+  </div>
+  <div class="page-body" style="overflow:auto">
+    <div class="mis-kpis" id="kpis"></div>
+    <div class="mis-grid" id="grid"><span class="help">Loading…</span></div>
+    <p class="mis-note">Attrition = employees who left in the period ÷ average of the headcount at its start and end. Headcount counts active employees; those relieved count up to their last working day.</p>
+  </div>
+</main>
+<script>
+(function () {
+  const H = HMIS, M = H.mis;
+  const { $, esc, api, ui } = H;
+  if (!H.shell.render()) return;
+  const words = (s) => String(s || '').replace(/_/g, ' ').toLowerCase().replace(/^./, (x) => x.toUpperCase());
+  const slot = () => { const d = document.createElement('section'); d.className = 'mis-panel'; $('#grid').appendChild(d); return d; };
+
+  async function load() {
+    let x;
+    try { x = await api.get('/api/hr/people/dashboard?' + new URLSearchParams(Object.entries({ from: $('#f').value, to: $('#t').value }).filter(([, v]) => v))); }
+    catch (e) { $('#grid').innerHTML = `<div class="empty"><strong>${esc(e.message)}</strong></div>`; return; }
+    $('#f').value = String(x.from).slice(0, 10); $('#t').value = String(x.to).slice(0, 10);
+    const s = x.summary;
+    M.kpis($('#kpis'), [
+      { label: 'Headcount now', value: M.count(s.headcount), sub: `${M.count(s.headStart)} at the start of the period` },
+      { label: 'Joined', value: M.count(s.joiners), sub: 'in the period' },
+      { label: 'Left', value: M.count(s.leavers), sub: 'in the period' },
+      { label: 'Attrition', value: M.pct(s.attrition), sub: 'of the average headcount', tone: s.attrition > 20 ? 'warn' : '' },
+      { label: 'Serving notice', value: M.count(s.inNotice), sub: 'resigned, not yet relieved' },
+      { label: 'Open positions', value: M.count(s.openPositions), sub: 'in open job openings' },
+      { label: 'On probation', value: M.count(s.onProbation) },
+      { label: 'On leave today', value: M.count(s.onLeaveToday) },
+      { label: 'Credentials expiring', value: M.count(s.credentialsExpiring), sub: 'in 60 days or expired', tone: s.credentialsExpiring ? 'warn' : '' },
+      { label: 'Open cases', value: M.count(s.openCases), sub: 'grievances and disciplinary' }]);
+    $('#grid').innerHTML = '';
+    const cnt = [{ key: 'name', label: 'Group', type: 'text' }, { key: 'count', label: 'Employees', type: 'number', total: true }];
+    M.panel(slot(), { title: 'Joined and left by month', file: 'hr-trend', rows: x.trend, columns: [{ key: 'month', label: 'Month', type: 'text' }, { key: 'joiners', label: 'Joined', type: 'number', total: true }, { key: 'leavers', label: 'Left', type: 'number', total: true }, { key: 'headcount', label: 'Headcount at month end', type: 'number' }],
+      chart: { visual: 'column', label: 'month', values: ['joiners', 'leavers'] } });
+    M.panel(slot(), { title: 'Headcount by department', file: 'hr-departments', rows: x.byDepartment, columns: cnt, chart: { visual: 'bar', label: 'name', values: ['count'], top: 15, other: true } });
+    M.panel(slot(), { title: 'By staff category', file: 'hr-categories', rows: x.byCategory, columns: cnt, chart: { visual: 'bar', label: 'name', values: ['count'] } });
+    M.panel(slot(), { title: 'By employment type', file: 'hr-types', rows: x.byType, columns: cnt });
+    M.panel(slot(), { title: 'By gender', file: 'hr-gender', rows: x.byGender, columns: cnt });
+    M.panel(slot(), { title: 'Exits by kind', file: 'hr-exits', rows: x.exitKinds.map((r) => ({ name: words(r.name), count: r.count })), columns: cnt, empty: 'Nobody relieved in the period' });
+    M.panel(slot(), { title: 'Main reasons for leaving (exit interviews)', file: 'hr-exit-reasons', rows: x.exitReasons.map((r) => ({ name: words(r.name), count: r.count })), columns: cnt, empty: 'No exit interview in the period' });
+  }
+  $('#f').onchange = load; $('#t').onchange = load;
+  load();
+  H.tools.attach({ info: { what: 'Headcount by department, staff category, employment type and gender; joiners, leavers and attrition for the dates chosen (the last 12 months to start with); and the HR items to watch.' } });
+})();
+</script>
+</body>
+</html>
