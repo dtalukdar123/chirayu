@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Salary structures · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/tools.js"></script>
+<script src="../assets/hr-time.js"></script>
+<script src="../assets/hr-pay.js"></script>
+</head>
+<body data-root="../" data-module="hrms" data-title="Salary structures" class="fill-page">
+<main id="page">
+  <div class="page-head">
+    <div><div class="crumbs"></div><h1 class="page-title">Salary structures</h1></div>
+    <div class="page-actions"><div class="chips" id="tabs"></div></div>
+  </div>
+  <div class="page-body" id="body" style="overflow:auto"><span class="help">Loading…</span></div>
+</main>
+<style>
+  .sal-cols { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(360px, 1fr); gap: 10px; align-items: start; }
+  .sal-cols table.data tr.active td { background: var(--primary-tint); }
+  .sl-lines { display: grid; grid-template-columns: 1fr 140px; gap: 4px 10px; align-items: center; margin-top: 8px; }
+  .sl-lines input { text-align: right; }
+  .sl-lines .h { font-size: var(--fs-xs); color: var(--ink-2); font-weight: 600; grid-column: 1 / -1; margin-top: 6px; }
+  .kv { display: grid; grid-template-columns: 140px 1fr; gap: 2px 8px; font-size: var(--fs-sm); } .kv span:nth-child(odd) { color: var(--ink-2); }
+  @media (max-width: 1100px) { .sal-cols { grid-template-columns: 1fr; } }
+</style>
+<script>
+(function () {
+  const H = HMIS, T = H.hrt, P = H.pay;
+  const { $, $$, esc, api, ui } = H;
+  if (!H.shell.render()) return;
+  let S, tab = 'emps', rows = [], cur = null, q = '', dep = '', show = '';
+  const CALC = { FIXED: 'Fixed amount', PCT_BASIC: '% of basic', PCT_GROSS: '% of gross', BALANCE: 'Balance of the gross' };
+
+  function drawTabs() { T.tabs($('#tabs'), [['emps', 'Employees'], ['heads', 'Salary heads', S.components.filter((c) => c.active).length], ['rules', 'PF and ESI rules']], tab, (k) => { tab = k; render(); }); }
+
+  async function emps() {
+    try { rows = await api.get(`/api/hr/pay/salaries?q=${encodeURIComponent(q)}&departmentId=${dep}&show=${show}`); } catch (e) { ui.toast(e.message, 'error'); return; }
+    $('#body').innerHTML = `<div class="hrt-bar"><div class="field"><label for="q">Find</label><input id="q" type="search" value="${esc(q)}" placeholder="Code or name"></div>
+        <div class="field"><label for="dep">Department</label><select id="dep"></select></div>
+        <div class="field"><label for="sh">Show</label><select id="sh"><option value="">Everyone</option><option value="NONE" ${show === 'NONE' ? 'selected' : ''}>No salary yet</option><option value="NOBANK" ${show === 'NOBANK' ? 'selected' : ''}>Bank transfer without an account</option></select></div>
+        <span class="sp"></span><span class="sub">${rows.length} employees · monthly gross ${P.money(rows.reduce((a, r) => a + (r.gross || 0), 0))}</span></div>
+      <div class="sal-cols"><div style="overflow:auto;max-height:calc(100vh - 210px)"><table class="data"><thead><tr><th>Employee</th><th class="num">Monthly gross</th><th>From</th><th>PF</th><th>Paid by</th><th>UAN / PAN</th></tr></thead><tbody>
+        ${rows.map((r) => `<tr data-id="${r.id}" class="${cur === r.id ? 'active' : ''}" style="cursor:pointer"><td><b>${esc(r.name)}</b><div class="sub">${esc([r.code, r.designation, r.department].filter(Boolean).join(' · '))}</div></td>
+          <td class="num">${r.gross ? P.money(r.gross) : '<span class="tag warn">not set</span>'}</td><td>${esc(H.fmtDate(r.effectiveFrom))}</td><td>${r.gross ? (r.pf === false ? 'No' : 'Yes') : ''}</td>
+          <td>${r.gross ? ((r.payMode || 'BANK') === 'BANK' ? (r.hasBank ? 'Bank' : '<span class="tag danger">no account</span>') : esc(r.payMode === 'CHEQUE' ? 'Cheque' : 'Cash')) : ''}</td>
+          <td class="sub">${esc([r.uan, r.pan].filter(Boolean).join(' · '))}</td></tr>`).join('')}</tbody></table></div>
+        <section class="card" id="detail">${cur ? '' : '<div class="empty"><strong>Choose an employee</strong>Their salary, PF, bank and tax details show here.</div>'}</section></div>`;
+    T.deptSelect($('#dep'), S.departments, dep, { all: 'All departments' });
+    $('#q').oninput = H.debounce(() => { q = $('#q').value.trim(); emps(); }, 350);
+    $('#dep').onchange = () => { dep = $('#dep').value; emps(); };
+    $('#sh').onchange = () => { show = $('#sh').value; emps(); };
+    $('#body tbody').onclick = (e) => { const tr = e.target.closest('tr[data-id]'); if (!tr) return; cur = Number(tr.dataset.id); $$('#body tbody tr').forEach((x) => x.classList.toggle('active', x === tr)); detail(); };
+    if (cur) detail();
+  }
+  async function detail() {
+    let x; try { x = await api.get('/api/hr/pay/salary?employeeId=' + cur); } catch (e) { ui.toast(e.message, 'error'); return; }
+    const e = x.employee, p = x.profile || {}, now = x.history[0];
+    const cname = (id) => (S.components.find((c) => c.id === id) || { name: '?' });
+    $('#detail').innerHTML = `<div style="display:flex;justify-content:space-between;gap:8px"><div><strong style="font-size:16px">${esc(e.name)}</strong><div class="sub">${esc([e.code, e.designation, e.department].filter(Boolean).join(' · '))} · joined ${esc(H.fmtDate(e.joined))}</div></div>
+        ${S.can.manage ? '<div><button type="button" class="btn btn-primary btn-sm" id="sal">Change salary</button> <button type="button" class="btn btn-sm" id="prof">PF, bank and tax</button></div>' : ''}</div>
+      <h3 style="font-size:var(--fs-sm);margin:10px 0 4px">Salary${now ? ` from ${esc(H.fmtDate(now.effectiveFrom))}` : ''}</h3>
+      ${now ? `<table class="data"><tbody>${now.lines.map((l) => { const cp = cname(l.componentId); return `<tr><td>${esc(cp.name)}${cp.kind === 'DED' ? ' <span class="sub">(deduction)</span>' : ''}</td><td class="num">${P.money(l.amount)}</td></tr>`; }).join('')}
+        <tr><td><b>Monthly gross</b></td><td class="num"><b>${P.money(now.gross)}</b></td></tr><tr><td class="sub">A year (CTC without employer PF / ESI)</td><td class="num sub">${P.money(now.gross * 12)}</td></tr></tbody></table>${now.note ? `<div class="sub">${esc(now.note)}</div>` : ''}`
+        : '<div class="empty" style="padding:10px"><strong>No salary yet</strong>The employee is left out of the payroll until a salary is set.</div>'}
+      <h3 style="font-size:var(--fs-sm);margin:12px 0 4px">PF, bank and tax</h3>
+      <div class="kv"><span>PF</span><span>${p.pfApplicable === false ? 'Not deducted' : 'Deducted'}${p.uan ? ' · UAN ' + esc(p.uan) : ''}${p.pfNo ? ' · ' + esc(p.pfNo) : ''}</span>
+        <span>ESI no.</span><span>${esc(p.esiNo || '—')}</span><span>PAN</span><span>${esc(p.pan || '—')}</span>
+        <span>Paid by</span><span>${(p.payMode || 'BANK') === 'BANK' ? (p.accountNo ? `${esc(p.bankName || 'Bank')} · ${esc(p.accountNo)} · ${esc(p.ifsc || '')}` : '<span class="tag danger">bank transfer, no account entered</span>') : esc(p.payMode === 'CHEQUE' ? 'Cheque' : 'Cash')}</span>
+        <span>TDS</span><span>${p.tdsMonthly != null ? P.money(p.tdsMonthly) + ' a month (fixed)' : 'Worked out from the salary (new tax regime, an estimate)'}</span></div>
+      ${x.history.length > 1 ? `<h3 style="font-size:var(--fs-sm);margin:12px 0 4px">Earlier</h3><table class="data"><tbody>${x.history.slice(1).map((h) => `<tr><td>From ${esc(H.fmtDate(h.effectiveFrom))}</td><td class="num">${P.money(h.gross)}</td><td class="sub">${esc(h.note || '')}</td></tr>`).join('')}</tbody></table>` : ''}`;
+    if (!S.can.manage) return;
+    $('#sal').onclick = () => editSalary(e, now);
+    $('#prof').onclick = () => editProfile(e, p);
+  }
+  async function editSalary(e, now) {
+    const comps = S.components.filter((c) => c.active);
+    const body = document.createElement('div');
+    const first = H.today().slice(0, 8) + '01';
+    body.innerHTML = `<div class="hrt-form"><div class="field"><label for="sf">From</label><input type="date" id="sf" value="${first}"></div>
+        <div class="field"><label for="sg">Monthly gross (₹)</label><input type="number" id="sg" min="1" step="1" value="${now ? now.gross : ''}"></div>
+        <div class="field wide"><button type="button" class="btn btn-sm" id="split">Split the gross by the rules</button> <span class="sub" id="tot"></span></div>
+        <div class="field wide"><label for="sn">Note (increment, promotion, correction…)</label><input id="sn" maxlength="200"></div></div>
+      <div class="sl-lines"><span class="h">Earnings</span>${comps.filter((c) => c.kind === 'EARN').map((c) => `<label for="c${c.id}">${esc(c.name)} <span class="sub">${esc(CALC[c.calcType])}${c.calcType.startsWith('PCT') ? ' ' + c.defaultValue + '%' : ''}</span></label><input type="number" id="c${c.id}" data-c="${c.id}" data-k="EARN" min="0" step="1">`).join('')}
+        ${comps.some((c) => c.kind === 'DED') ? `<span class="h">Deductions (fixed every month)</span>${comps.filter((c) => c.kind === 'DED').map((c) => `<label for="c${c.id}">${esc(c.name)}</label><input type="number" id="c${c.id}" data-c="${c.id}" data-k="DED" min="0" step="1">`).join('')}` : ''}</div>
+      <p class="help">PF, ESI and TDS are worked out by the payroll each month, so they are not entered here.</p>`;
+    if (now) now.lines.forEach((l) => { const i = body.querySelector('#c' + l.componentId); if (i) i.value = l.amount; });
+    const tot = () => { const g = Number(body.querySelector('#sg').value) || 0; const s = $$('input[data-k=EARN]', body).reduce((a, i) => a + (Number(i.value) || 0), 0);
+      body.querySelector('#tot').innerHTML = `Earnings add up to <b>${P.money(s)}</b>${g && Math.abs(s - g) > 1 ? ` <span class="tag danger">${s > g ? 'more' : 'less'} than the gross by ${P.money(Math.abs(s - g))}</span>` : ''}`; };
+    body.addEventListener('input', tot); tot();
+    body.querySelector('#split').onclick = async () => {
+      const g = Number(body.querySelector('#sg').value); if (!g) { ui.toast('Enter the monthly gross first', 'error'); return; }
+      try { (await api.get('/api/hr/pay/split?gross=' + g)).forEach((x) => { const i = body.querySelector('#c' + x.componentId); if (i) i.value = x.amount; }); tot(); } catch (ex) { ui.toast(ex.message, 'error'); }
+    };
+    const d = ui.dialog({ title: `Salary of ${e.name}`, body, wide: true, buttons: [{ label: 'Back', value: 'cancel' }, { label: 'Save salary', value: 'ok', primary: true }] });
+    d.beforeClose = async (v) => {
+      if (v !== 'ok') return true;
+      const lines = $$('input[data-c]', body).map((i) => ({ componentId: Number(i.dataset.c), amount: Number(i.value) || 0 })).filter((l) => l.amount > 0);
+      try { await api.post('/api/hr/pay/salary?employeeId=' + e.id, { effectiveFrom: body.querySelector('#sf').value || null, monthlyGross: Number(body.querySelector('#sg').value) || null, lines, note: body.querySelector('#sn').value.trim() || null }); return true; }
+      catch (ex) { ui.toast(ex.message, 'error'); return false; }
+    };
+    if (await d.result === 'ok') { ui.toast('Salary saved'); emps(); }
+  }
+  async function editProfile(e, p) {
+    const ok = await T.form(`PF, bank and tax: ${e.name}`, [
+      { k: 'pfApplicable', label: 'Deduct PF', type: 'check', value: p.pfApplicable !== false, wide: true },
+      { k: 'uan', label: 'UAN (12 digits)', value: p.uan, max: 12 }, { k: 'pfNo', label: 'PF member no.', value: p.pfNo, max: 30 },
+      { k: 'esiNo', label: 'ESI (IP) number', value: p.esiNo, max: 17 }, { k: 'pan', label: 'PAN', value: p.pan, max: 10 },
+      { k: 'payMode', label: 'Paid by', type: 'select', value: p.payMode || 'BANK', options: [['BANK', 'Bank transfer'], ['CHEQUE', 'Cheque'], ['CASH', 'Cash']] },
+      { k: 'bankName', label: 'Bank', value: p.bankName, max: 60 }, { k: 'accountNo', label: 'Account number', value: p.accountNo, max: 18 }, { k: 'ifsc', label: 'IFSC', value: p.ifsc, max: 11 },
+      { k: 'tdsMonthly', label: 'Fixed TDS a month (₹, empty: work it out)', type: 'number', min: 0, value: p.tdsMonthly }],
+      (v) => api.put('/api/hr/pay/salary/profile?employeeId=' + e.id, v), { wide: true, note: 'Worked-out TDS uses the new tax regime with the standard deduction; it does not know other income or investments. Enter a fixed TDS when the employee has given a declaration.' });
+    if (ok) { ui.toast('Saved'); emps(); }
+  }
+
+  async function editHead(c) {
+    c = c || { kind: 'EARN', calcType: 'FIXED', taxable: true, esiWage: true, prorate: true, active: true, sortOrder: 100 };
+    const ok = await T.form(c.id ? `Salary head: ${c.name}` : 'New salary head', [
+      { k: 'name', label: 'Name', value: c.name, req: true, max: 60 }, { k: 'kind', label: 'Kind', type: 'select', value: c.kind, options: [['EARN', 'Earning'], ['DED', 'Deduction']] },
+      { k: 'calcType', label: 'Worked out as', type: 'select', value: c.calcType, options: Object.entries(CALC) }, { k: 'defaultValue', label: 'Amount (₹) or %', type: 'number', min: 0, step: '0.01', value: c.defaultValue },
+      { k: 'sortOrder', label: 'Order on the payslip', type: 'number', value: c.sortOrder },
+      { k: 'taxable', label: 'Taxable', type: 'check', value: c.taxable }, { k: 'pfWage', label: 'Counts for PF', type: 'check', value: c.pfWage }, { k: 'esiWage', label: 'Counts for ESI', type: 'check', value: c.esiWage },
+      { k: 'prorate', label: 'Cut for unpaid days', type: 'check', value: c.prorate }, { k: 'active', label: 'In use', type: 'check', value: c.active !== false }],
+      (v) => api.post('/api/hr/pay/components' + (c.id ? '?id=' + c.id : ''), v), { wide: true, note: 'The rule is only used to suggest the split of a new salary; each employee\'s amounts are kept as saved.' });
+    if (ok) { ui.toast('Salary head saved'); S = await P.setup(true); render(); }
+  }
+  function heads() {
+    $('#body').innerHTML = `${S.can.manage ? '<div class="hrt-bar"><span class="sp"></span><button type="button" class="btn btn-primary" id="new">New salary head</button></div>' : ''}
+      <table class="data"><thead><tr><th>Code</th><th>Salary head</th><th>Kind</th><th>Worked out as</th><th>Taxable</th><th>PF</th><th>ESI</th><th>Cut for unpaid days</th><th></th></tr></thead><tbody>
+      ${S.components.map((c) => `<tr data-id="${c.id}" class="${c.active ? '' : 'muted'}"><td>${esc(c.code)}</td><td>${esc(c.name)}${c.active ? '' : ' <span class="tag muted">not in use</span>'}</td><td>${c.kind === 'EARN' ? 'Earning' : 'Deduction'}</td>
+        <td>${esc(CALC[c.calcType])}${c.calcType === 'FIXED' ? ' ' + P.money(c.defaultValue) : c.calcType.startsWith('PCT') ? ' ' + c.defaultValue + '%' : ''}</td>
+        <td>${c.taxable ? 'Yes' : 'No'}</td><td>${c.pfWage ? 'Yes' : 'No'}</td><td>${c.esiWage ? 'Yes' : 'No'}</td><td>${c.prorate ? 'Yes' : 'No'}</td>
+        <td style="text-align:right">${S.can.manage ? '<button type="button" class="btn btn-sm" data-edit>Change</button>' : ''}</td></tr>`).join('')}</tbody></table>`;
+    if (!S.can.manage) return;
+    $('#new').onclick = () => editHead(null);
+    $('#body tbody').onclick = (e) => { const tr = e.target.closest('tr[data-id]'); if (tr && e.target.closest('[data-edit]')) editHead(S.components.find((c) => c.id === Number(tr.dataset.id))); };
+  }
+  function rules() {
+    const s = S.settings, dis = S.can.manage ? '' : 'disabled';
+    const f = (id, label, v, step) => `<div class="field"><label for="${id}">${label}</label><input type="number" id="${id}" value="${v}" step="${step || '0.01'}" ${dis}></div>`;
+    $('#body').innerHTML = `<div class="card" style="max-width:760px"><div class="hrt-form">
+      ${f('pfr', 'PF, employee and employer (%)', s.pfRate)}${f('eps', 'Of the employer\'s share to pension, EPS (%)', s.epsRate)}
+      ${f('pfc', 'PF wage ceiling (₹)', s.pfCeiling, '1')}<label class="check"><input type="checkbox" id="pfo" ${s.pfOnCeiling ? 'checked' : ''} ${dis}> PF only on wages up to the ceiling</label>
+      ${f('esie', 'ESI, employee (%)', s.esiEeRate)}${f('esir', 'ESI, employer (%)', s.esiErRate)}${f('esil', 'ESI applies when the gross is at most (₹)', s.esiLimit, '1')}
+      <div class="field"><label for="db">Days in a month</label><select id="db" ${dis}><option value="ACTUAL" ${s.daysBasis === 'ACTUAL' ? 'selected' : ''}>The month's days (28–31)</option><option value="FIXED30" ${s.daysBasis === 'FIXED30' ? 'selected' : ''}>Always 30</option></select></div>
+      </div>${S.can.manage ? '<div style="margin-top:10px"><button type="button" class="btn btn-primary" id="save">Save</button></div>' : ''}</div>
+      <p class="help">Unpaid days come from the attendance: absent days, half days without paid leave, and leave without pay. Missing punches are paid but noted on the payslip.</p>`;
+    if (!S.can.manage) return;
+    $('#save').onclick = async () => {
+      try { await api.put('/api/hr/pay/settings', { pfRate: Number($('#pfr').value), epsRate: Number($('#eps').value), pfCeiling: Number($('#pfc').value), pfOnCeiling: $('#pfo').checked,
+        esiEeRate: Number($('#esie').value), esiErRate: Number($('#esir').value), esiLimit: Number($('#esil').value), daysBasis: $('#db').value }); ui.toast('Saved'); S = await P.setup(true); render(); }
+      catch (e) { ui.toast(e.message, 'error'); }
+    };
+  }
+  function render() { drawTabs(); if (tab === 'heads') heads(); else if (tab === 'rules') rules(); else emps(); }
+  (async () => {
+    try { S = await P.setup(); } catch (e) { ui.toast(e.message, 'error'); return; }
+    if (!S.can.view) { $('#body').innerHTML = '<div class="empty"><strong>Not for your role</strong>Your own payslips are under Payslips.</div>'; return; }
+    render();
+  })();
+  H.tools.attach({ info: { what: 'Each employee\'s monthly salary (from a date, split into salary heads), PF, ESI and PAN numbers, bank account and pay mode; the salary heads and their rules; PF and ESI rates.', verify: 'A salary change from a month whose payroll is locked is refused; give it from the next month or add arrears in the payroll.' } });
+})();
+</script>
+</body>
+</html>

@@ -158,6 +158,13 @@ public sealed class TaskBoardService
                  OR (la.ApproverEmployeeId IS NULL AND EXISTS (SELECT 1 FROM sec.UserRole ur JOIN sec.RolePermission rp ON rp.RoleId = ur.RoleId JOIN sec.AppUser u ON u.UserId = ur.UserId WHERE u.Username = @u AND rp.PermissionCode = 'hr.time.manage')))
             AND la.EmployeeId <> ISNULL((SELECT EmployeeId FROM sec.AppUser WHERE Username = @u), 0)"),
         ["hr.missing"] = new(new[] { "hr.time.manage" }, "SELECT COUNT(*) FROM hr.Attendance a JOIN hr.Employee e ON e.EmployeeId = a.EmployeeId WHERE e.FacilityId = @f AND a.WorkDate = DATEADD(DAY, -1, @today) AND a.Status = 'MISSING'"),
+        // payroll (change 101): claims waiting for me, payroll months not locked
+        ["hr.claimme"] = new(Array.Empty<string>(), @"SELECT COUNT(*) FROM hr.Reimbursement cl WHERE cl.FacilityId = @f AND cl.Status = 'PENDING'
+            AND (cl.ApproverEmployeeId = (SELECT EmployeeId FROM sec.AppUser WHERE Username = @u)
+                 OR (cl.ApproverEmployeeId IS NULL AND EXISTS (SELECT 1 FROM sec.UserRole ur JOIN sec.RolePermission rp ON rp.RoleId = ur.RoleId JOIN sec.AppUser u ON u.UserId = ur.UserId WHERE u.Username = @u AND rp.PermissionCode = 'hr.payroll.manage')))
+            AND cl.EmployeeId <> ISNULL((SELECT EmployeeId FROM sec.AppUser WHERE Username = @u), 0)"),
+        ["hr.payrun"] = new(new[] { "hr.payroll.manage" }, "SELECT COUNT(*) FROM hr.PayRun WHERE FacilityId = @f AND Status = 'DRAFT'"),
+        ["hr.paytopay"] = new(new[] { "hr.payroll.manage" }, "SELECT COUNT(*) FROM hr.PayRun WHERE FacilityId = @f AND Status = 'LOCKED'"),
         ["hr.myreq"] = new(new[] { "hr.hiring.request", "hr.hiring.manage" }, "SELECT COUNT(*) FROM hr.Requisition WHERE FacilityId = @f AND RaisedBy = @u AND Status = 'RETURNED'"),
         ["hr.new"] = new(new[] { "hr.hiring.manage", "hr.hiring.reviewall" }, "SELECT COUNT(*) FROM hr.Application WHERE FacilityId = @f AND Stage = 'APPLIED'"),
         // front desk (change 088): registration tokens waiting, today's check-ups not arrived, home visits today not done
