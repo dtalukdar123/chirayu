@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Revenue · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/tools.js"></script>
+<script src="../assets/fx.js"></script>
+<script src="../assets/fx-dash.js"></script>
+<script src="../assets/mis.js"></script>
+</head>
+<body data-root="../" data-module="reports" data-title="Revenue" class="fill-page">
+<main id="page">
+  <div class="page-head">
+    <div><div class="crumbs"></div><h1 class="page-title">Revenue</h1></div>
+    <div class="page-actions" id="range"></div>
+  </div>
+  <div class="page-body" style="overflow:auto">
+    <div class="mis-kpis" id="kpis"></div>
+    <div class="mis-grid" id="grid"><span class="help">Loading…</span></div>
+    <p class="mis-note" id="note"></p>
+  </div>
+</main>
+<script>
+(function () {
+  const H = HMIS, M = H.mis;
+  const { $, api, ui } = H;
+  if (!H.shell.render()) return;
+  const KIND = { OP: 'OP bills', IP: 'IP bills', PH: 'Pharmacy bills' };
+  const PAYER = { CASH: 'Cash', CORP: 'Company', INS: 'Insurance', GOV: 'Government scheme', FREE: 'Free' };
+  const MODE = { CASH: 'Cash', CARD: 'Card', UPI: 'UPI', CHEQUE: 'Cheque', NEFT: 'Bank transfer (NEFT)' };
+  const SRC = { BILL: 'Bill payments', DEPOSIT: 'IP deposits', ADVANCE: 'OP advances', PLAN: 'Health plan fees', REFUND: 'OP refunds', IPREFUND: 'IP refunds' };
+  let seq = 0;
+  function slot(cls) { const d = document.createElement('section'); d.className = 'mis-panel ' + (cls || ''); $('#grid').appendChild(d); return d; }
+
+  async function load(r) {
+    const my = ++seq;
+    let x;
+    try { x = await api.get(`/api/mis/revenue?from=${r.from}&to=${r.to}`); } catch (e) { ui.toast(e.message, 'error'); return; }
+    if (my !== seq) return;
+    const s = x.summary, b = s.before;
+    M.kpis($('#kpis'), [
+      { label: 'Billed', value: M.money(s.billed), sub: M.change(s.billed, b.billed), tip: `Net amount of final bills (OP, IP and pharmacy) made in these dates. Period before (${H.fmtDate(b.from)} – ${H.fmtDate(b.to)}): ${M.money(b.billed)}` },
+      { label: 'Bills', value: M.count(s.bills), sub: s.bills ? `average ${M.money(s.billed / s.bills)}` : '', tip: 'Final bills made in these dates' },
+      { label: 'Money received', value: M.money(s.received), sub: M.change(s.received, b.received), tip: 'Bill payments, IP deposits, OP advances and health plan fees received. Money taken from an advance or wallet onto a bill is not counted again.' },
+      { label: 'Refunds paid', value: M.money(s.refunded), sub: s.received ? `${(100 * s.refunded / s.received).toFixed(1)}% of money received` : '', tip: 'OP and IP refunds paid out in these dates', tone: s.refunded ? 'warn' : '' },
+      { label: 'Net collection', value: M.money(s.net), sub: M.change(s.net, b.net), tip: 'Money received less refunds paid' },
+      { label: 'Discounts', value: M.money(s.discount), sub: s.billed ? `${(100 * s.discount / (s.billed + s.discount)).toFixed(1)}% of gross` : '', tip: 'Discounts given on the bills made in these dates' },
+      { label: 'Company credit', value: M.money(s.credit), sub: 'to be claimed', tip: 'The company, insurer or scheme share of the bills made in these dates' },
+      { label: 'Still due from patients', value: M.money(s.due), sub: 'on these bills', tip: 'What patients still owe on the bills made in these dates', tone: s.due ? 'warn' : '' },
+      { label: 'Cancelled bills', value: M.count(s.cancelledBills), sub: M.money(s.cancelledAmount), tip: 'Bills made in these dates and cancelled since', tone: s.cancelledBills ? 'warn' : '' },
+      { label: 'Billed a day', value: M.money(s.billed / x.days), sub: `over ${x.days} day${x.days === 1 ? '' : 's'}`, tip: 'Billed divided by the number of days' }]);
+
+    $('#grid').innerHTML = '';
+    const days = x.trend.map((d) => ({ ...d, billed: d.op + d.ip + d.ph, net: d.received - d.refunded }));
+    M.panel(slot('wide'), { title: 'Day by day', sub: 'Billed by kind of bill, and money received', file: 'revenue-by-day',
+      chart: x.days === 1 ? null : { visual: 'scolumn', label: 'day', values: ['op', 'ip', 'ph'] }, rows: days,
+      columns: [{ key: 'day', label: 'Day', type: 'date' }, { key: 'op', label: 'OP', type: 'money', total: true }, { key: 'ip', label: 'IP', type: 'money', total: true }, { key: 'ph', label: 'Pharmacy', type: 'money', total: true },
+        { key: 'billed', label: 'Billed', type: 'money', total: true }, { key: 'received', label: 'Received', type: 'money', total: true }, { key: 'refunded', label: 'Refunded', type: 'money', total: true }, { key: 'net', label: 'Net collection', type: 'money', total: true }] });
+    M.panel(slot('wide'), { title: 'By kind of bill', file: 'revenue-by-bill-kind', rows: x.kinds.map((k) => ({ ...k, name: KIND[k.kind] || k.kind })),
+      columns: [{ key: 'name', label: 'Bills' }, { key: 'bills', label: 'Number', type: 'number', total: true }, { key: 'gross', label: 'Gross', type: 'money', total: true }, { key: 'discount', label: 'Discount', type: 'money', total: true },
+        { key: 'net', label: 'Net', type: 'money', total: true }, { key: 'credit', label: 'Company credit', type: 'money', total: true }, { key: 'due', label: 'Due', type: 'money', total: true }] });
+    M.panel(slot(), { title: 'By service group', file: 'revenue-by-service-group', chart: { visual: 'bar', label: 'name', values: ['net'], top: 10 }, rows: x.groups,
+      columns: [{ key: 'name', label: 'Service group' }, { key: 'qty', label: 'Quantity', type: 'number', total: true }, { key: 'net', label: 'Billed', type: 'money', total: true }] });
+    M.panel(slot(), { title: 'By department', sub: "The doctor's department on each bill line, else the admitting department", file: 'revenue-by-department', chart: { visual: 'bar', label: 'department', values: ['net'], top: 10 }, rows: x.departments,
+      columns: [{ key: 'department', label: 'Department' }, { key: 'bills', label: 'Bills', type: 'number' }, { key: 'net', label: 'Billed', type: 'money', total: true }] });
+    M.panel(slot(), { title: 'Doctors', sub: 'Top 15 by amount billed under their name', file: 'revenue-by-doctor', rows: x.doctors,
+      columns: [{ key: 'doctor', label: 'Doctor' }, { key: 'department', label: 'Department' }, { key: 'lines', label: 'Services', type: 'number' }, { key: 'net', label: 'Billed', type: 'money' }] });
+    M.panel(slot(), { title: 'By payer', file: 'revenue-by-payer', rows: x.payers.map((p) => ({ ...p, name: PAYER[p.payer] || p.payer })),
+      columns: [{ key: 'name', label: 'Payer' }, { key: 'bills', label: 'Bills', type: 'number', total: true }, { key: 'net', label: 'Billed', type: 'money', total: true },
+        { key: 'credit', label: 'Company credit', type: 'money', total: true }, { key: 'discount', label: 'Discount', type: 'money', total: true }] });
+    M.panel(slot(), { title: 'Money received by mode', file: 'collection-by-mode', chart: { visual: 'bar', label: 'name', values: ['received'] }, rows: x.modes.map((m) => ({ ...m, name: MODE[m.mode] || m.mode })),
+      columns: [{ key: 'name', label: 'Mode' }, { key: 'receipts', label: 'Receipts', type: 'number', total: true }, { key: 'received', label: 'Received', type: 'money', total: true }] });
+    M.panel(slot(), { title: 'Money received from', file: 'collection-by-source', rows: x.sources.map((m) => ({ ...m, name: SRC[m.source] || m.source })),
+      columns: [{ key: 'name', label: 'Received as' }, { key: 'receipts', label: 'Receipts', type: 'number', total: true }, { key: 'received', label: 'Received', type: 'money', total: true }] });
+    M.panel(slot(), { title: 'Refunds paid', file: 'refunds', rows: x.refunds.map((m) => ({ ...m, name: SRC[m.source] || m.source, how: MODE[m.mode] || m.mode })), empty: 'No refunds paid in these dates',
+      columns: [{ key: 'name', label: 'Refund' }, { key: 'how', label: 'Paid by' }, { key: 'refunds', label: 'Number', type: 'number', total: true }, { key: 'paid', label: 'Paid', type: 'money', total: true }] });
+    M.panel(slot('wide'), { title: 'By cashier', sub: 'Money each user received and paid back', file: 'collection-by-cashier', rows: x.cashiers,
+      columns: [{ key: 'name', label: 'Cashier' }, { key: 'username', label: 'User name' }, { key: 'receipts', label: 'Receipts', type: 'number', total: true }, { key: 'received', label: 'Received', type: 'money', total: true },
+        { key: 'refunded', label: 'Refunded', type: 'money', total: true }, { key: 'net', label: 'Net', type: 'money', total: true }] });
+    $('#note').textContent = `${x.days === 1 ? H.fmtDate(x.to) : H.fmtDate(x.from) + ' to ' + H.fmtDate(x.to)}, compared with ${H.fmtDate(b.from)} to ${H.fmtDate(b.to)}. Billed amounts are net of discount and include GST. Days are hospital days (midnight to midnight).`;
+  }
+
+  if (!H.auth.can('rpt.revenue')) { $('#grid').innerHTML = '<div class="empty"><strong>Not for your role</strong>Ask IT for the revenue dashboard permission.</div>'; return; }
+  const r = M.rangeBar($('#range'), load);
+  load(r);
+  H.tools.attach({ info: { what: 'Billing and collections: what was billed (OP, IP, pharmacy) by service group, department, doctor and payer; money received by mode, source and cashier; refunds; discounts, company credit and dues. Each figure is compared with the same number of days before. Each table downloads as CSV.', verify: 'Money taken from an OP advance or health plan wallet onto a bill is counted once, when it was first received.' } });
+})();
+</script>
+</body>
+</html>

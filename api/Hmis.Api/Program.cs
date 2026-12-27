@@ -83,6 +83,7 @@ builder.Services.AddScoped<Hmis.Api.Staff.UserLogService>();
 builder.Services.AddScoped<Hmis.Api.Framework.LayoutService>();
 builder.Services.AddHttpClient("ai");
 builder.Services.AddScoped<LabService>();
+builder.Services.AddScoped<Hmis.Api.Reports.MisService>();
 builder.Services.AddScoped<Hmis.Api.Radiology.RadService>();
 builder.Services.AddScoped<Hmis.Api.BloodBank.BbService>();
 builder.Services.AddScoped<Hmis.Api.BloodBank.BbSupportService>();
@@ -307,6 +308,7 @@ app.MapFrontDeskEndpoints();   // change 088
 app.MapErEndpoints();
 app.MapNursingEndpoints();
 app.MapPharmacyEndpoints();
+app.MapMisEndpoints();        // change 099
 
 // Give the first administrator a password on first start, if configured.
 var hmisDb = app.Services.GetRequiredService<Db>();

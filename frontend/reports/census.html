@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Census · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/tools.js"></script>
+<script src="../assets/fx.js"></script>
+<script src="../assets/fx-dash.js"></script>
+<script src="../assets/mis.js"></script>
+</head>
+<body data-root="../" data-module="reports" data-title="Census" class="fill-page">
+<main id="page">
+  <div class="page-head">
+    <div><div class="crumbs"></div><h1 class="page-title">Census</h1></div>
+    <div class="page-actions" id="range"></div>
+  </div>
+  <div class="page-body" style="overflow:auto">
+    <div class="mis-kpis" id="kpis"></div>
+    <div class="mis-grid" id="grid"><span class="help">Loading…</span></div>
+    <p class="mis-note" id="note"></p>
+  </div>
+</main>
+<script>
+(function () {
+  const H = HMIS, M = H.mis;
+  const { $, esc, api, ui } = H;
+  if (!H.shell.render()) return;
+  const PAYER = { CASH: 'Cash', CORP: 'Company', INS: 'Insurance', GOV: 'Government scheme', FREE: 'Free' };
+  const words = (s) => String(s || '').replace(/_/g, ' ').toLowerCase().replace(/^./, (x) => x.toUpperCase());
+  let seq = 0;
+
+  function slot(cls) { const d = document.createElement('section'); d.className = 'mis-panel ' + (cls || ''); $('#grid').appendChild(d); return d; }
+
+  async function load(r) {
+    const my = ++seq;
+    let x;
+    try { x = await api.get(`/api/mis/census?from=${r.from}&to=${r.to}`); } catch (e) { ui.toast(e.message, 'error'); return; }
+    if (my !== seq) return;
+    const s = x.summary, one = x.days === 1, last = H.fmtDate(x.to);
+    const newV = x.opdDepartments.reduce((a, d) => a + d.newVisits, 0);
+    M.kpis($('#kpis'), [
+      { label: 'Bed occupancy', value: M.pct(s.occupancy), sub: `${M.count(s.bedDays)} bed-days of ${M.count(s.beds * x.days)}`, tip: 'Patients in census beds at midnight, added up over the days, out of the census beds in service × days', tone: s.occupancy > 95 ? 'bad' : s.occupancy > 85 ? 'warn' : '' },
+      { label: 'In-patients now', value: M.count(s.inNow), sub: `${M.count(s.midnight)} at midnight, ${last}`, tip: 'Admitted and not yet discharged, right now' },
+      { label: 'Census beds', value: M.count(s.beds), sub: s.outOfService ? `${s.outOfService} out of service` : 'all in service', tip: 'Beds in service whose bed type counts in the census (Masters › Bed types). Beds under maintenance or blocked are not counted.' },
+      { label: 'Admissions', value: M.count(s.admissions), sub: one ? last : `${(s.admissions / x.days).toFixed(1)} a day`, tip: 'Admissions made in these dates (cancelled ones left out)' },
+      { label: 'Discharges', value: M.count(s.discharges), sub: `${s.deaths} death${s.deaths === 1 ? '' : 's'} · ${s.lama} LAMA / DAMA`, tip: `Discharged in these dates. Referred: ${s.referred}, absconded: ${s.absconded}. The type comes from the discharge summary.`, tone: s.deaths ? 'warn' : '' },
+      { label: 'Average stay', value: s.alos == null ? '—' : `${s.alos} days`, sub: 'of patients discharged', tip: 'From admission to discharge, for patients discharged in these dates' },
+      { label: 'Bed turnover', value: s.turnover == null ? '—' : String(s.turnover), sub: 'discharges per bed', tip: 'Discharges in these dates divided by census beds' },
+      { label: 'OPD visits', value: M.count(s.opd), sub: one ? last : `${(s.opd / x.days).toFixed(0)} a day`, tip: 'OPD visits registered (cancelled ones left out)' },
+      { label: 'New OPD patients', value: M.count(newV), sub: `${M.count(s.opd - newV)} follow-ups`, tip: 'Visits registered as NEW; the rest are follow-ups and free follow-ups' },
+      { label: 'Emergency arrivals', value: M.count(s.er), sub: one ? last : `${(s.er / x.days).toFixed(1)} a day`, tip: 'Patients registered in the emergency' }]);
+
+    $('#grid').innerHTML = '';
+    const days = x.trend.map((d) => ({ ...d, occupancy: x.beds ? Math.round(1000 * d.census / x.beds) / 10 : null }));
+    M.panel(slot('wide'), { title: 'Day by day', sub: 'Midnight census: patients in census beds at the end of each day', file: 'census-by-day',
+      chart: one ? null : { visual: 'column', label: 'day', values: ['census'] }, rows: days,
+      columns: [{ key: 'day', label: 'Day', type: 'date' }, { key: 'census', label: 'Midnight census', type: 'number' }, { key: 'occupancy', label: 'Occupancy', type: 'pct' },
+        { key: 'admissions', label: 'Admissions', type: 'number', total: true }, { key: 'discharges', label: 'Discharges', type: 'number', total: true }, { key: 'deaths', label: 'Deaths', type: 'number', total: true },
+        { key: 'opd', label: 'OPD visits', type: 'number', total: true }, { key: 'er', label: 'Emergency', type: 'number', total: true }] });
+    M.panel(slot('wide'), { title: `Ward census, ${last}`, sub: 'Opening and closing count census beds; moves count every bed', file: 'ward-census', rows: x.wards, empty: 'No wards set up',
+      columns: [{ key: 'ward', label: 'Ward' }, { key: 'beds', label: 'Beds', type: 'number', total: true }, { key: 'outOfService', label: 'Out of service', type: 'number', total: true },
+        { key: 'opening', label: 'At start of day', type: 'number', total: true }, { key: 'admitted', label: 'Admitted', type: 'number', total: true }, { key: 'transferIn', label: 'Moved in', type: 'number', total: true },
+        { key: 'transferOut', label: 'Moved out', type: 'number', total: true }, { key: 'discharged', label: 'Discharged', type: 'number', total: true }, { key: 'closing', label: 'At midnight', type: 'number', total: true },
+        { key: 'occupancy', label: 'Occupancy', type: 'pct' }] });
+    M.panel(slot(), { title: 'In-patients by department', file: 'ip-by-department', chart: { visual: 'bar', label: 'department', values: ['admissions'], top: 12 }, rows: x.departments,
+      columns: [{ key: 'department', label: 'Department' }, { key: 'admissions', label: 'Admitted', type: 'number', total: true }, { key: 'discharges', label: 'Discharged', type: 'number', total: true }, { key: 'inNow', label: 'In now', type: 'number', total: true }] });
+    M.panel(slot(), { title: 'Admissions by payer', file: 'admissions-by-payer', chart: { visual: 'bar', label: 'name', values: ['admissions'] }, rows: x.payers.map((p) => ({ ...p, name: PAYER[p.payer] || p.payer })),
+      columns: [{ key: 'name', label: 'Payer' }, { key: 'admissions', label: 'Admissions', type: 'number', total: true }] });
+    M.panel(slot(), { title: 'OPD by department', file: 'opd-by-department', chart: { visual: 'sbar', label: 'department', values: ['newVisits', 'followUp', 'freeFollowUp'], top: 12 }, rows: x.opdDepartments,
+      columns: [{ key: 'department', label: 'Department' }, { key: 'visits', label: 'Visits', type: 'number', total: true }, { key: 'newVisits', label: 'New', type: 'number', total: true },
+        { key: 'followUp', label: 'Follow-up', type: 'number', total: true }, { key: 'freeFollowUp', label: 'Free follow-up', type: 'number', total: true }, { key: 'seen', label: 'Seen', type: 'number', total: true }] });
+    M.panel(slot(), { title: 'OPD: busiest doctors', sub: 'Top 15', file: 'opd-by-doctor', rows: x.opdDoctors,
+      columns: [{ key: 'doctor', label: 'Doctor' }, { key: 'department', label: 'Department' }, { key: 'visits', label: 'Visits', type: 'number' }, { key: 'newVisits', label: 'New', type: 'number' }] });
+    M.panel(slot(), { title: 'Emergency by triage', file: 'er-by-triage', rows: x.erTriage.map((t) => ({ ...t, name: t.triage === 'NONE' ? 'Not triaged' : words(t.triage) })),
+      columns: [{ key: 'name', label: 'Triage' }, { key: 'arrivals', label: 'Arrivals', type: 'number', total: true }] });
+    M.panel(slot(), { title: 'Emergency by outcome', file: 'er-by-outcome', rows: x.erDisposition.map((t) => ({ ...t, name: t.disposition === 'IN_ER' ? 'Still in emergency' : words(t.disposition) })),
+      columns: [{ key: 'name', label: 'Outcome' }, { key: 'arrivals', label: 'Arrivals', type: 'number', total: true }] });
+    $('#note').textContent = `${x.days === 1 ? last : H.fmtDate(x.from) + ' to ' + last}. Bed counts are as set up today. Days are hospital days (midnight to midnight).`;
+  }
+
+  if (!H.auth.can('rpt.census')) { $('#grid').innerHTML = '<div class="empty"><strong>Not for your role</strong>Ask IT for the census dashboard permission.</div>'; return; }
+  const r = M.rangeBar($('#range'), load);
+  load(r);
+  H.tools.attach({ info: { what: 'Bed census and patient numbers: occupancy, midnight census, admissions, moves between wards, discharges and deaths, average stay, OPD visits by department and doctor, and emergency arrivals. Pick the dates at the top; each table downloads as CSV.', verify: 'Occupancy counts only beds whose bed type counts in the census. Death, LAMA and DAMA come from the discharge summary.' } });
+})();
+</script>
+</body>
+</html>
