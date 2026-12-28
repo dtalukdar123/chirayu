@@ -501,6 +501,7 @@
       if (s && s.user && s.user.facilityId) store.set('hmis.lastUnit', s.user.facilityId);
       sessionStorage.setItem('hmis.session', JSON.stringify(s));
       sessionStorage.removeItem('hmis.units');
+      store.set('hmis.sideCollapsed', true);   // every sign-in starts with the side menu collapsed (change 113); the button opens it
       return s;
     },
     signOut(expired) {
@@ -949,7 +950,7 @@
       }
       const app = document.createElement('div');
       // <body data-side="collapsed"> starts the page with the menu collapsed (busy screens such as the consultation).
-      app.className = 'app' + (body.dataset.side === 'collapsed' || store.get('hmis.sideCollapsed', false) ? ' side-collapsed' : '');
+      app.className = 'app' + (body.dataset.side === 'collapsed' || store.get('hmis.sideCollapsed', true) ? ' side-collapsed' : '');
       app.innerHTML = shell.topbarHtml(session) + '<nav class="sidenav" aria-label="Modules"></nav><div class="main"></div>';
       body.insertBefore(app, page);
       const main = $('.main', app);
