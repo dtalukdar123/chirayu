@@ -553,13 +553,14 @@
   const APP = {
     name: 'Sanjeevani',
     tagline: 'Hospital Information System',
-    /** The logo: two leaves (growth and recovery) joined by a heartbeat (sanjeevani: the life-giving herb). */
+    /** The logo: the Sanjeevani herb glowing on a mountain peak (sanjeevani: the life-giving herb). */
     logo(size) {
       return `<svg class="app-logo" ${size ? `width="${size}" height="${size}"` : ''} viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Sanjeevani">
         <defs><linearGradient id="sanjeevani-g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#14a38b"/><stop offset="1" stop-color="#0b5d63"/></linearGradient></defs>
         <rect width="64" height="64" rx="16" fill="url(#sanjeevani-g)"/>
-        <g transform="translate(7 5) scale(0.5)"><path d="M50 80 C30 72 21 52 27 30 C44 34 54 52 50 80 Z" fill="#fff"/><path d="M50 80 C70 72 80 50 74 27 C57 33 46 52 50 80 Z" fill="#8fe3c4"/>
-        <polyline points="12,62 34,62 40,52 46,72 53,42 59,62 88,62" fill="none" stroke="#0b3b38" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"/></g></svg>`;
+        <g transform="translate(6 4) scale(0.52)"><circle cx="40" cy="36" r="17" fill="#f5b83d" opacity=".35"/><path d="M8 88 L40 46 L53 62 L63 50 L92 88 Z" fill="#fff"/>
+        <path d="M53 62 L63 50 L92 88 L72 88 Z" fill="#0b3b38" opacity=".3"/><path d="M40 47 C31 41 29 30 31 21 C40 25 43 36 40 47 Z" fill="#8fe3c4"/>
+        <path d="M40 47 C49 41 53 32 53 23 C44 26 40 36 40 47 Z" fill="#c9f2e3"/></g></svg>`;
     },
     favicon() { return 'data:image/svg+xml,' + encodeURIComponent(APP.logo().replace('role="img" aria-label="Sanjeevani"', '')); },
   };
