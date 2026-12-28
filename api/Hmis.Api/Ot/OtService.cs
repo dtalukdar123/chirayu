@@ -34,7 +34,7 @@ public sealed record OtBillInput(List<OtBillLine>? Lines);
 /// The checklist guards the theatre: no patient in without the sign in, no incision without the time out, no patient out
 /// without the sign out.
 /// </summary>
-public sealed class OtService
+public sealed partial class OtService
 {
     private readonly Db _db;
     private readonly IpBillingService _ip;
@@ -129,7 +129,7 @@ public sealed class OtService
             theatres, doctors, settings, services,
             anaesthesia = AnaesTypes.Select(a => new { code = a.Key, name = a.Value }),
             checklist = Checklist.ToDictionary(k => k.Key, v => v.Value.Select(i => new { key = i.Key, text = i.Text, type = i.Type, allowNa = i.AllowNa })),
-            can = new { request = who.Can("ot.request") || who.Can("ot.schedule"), schedule = who.Can("ot.schedule"), nurse = who.Can("ot.nurse"), bill = who.Can("ot.bill") }
+            can = new { request = who.Can("ot.request") || who.Can("ot.schedule"), schedule = who.Can("ot.schedule"), nurse = who.Can("ot.nurse"), bill = who.Can("ot.bill"), anaes = who.Can("ot.anaes") }
         };
     }
 
@@ -175,7 +175,17 @@ public sealed class OtService
         CONCAT('Dr ', sd.FullName) AS surgeonName, CASE WHEN ad.FullName IS NULL THEN NULL ELSE CONCAT('Dr ', ad.FullName) END AS anaesthetistName, s.AnaesthesiaType AS anaesthesiaType, s.ConsentTaken AS consentTaken,
         (SELECT STRING_AGG(c.Phase, ',') FROM ot.Checklist c WHERE c.SurgeryId = s.SurgeryId) AS checklist,
         (SELECT COUNT(*) FROM ot.SurgeryIndent i WHERE i.SurgeryId = s.SurgeryId) AS indents,
-        (SELECT COUNT(*) FROM bill.IpCharge x WHERE x.AdmissionId = s.AdmissionId AND x.AutoKey LIKE CONCAT('OT:', s.SurgeryId, ':%') AND x.Status = 'ACTIVE') AS chargesPosted";
+        (SELECT COUNT(*) FROM bill.IpCharge x WHERE x.AdmissionId = s.AdmissionId AND x.AutoKey LIKE CONCAT('OT:', s.SurgeryId, ':%') AND x.Status = 'ACTIVE') AS chargesPosted,
+        (SELECT TOP 1 CONCAT(pc.Fitness, '|', CONVERT(varchar(10), pc.ValidUntil, 23), '|', pc.PacNo) FROM ot.Pac pc WHERE pc.PatientId = s.PatientId AND (pc.SurgeryId IS NULL OR pc.SurgeryId = s.SurgeryId)
+          ORDER BY pc.DoneAt DESC, pc.PacId DESC) AS pac,
+        (SELECT CASE WHEN r.OutAt IS NULL THEN 'IN' ELSE r.DischargeTo END FROM ot.Recovery r WHERE r.SurgeryId = s.SurgeryId) AS recovery";
+    /// <summary>Open, not an emergency, and the latest PAC that counts is missing, not fit, or out of date.</summary>
+    internal const string PacDue = @"s.Status IN ('REQUESTED', 'POSTPONED', 'SCHEDULED') AND s.Urgency <> 'EMERGENCY'
+        AND ISNULL((SELECT TOP 1 CASE WHEN pc.Fitness IN ('FIT', 'FIT_RISK') AND pc.ValidUntil >= @today THEN 1 ELSE 0 END FROM ot.Pac pc
+             WHERE pc.PatientId = s.PatientId AND (pc.SurgeryId IS NULL OR pc.SurgeryId = s.SurgeryId) ORDER BY pc.DoneAt DESC, pc.PacId DESC), 0) = 0";
+    /// <summary>Out of the theatre in the last 24 hours and not yet in recovery, or in recovery now.</summary>
+    internal const string RecoveryDue = @"(EXISTS (SELECT 1 FROM ot.Recovery r WHERE r.SurgeryId = s.SurgeryId AND r.OutAt IS NULL)
+        OR (s.Status = 'DONE' AND s.OutAt >= DATEADD(hour, -24, SYSUTCDATETIME()) AND NOT EXISTS (SELECT 1 FROM ot.Recovery r WHERE r.SurgeryId = s.SurgeryId)))";
     private const string ListFrom = @"FROM ot.Surgery s JOIN pat.Patient p ON p.PatientId = s.PatientId JOIN opd.Doctor sd ON sd.DoctorId = s.SurgeonId
         LEFT JOIN opd.Doctor ad ON ad.DoctorId = s.AnaesthetistId LEFT JOIN ot.Theatre t ON t.TheatreId = s.TheatreId LEFT JOIN ipd.Admission a ON a.AdmissionId = s.AdmissionId";
 
@@ -195,6 +205,8 @@ public sealed class OtService
             "consumables" => "s.Status IN ('SCHEDULED', 'IN_OT', 'DONE') AND s.ScheduledStart >= DATEADD(day, -1, @t0) AND s.ScheduledStart < @t1",
             "billing" => @"s.Status = 'DONE' AND s.AdmissionId IS NOT NULL AND NOT EXISTS (SELECT 1 FROM bill.IpCharge x WHERE x.AdmissionId = s.AdmissionId AND x.AutoKey LIKE CONCAT('OT:', s.SurgeryId, ':%') AND x.Status = 'ACTIVE')",
             "done" => "s.Status = 'DONE' AND s.OutAt >= DATEADD(day, -30, @t0)",
+            "pac" => PacDue,
+            "recovery" => RecoveryDue,
             "range" => "s.PlannedDate BETWEEN @from AND @to",
             _ => "1 = 1"
         };
@@ -202,7 +214,7 @@ public sealed class OtService
         var rows = await c.QueryAsync($@"SELECT TOP 500 {ListCols} {ListFrom}
              WHERE s.FacilityId = @f AND {where} AND (@q IS NULL OR s.SurgeryNo LIKE @like OR p.Uhid LIKE @like OR p.FirstName LIKE @like OR p.LastName LIKE @like OR s.ProcedureName LIKE @like OR a.IpNo LIKE @like)
              ORDER BY CASE s.Urgency WHEN 'EMERGENCY' THEN 0 WHEN 'URGENT' THEN 1 ELSE 2 END, ISNULL(s.ScheduledStart, CAST(s.PlannedDate AS datetime2)), s.SurgeryId",
-            new { f = who.FacilityId, t0, t1, q, like = "%" + q + "%", from = (from ?? today.AddDays(-30)).ToDateTime(TimeOnly.MinValue), to = (to ?? today.AddDays(30)).ToDateTime(TimeOnly.MinValue) });
+            new { f = who.FacilityId, t0, t1, today = today.ToDateTime(TimeOnly.MinValue), q, like = "%" + q + "%", from = (from ?? today.AddDays(-30)).ToDateTime(TimeOnly.MinValue), to = (to ?? today.AddDays(30)).ToDateTime(TimeOnly.MinValue) });
         var counts = await c.QuerySingleAsync(@"SELECT SUM(CASE WHEN s.Status IN ('REQUESTED', 'POSTPONED') THEN 1 ELSE 0 END) AS requests,
                 SUM(CASE WHEN s.Status IN ('SCHEDULED', 'IN_OT', 'DONE') AND s.ScheduledStart >= @t0 AND s.ScheduledStart < @t1 THEN 1 ELSE 0 END) AS today,
                 SUM(CASE WHEN s.Status = 'IN_OT' THEN 1 ELSE 0 END) AS inOt,
@@ -210,7 +222,9 @@ public sealed class OtService
               FROM ot.Surgery s
               OUTER APPLY (SELECT COUNT(*) AS n FROM bill.IpCharge x WHERE x.AdmissionId = s.AdmissionId AND x.AutoKey LIKE CONCAT('OT:', s.SurgeryId, ':%') AND x.Status = 'ACTIVE') b
              WHERE s.FacilityId = @f", new { f = who.FacilityId, t0, t1 });
-        return new { rows, counts };
+        var more = await c.QuerySingleAsync($@"SELECT (SELECT COUNT(*) FROM ot.Surgery s WHERE s.FacilityId = @f AND {PacDue}) AS pac,
+                (SELECT COUNT(*) FROM ot.Surgery s WHERE s.FacilityId = @f AND {RecoveryDue}) AS recovery", new { f = who.FacilityId, today = today.ToDateTime(TimeOnly.MinValue) });
+        return new { rows, counts = new { requests = (int?)counts.requests, today = (int?)counts.today, inOt = (int?)counts.inOt, toBill = (int?)counts.toBill, pac = (int)more.pac, recovery = (int)more.recovery } };
     }
 
     /// <summary>One day's OT list by theatre, and what is waiting to be scheduled.</summary>
@@ -236,12 +250,12 @@ public sealed class OtService
         public string Status { get; set; } = ""; public int SurgeonId { get; set; } public int? AssistantId { get; set; } public int? AnaesthetistId { get; set; }
         public int? ProcedureServiceId { get; set; } public string ProcedureName { get; set; } = ""; public int? TheatreId { get; set; }
         public DateTime? ScheduledStart { get; set; } public DateTime? ScheduledEnd { get; set; } public DateTime? InAt { get; set; } public DateTime? OutAt { get; set; }
-        public DateTime? IncisionAt { get; set; } public DateTime? ClosureAt { get; set; } public bool ConsentTaken { get; set; }
+        public DateTime? IncisionAt { get; set; } public DateTime? ClosureAt { get; set; } public bool ConsentTaken { get; set; } public string Urgency { get; set; } = "";
     }
 
     private static async Task<SRow> LoadAsync(SqlConnection c, IDbTransaction? tx, long id, int f, bool lockRow = false) =>
         await c.QuerySingleOrDefaultAsync<SRow>($@"SELECT SurgeryId AS Id, FacilityId, SurgeryNo AS No, PatientId, AdmissionId, Status, SurgeonId, AssistantId, AnaesthetistId,
-                ProcedureServiceId, ProcedureName, TheatreId, ScheduledStart, ScheduledEnd, InAt, OutAt, IncisionAt, ClosureAt, ConsentTaken
+                ProcedureServiceId, ProcedureName, TheatreId, ScheduledStart, ScheduledEnd, InAt, OutAt, IncisionAt, ClosureAt, ConsentTaken, Urgency
               FROM ot.Surgery {(lockRow ? "WITH (UPDLOCK, ROWLOCK)" : "")} WHERE SurgeryId = @id AND FacilityId = @f", new { id, f }, tx)
         ?? throw new NotFound("No such surgery");
 
@@ -416,6 +430,7 @@ public sealed class OtService
                 if (s.Status != "SCHEDULED") throw new OpdConflict(s.Status == "IN_OT" ? "The patient is already in the theatre." : "Schedule the surgery first.");
                 if (!done.Contains("SIGN_IN")) throw new OpdConflict("Complete the sign in of the safety checklist before the patient goes into the theatre.");
                 if (!s.ConsentTaken) throw new OpdConflict("The consent is not marked as taken. Take the consent and tick it on the surgery first.");
+                if (await PacBlock(c, tx, s) is { } pacWhy) throw new OpdConflict(pacWhy);
                 if (await LinkAdmission(c, tx, s) is null) throw new OpdConflict("The patient is not admitted. Admit the patient first, so the surgery and its consumables go on the IP account.");
                 set = "InAt = @at, Status = 'IN_OT'";
                 break;

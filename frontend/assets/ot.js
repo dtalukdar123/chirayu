@@ -161,7 +161,7 @@
   O.row = (r) => `<tr class="clickable" data-id="${r.id}"><td>${esc(r.no)}<div class="help">${r.scheduledStart ? H.fmtDate(r.scheduledStart) + ' ' + O.time(r.scheduledStart) : 'planned ' + H.fmtDate(r.plannedDate)}</div></td>
     <td><b>${esc(r.patientName)}</b><div class="help">${esc(r.uhid)}${r.ipNo ? ' · ' + esc(r.ipNo) : ' · not admitted'}</div></td>
     <td>${esc(r.procedureName)}${r.side && r.side !== 'NA' ? ` <span class="help">(${esc(SIDE[r.side].toLowerCase())})</span>` : ''} ${O.urgTag(r.urgency)}<div class="help">${esc(r.surgeonName)}${r.anaesthetistName ? ' · ' + esc(r.anaesthetistName) : ''}</div></td>
-    <td>${esc(r.theatreName || '')}</td><td>${O.statusTag(r.status)}</td>
+    <td>${esc(r.theatreName || '')}</td><td>${O.statusTag(r.status)}${O.pacTag ? ' ' + O.pacTag(r) : ''}${r.recovery === 'IN' ? ' <span class="tag warn">in recovery</span>' : ''}</td>
     <td>${['SIGN_IN', 'TIME_OUT', 'SIGN_OUT'].map((p) => `<span class="ot-dot ${(r.checklist || '').includes(p) ? 'on' : ''}" title="${p.replace('_', ' ').toLowerCase()}"></span>`).join('')}</td>
     <td>${r.chargesPosted ? '<span class="tag ok">billed</span>' : r.status === 'DONE' && r.admissionId ? '<span class="tag warn">to bill</span>' : ''}</td></tr>`;
   O.head = '<tr><th>Surgery</th><th>Patient</th><th>Procedure</th><th>Theatre</th><th>Status</th><th title="Safety checklist: sign in, time out, sign out">Checklist</th><th>Bill</th></tr>';

@@ -1322,3 +1322,8 @@ html[data-theme="dark"] .brand-mark.brand-app { background: none; }
 .icu-sheet td.now, .icu-sheet th.now { background: var(--primary-tint, #e6f4f1); }
 .icu-sheet thead th button { font: inherit; font-weight: 700; border: 0; background: none; cursor: pointer; color: var(--primary); padding: 2px 4px; }
 .icu-sheet td.tot { font-weight: 700; background: var(--surface-2); }
+
+/* change 116: anaesthesia */
+.ot-mini input { width: 100%; min-width: 0; padding: 4px 6px; }
+.ot-mini td, .ot-mini th { padding: 3px 4px; }
+#ro .seg label span { white-space: nowrap; }

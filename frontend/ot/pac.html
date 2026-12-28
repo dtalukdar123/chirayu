@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pre-anaesthesia check-up · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/opd-offline.js"></script>
+<script src="../assets/opd.js"></script>
+<script src="../assets/ot.js"></script>
+<script src="../assets/ot-anaes.js"></script>
+</head>
+<body data-root="../" data-module="ot" data-title="Pre-anaesthesia check-up">
+<main id="page">
+  <div class="page-head"><div><div class="crumbs"></div><h1 class="page-title" id="title">Pre-anaesthesia check-up (PAC)</h1></div>
+    <div class="page-actions"><a class="btn" href="pac.html">PACs waiting</a></div></div>
+  <div class="page-body"><div id="out"><span class="help">Loading…</span></div></div>
+</main>
+<script>
+(function () {
+  if (!HMIS.shell.render()) return;
+  HMIS.ot.pacPage();
+})();
+</script>
+</body>
+</html>

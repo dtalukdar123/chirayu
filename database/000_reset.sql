@@ -23,6 +23,10 @@ PRINT 'Removing HMIS objects from database ' + DB_NAME() + ' ...';
 IF OBJECT_ID('FK_PatientReferral_Referrer') IS NOT NULL ALTER TABLE pat.PatientReferral DROP CONSTRAINT FK_PatientReferral_Referrer;
 DROP TABLE IF EXISTS icu.Score;   -- change 115
 DROP TABLE IF EXISTS icu.Flowsheet;
+DROP TABLE IF EXISTS ot.RecoveryObs;   -- change 116
+DROP TABLE IF EXISTS ot.Recovery;
+DROP TABLE IF EXISTS ot.AnaesRecord;
+DROP TABLE IF EXISTS ot.Pac;
 DROP TABLE IF EXISTS ot.SurgeryIndent;   -- change 114
 DROP TABLE IF EXISTS ot.Checklist;
 DROP TABLE IF EXISTS ot.SurgeryStaff;
