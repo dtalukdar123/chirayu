@@ -70,7 +70,7 @@ call("POST", "/api/ot/theatres", {"code": "ot1", "name": "Main OT 1", "kind": "M
 th = call("POST", "/api/ot/theatres", {"code": "ot1", "name": "Main OT 1", "kind": "MAJOR"}, nurse)["id"]
 call("POST", "/api/ot/theatres", {"code": "OT1", "name": "Again", "kind": "MAJOR"}, nurse, expect=409)
 th2 = call("POST", "/api/ot/theatres", {"code": "OT2", "name": "Minor OT", "kind": "MINOR", "sortOrder": 2}, nurse)["id"]
-call("POST", "/api/ot/settings", {"anaesthesiaPct": 30, "assistantPct": 20, "minBillMinutes": 60, "billStepMinutes": 30}, nurse)
+call("POST", "/api/ot/settings", {"anaesthesiaPct": 30, "assistantPct": 20, "minBillMinutes": 60, "billStepMinutes": 30}, nurse, expect=204)
 
 doc = int(sql("SELECT DoctorId FROM opd.Doctor WHERE Code = 'CI-DOC'")[0])
 dep = int(sql("SELECT DepartmentId FROM opd.Doctor WHERE Code = 'CI-DOC'")[0])
