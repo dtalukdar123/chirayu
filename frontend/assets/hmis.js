@@ -547,22 +547,22 @@
       return found ? out : null;
     }
   };
-  /* ------------------------------------------------------------------ the application: Chirayu */
+  /* ------------------------------------------------------------------ the application: Amaya */
   // The application's own name and logo (the top bar, sign-in page, browser tab). The hospital's names and logos stay on
   // printed documents (bills, prescriptions, reports, cards) and the patients' queue screens.
   const APP = {
-    name: 'Chirayu',
+    name: 'Amaya',
     tagline: 'Hospital Information System',
-    /** The logo: a sprout growing from a heartbeat, the morning sun behind it (chirayu: long life). */
+    /** The logo: a sprout growing from a heartbeat, the morning sun behind it (amaya: free from illness). */
     logo(size) {
-      return `<svg class="app-logo" ${size ? `width="${size}" height="${size}"` : ''} viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Chirayu">
-        <defs><linearGradient id="chirayu-g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#14a38b"/><stop offset="1" stop-color="#0b5d63"/></linearGradient></defs>
-        <rect width="64" height="64" rx="16" fill="url(#chirayu-g)"/><circle cx="47" cy="12" r="4" fill="#f5b83d"/>
+      return `<svg class="app-logo" ${size ? `width="${size}" height="${size}"` : ''} viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Amaya">
+        <defs><linearGradient id="amaya-g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#14a38b"/><stop offset="1" stop-color="#0b5d63"/></linearGradient></defs>
+        <rect width="64" height="64" rx="16" fill="url(#amaya-g)"/><circle cx="47" cy="12" r="4" fill="#f5b83d"/>
         <path d="M32 46V30" stroke="#fff" stroke-width="3.2" stroke-linecap="round" fill="none"/>
         <path d="M32 33C30 24 24 19 15 19C15 28 21 34 32 33Z" fill="#fff"/><path d="M32 29C34 20 40 16 47.5 17C47 25 41.5 30 32 29Z" fill="#d7f5ec"/>
         <path d="M9 47H22L25.5 41L29.5 52L33 44.5L35.5 47H55" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>`;
     },
-    favicon() { return 'data:image/svg+xml,' + encodeURIComponent(APP.logo().replace('role="img" aria-label="Chirayu"', '')); },
+    favicon() { return 'data:image/svg+xml,' + encodeURIComponent(APP.logo().replace('role="img" aria-label="Amaya"', '')); },
   };
   (function tabIdentity() {
     let link = document.querySelector('link[rel="icon"]');

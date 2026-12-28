@@ -1,4 +1,4 @@
-# Builds Chirayu HMIS and publishes it to the MonsterASP demo (https://chirayudemo.runasp.net)
+# Builds Amaya HMIS and publishes it to the MonsterASP demo (https://chirayudemo.runasp.net)
 # on every push to main, or by hand from the Actions tab ("Run workflow").
 #
 # Repository secrets (Settings > Secrets and variables > Actions), typed in by the owner:
