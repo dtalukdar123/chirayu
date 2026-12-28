@@ -80,14 +80,14 @@ uhid = sql("SELECT TOP 1 Uhid FROM pat.Patient WHERE MergedIntoPatientId IS NULL
 pid = sql(f"SELECT PatientId FROM pat.Patient WHERE Uhid = '{uhid}'")[0]
 rec = call("GET", f"/api/patients/record?uhid={uhid}", token=tok)
 rec["referrals"] = [{"type": "DOCTOR_OUT", "name": "Dr Rakesh Sharma", "referrerId": r1, "place": "Sharma Clinic"}]
-call("POST", "/api/patients", rec, tok)
+call("PUT", f"/api/patients/record?uhid={uhid}", rec, tok)
 row = sql(f"SELECT CONCAT(ReferrerId, '|', Name) FROM pat.PatientReferral WHERE PatientId = {pid}")
 check("registration saves the referrer", row == [f"{r1}|Dr Rakesh Sharma"], row)
 sql(f"UPDATE pat.PatientReferral SET ReferredAt = DATEADD(day, -10, SYSUTCDATETIME()) WHERE PatientId = {pid}")
 at = sql(f"SELECT CONVERT(varchar(30), ReferredAt, 126) FROM pat.PatientReferral WHERE PatientId = {pid}")[0]
 rec = call("GET", f"/api/patients/record?uhid={uhid}", token=tok)
 check("record returns the referrer", rec["referrals"][0].get("referrerId") == r1, rec["referrals"])
-call("POST", "/api/patients", rec, tok)
+call("PUT", f"/api/patients/record?uhid={uhid}", rec, tok)
 check("an edit keeps the day of the referral", sql(f"SELECT CONVERT(varchar(30), ReferredAt, 126) FROM pat.PatientReferral WHERE PatientId = {pid}")[0] == at)
 # an unlisted referral by name, for another patient
 uhid2 = sql(f"SELECT TOP 1 Uhid FROM pat.Patient WHERE MergedIntoPatientId IS NULL AND Uhid <> '{uhid}' ORDER BY PatientId")[0]
