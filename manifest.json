@@ -1,0 +1,1846 @@
+[
+ {
+  "file": "000-login.jpg",
+  "module": "start",
+  "name": "Sign in",
+  "path": "login.html"
+ },
+ {
+  "file": "001-start-home.jpg",
+  "module": "start",
+  "name": "Home",
+  "path": "index.html",
+  "errors": []
+ },
+ {
+  "file": "002-hrms-manpower-requisition-mrf.jpg",
+  "module": "hrms",
+  "name": "Manpower requisition (MRF)",
+  "path": "hr/requisitions.html",
+  "errors": []
+ },
+ {
+  "file": "003-hrms-mrf-approvals.jpg",
+  "module": "hrms",
+  "name": "MRF approvals",
+  "path": "hr/mrf-approvals.html",
+  "errors": []
+ },
+ {
+  "file": "004-hrms-mrf-register.jpg",
+  "module": "hrms",
+  "name": "MRF register",
+  "path": "hr/mrf-register.html",
+  "errors": []
+ },
+ {
+  "file": "005-hrms-job-openings.jpg",
+  "module": "hrms",
+  "name": "Job openings",
+  "path": "hr/openings.html",
+  "errors": []
+ },
+ {
+  "file": "006-hrms-careers-page.jpg",
+  "module": "hrms",
+  "name": "Careers page",
+  "path": "careers.html",
+  "errors": []
+ },
+ {
+  "file": "007-hrms-candidate-review.jpg",
+  "module": "hrms",
+  "name": "Candidate review",
+  "path": "hr/review.html",
+  "errors": []
+ },
+ {
+  "file": "008-hrms-candidates.jpg",
+  "module": "hrms",
+  "name": "Candidates",
+  "path": "hr/candidates.html",
+  "errors": []
+ },
+ {
+  "file": "009-hrms-exams-and-question-bank.jpg",
+  "module": "hrms",
+  "name": "Exams and question bank",
+  "path": "hr/cbt-exams.html",
+  "errors": []
+ },
+ {
+  "file": "010-hrms-exam-mapping.jpg",
+  "module": "hrms",
+  "name": "Exam mapping",
+  "path": "hr/cbt-mapping.html",
+  "errors": []
+ },
+ {
+  "file": "011-hrms-exam-day-desk.jpg",
+  "module": "hrms",
+  "name": "Exam-day desk",
+  "path": "hr/cbt-examday.html",
+  "errors": []
+ },
+ {
+  "file": "012-hrms-live-monitor.jpg",
+  "module": "hrms",
+  "name": "Live monitor",
+  "path": "hr/cbt-monitor.html",
+  "errors": []
+ },
+ {
+  "file": "013-hrms-results-and-analysis.jpg",
+  "module": "hrms",
+  "name": "Results and analysis",
+  "path": "hr/cbt-results.html",
+  "errors": []
+ },
+ {
+  "file": "014-hrms-psychometric-review.jpg",
+  "module": "hrms",
+  "name": "Psychometric review",
+  "path": "hr/cbt-psych.html",
+  "errors": []
+ },
+ {
+  "file": "015-hrms-my-interviews.jpg",
+  "module": "hrms",
+  "name": "My interviews",
+  "path": "hr/interviews.html",
+  "errors": []
+ },
+ {
+  "file": "016-hrms-joining-calendar.jpg",
+  "module": "hrms",
+  "name": "Joining calendar",
+  "path": "hr/joining.html",
+  "errors": []
+ },
+ {
+  "file": "017-hrms-induction-checklist.jpg",
+  "module": "hrms",
+  "name": "Induction checklist",
+  "path": "hr/induction.html",
+  "errors": []
+ },
+ {
+  "file": "018-hrms-probation-and-confirmation.jpg",
+  "module": "hrms",
+  "name": "Probation and confirmation",
+  "path": "hr/probation.html",
+  "errors": []
+ },
+ {
+  "file": "019-hrms-shifts-and-duty-roster.jpg",
+  "module": "hrms",
+  "name": "Shifts and duty roster",
+  "path": "hr/roster.html",
+  "errors": []
+ },
+ {
+  "file": "020-hrms-attendance-biometric-import.jpg",
+  "module": "hrms",
+  "name": "Attendance (biometric import)",
+  "path": "hr/attendance.html",
+  "errors": []
+ },
+ {
+  "file": "021-hrms-leave-application-and-approval.jpg",
+  "module": "hrms",
+  "name": "Leave application and approval",
+  "path": "hr/leave.html",
+  "errors": []
+ },
+ {
+  "file": "022-hrms-holidays-and-leave-rules.jpg",
+  "module": "hrms",
+  "name": "Holidays and leave rules",
+  "path": "hr/leave-rules.html",
+  "errors": []
+ },
+ {
+  "file": "023-hrms-salary-structures.jpg",
+  "module": "hrms",
+  "name": "Salary structures",
+  "path": "hr/salary.html?tab=structs",
+  "errors": []
+ },
+ {
+  "file": "024-hrms-employee-salaries.jpg",
+  "module": "hrms",
+  "name": "Employee salaries",
+  "path": "hr/salary.html",
+  "errors": []
+ },
+ {
+  "file": "025-hrms-assign-structures-in-bulk.jpg",
+  "module": "hrms",
+  "name": "Assign structures in bulk",
+  "path": "hr/salary.html?tab=assign",
+  "errors": []
+ },
+ {
+  "file": "026-hrms-bulk-salary-revision-and-arrears.jpg",
+  "module": "hrms",
+  "name": "Bulk salary revision and arrears",
+  "path": "hr/salary.html?tab=revise",
+  "errors": []
+ },
+ {
+  "file": "027-hrms-monthly-payroll-run.jpg",
+  "module": "hrms",
+  "name": "Monthly payroll run",
+  "path": "hr/payroll.html",
+  "errors": []
+ },
+ {
+  "file": "028-hrms-payslips.jpg",
+  "module": "hrms",
+  "name": "Payslips",
+  "path": "hr/payslips.html",
+  "errors": []
+ },
+ {
+  "file": "029-hrms-pf-esi-and-tds.jpg",
+  "module": "hrms",
+  "name": "PF, ESI and TDS",
+  "path": "hr/statutory.html",
+  "errors": []
+ },
+ {
+  "file": "030-hrms-loans-and-advances.jpg",
+  "module": "hrms",
+  "name": "Loans and advances",
+  "path": "hr/loans.html",
+  "errors": []
+ },
+ {
+  "file": "031-hrms-reimbursements.jpg",
+  "module": "hrms",
+  "name": "Reimbursements",
+  "path": "hr/reimbursements.html",
+  "errors": []
+ },
+ {
+  "file": "032-hrms-appraisals.jpg",
+  "module": "hrms",
+  "name": "Appraisals",
+  "path": "hr/appraisals.html",
+  "errors": []
+ },
+ {
+  "file": "033-hrms-training-and-credentialing.jpg",
+  "module": "hrms",
+  "name": "Training and credentialing",
+  "path": "hr/training.html",
+  "errors": []
+ },
+ {
+  "file": "034-hrms-transfers-and-promotions.jpg",
+  "module": "hrms",
+  "name": "Transfers and promotions",
+  "path": "hr/movements.html",
+  "errors": []
+ },
+ {
+  "file": "035-hrms-discipline-and-grievances.jpg",
+  "module": "hrms",
+  "name": "Discipline and grievances",
+  "path": "hr/cases.html",
+  "errors": []
+ },
+ {
+  "file": "036-hrms-resignation-and-notice.jpg",
+  "module": "hrms",
+  "name": "Resignation and notice",
+  "path": "hr/separations.html",
+  "errors": []
+ },
+ {
+  "file": "037-hrms-exit-interview.jpg",
+  "module": "hrms",
+  "name": "Exit interview",
+  "path": "hr/separations.html?tab=exit",
+  "errors": []
+ },
+ {
+  "file": "038-hrms-no-dues-clearance.jpg",
+  "module": "hrms",
+  "name": "No-dues clearance",
+  "path": "hr/separations.html?tab=nodues",
+  "errors": []
+ },
+ {
+  "file": "039-hrms-full-and-final-settlement.jpg",
+  "module": "hrms",
+  "name": "Full and final settlement",
+  "path": "hr/separations.html?tab=settle",
+  "errors": []
+ },
+ {
+  "file": "040-hrms-relieving-and-experience-letters.jpg",
+  "module": "hrms",
+  "name": "Relieving and experience letters",
+  "path": "hr/separations.html?tab=letters",
+  "errors": []
+ },
+ {
+  "file": "041-hrms-headcount-attrition-and-hr-dashboard.jpg",
+  "module": "hrms",
+  "name": "Headcount, attrition and HR dashboard",
+  "path": "hr/dashboard.html",
+  "errors": []
+ },
+ {
+  "file": "042-hrms-departments.jpg",
+  "module": "hrms",
+  "name": "Departments",
+  "path": "admin/departments.html?m=hrms",
+  "errors": []
+ },
+ {
+  "file": "043-hrms-designations-and-document-lists.jpg",
+  "module": "hrms",
+  "name": "Designations and document lists",
+  "path": "admin/lookups.html?m=hrms",
+  "errors": []
+ },
+ {
+  "file": "044-hrms-employees.jpg",
+  "module": "hrms",
+  "name": "Employees",
+  "path": "admin/employees.html?m=hrms",
+  "errors": []
+ },
+ {
+  "file": "045-hrms-mrf-approval-matrix.jpg",
+  "module": "hrms",
+  "name": "MRF approval matrix",
+  "path": "hr/mrf-matrix.html",
+  "errors": []
+ },
+ {
+  "file": "046-hrms-reviewer-scopes.jpg",
+  "module": "hrms",
+  "name": "Reviewer scopes",
+  "path": "hr/review-scopes.html",
+  "errors": []
+ },
+ {
+  "file": "047-front-office-register-patient.jpg",
+  "module": "front-office",
+  "name": "Register patient",
+  "path": "front-office/patient-registration.html",
+  "errors": []
+ },
+ {
+  "file": "048-front-office-find-patient.jpg",
+  "module": "front-office",
+  "name": "Find patient",
+  "path": "front-office/patient-search.html",
+  "errors": []
+ },
+ {
+  "file": "049-front-office-abha-scan-and-share.jpg",
+  "module": "front-office",
+  "name": "ABHA Scan and Share",
+  "path": "front-office/abha-queue.html",
+  "errors": []
+ },
+ {
+  "file": "050-front-office-merge-duplicate-records.jpg",
+  "module": "front-office",
+  "name": "Merge duplicate records",
+  "path": "front-office/patient-merge.html",
+  "errors": []
+ },
+ {
+  "file": "051-front-office-mark-patient-deceased.jpg",
+  "module": "front-office",
+  "name": "Mark patient deceased",
+  "path": "front-office/deceased.html",
+  "errors": []
+ },
+ {
+  "file": "052-front-office-family-linking.jpg",
+  "module": "front-office",
+  "name": "Family linking",
+  "path": "front-office/family.html",
+  "errors": []
+ },
+ {
+  "file": "053-front-office-patient-documents.jpg",
+  "module": "front-office",
+  "name": "Patient documents",
+  "path": "front-office/patient-documents.html",
+  "errors": []
+ },
+ {
+  "file": "054-front-office-book-appointment.jpg",
+  "module": "front-office",
+  "name": "Book appointment",
+  "path": "front-office/appointments.html",
+  "errors": []
+ },
+ {
+  "file": "055-front-office-appointment-list.jpg",
+  "module": "front-office",
+  "name": "Appointment list",
+  "path": "front-office/appointment-list.html",
+  "errors": []
+ },
+ {
+  "file": "056-front-office-book-in-bulk.jpg",
+  "module": "front-office",
+  "name": "Book in bulk",
+  "path": "front-office/appointment-list.html?tab=bulk",
+  "errors": []
+ },
+ {
+  "file": "057-front-office-doctor-schedules.jpg",
+  "module": "front-office",
+  "name": "Doctor schedules",
+  "path": "admin/doctors.html",
+  "errors": []
+ },
+ {
+  "file": "058-front-office-block-schedule.jpg",
+  "module": "front-office",
+  "name": "Block schedule",
+  "path": "admin/doctors.html#leave",
+  "errors": []
+ },
+ {
+  "file": "059-front-office-doctor-roster.jpg",
+  "module": "front-office",
+  "name": "Doctor roster",
+  "path": "front-office/roster.html",
+  "errors": []
+ },
+ {
+  "file": "060-front-office-health-check-up-booking.jpg",
+  "module": "front-office",
+  "name": "Health check-up booking",
+  "path": "front-office/checkups.html",
+  "errors": []
+ },
+ {
+  "file": "061-front-office-home-care-booking.jpg",
+  "module": "front-office",
+  "name": "Home care booking",
+  "path": "front-office/home-care.html",
+  "errors": []
+ },
+ {
+  "file": "062-front-office-op-bill.jpg",
+  "module": "front-office",
+  "name": "OP bill",
+  "path": "front-office/op-bill.html",
+  "errors": []
+ },
+ {
+  "file": "063-front-office-orders-to-bill.jpg",
+  "module": "front-office",
+  "name": "Orders to bill",
+  "path": "front-office/orders-to-bill.html",
+  "errors": []
+ },
+ {
+  "file": "064-front-office-bills-and-receipts.jpg",
+  "module": "front-office",
+  "name": "Bills and receipts",
+  "path": "front-office/bills.html",
+  "errors": []
+ },
+ {
+  "file": "065-front-office-discount-approvals.jpg",
+  "module": "front-office",
+  "name": "Discount approvals",
+  "path": "front-office/discount-approvals.html",
+  "errors": []
+ },
+ {
+  "file": "066-front-office-deposits.jpg",
+  "module": "front-office",
+  "name": "Deposits",
+  "path": "front-office/deposits.html",
+  "errors": []
+ },
+ {
+  "file": "067-front-office-refund-approval.jpg",
+  "module": "front-office",
+  "name": "Refund approval",
+  "path": "front-office/refunds.html",
+  "errors": []
+ },
+ {
+  "file": "068-front-office-surgery-and-medical-estimate.jpg",
+  "module": "front-office",
+  "name": "Surgery and medical estimate",
+  "path": "front-office/estimates.html",
+  "errors": []
+ },
+ {
+  "file": "069-front-office-price-enquiry.jpg",
+  "module": "front-office",
+  "name": "Price enquiry",
+  "path": "front-office/price-enquiry.html",
+  "errors": []
+ },
+ {
+  "file": "070-front-office-consultation-queue.jpg",
+  "module": "front-office",
+  "name": "Consultation queue",
+  "path": "front-office/opd-queue.html",
+  "errors": []
+ },
+ {
+  "file": "071-front-office-registration-queue.jpg",
+  "module": "front-office",
+  "name": "Registration queue",
+  "path": "front-office/registration-queue.html",
+  "errors": []
+ },
+ {
+  "file": "072-queue-opd-token-display.jpg",
+  "module": "queue",
+  "name": "OPD token display",
+  "path": "queue/display.html",
+  "errors": []
+ },
+ {
+  "file": "073-queue-registration-display.jpg",
+  "module": "queue",
+  "name": "Registration display",
+  "path": "queue/counter-display.html?q=REG",
+  "errors": []
+ },
+ {
+  "file": "074-queue-lab-queue.jpg",
+  "module": "queue",
+  "name": "Lab queue",
+  "path": "queue/counter-display.html?q=LAB",
+  "errors": []
+ },
+ {
+  "file": "075-queue-pharmacy-queue.jpg",
+  "module": "queue",
+  "name": "Pharmacy queue",
+  "path": "queue/counter-display.html?q=PHARM",
+  "errors": []
+ },
+ {
+  "file": "076-plans-create-plan.jpg",
+  "module": "plans",
+  "name": "Create plan",
+  "path": "plans/plans.html",
+  "errors": []
+ },
+ {
+  "file": "077-plans-assign-plan.jpg",
+  "module": "plans",
+  "name": "Assign plan",
+  "path": "plans/assign.html",
+  "errors": []
+ },
+ {
+  "file": "078-plans-plan-ledger.jpg",
+  "module": "plans",
+  "name": "Plan ledger",
+  "path": "plans/ledger.html",
+  "errors": []
+ },
+ {
+  "file": "079-plans-patient-wallet.jpg",
+  "module": "plans",
+  "name": "Patient wallet",
+  "path": "plans/wallet.html",
+  "errors": []
+ },
+ {
+  "file": "080-plans-advance-deposits.jpg",
+  "module": "plans",
+  "name": "Advance deposits",
+  "path": "front-office/deposits.html",
+  "errors": []
+ },
+ {
+  "file": "081-physician-opd-worklist.jpg",
+  "module": "physician",
+  "name": "OPD worklist",
+  "path": "doctor/worklist.html",
+  "errors": []
+ },
+ {
+  "file": "082-physician-referrals-to-me.jpg",
+  "module": "physician",
+  "name": "Referrals to me",
+  "path": "doctor/worklist.html?tab=ref",
+  "errors": []
+ },
+ {
+  "file": "083-physician-my-in-patients.jpg",
+  "module": "physician",
+  "name": "My in-patients",
+  "path": "nursing/station.html?mine=1",
+  "errors": []
+ },
+ {
+  "file": "084-physician-emergency.jpg",
+  "module": "physician",
+  "name": "Emergency",
+  "path": "doctor/emergency.html",
+  "errors": []
+ },
+ {
+  "file": "085-physician-discharge-summary.jpg",
+  "module": "physician",
+  "name": "Discharge summary",
+  "path": "doctor/discharge-list.html",
+  "errors": []
+ },
+ {
+  "file": "086-physician-pharmacy-queries.jpg",
+  "module": "physician",
+  "name": "Pharmacy queries",
+  "path": "doctor/rx-queries.html",
+  "errors": []
+ },
+ {
+  "file": "087-nursing-nursing-station-board.jpg",
+  "module": "nursing",
+  "name": "Nursing station board",
+  "path": "nursing/station.html",
+  "errors": []
+ },
+ {
+  "file": "088-nursing-nabh-forms-set-up.jpg",
+  "module": "nursing",
+  "name": "NABH forms set-up",
+  "path": "nursing/forms-setup.html",
+  "errors": []
+ },
+ {
+  "file": "089-nursing-drug-requests.jpg",
+  "module": "nursing",
+  "name": "Drug requests",
+  "path": "nursing/requests.html",
+  "errors": []
+ },
+ {
+  "file": "090-nursing-drug-returns.jpg",
+  "module": "nursing",
+  "name": "Drug returns",
+  "path": "nursing/returns.html",
+  "errors": []
+ },
+ {
+  "file": "091-nursing-diet-status.jpg",
+  "module": "nursing",
+  "name": "Diet status",
+  "path": "nursing/diet.html",
+  "errors": []
+ },
+ {
+  "file": "092-emergency-emergency-board.jpg",
+  "module": "emergency",
+  "name": "Emergency board",
+  "path": "er/board.html",
+  "errors": []
+ },
+ {
+  "file": "093-emergency-register-a-patient.jpg",
+  "module": "emergency",
+  "name": "Register a patient",
+  "path": "er/board.html?new=1",
+  "errors": []
+ },
+ {
+  "file": "094-emergency-emergency-register.jpg",
+  "module": "emergency",
+  "name": "Emergency register",
+  "path": "er/register.html",
+  "errors": []
+ },
+ {
+  "file": "095-emergency-medico-legal-register.jpg",
+  "module": "emergency",
+  "name": "Medico-legal register",
+  "path": "er/register.html?mlc=1",
+  "errors": []
+ },
+ {
+  "file": "096-emergency-emergency-billing-op-bill.jpg",
+  "module": "emergency",
+  "name": "Emergency billing (OP Bill)",
+  "path": "front-office/op-bill.html",
+  "errors": []
+ },
+ {
+  "file": "097-emergency-emergency-bays.jpg",
+  "module": "emergency",
+  "name": "Emergency bays",
+  "path": "er/setup.html",
+  "errors": []
+ },
+ {
+  "file": "098-adt-admit-patient.jpg",
+  "module": "adt",
+  "name": "Admit patient",
+  "path": "ipd/admit.html?m=adt",
+  "errors": []
+ },
+ {
+  "file": "099-adt-admitted-patients.jpg",
+  "module": "adt",
+  "name": "Admitted patients",
+  "path": "ipd/admit.html?m=adt#list",
+  "errors": []
+ },
+ {
+  "file": "100-adt-admission-advice-from-opd.jpg",
+  "module": "adt",
+  "name": "Admission advice from OPD",
+  "path": "ipd/admit.html?m=adt#advice",
+  "errors": []
+ },
+ {
+  "file": "101-adt-bed-booking.jpg",
+  "module": "adt",
+  "name": "Bed booking",
+  "path": "ipd/bookings.html?m=adt",
+  "errors": []
+ },
+ {
+  "file": "102-adt-pre-authorisation.jpg",
+  "module": "adt",
+  "name": "Pre-authorisation",
+  "path": "ipd/preauth.html?m=adt",
+  "errors": []
+ },
+ {
+  "file": "103-adt-bed-board.jpg",
+  "module": "adt",
+  "name": "Bed board",
+  "path": "ipd/bed-board.html?m=adt",
+  "errors": []
+ },
+ {
+  "file": "104-adt-release-retained-bed.jpg",
+  "module": "adt",
+  "name": "Release retained bed",
+  "path": "ipd/retained.html?m=adt",
+  "errors": []
+ },
+ {
+  "file": "105-adt-ip-bill-refund-and-discharge.jpg",
+  "module": "adt",
+  "name": "IP bill, refund and discharge",
+  "path": "billing/ip-bill.html?m=adt",
+  "errors": []
+ },
+ {
+  "file": "106-adt-wards-rooms-and-beds.jpg",
+  "module": "adt",
+  "name": "Wards, rooms and beds",
+  "path": "admin/wards.html?m=adt",
+  "errors": []
+ },
+ {
+  "file": "107-adt-bed-types-and-charges.jpg",
+  "module": "adt",
+  "name": "Bed types and charges",
+  "path": "admin/ipd-setup.html?m=adt",
+  "errors": []
+ },
+ {
+  "file": "108-adt-nursing-stations.jpg",
+  "module": "adt",
+  "name": "Nursing stations",
+  "path": "admin/ipd-setup.html?m=adt#ns",
+  "errors": []
+ },
+ {
+  "file": "109-sample-collect-samples.jpg",
+  "module": "sample",
+  "name": "Collect samples",
+  "path": "lab/collection.html",
+  "errors": []
+ },
+ {
+  "file": "110-sample-dispatch-to-lab.jpg",
+  "module": "sample",
+  "name": "Dispatch to lab",
+  "path": "lab/dispatch.html",
+  "errors": []
+ },
+ {
+  "file": "111-sample-home-collection.jpg",
+  "module": "sample",
+  "name": "Home collection",
+  "path": "lab/home-collection.html",
+  "errors": []
+ },
+ {
+  "file": "112-lab-lab-worklist-receive-results-verify.jpg",
+  "module": "lab",
+  "name": "Lab worklist (receive, results, verify)",
+  "path": "lab/worklist.html",
+  "errors": []
+ },
+ {
+  "file": "113-lab-critical-results.jpg",
+  "module": "lab",
+  "name": "Critical results",
+  "path": "lab/worklist.html?show=CRIT",
+  "errors": []
+ },
+ {
+  "file": "114-lab-receive-sample-dispatches.jpg",
+  "module": "lab",
+  "name": "Receive sample dispatches",
+  "path": "lab/dispatch.html?tab=sent&m=lab",
+  "errors": []
+ },
+ {
+  "file": "115-lab-lab-tests-and-parameters.jpg",
+  "module": "lab",
+  "name": "Lab tests and parameters",
+  "path": "lab/tests.html",
+  "errors": []
+ },
+ {
+  "file": "116-radiology-imaging-worklist.jpg",
+  "module": "radiology",
+  "name": "Imaging worklist",
+  "path": "radiology/worklist.html",
+  "errors": []
+ },
+ {
+  "file": "117-radiology-radiology-tests-and-report-templates.jpg",
+  "module": "radiology",
+  "name": "Radiology tests and report templates",
+  "path": "radiology/setup.html",
+  "errors": []
+ },
+ {
+  "file": "118-bloodbank-donor-registration.jpg",
+  "module": "bloodbank",
+  "name": "Donor registration",
+  "path": "bloodbank/donors.html",
+  "errors": []
+ },
+ {
+  "file": "119-bloodbank-blood-donation-camps.jpg",
+  "module": "bloodbank",
+  "name": "Blood donation camps",
+  "path": "bloodbank/camps.html",
+  "errors": []
+ },
+ {
+  "file": "120-bloodbank-donor-recall.jpg",
+  "module": "bloodbank",
+  "name": "Donor recall",
+  "path": "bloodbank/recall.html",
+  "errors": []
+ },
+ {
+  "file": "121-bloodbank-testing-and-components.jpg",
+  "module": "bloodbank",
+  "name": "Testing and components",
+  "path": "bloodbank/donations.html",
+  "errors": []
+ },
+ {
+  "file": "122-bloodbank-cross-match-and-issue.jpg",
+  "module": "bloodbank",
+  "name": "Cross-match and issue",
+  "path": "bloodbank/requests.html",
+  "errors": []
+ },
+ {
+  "file": "123-bloodbank-haemovigilance-reactions.jpg",
+  "module": "bloodbank",
+  "name": "Haemovigilance (reactions)",
+  "path": "bloodbank/reactions.html",
+  "errors": []
+ },
+ {
+  "file": "124-bloodbank-component-stock.jpg",
+  "module": "bloodbank",
+  "name": "Component stock",
+  "path": "bloodbank/stock.html",
+  "errors": []
+ },
+ {
+  "file": "125-bloodbank-component-quality-control.jpg",
+  "module": "bloodbank",
+  "name": "Component quality control",
+  "path": "bloodbank/qc.html",
+  "errors": []
+ },
+ {
+  "file": "126-bloodbank-bags-kits-and-reagents.jpg",
+  "module": "bloodbank",
+  "name": "Bags, kits and reagents",
+  "path": "bloodbank/supplies.html",
+  "errors": []
+ },
+ {
+  "file": "127-bloodbank-equipment-and-temperature.jpg",
+  "module": "bloodbank",
+  "name": "Equipment and temperature",
+  "path": "bloodbank/equipment.html",
+  "errors": []
+ },
+ {
+  "file": "128-bloodbank-registers-and-reports.jpg",
+  "module": "bloodbank",
+  "name": "Registers and reports",
+  "path": "bloodbank/reports.html",
+  "errors": []
+ },
+ {
+  "file": "129-bloodbank-monthly-report.jpg",
+  "module": "bloodbank",
+  "name": "Monthly report",
+  "path": "bloodbank/reports.html?tab=month",
+  "errors": []
+ },
+ {
+  "file": "130-bloodbank-blood-components.jpg",
+  "module": "bloodbank",
+  "name": "Blood components",
+  "path": "bloodbank/setup.html",
+  "errors": []
+ },
+ {
+  "file": "131-bloodbank-donor-questionnaire.jpg",
+  "module": "bloodbank",
+  "name": "Donor questionnaire",
+  "path": "bloodbank/setup.html?tab=questions",
+  "errors": []
+ },
+ {
+  "file": "132-billing-ip-bill.jpg",
+  "module": "billing",
+  "name": "IP bill",
+  "path": "billing/ip-bill.html?m=billing",
+  "errors": []
+ },
+ {
+  "file": "133-billing-discharged-patients.jpg",
+  "module": "billing",
+  "name": "Discharged patients",
+  "path": "billing/ip-bill.html?m=billing#discharged",
+  "errors": []
+ },
+ {
+  "file": "134-billing-due-settlement.jpg",
+  "module": "billing",
+  "name": "Due settlement",
+  "path": "front-office/bills.html?m=billing",
+  "errors": []
+ },
+ {
+  "file": "135-billing-discount-approvals.jpg",
+  "module": "billing",
+  "name": "Discount approvals",
+  "path": "front-office/discount-approvals.html?m=billing",
+  "errors": []
+ },
+ {
+  "file": "136-billing-packages.jpg",
+  "module": "billing",
+  "name": "Packages",
+  "path": "billing/packages.html?m=billing",
+  "errors": []
+ },
+ {
+  "file": "137-billing-op-packages.jpg",
+  "module": "billing",
+  "name": "OP packages",
+  "path": "billing/packages.html?type=OP&m=billing",
+  "errors": []
+ },
+ {
+  "file": "138-billing-services-and-prices.jpg",
+  "module": "billing",
+  "name": "Services and prices",
+  "path": "admin/services.html?m=billing",
+  "errors": []
+ },
+ {
+  "file": "139-billing-tariffs.jpg",
+  "module": "billing",
+  "name": "Tariffs",
+  "path": "admin/tariffs.html?m=billing",
+  "errors": []
+ },
+ {
+  "file": "140-pharmacy-op-sale.jpg",
+  "module": "pharmacy",
+  "name": "OP sale",
+  "path": "pharmacy/op-sale.html",
+  "errors": []
+ },
+ {
+  "file": "141-pharmacy-sales-and-returns.jpg",
+  "module": "pharmacy",
+  "name": "Sales and returns",
+  "path": "pharmacy/sales.html",
+  "errors": []
+ },
+ {
+  "file": "142-pharmacy-pickup-queue.jpg",
+  "module": "pharmacy",
+  "name": "Pickup queue",
+  "path": "pharmacy/pickup-queue.html",
+  "errors": []
+ },
+ {
+  "file": "143-pharmacy-ip-issue.jpg",
+  "module": "pharmacy",
+  "name": "IP issue",
+  "path": "scm/ip-issue.html?m=pharmacy",
+  "errors": []
+ },
+ {
+  "file": "144-pharmacy-ip-return.jpg",
+  "module": "pharmacy",
+  "name": "IP return",
+  "path": "pharmacy/ip-return.html",
+  "errors": []
+ },
+ {
+  "file": "145-pharmacy-prescription-review.jpg",
+  "module": "pharmacy",
+  "name": "Prescription review",
+  "path": "pharmacy/rx-review.html",
+  "errors": []
+ },
+ {
+  "file": "146-pharmacy-schedule-h1-register.jpg",
+  "module": "pharmacy",
+  "name": "Schedule H1 register",
+  "path": "pharmacy/sales.html?tab=h1",
+  "errors": []
+ },
+ {
+  "file": "147-pharmacy-stock-enquiry.jpg",
+  "module": "pharmacy",
+  "name": "Stock enquiry",
+  "path": "scm/stock.html?m=pharmacy",
+  "errors": []
+ },
+ {
+  "file": "148-pharmacy-opening-stock.jpg",
+  "module": "pharmacy",
+  "name": "Opening stock",
+  "path": "scm/opening.html?m=pharmacy",
+  "errors": []
+ },
+ {
+  "file": "149-pharmacy-indent-to-the-main-store.jpg",
+  "module": "pharmacy",
+  "name": "Indent to the main store",
+  "path": "scm/indents.html?m=pharmacy",
+  "errors": []
+ },
+ {
+  "file": "150-pharmacy-receive-issued-stock.jpg",
+  "module": "pharmacy",
+  "name": "Receive issued stock",
+  "path": "scm/receive.html?m=pharmacy",
+  "errors": []
+ },
+ {
+  "file": "151-pharmacy-return-to-the-main-store.jpg",
+  "module": "pharmacy",
+  "name": "Return to the main store",
+  "path": "scm/dept-return.html?m=pharmacy",
+  "errors": []
+ },
+ {
+  "file": "152-pharmacy-physical-stock-verification.jpg",
+  "module": "pharmacy",
+  "name": "Physical stock verification",
+  "path": "scm/stock-count.html?m=pharmacy",
+  "errors": []
+ },
+ {
+  "file": "153-pharmacy-stores.jpg",
+  "module": "pharmacy",
+  "name": "Stores",
+  "path": "admin/stores.html?m=pharmacy",
+  "errors": []
+ },
+ {
+  "file": "154-pharmacy-item-master.jpg",
+  "module": "pharmacy",
+  "name": "Item master",
+  "path": "admin/items.html?m=pharmacy",
+  "errors": []
+ },
+ {
+  "file": "155-pharmacy-vendors.jpg",
+  "module": "pharmacy",
+  "name": "Vendors",
+  "path": "admin/vendors.html?m=pharmacy",
+  "errors": []
+ },
+ {
+  "file": "156-pharmacy-item-groups-categories-and-po-approval.jpg",
+  "module": "pharmacy",
+  "name": "Item groups, categories and PO approval",
+  "path": "admin/scm-setup.html?m=pharmacy",
+  "errors": []
+ },
+ {
+  "file": "157-inventory-stock-enquiry.jpg",
+  "module": "inventory",
+  "name": "Stock enquiry",
+  "path": "scm/stock.html",
+  "errors": []
+ },
+ {
+  "file": "158-inventory-opening-stock.jpg",
+  "module": "inventory",
+  "name": "Opening stock",
+  "path": "scm/opening.html",
+  "errors": []
+ },
+ {
+  "file": "159-inventory-indent.jpg",
+  "module": "inventory",
+  "name": "Indent",
+  "path": "scm/indents.html",
+  "errors": []
+ },
+ {
+  "file": "160-inventory-issue-against-indent.jpg",
+  "module": "inventory",
+  "name": "Issue against indent",
+  "path": "scm/issue.html",
+  "errors": []
+ },
+ {
+  "file": "161-inventory-receive-issued-stock.jpg",
+  "module": "inventory",
+  "name": "Receive issued stock",
+  "path": "scm/receive.html",
+  "errors": []
+ },
+ {
+  "file": "162-inventory-department-return.jpg",
+  "module": "inventory",
+  "name": "Department return",
+  "path": "scm/dept-return.html",
+  "errors": []
+ },
+ {
+  "file": "163-inventory-physical-stock-verification.jpg",
+  "module": "inventory",
+  "name": "Physical stock verification",
+  "path": "scm/stock-count.html",
+  "errors": []
+ },
+ {
+  "file": "164-inventory-purchase-request.jpg",
+  "module": "inventory",
+  "name": "Purchase request",
+  "path": "scm/purchase-requests.html",
+  "errors": []
+ },
+ {
+  "file": "165-inventory-purchase-order.jpg",
+  "module": "inventory",
+  "name": "Purchase order",
+  "path": "scm/purchase-orders.html",
+  "errors": []
+ },
+ {
+  "file": "166-inventory-po-approval.jpg",
+  "module": "inventory",
+  "name": "PO approval",
+  "path": "scm/po-approval.html",
+  "errors": []
+ },
+ {
+  "file": "167-inventory-goods-receipt-grn.jpg",
+  "module": "inventory",
+  "name": "Goods receipt (GRN)",
+  "path": "scm/grn.html",
+  "errors": []
+ },
+ {
+  "file": "168-inventory-purchase-return.jpg",
+  "module": "inventory",
+  "name": "Purchase return",
+  "path": "scm/purchase-return.html",
+  "errors": []
+ },
+ {
+  "file": "169-inventory-stores.jpg",
+  "module": "inventory",
+  "name": "Stores",
+  "path": "admin/stores.html?m=inventory",
+  "errors": []
+ },
+ {
+  "file": "170-inventory-item-master.jpg",
+  "module": "inventory",
+  "name": "Item master",
+  "path": "admin/items.html?m=inventory",
+  "errors": []
+ },
+ {
+  "file": "171-inventory-vendors.jpg",
+  "module": "inventory",
+  "name": "Vendors",
+  "path": "admin/vendors.html?m=inventory",
+  "errors": []
+ },
+ {
+  "file": "172-inventory-item-groups-categories-and-po-approval.jpg",
+  "module": "inventory",
+  "name": "Item groups, categories and PO approval",
+  "path": "admin/scm-setup.html?m=inventory",
+  "errors": []
+ },
+ {
+  "file": "173-assets-asset-register.jpg",
+  "module": "assets",
+  "name": "Asset register",
+  "path": "asset/register.html",
+  "errors": []
+ },
+ {
+  "file": "174-assets-in-store-to-issue-to-departments.jpg",
+  "module": "assets",
+  "name": "In store, to issue to departments",
+  "path": "asset/register.html?due=store",
+  "errors": []
+ },
+ {
+  "file": "175-assets-contracts-and-warranties-ending.jpg",
+  "module": "assets",
+  "name": "Contracts and warranties ending",
+  "path": "asset/register.html?due=contract",
+  "errors": []
+ },
+ {
+  "file": "176-assets-assets-out-of-order.jpg",
+  "module": "assets",
+  "name": "Assets out of order",
+  "path": "asset/register.html?due=down",
+  "errors": []
+ },
+ {
+  "file": "177-assets-register-assets-received.jpg",
+  "module": "assets",
+  "name": "Register assets received",
+  "path": "asset/intake.html",
+  "errors": []
+ },
+ {
+  "file": "178-assets-stores-items-that-are-assets.jpg",
+  "module": "assets",
+  "name": "Stores items that are assets",
+  "path": "asset/setup.html?tab=items",
+  "errors": []
+ },
+ {
+  "file": "179-assets-teams-and-categories.jpg",
+  "module": "assets",
+  "name": "Teams and categories",
+  "path": "asset/setup.html",
+  "errors": []
+ },
+ {
+  "file": "180-maint-raise-a-complaint.jpg",
+  "module": "maint",
+  "name": "Raise a complaint",
+  "path": "maint/complaints.html?raise=1",
+  "errors": []
+ },
+ {
+  "file": "181-maint-my-complaints.jpg",
+  "module": "maint",
+  "name": "My complaints",
+  "path": "maint/complaints.html",
+  "errors": []
+ },
+ {
+  "file": "182-maint-work-queue.jpg",
+  "module": "maint",
+  "name": "Work queue",
+  "path": "maint/queue.html",
+  "errors": []
+ },
+ {
+  "file": "183-maint-my-jobs.jpg",
+  "module": "maint",
+  "name": "My jobs",
+  "path": "maint/queue.html?scope=assigned",
+  "errors": []
+ },
+ {
+  "file": "184-maint-preventive-maintenance.jpg",
+  "module": "maint",
+  "name": "Preventive maintenance",
+  "path": "maint/ppm.html",
+  "errors": []
+ },
+ {
+  "file": "185-maint-team-members-and-response-times.jpg",
+  "module": "maint",
+  "name": "Team members and response times",
+  "path": "maint/setup.html",
+  "errors": []
+ },
+ {
+  "file": "186-reports-analytics-all-dashboards.jpg",
+  "module": "reports",
+  "name": "Analytics (all dashboards)",
+  "path": "analytics.html",
+  "errors": []
+ },
+ {
+  "file": "187-reports-report-library.jpg",
+  "module": "reports",
+  "name": "Report library",
+  "path": "framework/report.html",
+  "errors": []
+ },
+ {
+  "file": "188-reports-designed-reports.jpg",
+  "module": "reports",
+  "name": "Designed reports",
+  "path": "framework/layout.html",
+  "errors": []
+ },
+ {
+  "file": "189-reports-census.jpg",
+  "module": "reports",
+  "name": "Census",
+  "path": "reports/census.html",
+  "errors": []
+ },
+ {
+  "file": "190-reports-revenue-dashboards.jpg",
+  "module": "reports",
+  "name": "Revenue dashboards",
+  "path": "reports/revenue.html",
+  "errors": []
+ },
+ {
+  "file": "191-studio-form-designer.jpg",
+  "module": "studio",
+  "name": "Form designer",
+  "path": "framework/form-designer.html",
+  "errors": []
+ },
+ {
+  "file": "192-studio-data-lists.jpg",
+  "module": "studio",
+  "name": "Data lists",
+  "path": "framework/data-lists.html",
+  "errors": []
+ },
+ {
+  "file": "193-studio-report-designer.jpg",
+  "module": "studio",
+  "name": "Report designer",
+  "path": "framework/report-designer.html",
+  "errors": []
+ },
+ {
+  "file": "194-studio-report-layout-designer.jpg",
+  "module": "studio",
+  "name": "Report layout designer",
+  "path": "framework/layout-designer.html",
+  "errors": []
+ },
+ {
+  "file": "195-studio-sql-queries.jpg",
+  "module": "studio",
+  "name": "SQL queries",
+  "path": "framework/sql-queries.html",
+  "errors": []
+ },
+ {
+  "file": "196-studio-print-templates.jpg",
+  "module": "studio",
+  "name": "Print templates",
+  "path": "framework/print-designer.html",
+  "errors": []
+ },
+ {
+  "file": "197-studio-dashboard-designer.jpg",
+  "module": "studio",
+  "name": "Dashboard designer",
+  "path": "framework/dashboard-designer.html",
+  "errors": []
+ },
+ {
+  "file": "198-studio-messages-and-schedules.jpg",
+  "module": "studio",
+  "name": "Messages and schedules",
+  "path": "framework/messages.html",
+  "errors": []
+ },
+ {
+  "file": "199-studio-menu-builder.jpg",
+  "module": "studio",
+  "name": "Menu builder",
+  "path": "framework/menu-builder.html",
+  "errors": []
+ },
+ {
+  "file": "200-studio-patient-import.jpg",
+  "module": "studio",
+  "name": "Patient import",
+  "path": "framework/patient-import.html",
+  "errors": []
+ },
+ {
+  "file": "201-studio-clear-patient-data.jpg",
+  "module": "studio",
+  "name": "Clear patient data",
+  "path": "framework/data-reset.html",
+  "errors": []
+ },
+ {
+  "file": "202-studio-dashboards.jpg",
+  "module": "studio",
+  "name": "Dashboards",
+  "path": "framework/dashboard.html",
+  "errors": []
+ },
+ {
+  "file": "203-studio-report-library.jpg",
+  "module": "studio",
+  "name": "Report library",
+  "path": "framework/report.html",
+  "errors": []
+ },
+ {
+  "file": "204-studio-designed-reports.jpg",
+  "module": "studio",
+  "name": "Designed reports",
+  "path": "framework/layout.html",
+  "errors": []
+ },
+ {
+  "file": "205-admin-organisation-logo-and-units.jpg",
+  "module": "admin",
+  "name": "Organisation, logo and units",
+  "path": "admin/organisation.html",
+  "errors": []
+ },
+ {
+  "file": "206-admin-departments.jpg",
+  "module": "admin",
+  "name": "Departments",
+  "path": "admin/departments.html",
+  "errors": []
+ },
+ {
+  "file": "207-admin-designations.jpg",
+  "module": "admin",
+  "name": "Designations",
+  "path": "admin/lookups.html?type=DESIGNATION",
+  "errors": []
+ },
+ {
+  "file": "208-admin-employees.jpg",
+  "module": "admin",
+  "name": "Employees",
+  "path": "admin/employees.html",
+  "errors": []
+ },
+ {
+  "file": "209-admin-doctors-and-opd-schedules.jpg",
+  "module": "admin",
+  "name": "Doctors and OPD schedules",
+  "path": "admin/doctors.html",
+  "errors": []
+ },
+ {
+  "file": "210-admin-doctor-qualifications.jpg",
+  "module": "admin",
+  "name": "Doctor qualifications",
+  "path": "admin/lookups.html?type=DOC_QUAL",
+  "errors": []
+ },
+ {
+  "file": "211-admin-users.jpg",
+  "module": "admin",
+  "name": "Users",
+  "path": "admin/users.html",
+  "errors": []
+ },
+ {
+  "file": "212-admin-roles-and-permissions.jpg",
+  "module": "admin",
+  "name": "Roles and permissions",
+  "path": "admin/roles.html",
+  "errors": []
+ },
+ {
+  "file": "213-admin-doctor-workbench-access.jpg",
+  "module": "admin",
+  "name": "Doctor workbench access",
+  "path": "admin/doctor-access.html",
+  "errors": []
+ },
+ {
+  "file": "214-admin-user-log.jpg",
+  "module": "admin",
+  "name": "User log",
+  "path": "admin/user-log.html",
+  "errors": []
+ },
+ {
+  "file": "215-admin-abdm-set-up.jpg",
+  "module": "admin",
+  "name": "ABDM set-up",
+  "path": "admin/abdm.html",
+  "errors": []
+ },
+ {
+  "file": "216-admin-lists-and-codes.jpg",
+  "module": "admin",
+  "name": "Lists and codes",
+  "path": "admin/lookups.html",
+  "errors": []
+ },
+ {
+  "file": "217-admin-locations-states-districts-cities.jpg",
+  "module": "admin",
+  "name": "Locations: states, districts, cities",
+  "path": "admin/locations.html",
+  "errors": []
+ },
+ {
+  "file": "218-admin-drug-list.jpg",
+  "module": "admin",
+  "name": "Drug list",
+  "path": "admin/drugs.html",
+  "errors": []
+ },
+ {
+  "file": "219-admin-medicine-forms-routes-and-instructions.jpg",
+  "module": "admin",
+  "name": "Medicine forms, routes and instructions",
+  "path": "admin/lookups.html?type=MED_INSTR",
+  "errors": []
+ },
+ {
+  "file": "220-admin-wards-rooms-and-beds.jpg",
+  "module": "admin",
+  "name": "Wards, rooms and beds",
+  "path": "admin/wards.html",
+  "errors": []
+ },
+ {
+  "file": "221-admin-bed-types-and-charges.jpg",
+  "module": "admin",
+  "name": "Bed types and charges",
+  "path": "admin/ipd-setup.html",
+  "errors": []
+ },
+ {
+  "file": "222-admin-nursing-stations.jpg",
+  "module": "admin",
+  "name": "Nursing stations",
+  "path": "admin/ipd-setup.html#ns",
+  "errors": []
+ },
+ {
+  "file": "223-admin-stores.jpg",
+  "module": "admin",
+  "name": "Stores",
+  "path": "admin/stores.html",
+  "errors": []
+ },
+ {
+  "file": "224-admin-item-master.jpg",
+  "module": "admin",
+  "name": "Item master",
+  "path": "admin/items.html",
+  "errors": []
+ },
+ {
+  "file": "225-admin-vendors.jpg",
+  "module": "admin",
+  "name": "Vendors",
+  "path": "admin/vendors.html",
+  "errors": []
+ },
+ {
+  "file": "226-admin-item-groups-categories-and-po-approval.jpg",
+  "module": "admin",
+  "name": "Item groups, categories and PO approval",
+  "path": "admin/scm-setup.html",
+  "errors": []
+ },
+ {
+  "file": "227-admin-services-and-prices.jpg",
+  "module": "admin",
+  "name": "Services and prices",
+  "path": "admin/services.html",
+  "errors": []
+ },
+ {
+  "file": "228-admin-tariffs.jpg",
+  "module": "admin",
+  "name": "Tariffs",
+  "path": "admin/tariffs.html",
+  "errors": []
+ },
+ {
+  "file": "229-admin-in-patient-packages.jpg",
+  "module": "admin",
+  "name": "In-patient packages",
+  "path": "billing/packages.html",
+  "errors": []
+ },
+ {
+  "file": "230-admin-op-packages.jpg",
+  "module": "admin",
+  "name": "OP packages",
+  "path": "billing/packages.html?type=OP",
+  "errors": []
+ },
+ {
+  "file": "231-admin-payer-types.jpg",
+  "module": "admin",
+  "name": "Payer types",
+  "path": "admin/payer-types.html",
+  "errors": []
+ },
+ {
+  "file": "232-admin-companies-and-insurers.jpg",
+  "module": "admin",
+  "name": "Companies and insurers",
+  "path": "admin/payers.html",
+  "errors": []
+ },
+ {
+  "file": "233-admin-registration-fee-and-validity.jpg",
+  "module": "admin",
+  "name": "Registration fee and validity",
+  "path": "admin/registration-setup.html",
+  "errors": []
+ },
+ {
+  "file": "234-admin-service-groups-and-types.jpg",
+  "module": "admin",
+  "name": "Service groups and types",
+  "path": "admin/service-groups.html",
+  "errors": []
+ },
+ {
+  "file": null,
+  "module": "front-office",
+  "name": "Patient found",
+  "path": "front-office/patient-search.html",
+  "errors": [
+   "Page.click: Timeout 4000ms exceeded.\nCall log:\n  - waiting for locator(\"tbody tr\").first\n"
+  ]
+ },
+ {
+  "file": null,
+  "module": "front-office",
+  "name": "Appointment booking: a doctor chosen",
+  "path": "front-office/appointments.html",
+  "errors": [
+   "Page.click: Timeout 4000ms exceeded.\nCall log:\n  - waiting for locator(\".doc-card, [data-doctor], tbody tr\").first\n"
+  ]
+ },
+ {
+  "file": "237-front-office-op-bill-for-a-patient.jpg",
+  "module": "front-office",
+  "name": "OP bill for a patient",
+  "path": "front-office/bills.html",
+  "errors": []
+ },
+ {
+  "file": "238-adt-admitted-patient-opened.jpg",
+  "module": "adt",
+  "name": "Admitted patient opened",
+  "path": "ipd/admit.html?m=adt#list",
+  "errors": []
+ },
+ {
+  "file": null,
+  "module": "billing",
+  "name": "IP bill opened",
+  "path": "billing/ip-bill.html?m=billing",
+  "errors": [
+   "Page.click: Timeout 4000ms exceeded.\nCall log:\n  - waiting for locator(\"tbody tr\").first\n"
+  ]
+ },
+ {
+  "file": null,
+  "module": "lab",
+  "name": "Lab worklist: a sample opened",
+  "path": "lab/worklist.html",
+  "errors": [
+   "Page.click: Timeout 4000ms exceeded.\nCall log:\n  - waiting for locator(\"tbody tr\").first\n"
+  ]
+ },
+ {
+  "file": null,
+  "module": "radiology",
+  "name": "Imaging: a study opened",
+  "path": "radiology/worklist.html",
+  "errors": [
+   "Page.click: Timeout 4000ms exceeded.\nCall log:\n  - waiting for locator(\"tbody tr\").first\n"
+  ]
+ },
+ {
+  "file": null,
+  "module": "nursing",
+  "name": "Nursing station: a patient opened",
+  "path": "nursing/station.html",
+  "errors": [
+   "Page.click: Timeout 4000ms exceeded.\nCall log:\n  - waiting for locator(\".bed-card, [data-adm], tbody tr\").first\n"
+  ]
+ },
+ {
+  "file": null,
+  "module": "physician",
+  "name": "Doctor worklist: a visit opened",
+  "path": "doctor/worklist.html",
+  "errors": [
+   "Page.click: Timeout 4000ms exceeded.\nCall log:\n  - waiting for locator(\"tbody tr\").nth(0, .wl-row).first\n"
+  ]
+ },
+ {
+  "file": "244-physician-discharge-summary-opened.jpg",
+  "module": "physician",
+  "name": "Discharge summary opened",
+  "path": "doctor/discharge-list.html",
+  "errors": []
+ },
+ {
+  "file": null,
+  "module": "inventory",
+  "name": "Purchase order opened",
+  "path": "scm/purchase-orders.html",
+  "errors": [
+   "Page.click: Timeout 4000ms exceeded.\nCall log:\n  - waiting for locator(\"tbody tr\").first\n"
+  ]
+ },
+ {
+  "file": null,
+  "module": "inventory",
+  "name": "GRN opened",
+  "path": "scm/grn.html",
+  "errors": [
+   "Page.click: Timeout 4000ms exceeded.\nCall log:\n  - waiting for locator(\"tbody tr\").first\n"
+  ]
+ },
+ {
+  "file": null,
+  "module": "inventory",
+  "name": "Indent opened",
+  "path": "scm/indents.html",
+  "errors": [
+   "Page.click: Timeout 4000ms exceeded.\nCall log:\n  - waiting for locator(\"tbody tr\").first\n"
+  ]
+ },
+ {
+  "file": null,
+  "module": "pharmacy",
+  "name": "Sale opened",
+  "path": "pharmacy/sales.html",
+  "errors": [
+   "Page.click: Timeout 4000ms exceeded.\nCall log:\n  - waiting for locator(\"tbody tr\").first\n"
+  ]
+ },
+ {
+  "file": null,
+  "module": "bloodbank",
+  "name": "Donor opened",
+  "path": "bloodbank/donors.html",
+  "errors": [
+   "Page.click: Timeout 4000ms exceeded.\nCall log:\n  - waiting for locator(\"tbody tr\").first\n"
+  ]
+ },
+ {
+  "file": null,
+  "module": "bloodbank",
+  "name": "Blood request opened",
+  "path": "bloodbank/requests.html",
+  "errors": [
+   "Page.click: Timeout 4000ms exceeded.\nCall log:\n  - waiting for locator(\"tbody tr\").first\n"
+  ]
+ },
+ {
+  "file": "251-assets-asset-opened.jpg",
+  "module": "assets",
+  "name": "Asset opened",
+  "path": "asset/register.html",
+  "errors": []
+ },
+ {
+  "file": null,
+  "module": "maint",
+  "name": "Complaint opened",
+  "path": "maint/queue.html",
+  "errors": [
+   "Page.click: Timeout 4000ms exceeded.\nCall log:\n  - waiting for locator(\"tbody tr\").first\n"
+  ]
+ },
+ {
+  "file": null,
+  "module": "hrms",
+  "name": "Candidate opened",
+  "path": "hr/candidates.html",
+  "errors": [
+   "Page.click: Timeout 4000ms exceeded.\nCall log:\n  - waiting for locator(\"tbody tr\").first\n"
+  ]
+ },
+ {
+  "file": null,
+  "module": "hrms",
+  "name": "MRF opened",
+  "path": "hr/requisitions.html",
+  "errors": [
+   "Page.click: Timeout 4000ms exceeded.\nCall log:\n  - waiting for locator(\"tbody tr\").first\n"
+  ]
+ },
+ {
+  "file": "255-hrms-employee-salary-opened.jpg",
+  "module": "hrms",
+  "name": "Employee salary opened",
+  "path": "hr/salary.html",
+  "errors": []
+ },
+ {
+  "file": "256-hrms-payroll-payslip-opened.jpg",
+  "module": "hrms",
+  "name": "Payroll payslip opened",
+  "path": "hr/payroll.html",
+  "errors": []
+ },
+ {
+  "file": "257-hrms-exit-opened.jpg",
+  "module": "hrms",
+  "name": "Exit opened",
+  "path": "hr/separations.html?tab=relieved",
+  "errors": []
+ },
+ {
+  "file": "258-hrms-structure-opened.jpg",
+  "module": "hrms",
+  "name": "Structure opened",
+  "path": "hr/salary.html?tab=structs",
+  "errors": []
+ }
+]
