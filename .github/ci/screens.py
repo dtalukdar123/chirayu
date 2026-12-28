@@ -45,7 +45,7 @@ with sync_playwright() as p:
         go("index.html?module=crm", "module")
         go("crm/feedback.html", "to-collect")
         pg.click(f"[data-take='OP'][data-id='{ids['visit']}']"); pg.wait_for_timeout(1200)
-        pg.locator(".fb-nps button[data-v='9']").click(); pg.locator(".fb-stars").first.locator("button[data-v='4']").click(); pg.wait_for_timeout(300); shot(pg, "take-feedback")
+        pg.locator(".fb-nps button[data-n='9']").click(); pg.locator(".fb-stars").first.locator("button[data-n='4']").click(); pg.wait_for_timeout(300); shot(pg, "take-feedback")
         pg.keyboard.press("Escape"); pg.wait_for_timeout(300)
         pg.click(f"[data-link='OP'][data-id='{ids['visit']}']"); pg.wait_for_timeout(1000); shot(pg, "send-link"); pg.keyboard.press("Escape"); pg.wait_for_timeout(300)
         go("crm/feedback.html?view=got", "received")

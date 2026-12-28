@@ -352,18 +352,18 @@
   C.feedbackFields = (box, questions, opts) => {
     const o = opts || {};
     box.innerHTML = `<div class="fb-q"><div class="t"><b>${esc(o.npsText || 'How likely are you to recommend us to family and friends?')}</b><div class="help">0 = not at all, 10 = certainly</div></div>
-        <div class="fb-nps" data-nps>${Array.from({ length: 11 }, (_, i) => `<button type="button" data-v="${i}" aria-label="${i}">${i}</button>`).join('')}</div></div>
+        <div class="fb-nps" data-nps>${Array.from({ length: 11 }, (_, i) => `<button type="button" data-n="${i}" aria-label="${i}">${i}</button>`).join('')}</div></div>
       ${questions.map((q) => `<div class="fb-q" data-q="${q.id}" data-t="${q.answerType}"><div class="t">${esc(q.text)}</div>
-        ${q.answerType === 'RATING' ? `<div class="fb-stars">${[1, 2, 3, 4, 5].map((i) => `<button type="button" data-v="${i}" aria-label="${i} of 5">★</button>`).join('')}</div>`
-          : q.answerType === 'YESNO' ? '<div class="fb-yn"><button type="button" data-v="1">Yes</button><button type="button" data-v="0">No</button></div>'
+        ${q.answerType === 'RATING' ? `<div class="fb-stars">${[1, 2, 3, 4, 5].map((i) => `<button type="button" data-n="${i}" aria-label="${i} of 5">★</button>`).join('')}</div>`
+          : q.answerType === 'YESNO' ? '<div class="fb-yn"><button type="button" data-n="1">Yes</button><button type="button" data-n="0">No</button></div>'
           : '<input class="fb-text" maxlength="500" style="flex:1 1 260px">'}</div>`).join('')}
       <div style="margin-top:10px"><label style="display:block;font-size:var(--fs-xs);color:var(--ink-2)">${esc(o.commentLabel || 'Anything else you would like to tell us?')}</label><textarea class="fb-c" rows="3" maxlength="2000" style="width:100%"></textarea></div>
       ${o.askName ? '<div style="margin-top:6px"><label style="display:block;font-size:var(--fs-xs);color:var(--ink-2)">Answered by (if not the patient)</label><input class="fb-by" maxlength="120" style="width:100%"></div>' : ''}`;
     box.addEventListener('click', (e) => {
-      const b = e.target.closest('button[data-v]'); if (!b) return;
-      const grp = b.parentElement, v = Number(b.dataset.v);
-      if (grp.matches('[data-nps]')) [...grp.children].forEach((x) => { x.className = Number(x.dataset.v) === v ? 'on ' + C.npsBand(v) : ''; });
-      else if (grp.matches('.fb-stars')) [...grp.children].forEach((x) => x.classList.toggle('on', Number(x.dataset.v) <= v));
+      const b = e.target.closest('button[data-n]'); if (!b) return;
+      const grp = b.parentElement, v = Number(b.dataset.n);
+      if (grp.matches('[data-nps]')) [...grp.children].forEach((x) => { x.className = Number(x.dataset.n) === v ? 'on ' + C.npsBand(v) : ''; });
+      else if (grp.matches('.fb-stars')) [...grp.children].forEach((x) => x.classList.toggle('on', Number(x.dataset.n) <= v));
       else [...grp.children].forEach((x) => x.classList.toggle('on', x === b));
       grp.dataset.val = String(v);
     });
