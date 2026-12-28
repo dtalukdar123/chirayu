@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Leads · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/crm.js"></script>
+</head>
+<body data-root="../" data-module="crm" data-title="Leads">
+<main id="page">
+  <div class="page-head"><div><div class="crumbs"></div><h1 class="page-title">Leads and enquiries</h1></div>
+    <div class="page-actions">
+      <div class="chips" role="group" aria-label="View"><button class="chip" id="v-board" aria-pressed="true">Board</button><button class="chip" id="v-list" aria-pressed="false">List</button></div>
+      <button class="btn btn-primary" id="new">Add a lead</button></div></div>
+  <div class="page-body">
+    <div class="crm-filters">
+      <label class="visually-hidden" for="q">Find</label><input type="search" id="q" placeholder="Name, mobile, lead no., UHID" style="width:230px">
+      <label class="visually-hidden" for="owner">Whose</label><select id="owner"><option value="">Everyone's</option><option value="me">Mine</option><option value="none">Not given to anyone</option></select>
+      <label class="visually-hidden" for="source">Came from</label><select id="source"></select>
+      <label class="visually-hidden" for="campaign">Campaign</label><select id="campaign"></select>
+      <label class="visually-hidden" for="prio">Priority</label><select id="prio"><option value="">Any priority</option><option value="HOT">Hot</option><option value="WARM">Warm</option><option value="COLD">Cold</option></select>
+      <span style="flex:1"></span>
+      <div id="stages" class="chips" role="group" aria-label="Stage"></div>
+    </div>
+    <div id="out"><span class="help">Loading…</span></div>
+  </div>
+</main>
+<script>
+(function () {
+  const H = HMIS, C = H.crm;
+  const { $, $$, esc, api, ui } = H;
+  if (!H.shell.render()) return;
+  const qs = new URLSearchParams(location.search);
+  let S = null, data = null, view = H.store.get('crm.view', 'board'), stage = qs.get('stage') || '', due = '';
+  if (qs.get('priority')) $('#prio').value = qs.get('priority');
+  if (stage) view = 'list';
+
+  function setView(v) { view = v; H.store.set('crm.view', v); $('#v-board').setAttribute('aria-pressed', String(v === 'board')); $('#v-list').setAttribute('aria-pressed', String(v === 'list')); draw(); }
+  $('#v-board').onclick = () => setView('board'); $('#v-list').onclick = () => setView('list');
+
+  async function load() {
+    const p = { q: $('#q').value.trim(), owner: $('#owner').value, source: $('#source').value, campaignId: $('#campaign').value, due,
+      stage: view === 'list' ? stage : '', open: view === 'board' ? 'true' : '' };
+    try { data = await api.get('/api/crm/leads?' + new URLSearchParams(Object.entries(p).filter(([, v]) => v))); }
+    catch (e) { $('#out').innerHTML = `<div class="empty"><strong>${esc(e.message)}</strong></div>`; return; }
+    draw();
+  }
+  const card = (l) => `<button class="crm-lc ${l.priority === 'HOT' ? 'hot' : ''}" data-id="${l.id}">
+      <span class="n"><span>${esc(l.name)}</span>${l.nextFollowUp ? `<span>${C.dueText(l.nextFollowUp)}</span>` : ''}</span>
+      <span>${esc(l.mobile)}${l.interest ? ' · ' + esc(l.interest) : ''}</span>
+      <span class="s">${esc(l.sourceName || l.sourceCode)}${l.campaignName ? ' · ' + esc(l.campaignName) : ''} · ${esc(l.ownerName || 'nobody yet')} · ${H.fmtDate(l.createdAt)}</span></button>`;
+  function draw() {
+    if (!data) return;
+    const prio = $('#prio').value;
+    const rows = data.leads.filter((l) => !prio || l.priority === prio);
+    const cnt = Object.fromEntries(data.counts.map((x) => [x.stage, x.n]));
+    $('#stages').innerHTML = view === 'list'
+      ? [['', 'All'], ...['NEW', 'CONTACTED', 'INTERESTED', 'BOOKED', 'CONVERTED', 'LOST'].map((s) => [s, C.STAGE_NAME[s]])].map(([k, n]) => `<button class="chip" data-s="${k}" aria-pressed="${stage === k && !due}">${esc(n)}${k ? ` <b>${cnt[k] || 0}</b>` : ''}</button>`).join('')
+        + `<button class="chip" data-due="today" aria-pressed="${due === 'today'}">Follow-up due <b>${data.dueToday}</b></button>`
+      : `<button class="chip" data-due="today" aria-pressed="${due === 'today'}">Follow-up due <b>${data.dueToday}</b></button>`;
+    if (view === 'board') {
+      const cols = ['NEW', 'CONTACTED', 'INTERESTED', 'BOOKED'];
+      $('#out').innerHTML = `<div class="crm-board">${cols.map((s) => { const xs = rows.filter((l) => l.stage === s); return `<section class="crm-col"><h3><span>${esc(C.STAGE_NAME[s])}</span><span class="help">${xs.length}</span></h3>
+        ${xs.map(card).join('') || '<p class="help" style="margin:4px">None.</p>'}</section>`; }).join('')}</div>
+        <p class="help" style="margin-top:8px">Converted and lost leads are in the List view. A booked lead turns converted by itself when the patient comes for the appointment.</p>`;
+    } else {
+      $('#out').innerHTML = rows.length ? `<div style="overflow:auto;max-height:calc(100vh - 200px)"><table class="data"><thead><tr><th>Lead</th><th>Name</th><th>Mobile</th><th>Asked about</th><th>Came from</th><th>Stage</th><th>Priority</th><th>With</th><th>Next follow-up</th><th>Last contact</th><th>Added</th></tr></thead>
+        <tbody>${rows.map((l) => `<tr class="clickable" data-id="${l.id}"><td>${esc(l.leadNo)}</td><td><b>${esc(l.name)}</b>${l.uhid ? `<div class="help">${esc(l.uhid)}</div>` : ''}</td><td>${esc(l.mobile)}</td>
+          <td>${esc(l.interest || '')}${l.departmentName ? `<div class="help">${esc(l.departmentName)}</div>` : ''}</td><td>${esc(l.sourceName || l.sourceCode)}${l.campaignName ? `<div class="help">${esc(l.campaignName)}</div>` : ''}</td>
+          <td>${C.stageTag(l.stage)}${l.lostName ? `<div class="help">${esc(l.lostName)}</div>` : ''}</td><td>${C.prioTag(l.priority)}</td><td>${esc(l.ownerName || '—')}</td>
+          <td>${l.nextFollowUp ? C.dueText(l.nextFollowUp) : ''}</td><td>${l.lastContactAt ? H.fmtDateTime(l.lastContactAt) : '<span class="help">not yet</span>'}</td><td>${H.fmtDate(l.createdAt)}</td></tr>`).join('')}</tbody></table></div>
+        ${data.leads.length >= 500 ? '<p class="help">Showing the first 500. Narrow the search to see others.</p>' : ''}`
+        : '<div class="empty"><strong>No leads here</strong>Add a lead for each enquiry: a call, a walk-in, a website form or a camp visitor.</div>';
+    }
+  }
+  $('#out').addEventListener('click', (e) => { const r = e.target.closest('[data-id]'); if (r) C.openLead(Number(r.dataset.id), load); });
+  $('#stages').addEventListener('click', (e) => {
+    const b = e.target.closest('.chip'); if (!b) return;
+    if (b.dataset.due) due = due ? '' : 'today'; else { stage = b.dataset.s; due = ''; }
+    load();
+  });
+  let t = null;
+  $('#q').addEventListener('input', () => { clearTimeout(t); t = setTimeout(load, 300); });
+  ['owner', 'source', 'campaign'].forEach((k) => $('#' + k).addEventListener('change', load));
+  $('#prio').addEventListener('change', draw);
+  $('#new').addEventListener('click', async () => { const id = await C.leadForm(null); if (id) { await load(); C.openLead(id, load); } });
+
+  (async () => {
+    try { S = await C.setup(); } catch (e) { $('#out').innerHTML = `<div class="empty"><strong>${esc(e.message)}</strong></div>`; return; }
+    $('#source').innerHTML = '<option value="">Any source</option>' + S.sources.map((x) => `<option value="${esc(x.code)}">${esc(x.name)}</option>`).join('');
+    $('#campaign').innerHTML = '<option value="">Any campaign</option>' + S.campaigns.map((x) => `<option value="${x.id}">${esc(x.name)}</option>`).join('');
+    if (qs.get('campaignId')) { $('#campaign').value = qs.get('campaignId'); view = 'list'; }
+    $('#new').hidden = !(S.canWork || S.canManage);
+    setView(view);
+    await load();
+    if (qs.get('new') && (S.canWork || S.canManage)) { const id = await C.leadForm(null); if (id) { await load(); C.openLead(id, load); } }
+    if (qs.get('id')) C.openLead(Number(qs.get('id')), load);
+  })();
+})();
+</script>
+</body>
+</html>

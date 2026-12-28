@@ -201,6 +201,14 @@ public sealed class TaskBoardService
               AND e.EndDate < DATEADD(day, 30, @today) AND NOT EXISTS (SELECT 1 FROM hp.Enrolment r WHERE r.RenewedFrom = e.EnrolmentId AND r.Status = 'ACTIVE')"),
         ["hp.active"] = new(new[] { "plan.enrol", "plan.manage", "bill.create" }, @"SELECT COUNT(*) FROM hp.EnrolmentMember m JOIN hp.Enrolment e ON e.EnrolmentId = m.EnrolmentId
              WHERE e.FacilityId = @f AND e.Status = 'ACTIVE' AND e.StartDate <= @today AND e.EndDate >= @today"),
+        // CRM (change 107): lead follow-ups due for me (or nobody), new leads not yet called, patient reminders due, hot leads open
+        ["crm.mine"] = new(new[] { "crm.leads", "crm.manage" }, @"SELECT COUNT(*) FROM crm.FollowUp f WHERE f.FacilityId = @f AND f.Status = 'OPEN' AND f.Kind = 'LEAD' AND f.DueDate <= @today
+              AND (f.AssignedUserId IS NULL OR f.AssignedUserId = (SELECT UserId FROM sec.AppUser WHERE Username = @u))"),
+        ["crm.new"] = new(new[] { "crm.leads", "crm.manage" }, "SELECT COUNT(*) FROM crm.Lead WHERE FacilityId = @f AND Stage = 'NEW'"),
+        ["crm.reminders"] = new(new[] { "crm.leads", "crm.manage" }, @"SELECT (SELECT COUNT(*) FROM crm.FollowUp WHERE FacilityId = @f AND Status = 'OPEN' AND Kind <> 'LEAD' AND DueDate <= @today)
+              + (SELECT COUNT(*) FROM emr.Encounter e WHERE e.FacilityId = @f AND e.Status = 'FINAL' AND e.FollowUpDate BETWEEN DATEADD(day, -3, @today) AND DATEADD(day, 1, @today)
+                   AND NOT EXISTS (SELECT 1 FROM crm.FollowUp x WHERE x.Source = 'OPD' AND x.SourceRef = e.EncounterId))"),
+        ["crm.hot"] = new(new[] { "crm.view", "crm.leads", "crm.manage" }, "SELECT COUNT(*) FROM crm.Lead WHERE FacilityId = @f AND Priority = 'HOT' AND Stage NOT IN ('CONVERTED', 'LOST')"),
         // patient records (change 086): pairs that look like one person, not yet merged or set aside
         ["fo.dups"] = new(new[] { "patient.merge" }, @"SELECT COUNT(*) FROM pat.Patient a JOIN pat.Patient b ON a.PatientId < b.PatientId AND a.FacilityId = b.FacilityId
               AND a.DateOfBirth = b.DateOfBirth AND (a.Mobile = b.Mobile OR a.SearchName = b.SearchName)

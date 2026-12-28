@@ -131,6 +131,21 @@ t('hr.joining', 'Joining in the next 7 days', 'hr/joining.html', 'info'),
       ]
     },
     {
+      id: 'crm', name: 'CRM', domain: 'access', icon: 'megaphone', phase: 8,
+      summary: 'Leads and enquiries, follow-ups, campaigns, patient reminders',
+      tasks: [
+        t('crm.mine', 'Lead follow-ups due for me', 'crm/followups.html?kind=lead&scope=mine', 'alert', 'Calls due today or late'),
+        t('crm.new', 'New leads not yet called', 'crm/leads.html?stage=NEW', 'todo'),
+        t('crm.reminders', 'Patient reminders due', 'crm/followups.html?kind=patient', 'todo', 'Revisits, check-ups, vaccinations'),
+        t('crm.hot', 'Hot leads open', 'crm/leads.html?priority=HOT', 'info')],
+      groups: [
+        { name: 'Leads', screens: [s('Leads', 'crm/leads.html'), s('Add a lead', 'crm/leads.html?new=1'), s('Follow-ups', 'crm/followups.html?kind=lead')] },
+        { name: 'Patients', screens: [s('Patient reminders', 'crm/followups.html?kind=patient')] },
+        { name: 'Marketing', screens: [s('Campaigns', 'crm/campaigns.html'), s('CRM dashboard', 'crm/dashboard.html'), s('Referral doctors', null, 8), s('Field visits (DCR)', null, 8), s('Referral payouts', null, 8)] },
+        { name: 'Feedback', screens: [s('Patient feedback', null, 8), s('Grievances', null, 8)] }
+      ]
+    },
+    {
       id: 'physician', name: 'Doctor Workbench', domain: 'clinical', icon: 'steth', phase: 1,
       summary: 'Worklists, EMR, orders, prescriptions',
       tasks: [
@@ -438,6 +453,10 @@ t('hr.joining', 'Joining in the next 7 days', 'hr/joining.html', 'info'),
    * Where two screens share a permission (Items and Vendors both use scm.masters), a tick on one also allows the other on the server. */
   const a = (v, c, m, x, also) => ({ v, c, m, x: x || [], also: also || [] });
   const access = {
+    'crm/leads.html': a(['crm.view'], ['crm.leads'], ['crm.leads'], ['crm.manage']),
+    'crm/followups.html': a(['crm.view'], ['crm.leads'], ['crm.leads']),
+    'crm/campaigns.html': a(['crm.view'], ['crm.manage'], ['crm.manage']),
+    'crm/dashboard.html': a(['crm.view'], null, null),
     'front-office/patient-registration.html': a(['patient.view'], ['patient.register'], ['patient.edit']),
     'front-office/patient-search.html': a(['patient.view'], null, ['patient.edit']),
     'front-office/abha-queue.html': a(null, ['patient.register'], ['patient.edit']),

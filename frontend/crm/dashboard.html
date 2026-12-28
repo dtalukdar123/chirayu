@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CRM dashboard · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/tools.js"></script>
+<script src="../assets/fx.js"></script>
+<script src="../assets/fx-dash.js"></script>
+<script src="../assets/mis.js"></script>
+<script src="../assets/crm.js"></script>
+</head>
+<body data-root="../" data-module="crm" data-title="CRM dashboard" class="fill-page">
+<main id="page">
+  <div class="page-head">
+    <div><div class="crumbs"></div><h1 class="page-title">CRM dashboard</h1></div>
+    <div class="page-actions"><div class="mis-range"><label for="f">From</label><input type="date" id="f"><span class="muted">to</span><label class="visually-hidden" for="t">To</label><input type="date" id="t"></div></div>
+  </div>
+  <div class="page-body" style="overflow:auto">
+    <div class="mis-kpis" id="kpis"></div>
+    <div class="mis-grid" id="grid"><span class="help">Loading…</span></div>
+    <p class="mis-note">Leads added between the dates chosen (the last 30 days to start with), and where they stand now. Conversion = converted ÷ leads. Follow-ups due and late are as of today.</p>
+  </div>
+</main>
+<script>
+(function () {
+  const H = HMIS, M = H.mis, C = H.crm;
+  const { $, esc, api } = H;
+  if (!H.shell.render()) return;
+  const slot = () => { const d = document.createElement('section'); d.className = 'mis-panel'; $('#grid').appendChild(d); return d; };
+  const conv = (r) => ({ ...r, rate: r.leads ? Math.round(1000 * r.converted / r.leads) / 10 : null });
+
+  async function load() {
+    let x;
+    try { x = await api.get('/api/crm/dashboard?' + new URLSearchParams(Object.entries({ from: $('#f').value, to: $('#t').value }).filter(([, v]) => v))); }
+    catch (e) { $('#grid').innerHTML = `<div class="empty"><strong>${esc(e.message)}</strong></div>`; return; }
+    $('#f').value = String(x.from).slice(0, 10); $('#t').value = String(x.to).slice(0, 10);
+    const s = x.totals, leads = s.leads || 0;
+    M.kpis($('#kpis'), [
+      { label: 'Leads', value: M.count(leads), sub: 'added in the period' },
+      { label: 'Converted', value: M.count(s.converted || 0), sub: leads ? M.pct(100 * (s.converted || 0) / leads) + ' of the leads' : '' },
+      { label: 'Appointment booked', value: M.count(s.booked || 0), sub: 'waiting for the patient to come' },
+      { label: 'Still open', value: M.count(s.open || 0), sub: `${M.count(s.hot || 0)} hot` },
+      { label: 'Lost', value: M.count(s.lost || 0), sub: leads ? M.pct(100 * (s.lost || 0) / leads) + ' of the leads' : '' },
+      { label: 'First contact', value: s.hoursToFirstContact == null ? '—' : (s.hoursToFirstContact < 24 ? Math.round(s.hoursToFirstContact * 10) / 10 + ' h' : Math.round(s.hoursToFirstContact / 2.4) / 10 + ' days'), sub: 'average time to the first call' },
+      { label: 'Days to convert', value: s.daysToConvert == null ? '—' : String(Math.round(s.daysToConvert * 10) / 10), sub: 'average' },
+      { label: 'Follow-ups late', value: M.count(x.overdue), sub: 'not done by their day', tone: x.overdue ? 'warn' : '' },
+      { label: 'Follow-ups today', value: M.count(x.dueToday) },
+      { label: 'Patient reminders due', value: M.count(x.reminders), sub: 'revisits, check-ups, vaccinations', tone: x.reminders ? 'warn' : '' }]);
+    $('#grid').innerHTML = '';
+    const lc = [{ key: 'name', label: 'Source', type: 'text' }, { key: 'leads', label: 'Leads', type: 'number', total: true }, { key: 'converted', label: 'Converted', type: 'number', total: true }, { key: 'rate', label: 'Conversion', type: 'pct' }];
+    M.panel(slot(), { title: 'Leads and conversions by day', file: 'crm-days', rows: x.byDay.map((r) => ({ ...r, day: H.fmtDate(r.day) })),
+      columns: [{ key: 'day', label: 'Day', type: 'text' }, { key: 'leads', label: 'Leads', type: 'number', total: true }, { key: 'converted', label: 'Converted', type: 'number', total: true }],
+      chart: { visual: 'column', label: 'day', values: ['leads', 'converted'] }, empty: 'No leads in the period' });
+    M.panel(slot(), { title: 'Where leads come from', file: 'crm-sources', rows: x.bySource.map(conv), columns: lc, chart: { visual: 'bar', label: 'name', values: ['leads', 'converted'] }, empty: 'No leads in the period' });
+    const order = ['NEW', 'CONTACTED', 'INTERESTED', 'BOOKED', 'CONVERTED', 'LOST'];
+    M.panel(slot(), { title: 'Where the leads stand now', file: 'crm-stages', rows: order.map((k) => ({ name: C.STAGE_NAME[k], n: (x.byStage.find((r) => r.stage === k) || {}).n || 0 })),
+      columns: [{ key: 'name', label: 'Stage', type: 'text' }, { key: 'n', label: 'Leads', type: 'number', total: true }], chart: { visual: 'bar', label: 'name', values: ['n'] } });
+    M.panel(slot(), { title: 'By person', file: 'crm-owners', rows: x.byOwner.map(conv), columns: [{ key: 'name', label: 'With', type: 'text' }, { key: 'leads', label: 'Leads', type: 'number', total: true }, { key: 'converted', label: 'Converted', type: 'number', total: true }, { key: 'rate', label: 'Conversion', type: 'pct' }, { key: 'overdue', label: 'Late follow-ups', type: 'number', total: true }], empty: 'No leads in the period' });
+    M.panel(slot(), { title: 'By department asked about', file: 'crm-departments', rows: x.byDepartment.map(conv), columns: [{ key: 'name', label: 'Department', type: 'text' }].concat(lc.slice(1)), chart: { visual: 'bar', label: 'name', values: ['leads'], top: 12, other: true }, empty: 'No leads in the period' });
+    M.panel(slot(), { title: 'Why leads were lost', file: 'crm-lost', rows: x.byLost, columns: [{ key: 'name', label: 'Reason', type: 'text' }, { key: 'n', label: 'Leads', type: 'number', total: true }], chart: { visual: 'bar', label: 'name', values: ['n'] }, empty: 'No lead lost in the period' });
+  }
+  $('#f').onchange = load; $('#t').onchange = load;
+  load();
+  H.tools.attach({ info: { what: 'Leads added in the period by day, source, person and department, where they stand now, why they were lost, and the follow-ups due.' } });
+})();
+</script>
+</body>
+</html>

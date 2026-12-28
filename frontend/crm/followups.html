@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Follow-ups · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/crm.js"></script>
+</head>
+<body data-root="../" data-module="crm" data-title="Follow-ups">
+<main id="page">
+  <div class="page-head"><div><div class="crumbs"></div><h1 class="page-title" id="title">Follow-ups</h1></div>
+    <div class="page-actions">
+      <div class="chips" role="group" aria-label="Which"><button class="chip" data-k="lead">Lead follow-ups</button><button class="chip" data-k="patient">Patient reminders</button></div>
+      <button class="btn btn-primary" id="add" hidden>Add a reminder</button></div></div>
+  <div class="page-body">
+    <div class="crm-filters">
+      <label class="visually-hidden" for="q">Find</label><input type="search" id="q" placeholder="Name, mobile, UHID" style="width:220px">
+      <label class="visually-hidden" for="scope">Whose</label><select id="scope"><option value="mine">Mine and not given to anyone</option><option value="all">Everyone's</option></select>
+      <div class="chips" role="group" aria-label="When" id="when">
+        <button class="chip" data-w="today">Due now</button><button class="chip" data-w="week">Next 7 days</button><button class="chip" data-w="all">All open</button><button class="chip" data-w="done">Done (30 days)</button></div>
+    </div>
+    <div id="out"><span class="help">Loading…</span></div>
+    <p class="help" id="note" style="margin-top:8px"></p>
+  </div>
+</main>
+<script>
+(function () {
+  const H = HMIS, C = H.crm;
+  const { $, $$, esc, api, ui } = H;
+  if (!H.shell.render()) return;
+  const qs = new URLSearchParams(location.search);
+  let kind = qs.get('kind') === 'patient' ? 'patient' : 'lead', when = 'today', S = null, rows = [];
+  if (qs.get('scope')) $('#scope').value = qs.get('scope');
+  const KIND = { LEAD: 'Lead', REVISIT: 'Revisit', CHECKUP: 'Check-up', VACCINATION: 'Vaccination', OTHER: 'Other' };
+  const SRC = { OPD: 'From the OPD consultation', DISCHARGE: 'From the discharge summary', MANUAL: '' };
+
+  function paintTabs() {
+    $$('[data-k]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.k === kind)));
+    $$('[data-w]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.w === when)));
+    $('#title').textContent = kind === 'lead' ? 'Lead follow-ups' : 'Patient reminders';
+    document.title = $('#title').textContent + ' · HMIS';
+    $('#add').hidden = !(kind === 'patient' && S && (S.canWork || S.canManage));
+    $('#note').textContent = kind === 'patient'
+      ? 'Revisit reminders are made by themselves from the follow-up date the doctor gives in an OPD consultation or a discharge summary (due a day before), and close by themselves when the patient comes back.'
+      : 'Each open lead has a follow-up. Logging a contact on the lead closes the one due and can plan the next.';
+  }
+  async function load() {
+    paintTabs();
+    const p = { kind, scope: $('#scope').value, when: when === 'done' ? '' : when, status: when === 'done' ? 'DONE' : 'OPEN', q: $('#q').value.trim() };
+    try { rows = (await api.get('/api/crm/followups?' + new URLSearchParams(Object.entries(p).filter(([, v]) => v)))).rows; }
+    catch (e) { $('#out').innerHTML = `<div class="empty"><strong>${esc(e.message)}</strong></div>`; return; }
+    const work = S.canWork || S.canManage, done = when === 'done';
+    $('#out').innerHTML = rows.length ? `<div style="overflow:auto;max-height:calc(100vh - 210px)"><table class="data"><thead><tr><th>${done ? 'Was due' : 'Due'}</th>${kind === 'patient' ? '<th>Reminder</th>' : ''}<th>Who</th><th>Mobile</th><th>${kind === 'lead' ? 'Asked about' : 'For'}</th><th>Note</th><th>With</th><th>${done ? 'Outcome' : ''}</th></tr></thead>
+      <tbody>${rows.map((r) => `<tr data-id="${r.id}">
+        <td>${done ? H.fmtDate(r.dueDate) : C.dueText(r.dueDate)}</td>
+        ${kind === 'patient' ? `<td>${esc(KIND[r.kind] || r.kind)}${r.targetDate ? `<div class="help">visit on ${H.fmtDate(r.targetDate)}</div>` : ''}</td>` : ''}
+        <td><b>${esc(r.name || '')}</b><div class="help">${r.leadNo ? `<a href="#" data-lead="${r.leadId}">${esc(r.leadNo)}</a> · ${esc(C.STAGE_NAME[r.leadStage] || '')}` : esc(r.uhid || '')}</div></td>
+        <td><a href="tel:${esc(r.mobile || '')}">${esc(r.mobile || '')}</a></td>
+        <td>${kind === 'lead' ? `${esc(r.interest || '')} ${r.priority === 'HOT' ? C.prioTag('HOT') : ''}` : `${esc(r.doctorName || '')}<div class="help">${esc(SRC[r.source] || '')}</div>`}</td>
+        <td>${esc(r.note || '')}</td><td>${esc(r.assignedName || '—')}</td>
+        <td style="white-space:nowrap">${done ? `<span class="tag ${r.status === 'DONE' ? 'ok' : 'muted'}">${r.status === 'DONE' ? 'done' : 'not needed'}</span> ${esc(r.outcome || '')}<div class="help">${esc(r.doneBy || '')} · ${H.fmtDateTime(r.doneAt)}</div>`
+          : work ? `${r.leadId ? `<button class="btn btn-sm btn-primary" data-lead="${r.leadId}">Open lead</button>` : `<button class="btn btn-sm btn-primary" data-a="done">Done</button>`}
+            <button class="btn btn-sm" data-a="${r.leadId ? 'done' : 'cancel'}">${r.leadId ? 'Done' : 'Not needed'}</button>` : ''}</td></tr>`).join('')}</tbody></table></div>`
+      : `<div class="empty"><strong>${done ? 'Nothing closed in the last 30 days' : 'Nothing due'}</strong>${kind === 'patient' && !done ? 'Add a reminder for a check-up or vaccination, or wait for doctors\' follow-up dates.' : ''}</div>`;
+  }
+
+  async function close(r, cancel) {
+    const bx = document.createElement('div'); bx.className = 'fields crm-form';
+    bx.innerHTML = `<div class="field w12"><label>${cancel ? 'Why is it not needed? *' : 'What happened? *'}</label><input name="outcome" maxlength="300" placeholder="${cancel ? 'e.g. visiting another hospital' : 'e.g. will come on Monday'}"></div>
+      ${cancel ? '' : `<div class="field w4"><label>Call again on</label><input name="nextDate" type="date" min="${C.todayIso()}"></div><div class="field w8"><label>Note for that call</label><input name="nextNote" maxlength="300"></div>`}`;
+    const d = ui.dialog({ title: (cancel ? 'Not needed: ' : 'Done: ') + (r.name || ''), body: bx, buttons: [{ label: 'Cancel', value: 'cancel' }, { label: 'Save', value: 'ok', primary: true }] });
+    d.beforeClose = async (v) => {
+      if (v !== 'ok') return true;
+      const g = (n) => { const el = bx.querySelector(`[name="${n}"]`); return el && el.value.trim() ? el.value.trim() : null; };
+      try { await api.post(`/api/crm/followups/${cancel ? 'cancel' : 'done'}?id=${r.id}`, { outcome: g('outcome'), nextDate: g('nextDate'), nextNote: g('nextNote') }); ui.toast('Saved'); return true; }
+      catch (e) { ui.toast(e.message, 'error'); return false; }
+    };
+    if ((await d.result) === 'ok') load();
+  }
+  $('#out').addEventListener('click', (e) => {
+    const l = e.target.closest('[data-lead]'); if (l) { e.preventDefault(); C.openLead(Number(l.dataset.lead), load); return; }
+    const b = e.target.closest('[data-a]'); if (!b) return;
+    const r = rows.find((x) => String(x.id) === b.closest('tr').dataset.id);
+    close(r, b.dataset.a === 'cancel');
+  });
+
+  $('#add').addEventListener('click', async () => {
+    const bx = document.createElement('div'); bx.className = 'fields crm-form';
+    bx.innerHTML = `<div class="field w4"><label>Patient's UHID *</label><input name="uhid" maxlength="30" style="text-transform:uppercase"></div>
+      <div class="field w4"><label>Reminder for *</label><select name="kind">${S.reminderKinds.map((k) => `<option value="${k.code}">${esc(k.name)}</option>`).join('')}</select></div>
+      <div class="field w4"><label>Call on *</label><input name="dueDate" type="date" min="${C.todayIso()}" value="${C.addDays(C.todayIso(), 1)}"></div>
+      <div class="field w6"><label>Doctor</label><select name="doctorId"><option value="">—</option>${S.doctors.map((x) => `<option value="${x.id}">${esc(x.name)}</option>`).join('')}</select></div>
+      <div class="field w6"><label>Given to</label><select name="assignedUserId"><option value="">Anyone</option>${S.users.map((u) => `<option value="${u.id}">${esc(u.name)}</option>`).join('')}</select></div>
+      <div class="field w12"><label>What to tell the patient *</label><input name="note" maxlength="300" placeholder="e.g. annual check-up due; second dose of hepatitis B"></div>`;
+    const d = ui.dialog({ title: 'Add a patient reminder', body: bx, wide: true, buttons: [{ label: 'Cancel', value: 'cancel' }, { label: 'Add', value: 'ok', primary: true }] });
+    d.beforeClose = async (v) => {
+      if (v !== 'ok') return true;
+      const g = (n) => bx.querySelector(`[name="${n}"]`).value.trim() || null;
+      try { await api.post('/api/crm/followups', { uhid: g('uhid'), kind: g('kind'), dueDate: g('dueDate'), doctorId: g('doctorId') ? Number(g('doctorId')) : null, assignedUserId: g('assignedUserId') ? Number(g('assignedUserId')) : null, note: g('note') }); ui.toast('Reminder added'); return true; }
+      catch (e) { ui.toast(e.message, 'error'); return false; }
+    };
+    if ((await d.result) === 'ok') { when = 'all'; load(); }
+  });
+  $$('[data-k]').forEach((b) => b.addEventListener('click', () => { kind = b.dataset.k; load(); }));
+  $$('[data-w]').forEach((b) => b.addEventListener('click', () => { when = b.dataset.w; load(); }));
+  $('#scope').addEventListener('change', load);
+  let t = null; $('#q').addEventListener('input', () => { clearTimeout(t); t = setTimeout(load, 300); });
+
+  (async () => {
+    try { S = await C.setup(); } catch (e) { $('#out').innerHTML = `<div class="empty"><strong>${esc(e.message)}</strong></div>`; return; }
+    load();
+  })();
+})();
+</script>
+</body>
+</html>
