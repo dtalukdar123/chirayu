@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Surgery requests · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/opd-offline.js"></script>
+<script src="../assets/opd.js"></script>
+<script src="../assets/ot.js"></script>
+</head>
+<body data-root="../" data-module="ot" data-title="Surgery requests">
+<main id="page">
+  <div class="page-head"><div><div class="crumbs"></div><h1 class="page-title">Surgery requests</h1></div>
+    <div class="page-actions"><button class="btn btn-primary" id="add" hidden>Request a surgery</button></div></div>
+  <div class="page-body">
+    <div class="crm-filters"><div class="chips" role="group" aria-label="View" id="views"></div>
+      <input type="search" id="q" placeholder="SRG no., UHID, name, IP no., procedure" style="width:260px" aria-label="Find"></div>
+    <p class="help" style="margin:0 0 8px">Requests wait here until the OT desk gives them a theatre and a time on the OT schedule.</p>
+    <div id="out"><span class="help">Loading…</span></div>
+  </div>
+</main>
+<script>
+(function () {
+  const H = HMIS, O = H.ot;
+  const { $, esc, api } = H;
+  if (!H.shell.render()) return;
+  const VIEWS = [['requests', 'To schedule', 'requests'], ['upcoming', 'Scheduled'], ['today', 'Today', 'today'], ['done', 'Done (30 days)'], ['all', 'All']];
+  const qs = new URLSearchParams(location.search);
+  let view = VIEWS.some(([k]) => k === qs.get('view')) ? qs.get('view') : VIEWS[0][0], S = null;
+  async function load() {
+    S = S || await O.setup();
+    $('#add').hidden = !S.can.request;
+    let x;
+    try { x = await api.get('/api/ot/list?' + new URLSearchParams(Object.entries({ view, q: $('#q').value.trim() }).filter(([, v]) => v))); }
+    catch (e) { $('#out').innerHTML = `<div class="empty"><strong>${esc(e.message)}</strong></div>`; return; }
+    const n = x.counts;
+    $('#views').innerHTML = VIEWS.map(([k, l, c]) => `<button class="chip" data-v="${k}" aria-pressed="${k === view}">${l}${c && n[c] != null ? ` <span class="help">${n[c] || 0}</span>` : ''}</button>`).join('');
+    $('#out').innerHTML = x.rows.length ? `<div style="overflow:auto;max-height:calc(100vh - 230px)"><table class="data"><thead>${O.head}</thead><tbody>${x.rows.map(O.row).join('')}</tbody></table></div>`
+      : '<div class="empty"><strong>Nothing here</strong></div>';
+  }
+  $('#views').addEventListener('click', (e) => { const b = e.target.closest('[data-v]'); if (b) { view = b.dataset.v; load(); } });
+  let tm = null; $('#q').addEventListener('input', () => { clearTimeout(tm); tm = setTimeout(load, 300); });
+  $('#out').addEventListener('click', (e) => { const r = e.target.closest('tr[data-id]'); if (r) location.href = 'surgery.html?id=' + r.dataset.id + ''; });
+  $('#add').onclick = async () => { const id = await O.requestForm(null); if (id) location.href = 'surgery.html?id=' + id; };
+  load();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,221 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Surgery · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/opd-offline.js"></script>
+<script src="../assets/opd.js"></script>
+<script src="../assets/ot.js"></script>
+</head>
+<body data-root="../" data-module="ot" data-title="Surgery">
+<main id="page">
+  <div class="page-head"><div><div class="crumbs"></div><h1 class="page-title" id="title">Surgery</h1></div>
+    <div class="page-actions" id="acts"></div></div>
+  <div class="page-body">
+    <div id="head"></div>
+    <div class="ot-tabs" role="tablist">
+      <button type="button" role="tab" data-tab="details" aria-selected="true">Details and times</button>
+      <button type="button" role="tab" data-tab="checklist">Safety checklist</button>
+      <button type="button" role="tab" data-tab="notes">Notes and team</button>
+      <button type="button" role="tab" data-tab="consumables">Consumables</button>
+      <button type="button" role="tab" data-tab="bill">Billing</button>
+    </div>
+    <section id="tab"><span class="help">Loading…</span></section>
+  </div>
+</main>
+<script>
+(function () {
+  const H = HMIS, O = H.ot;
+  const { $, $$, esc, api, ui } = H;
+  if (!H.shell.render()) return;
+  const id = Number(new URLSearchParams(location.search).get('id'));
+  let S = null, x = null, tab = (location.hash || '#details').slice(1);
+  const PH = { SIGN_IN: ['Sign in', 'before induction of anaesthesia'], TIME_OUT: ['Time out', 'before skin incision'], SIGN_OUT: ['Sign out', 'before the patient leaves the theatre'] };
+  const dt = (iso) => (iso ? H.fmtDate(iso) + ' ' + O.time(iso) : '');
+
+  async function load() {
+    S = S || await O.setup();
+    try { x = await api.get('/api/ot/surgery?id=' + id); } catch (e) { $('#tab').innerHTML = `<div class="empty"><strong>${esc(e.message)}</strong></div>`; return; }
+    const s = x.surgery;
+    document.title = s.no + ' · HMIS';
+    $('#title').textContent = s.procedureName;
+    $('#head').innerHTML = `<div class="crm-tags">${O.statusTag(s.status)} ${O.urgTag(s.urgency)} <span class="tag">${esc(s.no)}</span>${s.consentTaken ? '<span class="tag ok">consent taken</span>' : '<span class="tag danger">no consent yet</span>'}</div>
+      <dl class="crm-dl" style="margin:6px 0 10px"><dt>Patient</dt><dd><b>${esc(s.patientName)}</b> · ${esc(s.uhid)}${s.ipNo ? ' · ' + esc(s.ipNo) : ' · <span class="tag warn">not admitted</span>'}</dd>
+        <dt>Surgeon</dt><dd>${esc(s.surgeonName)}${s.assistantName ? ' · assistant ' + esc(s.assistantName) : ''}${s.anaesthetistName ? ' · anaesthetist ' + esc(s.anaesthetistName) : ''}${s.anaesthesiaType ? ' (' + esc((S.anaesthesia.find((a) => a.code === s.anaesthesiaType) || {}).name || s.anaesthesiaType) + ')' : ''}</dd>
+        <dt>Theatre</dt><dd>${s.theatreName ? esc(s.theatreName) + ' · ' + dt(s.scheduledStart) + '–' + O.time(s.scheduledEnd) : 'not scheduled · planned ' + H.fmtDate(s.plannedDate) + ', ' + s.estimatedMinutes + ' min'}</dd></dl>`;
+    const open = ['REQUESTED', 'POSTPONED', 'SCHEDULED'].includes(s.status);
+    $('#acts').innerHTML = [
+      S.can.request && !['DONE', 'CANCELLED'].includes(s.status) ? '<button class="btn" data-a="edit">Change request</button>' : '',
+      S.can.schedule && open ? `<button class="btn btn-primary" data-a="schedule">${s.status === 'SCHEDULED' ? 'Reschedule' : 'Schedule'}</button>` : '',
+      S.can.schedule && open && s.status !== 'POSTPONED' ? '<button class="btn" data-a="postpone">Postpone</button>' : '',
+      S.can.schedule && open ? '<button class="btn btn-danger" data-a="cancel">Cancel</button>' : '',
+      S.can.schedule && ['CANCELLED', 'POSTPONED'].includes(s.status) ? '<button class="btn" data-a="reopen">Reopen</button>' : '',
+      '<a class="btn" href="schedule.html' + (s.scheduledStart ? '?date=' + O.localInput(s.scheduledStart).slice(0, 10) : '') + '">OT schedule</a>'].join(' ');
+    $$('.ot-tabs [data-tab]').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.tab === tab)));
+    draw();
+  }
+
+  function draw() {
+    const s = x.surgery;
+    if (tab === 'checklist') return drawChecklist();
+    if (tab === 'notes') return drawNotes();
+    if (tab === 'consumables') return drawConsumables();
+    if (tab === 'bill') return drawBill();
+    const T = [['in', 'In theatre', s.inAt], ['anaes', 'Anaesthesia start', s.anaesStartAt], ['incision', 'Incision', s.incisionAt], ['closure', 'Closure', s.closureAt], ['out', 'Out of theatre', s.outAt]];
+    const can = S.can.nurse;
+    $('#tab').innerHTML = `<div class="ot-times">${T.map(([k, l, v]) => `<div class="ot-time"><div class="l">${l}</div><div class="v">${v ? O.time(v) : '—'}</div>
+        ${can && !v && (k === 'in' ? s.status === 'SCHEDULED' : s.status === 'IN_OT') ? `<button class="btn btn-sm${k === 'in' || k === 'out' ? ' btn-primary' : ''}" data-time="${k}">Now</button> <button class="btn btn-sm btn-ghost" data-time-at="${k}">Earlier…</button>` : ''}</div>`).join('')}</div>
+      <section style="margin-top:14px"><h3 style="margin:0 0 6px">Request</h3><dl class="crm-dl">
+        <dt>Procedure</dt><dd>${esc(s.procedureName)}${s.side !== 'NA' ? ' · ' + esc(O.SIDE[s.side]) : ''}</dd><dt>Diagnosis</dt><dd>${esc(s.diagnosis || '—')}</dd>
+        <dt>Pre-op notes</dt><dd style="white-space:pre-line">${esc(s.preOpNotes || '—')}</dd><dt>Requested</dt><dd>${dt(s.createdAt)} · ${esc(s.requestedBy)}</dd>
+        ${s.cancelReason ? `<dt>Reason</dt><dd>${esc(s.cancelReason)}</dd>` : ''}</dl></section>`;
+  }
+
+  function drawChecklist() {
+    const s = x.surgery, can = S.can.nurse;
+    const html = Object.entries(PH).map(([ph, [name, when]], i) => {
+      const done = x.checklist[ph], items = S.checklist[ph];
+      const prev = i === 0 || x.checklist[Object.keys(PH)[i - 1]];
+      const live = can && !done && prev && (ph === 'SIGN_IN' ? ['SCHEDULED', 'IN_OT'].includes(s.status) : s.status === 'IN_OT');
+      const rows = items.map((it) => {
+        const a = done ? done.answers[it.key] : null;
+        const choices = it.type === 'ASK' ? [['YES', 'Yes'], ['NO', 'No']] : it.allowNa ? [['YES', 'Done'], ['NA', 'Not applicable']] : [['YES', 'Done']];
+        return `<div class="q"><span>${esc(it.text)}</span><span class="seg" data-name="answers.${it.key}">${done ? `<b>${esc((choices.find((c) => c[0] === a) || [a, a])[1])}</b>`
+          : choices.map(([v, l]) => `<label><input type="radio" name="${ph}-${it.key}" value="${v}" ${live ? '' : 'disabled'}><span>${l}</span></label>`).join('')}</span></div>`;
+      }).join('');
+      return `<div class="ot-ck" data-ph="${ph}"><h3>${done ? '<span class="tag ok">done</span>' : '<span class="tag">to do</span>'} ${name} <span class="help" style="font-weight:400">${when}</span></h3>${rows}
+        ${done ? `<p class="help" style="margin:6px 0 0">${dt(done.doneAt)} · ${esc(done.doneBy)}${done.notes ? ' · ' + esc(done.notes) : ''}</p>`
+          : live ? `<div style="display:flex;gap:8px;margin-top:8px"><input class="ck-notes" placeholder="Notes (optional)" maxlength="1000" style="flex:1"><button class="btn btn-primary" data-ck="${ph}">Save ${name.toLowerCase()}</button></div>` : ''}</div>`;
+    }).join('');
+    $('#tab').innerHTML = `<p class="help" style="margin:0 0 8px">WHO surgical safety checklist. Read each item aloud with the team.</p>${html}`;
+  }
+
+  function drawNotes() {
+    const s = x.surgery, can = S.can.nurse || S.can.request;
+    const staff = x.staff.length ? x.staff : [{ role: 'SCRUB', name: '' }, { role: 'CIRCULATING', name: '' }];
+    const R = [['SCRUB', 'Scrub nurse'], ['CIRCULATING', 'Circulating nurse'], ['TECHNICIAN', 'OT technician'], ['OTHER', 'Other']];
+    $('#tab').innerHTML = `<div class="fields crm-form" id="nf">
+      <div class="field w4"><label>Assistant surgeon</label><select name="assistantId" ${can ? '' : 'disabled'}>${O.opts(S.doctors, s.assistantId || '', 'None')}</select></div>
+      <div class="field w4"><label>Anaesthetist</label><select name="anaesthetistId" ${can ? '' : 'disabled'}>${O.opts(S.doctors, s.anaesthetistId || '', 'None')}</select></div>
+      <div class="field w4"><label>Anaesthesia</label><select name="anaesthesiaType" ${can ? '' : 'disabled'}>${O.opts(S.anaesthesia, s.anaesthesiaType || '', 'Not recorded', 'code')}</select></div>
+      <div class="field w12"><label>Team</label><div id="staff">${staff.map((p) => `<div style="display:flex;gap:6px;margin-bottom:4px"><select class="st-role" aria-label="Role" ${can ? '' : 'disabled'}>${O.opts(R.map(([id, name]) => ({ id, name })), p.role, null)}</select>
+        <input class="st-name" maxlength="120" value="${esc(p.name)}" placeholder="Name" aria-label="Name" style="flex:1" ${can ? '' : 'disabled'}></div>`).join('')}</div>${can ? '<button type="button" class="btn btn-sm" id="st-add">+ Person</button>' : ''}</div>
+      <div class="field w12"><label>Operative notes (procedure done, approach, steps)</label><textarea name="operativeNotes" rows="6" maxlength="4000" ${can ? '' : 'disabled'}>${esc(s.operativeNotes || '')}</textarea></div>
+      <div class="field w6"><label>Findings</label><textarea name="findings" rows="3" maxlength="2000" ${can ? '' : 'disabled'}>${esc(s.findings || '')}</textarea></div>
+      <div class="field w6"><label>Implants (name, size, lot or serial)</label><textarea name="implants" rows="3" maxlength="1000" ${can ? '' : 'disabled'}>${esc(s.implants || '')}</textarea></div>
+      <div class="field w3"><label>Blood loss (ml)</label><input type="number" name="bloodLossMl" min="0" max="20000" value="${s.bloodLossMl ?? ''}" ${can ? '' : 'disabled'}></div>
+      <div class="field w9"><label>Post-op orders</label><textarea name="postOpOrders" rows="2" maxlength="2000" ${can ? '' : 'disabled'}>${esc(s.postOpOrders || '')}</textarea></div>
+      ${can ? '<div class="field w12"><button class="btn btn-primary" id="n-save">Save notes and team</button></div>' : ''}</div>`;
+    if (!can) return;
+    $('#st-add').onclick = () => { const r = $('#staff').firstElementChild.cloneNode(true); $('.st-name', r).value = ''; $('#staff').appendChild(r); };
+    $('#n-save').onclick = async () => {
+      const f = $('#nf'), v = (n) => f.querySelector(`[name="${n}"]`).value.trim();
+      const b = { assistantId: Number(v('assistantId')) || null, anaesthetistId: Number(v('anaesthetistId')) || null, anaesthesiaType: v('anaesthesiaType') || null,
+        operativeNotes: v('operativeNotes') || null, findings: v('findings') || null, implants: v('implants') || null, bloodLossMl: v('bloodLossMl') === '' ? null : Number(v('bloodLossMl')),
+        postOpOrders: v('postOpOrders') || null, staff: $$('#staff > div').map((r) => ({ role: $('.st-role', r).value, name: $('.st-name', r).value.trim() })).filter((p) => p.name) };
+      try { await api.post('/api/ot/surgery/notes?id=' + id, b); ui.toast('Saved'); load(); } catch (e) { O.fieldErrors(f, e); ui.toast(e.message, 'error'); }
+    };
+  }
+
+  async function drawConsumables() {
+    const s = x.surgery;
+    const list = x.indents.length ? `<table class="data"><thead><tr><th>Request</th><th>Pharmacy</th><th>Items</th><th>Amount</th><th>Status</th></tr></thead><tbody>${x.indents.map((i) => `<tr><td>${esc(i.no)}<div class="help">${dt(i.orderedAt)} · ${esc(i.orderedBy)}</div></td>
+        <td>${esc(i.storeName)}</td><td style="max-width:380px">${esc(i.items || '')}</td><td>₹${Number(i.amount || 0).toFixed(2)}</td><td><span class="tag">${esc(i.status.toLowerCase())}</span></td></tr>`).join('')}</tbody></table>` : '<p class="help">No consumables asked for yet.</p>';
+    $('#tab').innerHTML = `<p class="help" style="margin:0 0 8px">OT consumables go to the pharmacy as a request and are charged to the patient's IP account; the pharmacy issues them as for a ward.</p>${list}<div id="cf" style="margin-top:12px"></div>`;
+    if (!S.can.nurse || !['SCHEDULED', 'IN_OT', 'DONE'].includes(s.status)) return;
+    let ph;
+    try { ph = await api.get('/api/ot/surgery/pharmacy?id=' + id); } catch (e) { $('#cf').innerHTML = `<p class="help">${esc(e.message)}</p>`; return; }
+    if (!ph.admitted) { $('#cf').innerHTML = '<p class="help">The patient is not admitted, so consumables cannot be charged yet.</p>'; return; }
+    const st = ph.setup;
+    const lines = [];
+    $('#cf').innerHTML = `<h3 style="margin:0 0 6px">Ask the pharmacy</h3><div class="crm-filters"><label for="c-store">Pharmacy</label><select id="c-store">${O.opts(st.stores, st.defaultStoreId, null)}</select>
+      <input type="search" id="c-q" placeholder="Find a medicine or consumable" style="width:280px" aria-label="Find an item"></div><div id="c-hits"></div>
+      <table class="data" style="margin-top:6px"><thead><tr><th>Item</th><th>Stock</th><th>Rate</th><th>Qty</th><th></th></tr></thead><tbody id="c-lines"><tr><td colspan="5" class="help">Add items from the search.</td></tr></tbody></table>
+      <div style="display:flex;gap:8px;margin-top:8px"><input id="c-rem" placeholder="Remarks (optional)" maxlength="150" style="flex:1"><button class="btn btn-primary" id="c-send">Send to pharmacy</button></div>`;
+    const drawLines = () => { $('#c-lines').innerHTML = lines.length ? lines.map((l, i) => `<tr><td>${esc(l.name)}</td><td>${l.stock}</td><td>${l.rate != null ? '₹' + Number(l.rate).toFixed(2) : '—'}</td>
+        <td><input type="number" min="1" max="999" value="${l.qty}" data-q="${i}" style="width:70px" aria-label="Quantity"></td><td><button class="btn btn-sm btn-ghost" data-x="${i}" aria-label="Remove">×</button></td></tr>`).join('') : '<tr><td colspan="5" class="help">Add items from the search.</td></tr>'; };
+    let tm = null;
+    $('#c-q').addEventListener('input', () => { clearTimeout(tm); tm = setTimeout(async () => {
+      const q = $('#c-q').value.trim(); if (q.length < 2) { $('#c-hits').innerHTML = ''; return; }
+      try { const r = await api.get(`/api/ot/surgery/items?storeId=${$('#c-store').value}&q=${encodeURIComponent(q)}`);
+        $('#c-hits').innerHTML = r.slice(0, 10).map((it) => `<button type="button" class="chip" data-it='${esc(JSON.stringify({ id: it.id, name: it.name, stock: it.stock, rate: it.rate }))}' ${it.rate == null ? 'disabled title="Never stocked in this pharmacy"' : ''}>${esc(it.name)} <b>${it.stock}</b></button>`).join(' ') || '<span class="help">No item found.</span>';
+      } catch (e) { $('#c-hits').innerHTML = `<span class="help">${esc(e.message)}</span>`; } }, 250); });
+    $('#c-hits').addEventListener('click', (e) => { const b = e.target.closest('[data-it]'); if (!b) return; const it = JSON.parse(b.dataset.it); const have = lines.find((l) => l.id === it.id); if (have) have.qty++; else lines.push({ ...it, qty: 1 }); drawLines(); });
+    $('#c-lines').addEventListener('input', (e) => { const q = e.target.closest('[data-q]'); if (q) lines[Number(q.dataset.q)].qty = Number(q.value) || 1; });
+    $('#c-lines').addEventListener('click', (e) => { const b = e.target.closest('[data-x]'); if (b) { lines.splice(Number(b.dataset.x), 1); drawLines(); } });
+    $('#c-store').onchange = () => { lines.length = 0; drawLines(); $('#c-hits').innerHTML = ''; };
+    $('#c-send').onclick = async () => {
+      if (!lines.length) { ui.toast('Add at least one item', 'error'); return; }
+      try { const r = await api.post('/api/ot/surgery/consumables?id=' + id, { storeId: Number($('#c-store').value), lines: lines.map((l) => ({ itemId: l.id, qty: l.qty })), remarks: $('#c-rem').value.trim() || null });
+        ui.toast(`${r.indentNo} sent to ${r.storeName}: ₹${Number(r.total).toFixed(2)} on the IP account`); load(); }
+      catch (e) { ui.toast(e.message, 'error'); }
+    };
+  }
+
+  async function drawBill() {
+    const s = x.surgery;
+    if (!S.can.bill) { $('#tab').innerHTML = '<p class="help">Surgery charges are posted by IP billing.</p>'; return; }
+    let b;
+    try { b = await api.get('/api/ot/surgery/bill?id=' + id); } catch (e) { $('#tab').innerHTML = `<div class="empty"><strong>${esc(e.message)}</strong></div>`; return; }
+    const posted = b.posted.length ? `<h3 style="margin:14px 0 6px">On the IP bill</h3><table class="data"><tbody>${b.posted.map((p) => `<tr><td>${esc(p.service)}</td><td>₹${Number(p.amount).toFixed(2)}</td>
+        <td>${p.status === 'ACTIVE' ? '<span class="tag ok">on the bill</span>' : '<span class="tag muted">cancelled</span>'}</td><td class="help">${dt(p.createdAt)} · ${esc(p.createdBy)}</td></tr>`).join('')}</tbody></table>` : '';
+    if (!b.admitted) { $('#tab').innerHTML = '<p class="help">The patient is not admitted, so there is no IP account to bill.</p>' + posted; return; }
+    const active = new Set(b.posted.filter((p) => p.status === 'ACTIVE').map((p) => p.autoKey.split(':')[2]));
+    const lines = b.lines.filter((l) => !active.has(l.kind));
+    $('#tab').innerHTML = `${s.status !== 'DONE' ? '<p class="help">The charges can be posted once the patient is out of the theatre.</p>' : ''}
+      ${b.surgeonFeeMissing ? '<p class="help">The procedure was typed, not chosen from the service list, so there is no surgeon\'s fee to propose. Change the request to pick it, or add the fee on the IP bill.</p>' : ''}
+      ${lines.length ? `<table class="data" id="bl"><thead><tr><th>Charge</th><th>Doctor</th><th>Worked out as</th><th>Amount (₹)</th></tr></thead><tbody>${lines.map((l, i) => `<tr data-i="${i}">
+        <td>${esc(l.service)}</td><td>${esc(l.doctorId ? (S.doctors.find((d) => d.id === l.doctorId) || {}).name || '' : '')}</td><td class="help">${esc(l.remarks)}</td>
+        <td><input type="number" min="0" step="0.01" value="${Number(l.rate).toFixed(2)}" ${l.editable ? '' : 'readonly'} style="width:120px" aria-label="Amount"></td></tr>`).join('')}</tbody>
+        <tfoot><tr><th colspan="3">Total</th><th id="bt"></th></tr></tfoot></table>
+        ${s.status === 'DONE' ? '<p style="margin-top:8px"><button class="btn btn-primary" id="b-post">Post to the IP bill</button></p>' : ''}` : '<p class="help">Every surgery charge is on the IP bill.</p>'}${posted}`;
+    const sum = () => { const t = $$('#bl input').reduce((a, i) => a + (Number(i.value) || 0), 0); $('#bt').textContent = '₹' + t.toFixed(2); };
+    if ($('#bl')) { sum(); $('#bl').addEventListener('input', sum); }
+    if ($('#b-post')) $('#b-post').onclick = async () => {
+      const send = lines.map((l, i) => ({ kind: l.kind, serviceId: l.serviceId, doctorId: l.doctorId, rate: Number($(`#bl tr[data-i="${i}"] input`).value) || 0, remarks: l.remarks }));
+      try { await api.post('/api/ot/surgery/bill?id=' + id, { lines: send }); ui.toast('Posted to the IP bill'); load(); } catch (e) { ui.toast(e.message, 'error'); }
+    };
+  }
+
+  $('.ot-tabs').addEventListener('click', (e) => { const b = e.target.closest('[data-tab]'); if (!b) return; tab = b.dataset.tab; history.replaceState(null, '', '#' + tab); $$('.ot-tabs [data-tab]').forEach((t) => t.setAttribute('aria-selected', String(t === b))); draw(); });
+  $('#acts').addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-a]'); if (!b) return;
+    const a = b.dataset.a, s = x.surgery;
+    if (a === 'edit') { if (await O.requestForm(s)) load(); return; }
+    if (a === 'schedule') { if (await O.scheduleForm(s)) load(); return; }
+    let reason = null;
+    if (a !== 'reopen') { reason = await H.opd.askReason(a === 'cancel' ? 'Cancel the surgery' : 'Postpone the surgery', 'Reason'); if (reason == null) return; }
+    try { await api.post(`/api/ot/surgery/act?id=${id}&act=${a}`, { reason }); ui.toast('Done'); load(); } catch (er) { ui.toast(er.message, 'error'); }
+  });
+  $('#tab').addEventListener('click', async (e) => {
+    const t = e.target.closest('[data-time]'), te = e.target.closest('[data-time-at]'), ck = e.target.closest('[data-ck]');
+    if (t || te) {
+      const what = (t || te).dataset.time || te.dataset.timeAt;
+      let at = null;
+      if (te) {
+        const body = document.createElement('div'); body.innerHTML = `<div class="field"><label for="t-at">Time</label><input type="datetime-local" id="t-at" value="${O.localInput()}"></div>`;
+        const d = ui.dialog({ title: 'When?', body, buttons: [{ label: 'Cancel', value: 'cancel' }, { label: 'Save', value: 'ok', primary: true }] });
+        if ((await d.result) !== 'ok') return; at = $('#t-at', body).value;
+        if (!at) return;
+      }
+      try { await api.post(`/api/ot/surgery/time?id=${id}&what=${what}`, { at }); ui.toast('Recorded'); load(); } catch (er) { ui.toast(er.message, 'error'); }
+      return;
+    }
+    if (ck) {
+      const ph = ck.dataset.ck, box = $(`.ot-ck[data-ph="${ph}"]`);
+      const answers = {}; S.checklist[ph].forEach((it) => { const c = $(`input[name="${ph}-${it.key}"]:checked`, box); answers[it.key] = c ? c.value : ''; });
+      try { await api.post(`/api/ot/surgery/checklist?id=${id}&phase=${ph}`, { answers, notes: $('.ck-notes', box).value.trim() || null }); ui.toast('Saved'); load(); }
+      catch (er) { O.fieldErrors(box, er); ui.toast(er.message, 'error'); }
+    }
+  });
+  load();
+})();
+</script>
+</body>
+</html>

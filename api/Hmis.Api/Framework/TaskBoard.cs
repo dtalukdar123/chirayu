@@ -218,6 +218,14 @@ public sealed class TaskBoardService
               WHERE x.FacilityId = @f AND x.IsActive = 1 AND u.Username = @u AND x.VisitEveryDays IS NOT NULL
                 AND NOT EXISTS (SELECT 1 FROM crm.FieldVisit v WHERE v.ReferrerId = x.ReferrerId AND ((v.Status = 'DONE' AND DATEADD(day, x.VisitEveryDays, v.VisitDate) > @today) OR (v.Status = 'PLANNED' AND v.VisitDate >= @today)))"),
         ["crm.payapprove"] = new(new[] { "crm.payout" }, "SELECT COUNT(*) FROM crm.Payout WHERE FacilityId = @f AND Status IN ('DRAFT', 'APPROVED')"),
+        // operation theatre (change 114)
+        ["ot.requests"] = new(new[] { "ot.schedule" }, "SELECT COUNT(*) FROM ot.Surgery WHERE FacilityId = @f AND Status IN ('REQUESTED', 'POSTPONED')"),
+        ["ot.today"] = new(new[] { "ot.view", "ot.schedule", "ot.nurse", "ot.request" }, @"SELECT COUNT(*) FROM ot.Surgery WHERE FacilityId = @f AND Status IN ('SCHEDULED', 'IN_OT')
+              AND ScheduledStart >= @dayStart AND ScheduledStart < DATEADD(day, 1, @dayStart)"),
+        ["ot.checklist"] = new(new[] { "ot.nurse" }, @"SELECT COUNT(*) FROM ot.Surgery s WHERE s.FacilityId = @f
+              AND (s.Status = 'IN_OT' OR (s.Status = 'SCHEDULED' AND s.ScheduledStart < DATEADD(day, 1, @dayStart))) AND (SELECT COUNT(*) FROM ot.Checklist c WHERE c.SurgeryId = s.SurgeryId) < 3"),
+        ["ot.tobill"] = new(new[] { "ot.bill" }, @"SELECT COUNT(*) FROM ot.Surgery s WHERE s.FacilityId = @f AND s.Status = 'DONE' AND s.AdmissionId IS NOT NULL
+              AND NOT EXISTS (SELECT 1 FROM bill.IpCharge x WHERE x.AdmissionId = s.AdmissionId AND x.AutoKey LIKE CONCAT('OT:', s.SurgeryId, ':%') AND x.Status = 'ACTIVE')"),
         // CRM part 3 (change 112): complaints late, complaints given to me, discharged patients with no feedback
         ["crm.grvlate"] = new(new[] { "crm.grievance", "crm.manage" }, "SELECT COUNT(*) FROM crm.Grievance WHERE FacilityId = @f AND Status IN ('OPEN', 'IN_PROGRESS') AND DueAt < @now"),
         ["crm.grvmine"] = new(new[] { "crm.grievance", "crm.manage" }, @"SELECT COUNT(*) FROM crm.Grievance g JOIN sec.AppUser u ON u.UserId = g.OwnerUserId
