@@ -206,8 +206,10 @@ public sealed class OtService
         var counts = await c.QuerySingleAsync(@"SELECT SUM(CASE WHEN s.Status IN ('REQUESTED', 'POSTPONED') THEN 1 ELSE 0 END) AS requests,
                 SUM(CASE WHEN s.Status IN ('SCHEDULED', 'IN_OT', 'DONE') AND s.ScheduledStart >= @t0 AND s.ScheduledStart < @t1 THEN 1 ELSE 0 END) AS today,
                 SUM(CASE WHEN s.Status = 'IN_OT' THEN 1 ELSE 0 END) AS inOt,
-                SUM(CASE WHEN s.Status = 'DONE' AND s.AdmissionId IS NOT NULL AND NOT EXISTS (SELECT 1 FROM bill.IpCharge x WHERE x.AdmissionId = s.AdmissionId AND x.AutoKey LIKE CONCAT('OT:', s.SurgeryId, ':%') AND x.Status = 'ACTIVE') THEN 1 ELSE 0 END) AS toBill
-              FROM ot.Surgery s WHERE s.FacilityId = @f", new { f = who.FacilityId, t0, t1 });
+                SUM(CASE WHEN s.Status = 'DONE' AND s.AdmissionId IS NOT NULL AND b.n = 0 THEN 1 ELSE 0 END) AS toBill
+              FROM ot.Surgery s
+              OUTER APPLY (SELECT COUNT(*) AS n FROM bill.IpCharge x WHERE x.AdmissionId = s.AdmissionId AND x.AutoKey LIKE CONCAT('OT:', s.SurgeryId, ':%') AND x.Status = 'ACTIVE') b
+             WHERE s.FacilityId = @f", new { f = who.FacilityId, t0, t1 });
         return new { rows, counts };
     }
 
