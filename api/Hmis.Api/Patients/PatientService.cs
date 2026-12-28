@@ -431,9 +431,10 @@ public sealed partial class PatientService
             if (r.ReferrerId is { } rid && await c.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM crm.Referrer WHERE ReferrerId = @rid", new { rid }, tx) == 0) r.ReferrerId = null;
             var was = before.FirstOrDefault(x => x.TypeCode == r.Type && (r.ReferrerId is not null ? x.ReferrerId == r.ReferrerId
                 : r.DoctorId is not null ? x.DoctorId == r.DoctorId : string.Equals(x.Name, r.Name, StringComparison.OrdinalIgnoreCase)));
+            var rp = new DynamicParameters(new { id, rn = ++rn, r.Type, r.DoctorId, r.ReferrerId, r.Name, r.Place, r.Phone, r.Note });
+            rp.Add("at", was.TypeCode is null ? (DateTime?)null : was.ReferredAt, DbType.DateTime2);   // datetime2, so the time is kept to the millisecond
             await c.ExecuteAsync(@"INSERT pat.PatientReferral (PatientId, SortOrder, TypeCode, DoctorId, ReferrerId, Name, Place, Phone, Note, ReferredAt)
-                VALUES (@id, @rn, @Type, @DoctorId, @ReferrerId, @Name, @Place, @Phone, @Note, ISNULL(@at, SYSUTCDATETIME()))",
-                new { id, rn = ++rn, r.Type, r.DoctorId, r.ReferrerId, r.Name, r.Place, r.Phone, r.Note, at = was.TypeCode is null ? (DateTime?)null : was.ReferredAt }, tx);
+                VALUES (@id, @rn, @Type, @DoctorId, @ReferrerId, @Name, @Place, @Phone, @Note, ISNULL(@at, SYSUTCDATETIME()))", rp, tx);
         }
 
         // Identity documents: rows the user left untouched (masked Aadhaar) are kept as they are.

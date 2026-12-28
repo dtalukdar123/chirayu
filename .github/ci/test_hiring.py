@@ -94,7 +94,7 @@ check("an edit keeps the day of the referral", sql(f"SELECT CONVERT(varchar(30),
 # an unlisted referral by name, for another patient
 uhid2 = sql(f"SELECT TOP 1 Uhid FROM pat.Patient WHERE MergedIntoPatientId IS NULL AND Uhid <> '{uhid}' ORDER BY PatientId")[0]
 pid2 = sql(f"SELECT PatientId FROM pat.Patient WHERE Uhid = '{uhid2}'")[0]
-sql(f"INSERT pat.PatientReferral (PatientId, SortOrder, TypeCode, Name, Place) VALUES ({pid2}, 1, 'HOSPITAL', N'Lifeline hosp', N'Tonk')")
+sql(f"INSERT pat.PatientReferral (PatientId, SortOrder, TypeCode, Name, Place, ReferredAt) VALUES ({pid2}, 1, 'HOSPITAL', N'Lifeline hosp', N'Tonk', DATEADD(day, -3, SYSUTCDATETIME()))")
 
 # bills: OP and IP and pharmacy after the referral, one before it, one cancelled
 fac = sql("SELECT FacilityId FROM core.Facility WHERE Code = 'JMCHRC'")[0]
