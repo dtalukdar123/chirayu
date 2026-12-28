@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Severity scores · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/icu.js"></script>
+</head>
+<body data-root="../" data-module="icu" data-title="Severity scores">
+<main id="page">
+  <div class="page-head"><div><div class="crumbs"></div><h1 class="page-title">Severity scores</h1></div>
+    <div class="page-actions"></div></div>
+  <div class="page-body">
+    <div id="hd" style="margin-bottom:8px"></div>
+    <div id="out"><span class="help">Loading…</span></div>
+  </div>
+</main>
+<script>
+(function () {
+  const H = HMIS, I = H.icu;
+  const { $, $$, esc, api, ui } = H;
+  if (!H.shell.render()) return;
+  const qs = new URLSearchParams(location.search);
+  const aid = Number(qs.get('admissionId'));
+  if (!aid) { I.pick($('#out'), 'scores.html'); return; }
+  const can = H.auth.can('icu.score');
+  let x = null, kind = qs.get('kind') || 'SOFA';
+  const K = { GCS: 'Glasgow Coma Scale', NEWS2: 'NEWS2', QSOFA: 'qSOFA', SOFA: 'SOFA' };
+  async function load() {
+    try { x = await api.get('/api/icu/scores?admissionId=' + aid); } catch (e) { $('#out').innerHTML = `<div class="empty"><strong>${esc(e.message)}</strong></div>`; return; }
+    $('#hd').innerHTML = I.header(x.header) + ` <a class="btn btn-sm" href="flowsheet.html?admissionId=${aid}">Flowsheet</a> <a class="btn btn-sm" href="board.html">ICU board</a>`;
+    draw();
+  }
+  function form() {
+    const l = x.last || {};
+    const n = (k, lab, val, step, w) => `<div class="field w${w || 3}"><label>${lab}</label><input type="number" name="${k}" step="${step || 1}" value="${val ?? ''}"></div>`;
+    const sel = (k, lab, list, cur, w) => `<div class="field w${w || 3}"><label>${lab}</label><select name="${k}">${list.map(([c, t]) => `<option value="${c}" ${String(cur) === String(c) ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></div>`;
+    const chk = (k, lab, on) => `<div class="field w4"><label class="check" style="margin-top:22px"><input type="checkbox" name="${k}" ${on ? 'checked' : ''}> ${lab}</label></div>`;
+    const gcs = l.gcsE ? l.gcsE + l.gcsV + l.gcsM : '';
+    if (kind === 'GCS') return sel('e', 'Eyes', [[4, '4 open spontaneously'], [3, '3 to voice'], [2, '2 to pain'], [1, '1 none']], l.gcsE || 4, 4)
+      + sel('v', 'Verbal', [[5, '5 oriented'], [4, '4 confused'], [3, '3 inappropriate words'], [2, '2 sounds'], [1, '1 none']], l.gcsV || 5, 4)
+      + sel('m', 'Motor', [[6, '6 obeys commands'], [5, '5 localises pain'], [4, '4 withdraws'], [3, '3 abnormal flexion'], [2, '2 extension'], [1, '1 none']], l.gcsM || 6, 4) + chk('intubated', 'Intubated (verbal marked VT)', false);
+    if (kind === 'NEWS2') return n('respRate', 'Resp rate', l.respRate) + n('spO2', 'SpO₂ %', l.spO2) + n('bpSystolic', 'Systolic BP', l.bpSystolic) + n('pulse', 'Pulse', l.pulse)
+      + n('tempF', 'Temp °F', l.tempF, 0.1) + sel('avpu', 'Consciousness', [['A', 'Alert'], ['C', 'New confusion'], ['V', 'Voice'], ['P', 'Pain'], ['U', 'Unresponsive']], l.avpu || 'A') + chk('onOxygen', 'On oxygen', l.o2Mode && l.o2Mode !== 'AIR');
+    if (kind === 'QSOFA') return n('respRate', 'Resp rate', l.respRate, 1, 4) + n('bpSystolic', 'Systolic BP', l.bpSystolic, 1, 4) + chk('alteredMentation', 'Altered mentation (GCS below 15)', gcs !== '' && gcs < 15);
+    return n('pao2', 'PaO₂ mmHg', '', 1) + n('fio2', 'FiO₂ %', l.fiO2 || 21) + chk('respSupport', 'On ventilator or CPAP', ['NIV', 'CPAP', 'SIMV', 'AC', 'PSV', 'PRVC'].includes(l.o2Mode))
+      + n('platelets', 'Platelets ×10³/µL', '', 1) + n('bilirubin', 'Bilirubin mg/dL', '', 0.1) + n('map', 'MAP mmHg', l.map)
+      + sel('vasopressor', 'Vasopressors', [[0, 'None'], [1, 'Dopamine ≤5 or any dobutamine'], [2, 'Dopamine >5, or adrenaline / noradrenaline ≤0.1'], [3, 'Dopamine >15, or adrenaline / noradrenaline >0.1']], 0, 6)
+      + n('gcs', 'GCS', gcs) + n('creatinine', 'Creatinine mg/dL', '', 0.1) + n('urine24', 'Urine 24 h ml', x.urine24);
+  }
+  function draw() {
+    const hist = x.rows.filter((r) => r.kind === kind);
+    $('#out').innerHTML = `<div class="ot-tabs" role="tablist">${Object.entries(K).map(([k, l]) => `<button type="button" role="tab" data-k="${k}" aria-selected="${k === kind}">${l}</button>`).join('')}</div>
+      ${can && x.header.status === 'ADMITTED' ? `<div class="fields crm-form" id="sf">${form()}<div class="field w8"><label>Notes</label><input name="notes" maxlength="500"></div>
+        <div class="field w4" style="align-self:end"><button class="btn btn-primary" id="save">Work out and save</button></div></div>
+        <p class="help">${x.last ? 'Filled in from the flowsheet at ' + I.time(x.last.hourAt) + ' ' + H.fmtDate(x.last.hourAt) + '. ' : ''}The score is worked out from the parts when you save.</p>` : ''}
+      <h3 style="margin:14px 0 6px">${K[kind]} recorded</h3>${hist.length ? `<table class="data"><thead><tr><th>When</th><th>Score</th><th>Meaning</th><th>Parts</th><th>By</th></tr></thead><tbody>
+        ${hist.map((r) => `<tr><td>${H.fmtDate(r.scoredAt)} ${I.time(r.scoredAt)}</td><td><b style="font-size:16px">${r.total}</b></td><td>${esc(r.band)}</td>
+          <td class="help">${r.parts ? Object.entries(r.parts).map(([k, v]) => `${esc(k)} ${v}`).join(' · ') : ''}${r.notes ? '<br>' + esc(r.notes) : ''}</td><td>${esc(r.scoredBy)}</td></tr>`).join('')}</tbody></table>` : '<p class="help">None yet.</p>'}`;
+    if (!$('#save')) return;
+    $('#save').onclick = async () => {
+      const f = $('#sf'), inputs = {};
+      $$('[name]', f).forEach((el) => { if (el.name === 'notes') return; inputs[el.name] = el.type === 'checkbox' ? el.checked : el.value === '' ? null : Number.isNaN(Number(el.value)) ? el.value : Number(el.value); });
+      try { const r = await api.post('/api/icu/scores?admissionId=' + aid, { kind, inputs, notes: $('[name="notes"]', f).value.trim() || null }); ui.toast(`${K[kind]} ${r.total}: ${r.band}`); load(); }
+      catch (e) { $$('.field-error', f).forEach((q) => q.remove()); Object.entries(e.errors || {}).forEach(([k, m]) => { const el = f.querySelector(`[name="${k}" i]`); if (el) el.insertAdjacentHTML('afterend', `<span class="field-error">${esc(m[0])}</span>`); }); ui.toast(e.message, 'error'); }
+    };
+  }
+  $('#out').addEventListener('click', (e) => { const b = e.target.closest('[data-k]'); if (b) { kind = b.dataset.k; draw(); } });
+  load();
+})();
+</script>
+</body>
+</html>

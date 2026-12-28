@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ICU patient board · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/icu.js"></script>
+</head>
+<body data-root="../" data-module="icu" data-title="ICU patient board">
+<main id="page">
+  <div class="page-head"><div><div class="crumbs"></div><h1 class="page-title">ICU patient board</h1></div>
+    <div class="page-actions"></div></div>
+  <div class="page-body">
+    <div id="sum" style="margin-bottom:8px"></div>
+    <div id="out"><span class="help">Loading…</span></div>
+    <p class="help" style="margin-top:8px">Red: NEWS2 of 7 or more, SpO₂ below 92% or MAP below 65. The board refreshes every minute.</p>
+  </div>
+</main>
+<script>
+(function () {
+  const H = HMIS, I = H.icu;
+  const { $, $$, esc, api, ui } = H;
+  if (!H.shell.render()) return;
+  const due = new URLSearchParams(location.search).get('due') === '1';
+  async function load() {
+    let x; try { x = await api.get('/api/icu/board'); } catch (e) { $('#out').innerHTML = `<div class="empty"><strong>${esc(e.message)}</strong></div>`; return; }
+    const M = Object.fromEntries(x.o2Modes.map((o) => [o.code, o]));
+    const now = Date.now();
+    let rows = x.rows.map((r) => ({ ...r, late: !r.lastHour || now - new Date(r.lastHour + 'Z').getTime() > 2 * 3600000 }));
+    if (due) rows = rows.filter((r) => r.late);
+    $('#sum').innerHTML = `<span class="tag">${x.beds.occupied || 0} of ${x.beds.total || 0} ICU beds in use</span> ${due ? '<span class="tag warn">showing those not charted in 2 hours</span> <a href="board.html">show all</a>' : ''}`;
+    $('#out').innerHTML = rows.length ? `<div class="icu-grid">${rows.map((r) => {
+      const alert = (r.news2 != null && r.news2 >= 7) || I.bad('spO2', r.spO2) || I.bad('map', r.map);
+      const vent = r.o2Mode && M[r.o2Mode];
+      const days = Math.max(1, Math.ceil((now - new Date(r.bedSince + 'Z').getTime()) / 86400000));
+      const bal = r.inMl != null ? r.inMl - r.outMl : null;
+      const [sofa, sofaBand] = r.sofa ? r.sofa.split('|') : [null, null];
+      return `<article class="icu-card ${alert ? 'alert' : ''}"><div class="top"><div><div class="bed">${esc(r.bed)} <span class="help" style="font-weight:400">${esc(r.ward)}</span></div>
+          <div class="who">${esc(r.name)}</div><div class="help">${esc(r.uhid)} · ${esc(r.ipNo)} · day ${days} in ICU · ${esc(r.doctorName || '')}</div></div>
+          <div style="text-align:right">${I.newsTag(r.news2, r.news2Red)}${sofa != null ? `<div><span class="tag" title="${esc(sofaBand)}">SOFA ${esc(sofa)}</span></div>` : ''}</div></div>
+        <div class="icu-vit"><span><span class="l">Pulse</span>${I.v('pulse', r.pulse)}</span><span><span class="l">BP (MAP)</span>${r.bpSystolic ? `${I.v('bpSystolic', r.bpSystolic)}/${r.bpDiastolic} (${I.v('map', r.map)})` : '<span class="help">—</span>'}</span>
+          <span><span class="l">Resp</span>${I.v('respRate', r.respRate)}</span><span><span class="l">SpO₂</span>${I.v('spO2', r.spO2, '%')}</span><span><span class="l">Temp °F</span>${I.v('tempF', r.tempF)}</span>
+          <span><span class="l">GCS · RASS</span>${r.gcs ?? '—'} · ${r.rass ?? '—'}</span></div>
+        <div class="crm-tags">${vent ? `<span class="tag ${vent.invasive ? 'danger' : 'info'}">${esc(vent.name)}${r.fiO2 ? ' · FiO₂ ' + r.fiO2 + '%' : ''}</span>` : ''}
+          ${bal != null ? `<span class="tag" title="Last 24 hours">In ${r.inMl} · out ${r.outMl} · ${bal >= 0 ? '+' : ''}${bal} ml</span>` : ''}
+          <span class="tag ${r.late ? 'warn' : ''}">${r.lastHour ? 'charted ' + I.time(r.lastHour) + ' · ' + I.ago(r.lastHour) : 'not charted yet'}</span></div>
+        <div style="display:flex;gap:6px"><a class="btn btn-sm btn-primary" href="flowsheet.html?admissionId=${r.admissionId}">Flowsheet</a><a class="btn btn-sm" href="scores.html?admissionId=${r.admissionId}">Scores</a></div></article>`;
+    }).join('')}</div>` : `<div class="empty"><strong>${due ? 'Every ICU patient is charted' : 'No patient is in an ICU bed'}</strong>${due ? '' : '<p>ICU beds are those whose bed type is marked critical in Masters › Bed types and charges.</p>'}</div>`;
+  }
+  load();
+  setInterval(load, 60000);
+})();
+</script>
+</body>
+</html>

@@ -55,6 +55,7 @@ builder.Services.AddScoped<Hmis.Api.Billing.FrontMoneyService>();   // change 08
 builder.Services.AddScoped<Hmis.Api.Billing.HealthPlanService>();   // change 090
 builder.Services.AddScoped<Hmis.Api.Crm.CrmService>();   // change 107
 builder.Services.AddScoped<Hmis.Api.Ot.OtService>();   // change 114
+builder.Services.AddScoped<Hmis.Api.Icu.IcuService>();   // change 115
 builder.Services.AddScoped<Hmis.Api.Emr.DischargeService>();   // change 091
 builder.Services.AddScoped<Hmis.Api.Opd.FrontDeskService>();   // change 088
 builder.Services.AddScoped<Hmis.Api.Geo.GeoService>();
@@ -313,6 +314,7 @@ app.MapFrontMoneyEndpoints();   // change 087
 app.MapHealthPlanEndpoints();   // change 090
 app.MapCrmEndpoints();   // change 107
 app.MapOtEndpoints();   // change 114
+app.MapIcuEndpoints();   // change 115
 app.MapDischargeEndpoints();   // change 091
 app.MapFrontDeskEndpoints();   // change 088
 app.MapErEndpoints();
