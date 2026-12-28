@@ -104,7 +104,7 @@ BEGIN
         Subject         nvarchar(150)  NOT NULL,
         Description     nvarchar(2000) NULL,
         OwnerUserId     int            NULL CONSTRAINT FK_CrmGrievance_Owner REFERENCES sec.AppUser (UserId),
-        Status          varchar(10)    NOT NULL CONSTRAINT DF_CrmGrievance_Status DEFAULT ('OPEN')
+        Status          varchar(12)    NOT NULL CONSTRAINT DF_CrmGrievance_Status DEFAULT ('OPEN')
                         CONSTRAINT CK_CrmGrievance_Status CHECK (Status IN ('OPEN', 'IN_PROGRESS', 'RESOLVED', 'CLOSED', 'REJECTED')),
         DueAt           datetime2(3)   NOT NULL,   -- UTC, from the severity
         EscalationLevel tinyint        NOT NULL CONSTRAINT DF_CrmGrievance_Esc DEFAULT (0),
