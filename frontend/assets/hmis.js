@@ -553,14 +553,13 @@
   const APP = {
     name: 'Amaya',
     tagline: 'Hospital Information System',
-    /** The logo: a sprout growing from a heartbeat, the morning sun behind it (amaya: free from illness). */
+    /** The logo: a geometric A whose crossbar is a heartbeat (amaya: free from illness). */
     logo(size) {
       return `<svg class="app-logo" ${size ? `width="${size}" height="${size}"` : ''} viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Amaya">
         <defs><linearGradient id="amaya-g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#14a38b"/><stop offset="1" stop-color="#0b5d63"/></linearGradient></defs>
-        <rect width="64" height="64" rx="16" fill="url(#amaya-g)"/><circle cx="47" cy="12" r="4" fill="#f5b83d"/>
-        <path d="M32 46V30" stroke="#fff" stroke-width="3.2" stroke-linecap="round" fill="none"/>
-        <path d="M32 33C30 24 24 19 15 19C15 28 21 34 32 33Z" fill="#fff"/><path d="M32 29C34 20 40 16 47.5 17C47 25 41.5 30 32 29Z" fill="#d7f5ec"/>
-        <path d="M9 47H22L25.5 41L29.5 52L33 44.5L35.5 47H55" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>`;
+        <rect width="64" height="64" rx="16" fill="url(#amaya-g)"/>
+        <g transform="translate(10 9) scale(0.44)"><path d="M50 12 L86 88 L69 88 L50 46 L31 88 L14 88 Z" fill="#fff" stroke="#fff" stroke-width="2" stroke-linejoin="round"/>
+        <polyline points="22,68 38,68 43,59 49,76 55,60 60,68 78,68" fill="none" stroke="#5cc6a1" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/></g></svg>`;
     },
     favicon() { return 'data:image/svg+xml,' + encodeURIComponent(APP.logo().replace('role="img" aria-label="Amaya"', '')); },
   };
@@ -642,7 +641,7 @@
       const u = brand.unit();
       const bn = $('.brand-name', bar);
       const o = brand.org();
-      if (bn) bn.innerHTML = `${esc(APP.name)}<span class="brand-sub">${esc((o && o.shortName) || config.hospitalShort)}</span>`;
+      if (bn) bn.textContent = APP.name;
       const sel = $('.facility-select', bar);
       const list = brand.units() || [];
       if (sel) {
@@ -652,6 +651,7 @@
       const one = $('.unit-one', bar);
       if (one) { one.hidden = list.length >= 2; one.textContent = (u && (u.shortName || u.name)) || config.hospitalShort; }
       const chip = $('.unit-chip', bar);
+      if (chip) chip.hidden = list.length < 2;   // one location: nothing to choose, so no location name in the bar
       if (chip) chip.title = 'Location you are working in: ' + ((u && u.name) || config.hospitalName) + (list.length >= 2 ? ' (choose to switch)' : '');
     },
     /** The server's notice (setting Demo:Notice, e.g. "demo server: test data only"), as a small strip on every page. */

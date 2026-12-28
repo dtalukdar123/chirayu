@@ -81,7 +81,6 @@
       <div class="sg-tag" id="app-tag">Hospital Information System</div>
       <div class="sg-rule" aria-hidden="true"></div>
       <p class="sg-lead">Registration, wards, nursing, diagnostics, pharmacy and billing in one record, for every location of the hospital.</p>
-      <div class="sg-for">For <b id="hosp-name"></b><span id="loc-count"></span></div>
       <div class="sg-chips" id="chips" aria-hidden="true"></div>
     </div>
     <div class="sg-foot" id="foot"></div>
@@ -148,9 +147,7 @@
   let units = [];
   const paint = () => {
     const o = HMIS.brand.org();
-    $('#hosp-name').textContent = (o && (o.legalName || o.displayName)) || config.hospitalName;
     units = ((o && o.units) || []).filter((u) => u && u.id);
-    $('#loc-count').textContent = units.length > 1 ? ` · ${units.length} locations` : '';
     const last = Number(store.get('hmis.lastUnit', 0));
     const field = $('#loc-field'), pick = $('#loc-pick');
     if (units.length > 1) {
@@ -158,10 +155,7 @@
       const keep = $('#unit') ? Number($('#unit').value) : 0;
       const sel = keep || (units.some((u) => u.id === last) ? last : units[0].id);
       pick.innerHTML = icon('mapPin') + `<select id="unit">${units.map((u) => `<option value="${u.id}" ${u.id === sel ? 'selected' : ''}>${esc(u.name)}</option>`).join('')}</select>`;
-    } else if (units.length === 1) {
-      field.hidden = false; field.querySelector('label').removeAttribute('for');
-      pick.outerHTML = `<div class="sg-loc-one" id="loc-pick">${icon('mapPin')}<span>${esc(units[0].name)}</span></div>`;
-    } else field.hidden = true;
+    } else field.hidden = true;   // one location: signed in there, no need to show its name
     document.title = 'Sign in · ' + A.name;
   };
   paint();

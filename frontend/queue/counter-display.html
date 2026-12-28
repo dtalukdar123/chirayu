@@ -15,7 +15,7 @@
   html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); font-family: "Segoe UI", Roboto, Arial, sans-serif; }
   body { display: flex; flex-direction: column; overflow: hidden; }
   header { display: flex; align-items: center; gap: 16px; padding: 1.2vh 2vw; border-bottom: 1px solid var(--line); }
-  header .logo { background: #fff; border-radius: 8px; padding: 4px 8px; display: inline-flex; } header .logo img { height: clamp(28px, 5vh, 64px); display: block; }
+  header .logo { display: inline-flex; } header .logo svg { height: clamp(28px, 5vh, 64px); width: auto; display: block; } header .logo img { height: clamp(28px, 5vh, 64px); display: block; }
   header h1 { margin: 0; font-size: clamp(18px, 2.4vh, 34px); font-weight: 600; } header .sub { color: var(--ink-2); font-size: clamp(14px, 2vh, 26px); }
   header .clock { margin-left: auto; font-size: clamp(20px, 3.2vh, 44px); font-weight: 600; font-variant-numeric: tabular-nums; }
   main { flex: 1; min-height: 0; display: grid; grid-template-columns: 1.4fr 1fr; gap: 2vw; padding: 2vh 2vw; }
@@ -45,8 +45,8 @@
   const Q = (new URLSearchParams(location.search).get('q') || 'REG').toUpperCase();
   const TXT = { REG: ['Registration and billing counters', 'Now calling', 'Counter '], LAB: ['Sample collection', 'Now calling', ''], PHARM: ['Pharmacy: medicines ready', 'Ready for collection', 'Counter '] }[Q] || ['Counters', 'Now calling', 'Counter '];
   $('#what').textContent = TXT[0]; $('#nowl').textContent = TXT[1]; document.title = TXT[0] + ' display';
-  $('#hosp').textContent = H.config.hospitalName;
-  const logo = H.brand.logo(); if (logo) { $('#logo').hidden = false; $('img', $('#logo')).src = logo; }
+  $('#hosp').textContent = H.app.name;
+  $('#logo').hidden = false; $('#logo').innerHTML = H.app.logo();
   const tick = () => { $('#clock').textContent = new Date().toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' }); }; tick(); setInterval(tick, 10000);
   let audio = null, last = '';
   document.addEventListener('click', () => { if (audio) return; try { audio = new (window.AudioContext || window.webkitAudioContext)(); $('#note').textContent = 'Call chime on'; } catch { /* no sound */ } });
