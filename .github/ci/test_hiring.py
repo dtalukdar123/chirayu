@@ -86,7 +86,7 @@ check("open list", {r["id"] for r in x["leads"]} >= {l1, l1b, l2, l3}, [r["id"] 
 check("due today counts mine and unassigned", x["dueToday"] == 2, x["dueToday"])   # l1, l1b (priya's, due today); l3 is admin's
 mine = call("GET", "/api/crm/leads?owner=me", token=fo)
 check("my leads", {r["id"] for r in mine["leads"]} == {l1, l1b, l2}, [r["id"] for r in mine["leads"]])
-check("search by mobile", [r["id"] for r in call("GET", "/api/crm/leads?q=98876", token=fo)["leads"]] == [l2])
+check("search by mobile", [r["id"] for r in call("GET", "/api/crm/leads?q=988776", token=fo)["leads"]] == [l2])
 check("filter by campaign", {r["id"] for r in call("GET", f"/api/crm/leads?campaignId={camp}", token=fo)["leads"]} == {l2, l3})
 
 # a contact: NEW -> CONTACTED by itself, the due follow-up done, the next one planned

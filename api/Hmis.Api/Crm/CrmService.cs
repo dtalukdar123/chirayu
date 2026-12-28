@@ -555,7 +555,7 @@ public sealed partial class CrmService
         await SyncAsync(c, who.FacilityId);
         return await c.QueryAsync(@"SELECT cp.CampaignId AS id, cp.CampaignNo AS no, cp.Name AS name, cp.Kind AS kind, cp.StartDate AS startDate, cp.EndDate AS endDate,
                 cp.Budget AS budget, cp.TargetLeads AS targetLeads, cp.Place AS place, cp.Description AS description, cp.IsActive AS active,
-                s.leads, s.open, s.booked, s.converted, s.lost,
+                s.leads, s.[open], s.booked, s.converted, s.lost,
                 ISNULL((SELECT SUM(b.NetAmount) FROM bill.Bill b JOIN crm.Lead l ON l.PatientId = b.PatientId
                          WHERE l.CampaignId = cp.CampaignId AND l.Stage = 'CONVERTED' AND b.Status = 'FINAL' AND b.BillDate >= l.CreatedAt), 0) AS revenue
               FROM crm.Campaign cp
