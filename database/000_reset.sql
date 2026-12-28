@@ -19,6 +19,11 @@ END
 
 PRINT 'Removing HMIS objects from database ' + DB_NAME() + ' ...';
 
+-- CRM (change 107): leads point at appointments, patients and users
+DROP TABLE IF EXISTS crm.FollowUp;
+DROP TABLE IF EXISTS crm.LeadActivity;
+DROP TABLE IF EXISTS crm.Lead;
+DROP TABLE IF EXISTS crm.Campaign;
 -- Company letters and registration rules (change 094): the bill's link to a letter goes first
 IF OBJECT_ID('FK_Bill_Letter') IS NOT NULL ALTER TABLE bill.Bill DROP CONSTRAINT FK_Bill_Letter;
 DROP TABLE IF EXISTS pat.PatientLetter;
@@ -389,6 +394,7 @@ DROP TABLE IF EXISTS core.Facility;
 DROP TABLE IF EXISTS core.Organisation;   -- change 022
 
 -- Schemas go last, and only if nothing else lives in them.
+IF SCHEMA_ID('crm')   IS NOT NULL AND NOT EXISTS (SELECT 1 FROM sys.objects WHERE schema_id = SCHEMA_ID('crm'))   EXEC('DROP SCHEMA crm');
 IF SCHEMA_ID('phm')   IS NOT NULL AND NOT EXISTS (SELECT 1 FROM sys.objects WHERE schema_id = SCHEMA_ID('phm'))   EXEC('DROP SCHEMA phm');
 IF SCHEMA_ID('hp')    IS NOT NULL AND NOT EXISTS (SELECT 1 FROM sys.objects WHERE schema_id = SCHEMA_ID('hp'))    EXEC('DROP SCHEMA hp');
 IF SCHEMA_ID('rad')   IS NOT NULL AND NOT EXISTS (SELECT 1 FROM sys.objects WHERE schema_id = SCHEMA_ID('rad'))   EXEC('DROP SCHEMA rad');

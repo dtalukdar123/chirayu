@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Campaigns · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/crm.js"></script>
+</head>
+<body data-root="../" data-module="crm" data-title="Campaigns">
+<main id="page">
+  <div class="page-head"><div><div class="crumbs"></div><h1 class="page-title">Campaigns, camps and packages</h1></div>
+    <div class="page-actions"><label class="check"><input type="checkbox" id="all"> Show closed</label><button class="btn btn-primary" id="new" hidden>New campaign</button></div></div>
+  <div class="page-body">
+    <div id="out"><span class="help">Loading…</span></div>
+    <p class="help" style="margin-top:8px">Leads are counted when the campaign is chosen on the lead. Revenue is what converted leads from the campaign were billed on OP bills since they became leads.</p>
+  </div>
+</main>
+<script>
+(function () {
+  const H = HMIS, C = H.crm;
+  const { $, esc, api, ui } = H;
+  if (!H.shell.render()) return;
+  let S = null, rows = [];
+  const rs = (n) => '₹' + Number(n || 0).toLocaleString('en-IN', { maximumFractionDigits: 0 });
+  const KIND = {};
+
+  async function load() {
+    try { rows = await api.get('/api/crm/campaigns?all=' + $('#all').checked); } catch (e) { $('#out').innerHTML = `<div class="empty"><strong>${esc(e.message)}</strong></div>`; return; }
+    $('#out').innerHTML = rows.length ? `<div style="overflow:auto"><table class="data"><thead><tr><th>Campaign</th><th>Kind</th><th>Dates</th><th>Place</th>
+      <th style="text-align:right">Leads</th><th style="text-align:right">Open</th><th style="text-align:right">Booked</th><th style="text-align:right">Converted</th><th style="text-align:right">Conversion</th>
+      <th style="text-align:right">Budget</th><th style="text-align:right">Cost per lead</th><th style="text-align:right">Revenue</th><th></th></tr></thead>
+      <tbody>${rows.map((c) => `<tr data-id="${c.id}" class="${S.canManage ? 'clickable' : ''}"><td><b>${esc(c.name)}</b><div class="help">${esc(c.no)}${c.active ? '' : ' · closed'}</div></td>
+        <td>${esc(KIND[c.kind] || c.kind)}</td><td>${H.fmtDate(c.startDate)}${c.endDate ? ' – ' + H.fmtDate(c.endDate) : ' onwards'}</td><td>${esc(c.place || '')}</td>
+        <td style="text-align:right">${c.leads}${c.targetLeads ? `<div class="help">of ${c.targetLeads}</div>` : ''}</td><td style="text-align:right">${c.open || 0}</td><td style="text-align:right">${c.booked || 0}</td>
+        <td style="text-align:right">${c.converted || 0}</td><td style="text-align:right">${c.leads ? Math.round(100 * (c.converted || 0) / c.leads) + '%' : '—'}</td>
+        <td style="text-align:right">${c.budget != null ? rs(c.budget) : '—'}</td><td style="text-align:right">${c.budget != null && c.leads ? rs(c.budget / c.leads) : '—'}</td>
+        <td style="text-align:right">${rs(c.revenue)}</td><td><a class="btn btn-sm" href="leads.html?campaignId=${c.id}">Leads</a></td></tr>`).join('')}</tbody></table></div>`
+      : '<div class="empty"><strong>No campaigns yet</strong>Add a health camp, a package offer or an advert, then choose it on the leads it brings in.</div>';
+  }
+
+  async function edit(c) {
+    const bx = document.createElement('div'); bx.className = 'crm-form';
+    bx.innerHTML = `<div class="field w8"><label>Name *</label><input name="name" maxlength="120" value="${esc(c ? c.name : '')}" placeholder="e.g. Free diabetes camp, Sitapura"></div>
+      <div class="field w4"><label>Kind *</label><select name="kind">${S.campaignKinds.map((k) => `<option value="${k.code}" ${c && c.kind === k.code ? 'selected' : ''}>${esc(k.name)}</option>`).join('')}</select></div>
+      <div class="field w3"><label>From *</label><input name="startDate" type="date" value="${c ? String(c.startDate).slice(0, 10) : C.todayIso()}"></div>
+      <div class="field w3"><label>To</label><input name="endDate" type="date" value="${c && c.endDate ? String(c.endDate).slice(0, 10) : ''}"></div>
+      <div class="field w3"><label>Budget (₹)</label><input name="budget" type="number" min="0" step="1" value="${c && c.budget != null ? c.budget : ''}"></div>
+      <div class="field w3"><label>Leads hoped for</label><input name="targetLeads" type="number" min="1" step="1" value="${c && c.targetLeads ? c.targetLeads : ''}"></div>
+      <div class="field w12"><label>Place</label><input name="place" maxlength="150" value="${esc(c ? c.place || '' : '')}"></div>
+      <div class="field w12"><label>What it offers</label><textarea name="description" rows="2" maxlength="1000">${esc(c ? c.description || '' : '')}</textarea></div>
+      <label class="check" style="grid-column:1/-1"><input type="checkbox" name="active" ${!c || c.active ? 'checked' : ''}> Open: can be chosen on new leads</label>`;
+    const d = ui.dialog({ title: c ? 'Change ' + c.name : 'New campaign', body: bx, wide: true, buttons: [{ label: 'Cancel', value: 'cancel' }, { label: 'Save', value: 'ok', primary: true }] });
+    d.beforeClose = async (v) => {
+      if (v !== 'ok') return true;
+      const g = (n) => bx.querySelector(`[name="${n}"]`).value.trim();
+      const n = (x) => (x === '' ? null : Number(x));
+      try {
+        await api.post('/api/crm/campaigns' + (c ? '?id=' + c.id : ''), { name: g('name'), kind: g('kind'), startDate: g('startDate') || null, endDate: g('endDate') || null,
+          budget: n(g('budget')), targetLeads: n(g('targetLeads')), place: g('place') || null, description: g('description') || null, active: bx.querySelector('[name="active"]').checked });
+        ui.toast('Campaign saved'); return true;
+      } catch (e) { ui.toast(e.message, 'error'); return false; }
+    };
+    if ((await d.result) === 'ok') load();
+  }
+  $('#out').addEventListener('click', (e) => { if (e.target.closest('a')) return; const r = e.target.closest('tr[data-id]'); if (r && S.canManage) edit(rows.find((c) => String(c.id) === r.dataset.id)); });
+  $('#new').addEventListener('click', () => edit(null));
+  $('#all').addEventListener('change', load);
+  (async () => {
+    try { S = await C.setup(); } catch (e) { $('#out').innerHTML = `<div class="empty"><strong>${esc(e.message)}</strong></div>`; return; }
+    S.campaignKinds.forEach((k) => { KIND[k.code] = k.name; });
+    $('#new').hidden = !S.canManage;
+    load();
+  })();
+})();
+</script>
+</body>
+</html>
