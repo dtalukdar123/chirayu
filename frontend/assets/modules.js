@@ -219,7 +219,15 @@ t('hr.joining', 'Joining in the next 7 days', 'hr/joining.html', 'info'),
     {
       id: 'ot', name: 'Operation Theatre', domain: 'clinical', icon: 'ot', phase: 4,
       summary: 'OT scheduling, surgery records, consumables',
-      groups: [{ name: 'Theatre', screens: [s('OT schedule', null, 4), s('Surgery request', null, 4), s('Surgical safety checklist', null, 4), s('OT consumables', null, 4), s('Surgery billing', null, 4)] }]
+      tasks: [
+        t('ot.requests', 'Surgeries waiting to be scheduled', 'ot/requests.html', 'todo'),
+        t('ot.today', 'Surgeries today', 'ot/schedule.html', 'info'),
+        t('ot.checklist', 'Safety checklist not complete', 'ot/worklist.html?view=checklist', 'alert', 'In the theatre or due today'),
+        t('ot.tobill', 'Surgeries done, not billed', 'ot/worklist.html?view=billing', 'todo')],
+      groups: [
+        { name: 'Theatre', screens: [s('OT schedule', 'ot/schedule.html'), s('Surgery requests', 'ot/requests.html'), s('Surgical safety checklist', 'ot/worklist.html?view=checklist'),
+          s('OT consumables', 'ot/worklist.html?view=consumables'), s('Surgery billing', 'ot/worklist.html?view=billing')] },
+        { name: 'Set-up', screens: [s('Theatres and OT charges', 'ot/schedule.html?setup=1')] }]
     },
     {
       id: 'daycare', name: 'Day Care and Dialysis', domain: 'clinical', icon: 'daycare', phase: 4,
@@ -468,6 +476,10 @@ t('hr.joining', 'Joining in the next 7 days', 'hr/joining.html', 'info'),
     'crm/campaigns.html': a(['crm.view'], ['crm.manage'], ['crm.manage']),
     'crm/dashboard.html': a(['crm.view'], null, null),
     'crm/feedback.html': a(['crm.feedback', 'crm.view'], ['crm.feedback'], ['crm.feedback']),
+    'ot/schedule.html': a(['ot.view', 'ot.request', 'ot.schedule', 'ot.nurse', 'ot.bill'], ['ot.schedule'], ['ot.schedule']),
+    'ot/requests.html': a(['ot.view', 'ot.request', 'ot.schedule', 'ot.nurse', 'ot.bill'], ['ot.request', 'ot.schedule'], ['ot.request', 'ot.schedule']),
+    'ot/worklist.html': a(['ot.view', 'ot.request', 'ot.schedule', 'ot.nurse', 'ot.bill'], ['ot.nurse', 'ot.bill'], ['ot.nurse', 'ot.bill']),
+    'ot/surgery.html': a(['ot.view', 'ot.request', 'ot.schedule', 'ot.nurse', 'ot.bill'], ['ot.nurse', 'ot.request'], ['ot.nurse', 'ot.request', 'ot.schedule', 'ot.bill']),
     'crm/grievances.html': a(['crm.grievance'], ['crm.grievance'], ['crm.grievance'], ['crm.manage']),
     'crm/feedback-dashboard.html': a(['crm.view', 'crm.feedback', 'crm.grievance'], null, null),
     'crm/feedback-questions.html': a(['crm.view', 'crm.feedback'], ['crm.manage'], ['crm.manage']),

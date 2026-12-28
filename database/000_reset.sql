@@ -21,6 +21,12 @@ PRINT 'Removing HMIS objects from database ' + DB_NAME() + ' ...';
 
 -- CRM (changes 107, 108): leads point at appointments, patients and users; referrers are named on patient referrals
 IF OBJECT_ID('FK_PatientReferral_Referrer') IS NOT NULL ALTER TABLE pat.PatientReferral DROP CONSTRAINT FK_PatientReferral_Referrer;
+DROP TABLE IF EXISTS ot.SurgeryIndent;   -- change 114
+DROP TABLE IF EXISTS ot.Checklist;
+DROP TABLE IF EXISTS ot.SurgeryStaff;
+DROP TABLE IF EXISTS ot.Surgery;
+DROP TABLE IF EXISTS ot.Setting;
+DROP TABLE IF EXISTS ot.Theatre;
 DROP TABLE IF EXISTS crm.GrievanceNote;   -- change 112
 DROP TABLE IF EXISTS crm.Grievance;
 DROP TABLE IF EXISTS crm.FeedbackInvite;
@@ -408,6 +414,7 @@ DROP TABLE IF EXISTS core.Facility;
 DROP TABLE IF EXISTS core.Organisation;   -- change 022
 
 -- Schemas go last, and only if nothing else lives in them.
+IF SCHEMA_ID('ot')    IS NOT NULL AND NOT EXISTS (SELECT 1 FROM sys.objects WHERE schema_id = SCHEMA_ID('ot'))    EXEC('DROP SCHEMA ot');
 IF SCHEMA_ID('crm')   IS NOT NULL AND NOT EXISTS (SELECT 1 FROM sys.objects WHERE schema_id = SCHEMA_ID('crm'))   EXEC('DROP SCHEMA crm');
 IF SCHEMA_ID('phm')   IS NOT NULL AND NOT EXISTS (SELECT 1 FROM sys.objects WHERE schema_id = SCHEMA_ID('phm'))   EXEC('DROP SCHEMA phm');
 IF SCHEMA_ID('hp')    IS NOT NULL AND NOT EXISTS (SELECT 1 FROM sys.objects WHERE schema_id = SCHEMA_ID('hp'))    EXEC('DROP SCHEMA hp');

@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OT schedule · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/opd-offline.js"></script>
+<script src="../assets/opd.js"></script>
+<script src="../assets/ot.js"></script>
+</head>
+<body data-root="../" data-module="ot" data-title="OT schedule">
+<main id="page">
+  <div class="page-head"><div><div class="crumbs"></div><h1 class="page-title">OT schedule</h1></div>
+    <div class="page-actions"><button class="btn btn-sm" id="prev" aria-label="Previous day">‹</button><input type="date" id="day" aria-label="Day"><button class="btn btn-sm" id="next" aria-label="Next day">›</button>
+      <button class="btn btn-sm" id="today">Today</button><button class="btn" id="setup" hidden>Theatres and OT charges</button><button class="btn btn-primary" id="add" hidden>Request a surgery</button></div></div>
+  <div class="page-body">
+    <div class="ot-wrap">
+      <aside class="ot-wait" id="wait" aria-label="Waiting to be scheduled"><span class="help">Loading…</span></aside>
+      <div id="out"></div>
+    </div>
+  </div>
+</main>
+<script>
+(function () {
+  const H = HMIS, O = H.ot;
+  const { $, $$, esc, api, ui } = H;
+  if (!H.shell.render()) return;
+  const qs = new URLSearchParams(location.search);
+  const H0 = 7, H1 = 22, PX = 56; // the day shown 07:00 to 22:00, 56 px an hour
+  let S = null, x = null;
+  $('#day').value = qs.get('date') || O.todayIso();
+  const minsOf = (iso) => { const t = O.time(iso).split(':'); return Number(t[0]) * 60 + Number(t[1]); };
+  async function load() {
+    S = S || await O.setup();
+    $('#setup').hidden = !S.can.schedule; $('#add').hidden = !S.can.request;
+    try { x = await api.get('/api/ot/schedule?date=' + $('#day').value); } catch (e) { $('#out').innerHTML = `<div class="empty"><strong>${esc(e.message)}</strong></div>`; return; }
+    $('#wait').innerHTML = `<h3>Waiting to be scheduled <span class="help">${x.waiting.length}</span></h3>` + (x.waiting.map((r) => `<button type="button" class="crm-lc" data-id="${r.id}">
+        <span class="n"><span>${esc(r.procedureName)}</span>${O.urgTag(r.urgency)}</span><span class="s">${esc(r.patientName)} · ${esc(r.surgeonName)}</span>
+        <span class="s">planned ${H.fmtDate(r.plannedDate)} · ${r.estimatedMinutes} min${r.status === 'POSTPONED' ? ' · postponed' : ''}</span></button>`).join('') || '<p class="help">Nothing waiting.</p>');
+    if (!x.theatres.length) { $('#out').innerHTML = `<div class="empty"><strong>No theatre is set up yet</strong>${S.can.schedule ? '<p>Add the theatres with “Theatres and OT charges”.</p>' : ''}</div>`; return; }
+    const hours = []; for (let h = H0; h <= H1; h++) hours.push(h);
+    const top = (m) => Math.max(0, (m - H0 * 60) * PX / 60);
+    const height = (H1 - H0) * PX;
+    const now = $('#day').value === O.todayIso() ? minsOf(new Date().toISOString()) : null;
+    $('#out').innerHTML = `<div class="ot-day" style="--n:${x.theatres.length}">
+      <div class="hd"></div>${x.theatres.map((t) => `<div class="hd">${esc(t.name)} <span class="help">${esc(t.code)}</span></div>`).join('')}
+      <div class="ot-hours" style="height:${height}px">${hours.map((h) => `<span style="top:${top(h * 60)}px">${String(h).padStart(2, '0')}:00</span>`).join('')}</div>
+      ${x.theatres.map((t) => `<div class="ot-col" data-theatre="${t.id}" style="height:${height}px">${hours.map((h) => `<div class="ot-line" style="top:${top(h * 60)}px"></div>`).join('')}
+        ${now != null && now >= H0 * 60 && now <= H1 * 60 ? `<div class="ot-now" style="top:${top(now)}px"></div>` : ''}
+        ${x.rows.filter((r) => r.theatreId === t.id).map((r) => { const a = minsOf(r.scheduledStart), b = minsOf(r.scheduledEnd); return `<button type="button" class="ot-case ${r.status}" data-id="${r.id}" style="top:${top(a)}px;height:${Math.max(30, (b - a) * PX / 60 - 2)}px">
+          <b>${O.time(r.scheduledStart)}–${O.time(r.scheduledEnd)} ${esc(r.procedureName)}</b>${esc(r.patientName)} · ${esc(r.surgeonName)}${r.status !== 'SCHEDULED' ? ' · ' + esc(O.ST[r.status][0].toLowerCase()) : ''}</button>`; }).join('')}</div>`).join('')}</div>
+      <p class="help" style="margin:6px 0 0">${x.rows.length} surgeries on ${H.fmtDate($('#day').value)}. Times are the hospital's. Click a surgery to open it; click a waiting one to schedule it.</p>`;
+    const first = x.rows.length ? Math.min(...x.rows.map((r) => minsOf(r.scheduledStart))) : now;
+    if (first != null) $('.ot-day').scrollTop = Math.max(0, top(first) - 40);
+  }
+  $('#wait').addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-id]'); if (!b) return;
+    const r = x.waiting.find((w) => w.id === Number(b.dataset.id));
+    if (S.can.schedule) { if (await O.scheduleForm(r, $('#day').value)) load(); } else location.href = 'surgery.html?id=' + r.id;
+  });
+  $('#out').addEventListener('click', (e) => { const b = e.target.closest('.ot-case'); if (b) location.href = 'surgery.html?id=' + b.dataset.id; });
+  const shift = (n) => { const d = new Date($('#day').value + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n); $('#day').value = d.toISOString().slice(0, 10); load(); };
+  $('#prev').onclick = () => shift(-1); $('#next').onclick = () => shift(1); $('#today').onclick = () => { $('#day').value = O.todayIso(); load(); };
+  $('#day').onchange = load;
+  $('#setup').onclick = async () => { await O.theatresForm(); S = await O.setup(true); load(); };
+  $('#add').onclick = async () => { if (await O.requestForm(null)) load(); };
+  load().then(() => { if (qs.get('setup') && S && S.can.schedule) $('#setup').click(); });
+})();
+</script>
+</body>
+</html>
