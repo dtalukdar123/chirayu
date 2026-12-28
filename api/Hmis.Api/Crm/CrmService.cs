@@ -617,8 +617,8 @@ public sealed partial class CrmService
                 SUM(CASE WHEN l.Stage = 'BOOKED' THEN 1 ELSE 0 END) AS booked, SUM(CASE WHEN l.Stage IN ('NEW', 'CONTACTED', 'INTERESTED') THEN 1 ELSE 0 END) AS [open],
                 SUM(CASE WHEN l.Priority = 'HOT' AND l.Stage NOT IN ('CONVERTED', 'LOST') THEN 1 ELSE 0 END) AS hot,
                 AVG(CASE WHEN l.Stage = 'CONVERTED' THEN DATEDIFF(hour, l.CreatedAt, l.ConvertedAt) / 24.0 END) AS daysToConvert,
-                AVG(fc.mins / 60.0) AS hoursToFirstContact
-              FROM crm.Lead l OUTER APPLY (SELECT MIN(DATEDIFF(minute, l.CreatedAt, a.At)) AS mins FROM crm.LeadActivity a
+                AVG(DATEDIFF(minute, l.CreatedAt, fc.firstAt) / 60.0) AS hoursToFirstContact
+              FROM crm.Lead l OUTER APPLY (SELECT MIN(a.At) AS firstAt FROM crm.LeadActivity a
                                            WHERE a.LeadId = l.LeadId AND a.Kind IN ('CALL', 'VISIT', 'WHATSAPP', 'SMS', 'EMAIL')) fc WHERE " + inRange, p);
         var overdue = await c.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM crm.FollowUp WHERE FacilityId = @f AND Status = 'OPEN' AND DueDate < @today", p);
         var dueToday = await c.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM crm.FollowUp WHERE FacilityId = @f AND Status = 'OPEN' AND DueDate = @today", p);
