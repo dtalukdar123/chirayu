@@ -559,7 +559,7 @@
         <defs><linearGradient id="sanjeevani-g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#14a38b"/><stop offset="1" stop-color="#0b5d63"/></linearGradient></defs>
         <rect width="64" height="64" rx="16" fill="url(#sanjeevani-g)"/>
         <g transform="translate(6 4) scale(0.52)"><circle cx="40" cy="36" r="17" fill="#f5b83d" opacity=".35"/><path d="M8 88 L40 46 L53 62 L63 50 L92 88 Z" fill="#fff"/>
-        <path d="M53 62 L63 50 L92 88 L72 88 Z" fill="#0b3b38" opacity=".3"/><path d="M40 47 C31 41 29 30 31 21 C40 25 43 36 40 47 Z" fill="#8fe3c4"/>
+        <path d="M53 62 L63 50 L92 88 L72 88 Z" fill="#bfe6dc"/><path d="M40 47 C31 41 29 30 31 21 C40 25 43 36 40 47 Z" fill="#8fe3c4"/>
         <path d="M40 47 C49 41 53 32 53 23 C44 26 40 36 40 47 Z" fill="#c9f2e3"/></g></svg>`;
     },
     favicon() { return 'data:image/svg+xml,' + encodeURIComponent(APP.logo().replace('role="img" aria-label="Sanjeevani"', '')); },
