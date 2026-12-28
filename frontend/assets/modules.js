@@ -214,7 +214,11 @@ t('hr.joining', 'Joining in the next 7 days', 'hr/joining.html', 'info'),
     {
       id: 'icu', name: 'Critical Care', domain: 'clinical', icon: 'icu', phase: 4,
       summary: 'ICU flowsheets, ventilator and infusion charting',
-      groups: [{ name: 'ICU', screens: [s('ICU patient board', null, 4), s('Hourly flowsheet', null, 4), s('Severity scores', null, 4)] }]
+      tasks: [
+        t('icu.patients', 'Patients in ICU beds', 'icu/board.html', 'info'),
+        t('icu.due', 'ICU patients: no flowsheet entry in 2 hours', 'icu/board.html?due=1', 'alert', 'Chart the hour'),
+        t('icu.high', 'ICU patients with NEWS2 of 7 or more', 'icu/board.html', 'alert', 'From the last hour charted')],
+      groups: [{ name: 'ICU', screens: [s('ICU patient board', 'icu/board.html'), s('Hourly flowsheet', 'icu/flowsheet.html'), s('Severity scores', 'icu/scores.html')] }]
     },
     {
       id: 'ot', name: 'Operation Theatre', domain: 'clinical', icon: 'ot', phase: 4,
@@ -476,6 +480,9 @@ t('hr.joining', 'Joining in the next 7 days', 'hr/joining.html', 'info'),
     'crm/campaigns.html': a(['crm.view'], ['crm.manage'], ['crm.manage']),
     'crm/dashboard.html': a(['crm.view'], null, null),
     'crm/feedback.html': a(['crm.feedback', 'crm.view'], ['crm.feedback'], ['crm.feedback']),
+    'icu/board.html': a(['icu.view', 'icu.chart', 'icu.score'], null, null),
+    'icu/flowsheet.html': a(['icu.view', 'icu.chart', 'icu.score'], ['icu.chart'], ['icu.chart']),
+    'icu/scores.html': a(['icu.view', 'icu.chart', 'icu.score'], ['icu.score'], null),
     'ot/schedule.html': a(['ot.view', 'ot.request', 'ot.schedule', 'ot.nurse', 'ot.bill'], ['ot.schedule'], ['ot.schedule']),
     'ot/requests.html': a(['ot.view', 'ot.request', 'ot.schedule', 'ot.nurse', 'ot.bill'], ['ot.request', 'ot.schedule'], ['ot.request', 'ot.schedule']),
     'ot/worklist.html': a(['ot.view', 'ot.request', 'ot.schedule', 'ot.nurse', 'ot.bill'], ['ot.nurse', 'ot.bill'], ['ot.nurse', 'ot.bill']),

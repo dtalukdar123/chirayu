@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hourly flowsheet · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/icu.js"></script>
+</head>
+<body data-root="../" data-module="icu" data-title="Hourly flowsheet">
+<main id="page">
+  <div class="page-head"><div><div class="crumbs"></div><h1 class="page-title">Hourly flowsheet</h1></div>
+    <div class="page-actions"><span id="bar"><button class="btn btn-sm" id="prev" aria-label="Previous day">‹</button><input type="date" id="day" aria-label="Day"><button class="btn btn-sm" id="next" aria-label="Next day">›</button> <button class="btn btn-primary" id="now" hidden>Chart this hour</button></span></div></div>
+  <div class="page-body">
+    <div id="hd" style="margin-bottom:8px"></div>
+    <div id="out"><span class="help">Loading…</span></div>
+    <p class="help" id="hint" style="margin-top:6px">Click an hour to chart it or change it. Oxygen, ventilator settings and infusions carry on from the hour before. Red: outside the usual range.</p>
+  </div>
+</main>
+<script>
+(function () {
+  const H = HMIS, I = H.icu;
+  const { $, $$, esc, api, ui } = H;
+  if (!H.shell.render()) return;
+  const qs = new URLSearchParams(location.search);
+  const aid = Number(qs.get('admissionId'));
+  if (!aid) { $('#bar').hidden = true; $('#hint').hidden = true; I.pick($('#out'), 'flowsheet.html'); return; }
+  $('#day').value = qs.get('date') || I.todayIso();
+  const can = H.auth.can('icu.chart');
+  const R = [
+    ['Vitals'], ['pulse', 'Pulse'], ['bp', 'BP'], ['map', 'MAP'], ['respRate', 'Resp rate'], ['spO2', 'SpO₂ %'], ['tempF', 'Temp °F'], ['cvp', 'CVP'], ['news2', 'NEWS2'],
+    ['Neuro'], ['gcs', 'GCS (E V M)'], ['avpu', 'AVPU'], ['rass', 'RASS'], ['painScore', 'Pain'],
+    ['Oxygen and ventilator'], ['o2Mode', 'Mode'], ['fiO2', 'FiO₂ %'], ['o2Lpm', 'O₂ L/min'], ['peep', 'PEEP'], ['tidalVolume', 'Tidal vol'],
+    ['Intake (ml)'], ['intakeIv', 'IV fluids'], ['intakeOral', 'Oral / RT'], ['intakeBlood', 'Blood'],
+    ['Output (ml)'], ['outputUrine', 'Urine'], ['outputDrain', 'Drains'], ['outputOther', 'Other'],
+    ['Other'], ['rbs', 'Blood sugar'], ['infusions', 'Infusions'], ['notes', 'Notes']];
+  const SUM = ['intakeIv', 'intakeOral', 'intakeBlood', 'outputUrine', 'outputDrain', 'outputOther'];
+  let x = null;
+  async function load() {
+    try { x = await api.get(`/api/icu/flowsheet?admissionId=${aid}&date=${$('#day').value}`); } catch (e) { $('#out').innerHTML = `<div class="empty"><strong>${esc(e.message)}</strong></div>`; return; }
+    $('#hd').innerHTML = I.header(x.header) + ` <a class="btn btn-sm" href="scores.html?admissionId=${aid}">Scores</a> <a class="btn btn-sm" href="board.html">ICU board</a>`;
+    const by = {}; x.rows.forEach((r) => { by[I.hourOf(r.hourAt)] = r; });
+    const today = $('#day').value === I.todayIso(), nowH = I.local().h;
+    const hours = [...Array(24).keys()];
+    const cell = (r, k) => {
+      if (!r) return '';
+      if (k === 'bp') return r.bpSystolic ? `<span class="${I.bad('bpSystolic', r.bpSystolic) ? 'icu-bad' : ''}">${r.bpSystolic}/${r.bpDiastolic ?? ''}</span>` : '';
+      if (k === 'gcs') return r.gcsE ? `${r.gcsE + r.gcsV + r.gcsM} <span class="help">(${r.gcsE} ${r.gcsV} ${r.gcsM})</span>` : '';
+      if (k === 'o2Mode') return r.o2Mode ? esc(r.o2Mode) : '';
+      if (k === 'news2') return r.news2 != null ? `<span class="${r.news2 >= 5 || r.news2Red ? 'icu-bad' : ''}">${r.news2}</span>` : '';
+      if (k === 'infusions' || k === 'notes') return r[k] ? `<span title="${esc(r[k])}">${esc(r[k].length > 12 ? r[k].slice(0, 12) + '…' : r[k])}</span>` : '';
+      const v = r[k]; return v == null ? '' : `<span class="${I.bad(k, v) ? 'icu-bad' : ''}">${esc(String(v))}</span>`;
+    };
+    const tot = (k) => x.rows.reduce((a, r) => a + (r[k] || 0), 0);
+    const inT = tot('intakeIv') + tot('intakeOral') + tot('intakeBlood'), outT = tot('outputUrine') + tot('outputDrain') + tot('outputOther');
+    $('#out').innerHTML = `<div class="icu-sheet"><table><thead><tr><th style="left:0;z-index:3">Hour</th>${hours.map((h) => `<th class="${today && h === nowH ? 'now' : ''}">${can && (!today || h <= nowH) && x.header.status === 'ADMITTED' ? `<button type="button" data-h="${h}" title="Chart ${String(h).padStart(2, '0')}:00">${String(h).padStart(2, '0')}</button>` : String(h).padStart(2, '0')}</th>`).join('')}<th>24 h</th></tr></thead>
+      <tbody>${R.map((row) => row.length === 1 ? `<tr class="grp"><th colspan="26">${row[0]}</th></tr>`
+        : `<tr><th>${row[1]}</th>${hours.map((h) => `<td class="${today && h === nowH ? 'now' : ''}">${cell(by[h], row[0])}</td>`).join('')}<td class="tot">${SUM.includes(row[0]) ? tot(row[0]) : ''}</td></tr>`).join('')}
+      <tr><th>Balance</th><td colspan="24" style="text-align:left">Intake ${inT} ml · output ${outT} ml · <b class="${inT - outT > 2000 || inT - outT < -1500 ? 'icu-bad' : ''}">${inT - outT >= 0 ? '+' : ''}${inT - outT} ml</b></td><td class="tot">${inT - outT}</td></tr></tbody></table></div>`;
+    $('#now').hidden = !(can && today && x.header.status === 'ADMITTED');
+  }
+  async function chart(h) {
+    const r = x.rows.find((y) => I.hourOf(y.hourAt) === h) || x.rows.slice().reverse().find((y) => I.hourOf(y.hourAt) < h) || {};
+    const own = x.rows.find((y) => I.hourOf(y.hourAt) === h);
+    const v = (k) => (own && own[k] != null ? own[k] : '');
+    const carry = (k) => (own ? (own[k] ?? '') : (r[k] ?? ''));   // mode, FiO2, PEEP and infusions carry on from the last hour
+    const n = (k, l, min, max, step) => `<div class="field w2"><label>${l}</label><input type="number" name="${k}" ${min != null ? `min="${min}"` : ''} ${max != null ? `max="${max}"` : ''} step="${step || 1}" value="${v(k)}"></div>`;
+    const body = document.createElement('div');
+    body.className = 'fields crm-form';
+    const sel = (k, list, cur, ph) => `<select name="${k}"><option value="">${ph}</option>${list.map(([c, l]) => `<option value="${c}" ${String(cur) === String(c) ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`;
+    body.innerHTML = `${n('pulse', 'Pulse', 20, 250)}${n('bpSystolic', 'BP systolic', 30, 300)}${n('bpDiastolic', 'Diastolic', 10, 200)}${n('respRate', 'Resp rate', 2, 80)}${n('spO2', 'SpO₂ %', 40, 100)}${n('tempF', 'Temp °F', 88, 110, 0.1)}
+      <div class="field w2"><label>Eyes (E)</label>${sel('gcsE', [[4, '4 spontaneous'], [3, '3 to voice'], [2, '2 to pain'], [1, '1 none']], v('gcsE'), '—')}</div>
+      <div class="field w2"><label>Verbal (V)</label>${sel('gcsV', [[5, '5 oriented'], [4, '4 confused'], [3, '3 words'], [2, '2 sounds'], [1, '1 none / intubated']], v('gcsV'), '—')}</div>
+      <div class="field w2"><label>Motor (M)</label>${sel('gcsM', [[6, '6 obeys'], [5, '5 localises'], [4, '4 withdraws'], [3, '3 flexion'], [2, '2 extension'], [1, '1 none']], v('gcsM'), '—')}</div>
+      <div class="field w2"><label>AVPU</label>${sel('avpu', [['A', 'Alert'], ['C', 'New confusion'], ['V', 'Voice'], ['P', 'Pain'], ['U', 'Unresponsive']], v('avpu'), 'From GCS')}</div>
+      ${n('rass', 'RASS', -5, 4)}${n('painScore', 'Pain 0-10', 0, 10)}
+      <div class="field w4"><label>Oxygen / ventilator</label>${sel('o2Mode', x.o2Modes.map((o) => [o.code, o.name]), carry('o2Mode'), '—')}</div>
+      <div class="field w2"><label>FiO₂ %</label><input type="number" name="fiO2" min="21" max="100" value="${carry('fiO2')}"></div>
+      <div class="field w2"><label>O₂ L/min</label><input type="number" name="o2Lpm" min="0" max="60" step="0.5" value="${carry('o2Lpm')}"></div>
+      <div class="field w2"><label>PEEP</label><input type="number" name="peep" min="0" max="30" step="0.5" value="${carry('peep')}"></div>
+      <div class="field w2"><label>Tidal vol ml</label><input type="number" name="tidalVolume" min="20" max="1500" value="${carry('tidalVolume')}"></div>
+      ${n('intakeIv', 'IV fluids ml', 0, 10000)}${n('intakeOral', 'Oral / RT ml', 0, 10000)}${n('intakeBlood', 'Blood ml', 0, 10000)}${n('outputUrine', 'Urine ml', 0, 10000)}${n('outputDrain', 'Drains ml', 0, 10000)}${n('outputOther', 'Other out ml', 0, 10000)}
+      ${n('cvp', 'CVP', -5, 40)}${n('rbs', 'Blood sugar', 10, 999)}
+      <div class="field w8"><label>Infusions running (drug, rate)</label><input name="infusions" maxlength="300" value="${esc(carry('infusions'))}"></div>
+      <div class="field w12"><label>Notes</label><input name="notes" maxlength="500" value="${esc(v('notes'))}"></div>`;
+    const d = ui.dialog({ title: `Chart ${String(h).padStart(2, '0')}:00 · ${H.fmtDate($('#day').value)}`, body, wide: true, buttons: [{ label: 'Cancel', value: 'cancel' }, { label: 'Save', value: 'ok', primary: true }] });
+    d.beforeClose = async (b) => {
+      if (b !== 'ok') return true;
+      const o = { hour: `${$('#day').value}T${String(h).padStart(2, '0')}:00` };
+      $$('[name]', body).forEach((el) => { const t = el.value.trim(); o[el.name] = t === '' ? null : (el.type === 'number' || ['gcsE', 'gcsV', 'gcsM'].includes(el.name) ? Number(t) : t); });
+      try { const r2 = await api.post('/api/icu/flowsheet?admissionId=' + aid, o); ui.toast('Saved' + (r2.news2 != null ? ' · NEWS2 ' + r2.news2 : '')); load(); return true; }
+      catch (e) {
+        $$('.field-error', body).forEach((q) => q.remove());
+        Object.entries(e.errors || {}).forEach(([k, m]) => { const el = body.querySelector(`[name="${k}" i]`); if (el) el.insertAdjacentHTML('afterend', `<span class="field-error">${esc(m[0])}</span>`); });
+        ui.toast(e.message, 'error'); return false;
+      }
+    };
+    await d.result;
+  }
+  $('#out').addEventListener('click', (e) => { const b = e.target.closest('[data-h]'); if (b) chart(Number(b.dataset.h)); });
+  $('#now').onclick = () => chart(I.local().h);
+  const shift = (k) => { const t = new Date($('#day').value + 'T00:00:00Z'); t.setUTCDate(t.getUTCDate() + k); $('#day').value = t.toISOString().slice(0, 10); load(); };
+  $('#prev').onclick = () => shift(-1); $('#next').onclick = () => shift(1); $('#day').onchange = load;
+  load();
+})();
+</script>
+</body>
+</html>

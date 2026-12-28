@@ -218,6 +218,15 @@ public sealed class TaskBoardService
               WHERE x.FacilityId = @f AND x.IsActive = 1 AND u.Username = @u AND x.VisitEveryDays IS NOT NULL
                 AND NOT EXISTS (SELECT 1 FROM crm.FieldVisit v WHERE v.ReferrerId = x.ReferrerId AND ((v.Status = 'DONE' AND DATEADD(day, x.VisitEveryDays, v.VisitDate) > @today) OR (v.Status = 'PLANNED' AND v.VisitDate >= @today)))"),
         ["crm.payapprove"] = new(new[] { "crm.payout" }, "SELECT COUNT(*) FROM crm.Payout WHERE FacilityId = @f AND Status IN ('DRAFT', 'APPROVED')"),
+        // critical care (change 115)
+        ["icu.patients"] = new(new[] { "icu.view", "icu.chart", "icu.score" }, @"SELECT COUNT(*) FROM ipd.Admission a JOIN ipd.AdmissionBed ab ON ab.AdmissionId = a.AdmissionId AND ab.ToAt IS NULL JOIN ipd.Bed bd ON bd.BedId = ab.BedId
+              JOIN ipd.BedType bt ON bt.BedTypeId = bd.BedTypeId WHERE a.FacilityId = @f AND a.Status = 'ADMITTED' AND bt.IsCritical = 1"),
+        ["icu.due"] = new(new[] { "icu.chart" }, @"SELECT COUNT(*) FROM ipd.Admission a JOIN ipd.AdmissionBed ab ON ab.AdmissionId = a.AdmissionId AND ab.ToAt IS NULL JOIN ipd.Bed bd ON bd.BedId = ab.BedId
+              JOIN ipd.BedType bt ON bt.BedTypeId = bd.BedTypeId WHERE a.FacilityId = @f AND a.Status = 'ADMITTED' AND bt.IsCritical = 1
+              AND NOT EXISTS (SELECT 1 FROM icu.Flowsheet x WHERE x.AdmissionId = a.AdmissionId AND x.HourAt >= DATEADD(hour, -2, @now))"),
+        ["icu.high"] = new(new[] { "icu.view", "icu.chart", "icu.score" }, @"SELECT COUNT(*) FROM ipd.Admission a JOIN ipd.AdmissionBed ab ON ab.AdmissionId = a.AdmissionId AND ab.ToAt IS NULL JOIN ipd.Bed bd ON bd.BedId = ab.BedId
+              JOIN ipd.BedType bt ON bt.BedTypeId = bd.BedTypeId WHERE a.FacilityId = @f AND a.Status = 'ADMITTED' AND bt.IsCritical = 1
+              AND (SELECT TOP 1 x.News2 FROM icu.Flowsheet x WHERE x.AdmissionId = a.AdmissionId ORDER BY x.HourAt DESC) >= 7"),
         // operation theatre (change 114)
         ["ot.requests"] = new(new[] { "ot.schedule" }, "SELECT COUNT(*) FROM ot.Surgery WHERE FacilityId = @f AND Status IN ('REQUESTED', 'POSTPONED')"),
         ["ot.today"] = new(new[] { "ot.view", "ot.schedule", "ot.nurse", "ot.request" }, @"SELECT COUNT(*) FROM ot.Surgery WHERE FacilityId = @f AND Status IN ('SCHEDULED', 'IN_OT')

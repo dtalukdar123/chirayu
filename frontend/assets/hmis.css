@@ -1304,3 +1304,21 @@ html[data-theme="dark"] .brand-mark.brand-app { background: none; }
 .ot-ck .q .seg input:checked + span { font-weight: 700; color: var(--primary); }
 .ot-ck .q .seg label:has(input:checked) { border-color: var(--primary); background: var(--primary-tint, #e6f4f1); }
 .ot-ck .q .seg label:has(input:focus-visible) { outline: 2px solid var(--primary); }
+/* Critical care (change 115) */
+.icu-bad { color: var(--danger); font-weight: 700; }
+.icu-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 10px; }
+.icu-card { border: 1px solid var(--line); border-radius: 12px; background: var(--surface); padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; }
+.icu-card.alert { border-color: var(--danger); box-shadow: inset 4px 0 0 var(--danger); }
+.icu-card .top { display: flex; justify-content: space-between; gap: 8px; align-items: flex-start; }
+.icu-card .bed { font-weight: 800; font-size: 15px; } .icu-card .who { font-weight: 600; }
+.icu-vit { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px 8px; font-size: var(--fs-sm); }
+.icu-vit .l { color: var(--ink-3); font-size: var(--fs-xs); display: block; }
+.icu-sheet { overflow: auto; max-height: calc(100vh - 250px); border: 1px solid var(--line); border-radius: 10px; }
+.icu-sheet table { border-collapse: collapse; font-size: 12px; min-width: 100%; }
+.icu-sheet th, .icu-sheet td { border-bottom: 1px solid var(--line); border-right: 1px solid var(--line); padding: 3px 6px; text-align: center; white-space: nowrap; }
+.icu-sheet thead th { position: sticky; top: 0; background: var(--surface-2); z-index: 2; }
+.icu-sheet tbody th { position: sticky; left: 0; background: var(--surface); text-align: left; z-index: 1; font-weight: 600; }
+.icu-sheet .grp th { background: var(--surface-2); color: var(--ink-2); font-size: 11px; text-transform: uppercase; letter-spacing: .04em; }
+.icu-sheet td.now, .icu-sheet th.now { background: var(--primary-tint, #e6f4f1); }
+.icu-sheet thead th button { font: inherit; font-weight: 700; border: 0; background: none; cursor: pointer; color: var(--primary); padding: 2px 4px; }
+.icu-sheet td.tot { font-weight: 700; background: var(--surface-2); }
