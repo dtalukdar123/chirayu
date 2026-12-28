@@ -116,10 +116,10 @@ public sealed partial class CrmService
                AND NOT EXISTS (SELECT 1 FROM crm.FollowUp x WHERE x.Source = 'OPD' AND x.SourceRef = e.EncounterId)", new { f, today });
         await c.ExecuteAsync(@"INSERT crm.FollowUp (FacilityId, PatientId, Kind, DueDate, DoctorId, Note, Source, SourceRef, FromDate, TargetDate, CreatedBy)
             SELECT s.FacilityId, s.PatientId, 'REVISIT', CASE WHEN DATEADD(day, -1, s.FollowUpDate) < CAST(s.FinalisedAt AS date) THEN s.FollowUpDate ELSE DATEADD(day, -1, s.FollowUpDate) END,
-                   ISNULL(s.FollowUpDoctorId, s.DoctorId), LEFT(s.FollowUpNotes, 300), 'DISCHARGE', s.DischargeSummaryId, CAST(s.FinalisedAt AS date), s.FollowUpDate, 'system'
+                   ISNULL(s.FollowUpDoctorId, s.DoctorId), LEFT(s.FollowUpNotes, 300), 'DISCHARGE', s.SummaryId, CAST(s.FinalisedAt AS date), s.FollowUpDate, 'system'
               FROM emr.DischargeSummary s
              WHERE s.FacilityId = @f AND s.Status = 'FINAL' AND s.FollowUpDate IS NOT NULL AND s.FollowUpDate >= DATEADD(day, -3, @today)
-               AND NOT EXISTS (SELECT 1 FROM crm.FollowUp x WHERE x.Source = 'DISCHARGE' AND x.SourceRef = s.DischargeSummaryId)", new { f, today });
+               AND NOT EXISTS (SELECT 1 FROM crm.FollowUp x WHERE x.Source = 'DISCHARGE' AND x.SourceRef = s.SummaryId)", new { f, today });
         // a revisit reminder is done once the patient has come to the OPD after the day it came from
         await c.ExecuteAsync(@"UPDATE r SET Status = 'DONE', Outcome = CONCAT(N'Came back on ', FORMAT(v.VisitDate, 'dd MMM yyyy')), DoneAt = SYSUTCDATETIME(), DoneBy = 'system'
               FROM crm.FollowUp r CROSS APPLY (SELECT TOP 1 v.VisitDate FROM opd.Visit v WHERE v.PatientId = r.PatientId AND v.VisitDate > ISNULL(r.FromDate, CAST(r.CreatedAt AS date))
