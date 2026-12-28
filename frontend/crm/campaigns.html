@@ -44,7 +44,7 @@
   }
 
   async function edit(c) {
-    const bx = document.createElement('div'); bx.className = 'crm-form';
+    const bx = document.createElement('div'); bx.className = 'fields crm-form';
     bx.innerHTML = `<div class="field w8"><label>Name *</label><input name="name" maxlength="120" value="${esc(c ? c.name : '')}" placeholder="e.g. Free diabetes camp, Sitapura"></div>
       <div class="field w4"><label>Kind *</label><select name="kind">${S.campaignKinds.map((k) => `<option value="${k.code}" ${c && c.kind === k.code ? 'selected' : ''}>${esc(k.name)}</option>`).join('')}</select></div>
       <div class="field w3"><label>From *</label><input name="startDate" type="date" value="${c ? String(c.startDate).slice(0, 10) : C.todayIso()}"></div>

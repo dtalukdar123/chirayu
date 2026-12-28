@@ -48,7 +48,7 @@
   C.leadForm = async (l) => {
     const S = await C.setup();
     const body = document.createElement('div');
-    body.className = 'crm-form';
+    body.className = 'fields crm-form';
     body.innerHTML = `
       <div class="field w5"><label>Name *</label><input name="name" maxlength="120" value="${esc(l ? l.name : '')}" autocomplete="off"></div>
       <div class="field w3"><label>Mobile *</label><input name="mobile" inputmode="numeric" maxlength="14" value="${esc(l ? l.mobile : '')}"></div>
@@ -96,7 +96,7 @@
     const S = await C.setup();
     const lost = preset === 'LOST';
     const body = document.createElement('div');
-    body.className = 'crm-form';
+    body.className = 'fields crm-form';
     body.innerHTML = lost ? `
       <div class="field w6"><label>Why is it lost? *</label><select name="lostCode">${opts(S.lost, '')}</select></div>
       <div class="field w12"><label>More detail</label><input name="lostNote" maxlength="200"></div>` : `
@@ -229,20 +229,20 @@
           else if (a === 'reopen') { await api.post('/api/crm/leads/reopen?id=' + id, {}); ui.toast('Lead reopened'); await after(); }
           else if (a === 'take') { await api.post('/api/crm/leads/assign?id=' + id, { ownerUserId: S.me }); ui.toast('The lead is yours'); await after(); }
           else if (a === 'convert') {
-            const bx = document.createElement('div'); bx.className = 'crm-form';
+            const bx = document.createElement('div'); bx.className = 'fields crm-form';
             bx.innerHTML = `<div class="field w6"><label>Patient's UHID *</label><input name="uhid" maxlength="30" style="text-transform:uppercase" value="${esc(x.matches[0] ? x.matches[0].uhid : '')}"></div>
               <p class="help" style="grid-column:1/-1;margin:0">Register the patient at the front office first if needed. A lead with a booked appointment is converted by itself when the patient comes.</p>`;
             const dd = ui.dialog({ title: 'Became a patient', body: bx, buttons: [{ label: 'Cancel', value: 'cancel' }, { label: 'Convert', value: 'ok', primary: true }] });
             dd.beforeClose = async (v) => { if (v !== 'ok') return true; try { await api.post('/api/crm/leads/convert?id=' + id, { uhid: val(bx, 'uhid') }); ui.toast('Lead converted'); return true; } catch (er) { ui.toast(er.message, 'error'); return false; } };
             if ((await dd.result) === 'ok') await after();
           } else if (a === 'assign') {
-            const bx = document.createElement('div'); bx.className = 'crm-form';
+            const bx = document.createElement('div'); bx.className = 'fields crm-form';
             bx.innerHTML = `<div class="field w8"><label>Give the lead to</label><select name="o">${opts(S.users.map((u) => ({ code: u.id, name: u.name })), l.ownerUserId || '', 'Nobody')}</select></div>`;
             const dd = ui.dialog({ title: 'Give to…', body: bx, buttons: [{ label: 'Cancel', value: 'cancel' }, { label: 'Save', value: 'ok', primary: true }] });
             dd.beforeClose = async (v) => { if (v !== 'ok') return true; try { await api.post('/api/crm/leads/assign?id=' + id, { ownerUserId: num(val(bx, 'o')) }); ui.toast('Saved'); return true; } catch (er) { ui.toast(er.message, 'error'); return false; } };
             if ((await dd.result) === 'ok') await after();
           } else if (a === 'fu') {
-            const bx = document.createElement('div'); bx.className = 'crm-form';
+            const bx = document.createElement('div'); bx.className = 'fields crm-form';
             bx.innerHTML = `<div class="field w4"><label>On *</label><input name="dueDate" type="date" min="${todayIso()}" value="${addDays(todayIso(), 1)}"></div>
               <div class="field w8"><label>Note</label><input name="note" maxlength="300"></div>`;
             const dd = ui.dialog({ title: 'Add a follow-up', body: bx, buttons: [{ label: 'Cancel', value: 'cancel' }, { label: 'Add', value: 'ok', primary: true }] });

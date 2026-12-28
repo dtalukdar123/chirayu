@@ -70,7 +70,7 @@
   }
 
   async function close(r, cancel) {
-    const bx = document.createElement('div'); bx.className = 'crm-form';
+    const bx = document.createElement('div'); bx.className = 'fields crm-form';
     bx.innerHTML = `<div class="field w12"><label>${cancel ? 'Why is it not needed? *' : 'What happened? *'}</label><input name="outcome" maxlength="300" placeholder="${cancel ? 'e.g. visiting another hospital' : 'e.g. will come on Monday'}"></div>
       ${cancel ? '' : `<div class="field w4"><label>Call again on</label><input name="nextDate" type="date" min="${C.todayIso()}"></div><div class="field w8"><label>Note for that call</label><input name="nextNote" maxlength="300"></div>`}`;
     const d = ui.dialog({ title: (cancel ? 'Not needed: ' : 'Done: ') + (r.name || ''), body: bx, buttons: [{ label: 'Cancel', value: 'cancel' }, { label: 'Save', value: 'ok', primary: true }] });
@@ -90,7 +90,7 @@
   });
 
   $('#add').addEventListener('click', async () => {
-    const bx = document.createElement('div'); bx.className = 'crm-form';
+    const bx = document.createElement('div'); bx.className = 'fields crm-form';
     bx.innerHTML = `<div class="field w4"><label>Patient's UHID *</label><input name="uhid" maxlength="30" style="text-transform:uppercase"></div>
       <div class="field w4"><label>Reminder for *</label><select name="kind">${S.reminderKinds.map((k) => `<option value="${k.code}">${esc(k.name)}</option>`).join('')}</select></div>
       <div class="field w4"><label>Call on *</label><input name="dueDate" type="date" min="${C.todayIso()}" value="${C.addDays(C.todayIso(), 1)}"></div>
