@@ -4,6 +4,8 @@ on:
   push:
     branches: [docshots]
   workflow_dispatch: {}
+permissions:
+  contents: write
 jobs:
   shots:
     runs-on: ubuntu-latest
@@ -43,15 +45,17 @@ jobs:
           S="docker exec -i sql /opt/mssql-tools18/bin/sqlcmd -C -I -S localhost -U sa -P $SA_PW -d HMIS -b"
           $S < database/test-data/test_patients.sql > /dev/null
           $S < .github/docs/seed.sql
+          $S < .github/docs/demo.sql
           python3 .github/docs/run_tests.py || true
           docker exec -i sql /opt/mssql-tools18/bin/sqlcmd -C -I -S localhost -U sa -P $SA_PW -d HMIS < .github/docs/beautify.sql || true
       - name: Screens
         run: |
           pip install -q playwright && python3 -m playwright install --with-deps chromium > /dev/null
           python3 .github/docs/capture.py
-      - uses: actions/upload-artifact@v4
+      - name: Keep the screenshots on a branch
         if: always()
-        with:
-          name: guide-shots
-          path: /tmp/shots
-          if-no-files-found: ignore
+        run: |
+          cd /tmp/shots
+          git init -q -b docshots-out && git config user.email ci@example.com && git config user.name ci
+          git add -A && git commit -qm "guide screenshots"
+          git push -q -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" docshots-out
