@@ -553,13 +553,13 @@
   const APP = {
     name: 'Amaya',
     tagline: 'Hospital Information System',
-    /** The logo: a geometric A whose crossbar is a heartbeat (amaya: free from illness). */
+    /** The logo: two leaves (growth and recovery) joined by a heartbeat (amaya: free from illness). */
     logo(size) {
       return `<svg class="app-logo" ${size ? `width="${size}" height="${size}"` : ''} viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Amaya">
         <defs><linearGradient id="amaya-g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#14a38b"/><stop offset="1" stop-color="#0b5d63"/></linearGradient></defs>
         <rect width="64" height="64" rx="16" fill="url(#amaya-g)"/>
-        <g transform="translate(10 9) scale(0.44)"><path d="M50 12 L86 88 L69 88 L50 46 L31 88 L14 88 Z" fill="#fff" stroke="#fff" stroke-width="2" stroke-linejoin="round"/>
-        <polyline points="22,68 38,68 43,59 49,76 55,60 60,68 78,68" fill="none" stroke="#5cc6a1" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/></g></svg>`;
+        <g transform="translate(7 5) scale(0.5)"><path d="M50 80 C30 72 21 52 27 30 C44 34 54 52 50 80 Z" fill="#fff"/><path d="M50 80 C70 72 80 50 74 27 C57 33 46 52 50 80 Z" fill="#8fe3c4"/>
+        <polyline points="12,62 34,62 40,52 46,72 53,42 59,62 88,62" fill="none" stroke="#0b3b38" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"/></g></svg>`;
     },
     favicon() { return 'data:image/svg+xml,' + encodeURIComponent(APP.logo().replace('role="img" aria-label="Amaya"', '')); },
   };
