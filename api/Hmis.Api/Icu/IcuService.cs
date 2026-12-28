@@ -67,8 +67,9 @@ public sealed class IcuService
                              FROM icu.Flowsheet x WHERE x.AdmissionId = a.AdmissionId AND x.HourAt >= DATEADD(hour, -24, SYSUTCDATETIME())) bal
              " + InIcuWhere + @"
              ORDER BY w.SortOrder, w.Name, bd.Code", new { f = who.FacilityId })).ToList();
-        var beds = await c.QuerySingleAsync(@"SELECT COUNT(*) AS total, SUM(CASE WHEN EXISTS (SELECT 1 FROM ipd.AdmissionBed ab WHERE ab.BedId = b.BedId AND ab.ToAt IS NULL) THEN 1 ELSE 0 END) AS occupied
+        var beds = await c.QuerySingleAsync(@"SELECT COUNT(*) AS total, COUNT(ab.AdmissionBedId) AS occupied
               FROM ipd.Bed b JOIN ipd.BedType bt ON bt.BedTypeId = b.BedTypeId JOIN ipd.Room r ON r.RoomId = b.RoomId JOIN ipd.Ward w ON w.WardId = r.WardId
+              LEFT JOIN ipd.AdmissionBed ab ON ab.BedId = b.BedId AND ab.ToAt IS NULL
              WHERE w.FacilityId = @f AND bt.IsCritical = 1 AND b.Status <> 'INACTIVE'", new { f = who.FacilityId });
         return new { rows, beds, now = DateTime.UtcNow, o2Modes = O2Modes.Select(o => new { code = o.Key, name = o.Value, invasive = Invasive.Contains(o.Key) }) };
     }
