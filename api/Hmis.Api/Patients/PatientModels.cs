@@ -100,6 +100,7 @@ public sealed class ReferralDto
 {
     public string? Type { get; set; }       // REF_TYPE list
     public int? DoctorId { get; set; }      // DOCTOR_IN: a doctor of this hospital
+    public int? ReferrerId { get; set; }    // change 108: a referrer on the CRM list
     public string? Name { get; set; }       // filled from the doctor for DOCTOR_IN
     public string? Place { get; set; }
     public string? Phone { get; set; }

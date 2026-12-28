@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Targets · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/crm.js"></script>
+<style>
+  .tg td input { width: 90px; text-align: right; }
+  .tg .bar { height: 6px; border-radius: 3px; background: var(--surface-2); overflow: hidden; margin-top: 3px; } .tg .bar i { display: block; height: 100%; background: var(--primary); }
+  .tg .bar i.ok { background: var(--ok); }
+</style>
+</head>
+<body data-root="../" data-module="crm" data-title="Targets">
+<main id="page">
+  <div class="page-head"><div><div class="crumbs"></div><h1 class="page-title">Monthly targets</h1></div>
+    <div class="page-actions"><label for="month">Month</label><input type="month" id="month"><button class="btn btn-primary" id="save" hidden>Save targets</button></div></div>
+  <div class="page-body">
+    <div id="out"><span class="help">Loading…</span></div>
+    <p class="help" style="margin-top:8px">Visits: field visits logged as done. Leads: leads the person added. Converted: their leads that became patients. Referrals: patients referred by the referrers given to them. Revenue: what those patients were billed within the referrers' payout days.</p>
+  </div>
+</main>
+<script>
+(function () {
+  const H = HMIS;
+  const { $, $$, esc, api, ui } = H;
+  if (!H.shell.render()) return;
+  const rs = (n) => '₹' + Number(n || 0).toLocaleString('en-IN', { maximumFractionDigits: 0 });
+  const now = H.crm.todayIso().slice(0, 7);
+  $('#month').value = now;
+  let x = null;
+  const cell = (r, k, done, money) => {
+    const tg = r[k + 'Target'];
+    const pct = tg ? Math.round(100 * done / tg) : null;
+    return `<td>${x.canSet ? `<input type="number" min="0" step="1" data-u="${r.userId}" data-k="${k}" value="${tg ?? ''}" aria-label="${k} target for ${esc(r.name)}">` : `<span class="help">${tg != null ? (money ? rs(tg) : tg) : '—'}</span>`}
+      <div><b>${money ? rs(done) : done}</b>${pct != null ? ` <span class="help">${pct}%</span>` : ''}</div>${pct != null ? `<div class="bar"><i class="${pct >= 100 ? 'ok' : ''}" style="width:${Math.min(100, pct)}%"></i></div>` : ''}</td>`;
+  };
+  async function load() {
+    try { x = await api.get('/api/crm/targets?month=' + $('#month').value + '-01'); } catch (e) { $('#out').innerHTML = `<div class="empty"><strong>${esc(e.message)}</strong></div>`; return; }
+    $('#save').hidden = !x.canSet;
+    $('#out').innerHTML = x.rows.length ? `<div style="overflow:auto"><table class="data tg"><thead><tr><th>Person</th><th>Visits</th><th>Leads added</th><th>Converted</th><th>Referred patients</th><th>Revenue</th></tr></thead>
+      <tbody>${x.rows.map((r) => `<tr><td><b>${esc(r.name)}</b></td>${cell(r, 'visits', r.visits)}${cell(r, 'leads', r.leads)}<td><b>${r.converted}</b></td>${cell(r, 'referrals', r.referrals)}${cell(r, 'revenue', r.revenue, true)}</tr>`).join('')}</tbody></table></div>`
+      : '<div class="empty"><strong>No CRM staff</strong>People with the CRM or field visit rights show here.</div>';
+  }
+  $('#month').addEventListener('change', load);
+  $('#save').addEventListener('click', async () => {
+    const by = {};
+    $$('input[data-u]').forEach((i) => { const u = i.dataset.u; by[u] = by[u] || { userId: Number(u) }; by[u][i.dataset.k] = i.value === '' ? null : Number(i.value); });
+    try { await api.post('/api/crm/targets', { month: $('#month').value + '-01', rows: Object.values(by) }); ui.toast('Targets saved'); load(); } catch (e) { ui.toast(e.message, 'error'); }
+  });
+  load();
+})();
+</script>
+</body>
+</html>

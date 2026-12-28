@@ -33,7 +33,11 @@ public static class CrmEndpoints
         catch (OpdConflict c) { return Results.Problem(title: c.Message, statusCode: 409); }
     }
 
-    private static readonly string[] See = { "crm.view", "crm.leads", "crm.manage" };
+    private static readonly string[] See = { "crm.view", "crm.leads", "crm.manage", "crm.field", "crm.payout" };
+    private static readonly string[] Field = { "crm.field", "crm.manage" };
+    private static readonly string[] RefEdit = { "crm.field", "crm.leads", "crm.manage" };
+    private static readonly string[] Pick = { "crm.view", "crm.leads", "crm.manage", "crm.field", "patient.register", "patient.edit" };
+    private static readonly string[] Pay = { "crm.manage", "crm.payout" };
     private static readonly string[] Work = { "crm.leads", "crm.manage" };
     private static readonly string[] Manage = { "crm.manage" };
 
@@ -61,6 +65,31 @@ public static class CrmEndpoints
 
         g.MapGet("/campaigns", (bool? all, CrmService s, ClaimsPrincipal u) => Run(u, See, async w => Results.Ok(await s.CampaignsAsync(w, all ?? false))));
         g.MapPost("/campaigns", (int? id, CampaignInput b, CrmService s, ClaimsPrincipal u) => Run(u, Manage, async w => Results.Ok(await s.SaveCampaignAsync(w, id, b))));
+
+        // change 108: referrers, referral tracking, field visits, tasks (MDL), targets, payouts
+        g.MapGet("/referrers", (string? q, string? kind, string? owner, bool? all, CrmService s, ClaimsPrincipal u) => Run(u, See, async w => Results.Ok(await s.ReferrersAsync(w, q, kind, owner, all ?? false))));
+        g.MapGet("/referrers/pick", (string? q, CrmService s, ClaimsPrincipal u) => Run(u, Pick, async w => Results.Ok(await s.PickReferrersAsync(w, q))));
+        g.MapGet("/referrers/one", (int id, CrmService s, ClaimsPrincipal u) => Run(u, See, async w => Results.Ok(await s.ReferrerAsync(w, id))));
+        g.MapPost("/referrers", (int? id, ReferrerInput b, CrmService s, ClaimsPrincipal u) => Run(u, RefEdit, async w => Results.Ok(await s.SaveReferrerAsync(w, id, b))));
+        g.MapGet("/referrals", (DateOnly? from, DateOnly? to, string? owner, CrmService s, ClaimsPrincipal u) => Run(u, See, async w => Results.Ok(await s.ReferralSummaryAsync(w, from, to, owner))));
+        g.MapGet("/referrals/unlisted", (CrmService s, ClaimsPrincipal u) => Run(u, See, async w => Results.Ok(await s.UnlistedAsync(w))));
+        g.MapPost("/referrals/link", (long id, int referrerId, CrmService s, ClaimsPrincipal u) => Run(u, RefEdit, async w => { await s.LinkReferralAsync(w, id, referrerId); return Results.NoContent(); }));
+        g.MapGet("/visits", (DateOnly? from, DateOnly? to, string? user, CrmService s, ClaimsPrincipal u) => Run(u, Field, async w => Results.Ok(await s.VisitsAsync(w, from, to, user))));
+        g.MapPost("/visits", (long? id, FieldVisitInput b, CrmService s, ClaimsPrincipal u) => Run(u, Field, async w => Results.Ok(await s.SaveVisitAsync(w, id, b))));
+        g.MapGet("/tasks", (string? scope, string? status, CrmService s, ClaimsPrincipal u) => Run(u, See, async w => Results.Ok(await s.TasksAsync(w, scope, status))));
+        g.MapPost("/tasks", (long? id, CrmTaskInput b, CrmService s, ClaimsPrincipal u) => Run(u, See, async w => Results.Ok(await s.SaveTaskAsync(w, id, b))));
+        g.MapPost("/tasks/done", (long id, CrmTaskDoneInput b, CrmService s, ClaimsPrincipal u) => Run(u, See, async w => { await s.TaskDoneAsync(w, id, b, "done"); return Results.NoContent(); }));
+        g.MapPost("/tasks/close", (long id, CrmTaskDoneInput b, CrmService s, ClaimsPrincipal u) => Run(u, See, async w => { await s.TaskDoneAsync(w, id, b, "close"); return Results.NoContent(); }));
+        g.MapPost("/tasks/cancel", (long id, CrmTaskDoneInput b, CrmService s, ClaimsPrincipal u) => Run(u, See, async w => { await s.TaskDoneAsync(w, id, b, "cancel"); return Results.NoContent(); }));
+        g.MapGet("/targets", (DateOnly? month, CrmService s, ClaimsPrincipal u) => Run(u, See, async w => Results.Ok(await s.TargetsAsync(w, month))));
+        g.MapPost("/targets", (TargetsInput b, CrmService s, ClaimsPrincipal u) => Run(u, Manage, async w => { await s.SaveTargetsAsync(w, b); return Results.NoContent(); }));
+        g.MapPost("/payouts/preview", (PayoutInput b, CrmService s, ClaimsPrincipal u) => Run(u, Pay, async w => Results.Ok(await s.PayoutPreviewAsync(w, b))));
+        g.MapPost("/payouts", (PayoutInput b, CrmService s, ClaimsPrincipal u) => Run(u, Manage, async w => Results.Ok(await s.CreatePayoutAsync(w, b))));
+        g.MapGet("/payouts", (string? status, int? referrerId, CrmService s, ClaimsPrincipal u) => Run(u, Pay, async w => Results.Ok(await s.PayoutsAsync(w, status, referrerId))));
+        g.MapGet("/payouts/one", (int id, CrmService s, ClaimsPrincipal u) => Run(u, Pay, async w => Results.Ok(await s.PayoutAsync(w, id))));
+        g.MapPost("/payouts/approve", (int id, CrmService s, ClaimsPrincipal u) => Run(u, Pay, async w => { await s.PayoutStepAsync(w, id, "approve", null, null); return Results.NoContent(); }));
+        g.MapPost("/payouts/pay", (int id, PayoutPayInput b, CrmService s, ClaimsPrincipal u) => Run(u, Pay, async w => { await s.PayoutStepAsync(w, id, "pay", b, null); return Results.NoContent(); }));
+        g.MapPost("/payouts/cancel", (int id, PayoutCancelInput b, CrmService s, ClaimsPrincipal u) => Run(u, Pay, async w => { await s.PayoutStepAsync(w, id, "cancel", null, b); return Results.NoContent(); }));
 
         g.MapGet("/dashboard", (DateOnly? from, DateOnly? to, CrmService s, ClaimsPrincipal u) => Run(u, See, async w => Results.Ok(await s.DashboardAsync(w, from, to))));
     }

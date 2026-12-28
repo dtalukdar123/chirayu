@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tasks (MDL) · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/crm.js"></script>
+<style>
+  .mdl-group h3 { margin: 10px 0 4px; font-size: var(--fs-sm); display: flex; gap: 8px; align-items: center; }
+  .mdl { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); margin-bottom: 6px; }
+  .mdl.high { border-left: 3px solid var(--danger); }
+  .mdl .t { font-weight: 600; } .mdl .m { font-size: var(--fs-xs); color: var(--ink-3); } .mdl .d { font-size: var(--fs-sm); color: var(--ink-2); white-space: pre-line; }
+  .mdl .who { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 2px; }
+  .mdl .acts { display: flex; gap: 4px; align-items: start; flex-wrap: wrap; justify-content: flex-end; }
+</style>
+</head>
+<body data-root="../" data-module="crm" data-title="Tasks (MDL)">
+<main id="page">
+  <div class="page-head"><div><div class="crumbs"></div><h1 class="page-title">Tasks (MDL)</h1></div>
+    <div class="page-actions"><button class="btn btn-primary" id="new">New task</button></div></div>
+  <div class="page-body">
+    <div class="crm-filters">
+      <div class="chips" role="group" aria-label="Whose" id="scope"><button class="chip" data-s="mine">For me</button><button class="chip" data-s="byme">Given by me</button><button class="chip" data-s="all" hidden>Everyone's</button></div>
+      <div class="chips" role="group" aria-label="Open or closed" id="state"><button class="chip" data-o="OPEN">Open</button><button class="chip" data-o="CLOSED">Closed (60 days)</button></div>
+    </div>
+    <div id="out"><span class="help">Loading…</span></div>
+  </div>
+</main>
+<script>
+(function () {
+  const H = HMIS, C = H.crm;
+  const { $, $$, esc, api, ui } = H;
+  if (!H.shell.render()) return;
+  let S = null, x = null, scope = 'mine', state = 'OPEN';
+  const today = C.todayIso();
+
+  const card = (t) => {
+    const giver = t.createdBy === (H.auth.session() || { user: {} }).user.username || S.canManage;
+    const myOpen = t.mine && !t.myDoneAt && t.status === 'OPEN';
+    return `<div class="mdl ${t.priority === 'HIGH' ? 'high' : ''}" data-id="${t.id}"><div>
+      <div class="t">${esc(t.title)} ${t.priority === 'HIGH' ? '<span class="tag danger">high</span>' : t.priority === 'LOW' ? '<span class="tag muted">low</span>' : ''} ${t.status !== 'OPEN' ? `<span class="tag ${t.status === 'DONE' ? 'ok' : 'muted'}">${t.status.toLowerCase()}</span>` : ''}</div>
+      ${t.detail ? `<div class="d">${esc(t.detail)}</div>` : ''}
+      <div class="m">Due ${t.status === 'OPEN' ? C.dueText(t.dueDate) : H.fmtDate(t.dueDate)} · given by ${esc(t.createdByName || t.createdBy)} on ${H.fmtDate(t.createdAt)}${t.referrerName ? ` · <a href="referrers.html?id=${t.referrerId}">${esc(t.referrerName)}</a>` : ''}${t.leadNo ? ` · <a href="leads.html?id=${t.leadId}">${esc(t.leadNo)}</a>` : ''}</div>
+      <div class="who">${t.assignees.map((a) => `<span class="tag ${a.doneAt ? 'ok' : ''}" title="${a.doneAt ? 'Done ' + H.fmtDateTime(a.doneAt) + (a.note ? ': ' + esc(a.note) : '') : 'Not done yet'}">${a.doneAt ? '✓ ' : ''}${esc(a.name)}</span>`).join('')}</div></div>
+      <div class="acts">${myOpen ? '<button class="btn btn-sm btn-primary" data-a="done">My part done</button>' : ''}
+        ${t.status === 'OPEN' && giver ? '<button class="btn btn-sm" data-a="edit">Change</button><button class="btn btn-sm" data-a="close">Close</button><button class="btn btn-sm btn-ghost" data-a="cancel">Cancel</button>' : ''}</div></div>`;
+  };
+  async function load() {
+    $$('[data-s]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.s === scope)));
+    $$('[data-o]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.o === state)));
+    try { x = await api.get(`/api/crm/tasks?scope=${scope}&status=${state}`); } catch (e) { $('#out').innerHTML = `<div class="empty"><strong>${esc(e.message)}</strong></div>`; return; }
+    if (!x.tasks.length) { $('#out').innerHTML = `<div class="empty"><strong>${state === 'OPEN' ? 'No open task' : 'Nothing closed in the last 60 days'}</strong>${state === 'OPEN' ? 'Give a task to yourself or to others with New task.' : ''}</div>`; return; }
+    if (state !== 'OPEN') { $('#out').innerHTML = x.tasks.map(card).join(''); return; }
+    const g = [['Late', (t) => String(t.dueDate).slice(0, 10) < today], ['Today', (t) => String(t.dueDate).slice(0, 10) === today], ['Next 7 days', (t) => { const d = String(t.dueDate).slice(0, 10); return d > today && d <= C.addDays(today, 7); }], ['Later', (t) => String(t.dueDate).slice(0, 10) > C.addDays(today, 7)]];
+    $('#out').innerHTML = g.map(([name, f]) => { const xs = x.tasks.filter(f); return xs.length ? `<div class="mdl-group"><h3>${name} <span class="help">${xs.length}</span></h3>${xs.map(card).join('')}</div>` : ''; }).join('');
+  }
+  $('#out').addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-a]'); if (!b) return;
+    const t = x.tasks.find((k) => String(k.id) === b.closest('[data-id]').dataset.id);
+    try {
+      if (b.dataset.a === 'edit') { if (await C.taskForm({ id: t.id, title: t.title, detail: t.detail, dueDate: t.dueDate, priority: t.priority, assignees: t.assignees.map((a) => a.userId), referrerId: t.referrerId, referrerName: t.referrerName, leadId: t.leadId })) load(); return; }
+      if (b.dataset.a === 'cancel' && !(await ui.confirm('Cancel this task?', t.title, 'Cancel the task', true))) return;
+      let note = null;
+      if (b.dataset.a === 'done') {
+        const bx = document.createElement('div'); bx.className = 'fields crm-form';
+        bx.innerHTML = '<div class="field w12"><label>Note (optional)</label><input name="note" maxlength="300"></div>';
+        const d = ui.dialog({ title: 'Done: ' + t.title, body: bx, buttons: [{ label: 'Cancel', value: 'cancel' }, { label: 'Done', value: 'ok', primary: true }] });
+        if ((await d.result) !== 'ok') return;
+        note = $('[name="note"]', bx).value.trim() || null;
+      }
+      await api.post(`/api/crm/tasks/${b.dataset.a}?id=${t.id}`, { note });
+      ui.toast('Saved'); load();
+    } catch (er) { ui.toast(er.message, 'error'); }
+  });
+  $$('[data-s]').forEach((b) => b.addEventListener('click', () => { scope = b.dataset.s; load(); }));
+  $$('[data-o]').forEach((b) => b.addEventListener('click', () => { state = b.dataset.o; load(); }));
+  $('#new').addEventListener('click', async () => { if (await C.taskForm({})) load(); });
+  (async () => {
+    try { S = await C.setup(); } catch (e) { $('#out').innerHTML = `<div class="empty"><strong>${esc(e.message)}</strong></div>`; return; }
+    $('[data-s="all"]').hidden = !S.canManage;
+    load();
+  })();
+})();
+</script>
+</body>
+</html>

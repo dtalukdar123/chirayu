@@ -44,6 +44,27 @@
   const val = (box, n) => { const el = box.querySelector(`[name="${n}"]`); return el ? el.value.trim() : ''; };
   const num = (v) => (v === '' || v == null ? null : Number(v));
 
+  /**
+   * A text box that finds a referrer on the CRM list (change 108). input.dataset.referrerId holds the chosen id ('' when the text is not one of them).
+   * onPick(referrer) is called when one is chosen.
+   */
+  C.referrerPicker = (input, onPick) => {
+    const id = 'rfl-' + Math.random().toString(36).slice(2);
+    const dl = document.createElement('datalist'); dl.id = id; input.after(dl); input.setAttribute('list', id);
+    let found = [], t = null;
+    const label = (r) => `${r.name}${r.organisation ? ' · ' + r.organisation : ''}${r.city ? ' · ' + r.city : ''} (${r.code})`;
+    const match = () => { const r = found.find((x) => label(x) === input.value); input.dataset.referrerId = r ? String(r.id) : ''; if (r) { input.value = r.name; if (onPick) onPick(r); } };
+    input.addEventListener('input', () => {
+      if (found.some((x) => label(x) === input.value)) { match(); return; }
+      input.dataset.referrerId = '';
+      clearTimeout(t); t = setTimeout(async () => {
+        try { found = await api.get('/api/crm/referrers/pick?q=' + encodeURIComponent(input.value.trim())); } catch { found = []; }
+        dl.innerHTML = found.map((r) => `<option value="${esc(label(r))}">`).join('');
+      }, 250);
+    });
+    input.addEventListener('change', match);
+  };
+
   /** Add or change a lead. */
   C.leadForm = async (l) => {
     const S = await C.setup();
@@ -61,11 +82,13 @@
       <div class="field w8"><label>What they asked about</label><input name="interest" maxlength="200" placeholder="e.g. knee replacement cost, cardiology OPD timing" value="${esc(l ? l.interest || '' : '')}"></div>
       <div class="field w4"><label>City or area</label><input name="city" maxlength="60" value="${esc(l ? l.city || '' : '')}"></div>
       <div class="field w4"><label>E-mail</label><input name="email" type="email" maxlength="120" value="${esc(l ? l.email || '' : '')}"></div>
+      <div class="field w4"><label>Referred by (from the list)</label><input name="referrer" maxlength="120" placeholder="Type to find the doctor or hospital" value="${esc(l ? l.referrerName || '' : '')}" data-referrer-id="${l && l.referrerId ? l.referrerId : ''}"></div>
       <div class="field w4"><label>UHID (if already a patient)</label><input name="uhid" maxlength="30" style="text-transform:uppercase" value="${esc(l ? l.uhid || '' : '')}"></div>
       ${!l && S.canManage ? `<div class="field w4"><label>Give to</label><select name="ownerUserId">${opts(S.users.map((u) => ({ code: u.id, name: u.name })), S.me, 'Nobody yet')}</select></div>` : ''}
       ${!l ? `<div class="field w4"><label>First call on</label><input name="followUpDate" type="date" min="${todayIso()}" value="${todayIso()}"></div>
       <div class="field w8"><label>Note for the call</label><input name="followUpNote" maxlength="300" placeholder="e.g. send the package rates"></div>` : ''}
       <div class="field w12"><label>Notes</label><textarea name="notes" rows="2" maxlength="1000">${esc(l ? l.notes || '' : '')}</textarea></div>`;
+    C.referrerPicker($('[name="referrer"]', body));
     const d = ui.dialog({ title: l ? 'Change lead ' + l.leadNo : 'New lead', body, wide: true, buttons: [{ label: 'Cancel', value: 'cancel' }, { label: l ? 'Save' : 'Save lead', value: 'save', primary: true }] });
     let savedId = null;
     const send = async (force) => {
@@ -74,7 +97,8 @@
         campaignId: num(val(body, 'campaignId')), departmentId: num(val(body, 'departmentId')), priority: val(body, 'priority'), interest: val(body, 'interest') || null,
         city: val(body, 'city') || null, email: val(body, 'email') || null, uhid: val(body, 'uhid') || null, notes: val(body, 'notes') || null,
         ownerUserId: body.querySelector('[name="ownerUserId"]') ? num(val(body, 'ownerUserId')) : null,
-        followUpDate: val(body, 'followUpDate') || null, followUpNote: val(body, 'followUpNote') || null, force
+        followUpDate: val(body, 'followUpDate') || null, followUpNote: val(body, 'followUpNote') || null, force,
+        referrerId: num($('[name="referrer"]', body).dataset.referrerId || '')
       };
       try { savedId = (await api.post('/api/crm/leads' + (l ? '?id=' + l.id : ''), b)).id; ui.toast(l ? 'Lead saved' : 'Lead added'); return true; }
       catch (e) {
@@ -188,7 +212,7 @@
           </div>
           <dl class="crm-dl">
             <dt>Asked about</dt><dd>${esc(l.interest || '—')}${l.departmentName ? ` <span class="help">(${esc(l.departmentName)})</span>` : ''}</dd>
-            <dt>Came from</dt><dd>${esc(l.sourceName || l.sourceCode)}${l.campaignName ? ` · ${esc(l.campaignName)}` : ''}</dd>
+            <dt>Came from</dt><dd>${esc(l.sourceName || l.sourceCode)}${l.campaignName ? ` · ${esc(l.campaignName)}` : ''}${l.referrerName ? ` · referred by ${esc(l.referrerName)}` : ''}</dd>
             <dt>With</dt><dd>${esc(l.ownerName || 'Nobody yet')}</dd>
             <dt>Next follow-up</dt><dd>${l.nextFollowUp ? C.dueText(l.nextFollowUp) : '—'}</dd>
             <dt>Added</dt><dd>${H.fmtDateTime(l.createdAt)}</dd>
@@ -255,6 +279,70 @@
     await draw();
     await d.result;
     if (changed && onChange) onChange();
+  };
+
+  /* ---------------- change 108: field visits and tasks (MDL) ---------------- */
+  const PURPOSES = [['INTRO', 'Introduction'], ['FOLLOWUP', 'Follow-up'], ['RELATION', 'Relationship visit'], ['CAMP', 'Camp planning'], ['ISSUE', 'Complaint or issue'], ['COLLECT', 'Collect a referral'], ['OTHER', 'Other']];
+  C.PURPOSES = Object.fromEntries(PURPOSES);
+  /** Log a done visit or plan one. v: { id?, referrerId?, referrerName?, placeName?, status, visitDate?, purpose?, metWith?, outcome?, nextVisit?, userId? } */
+  C.visitForm = async (v) => {
+    const S = await C.setup();
+    const plan = v.status === 'PLANNED';
+    const bx = document.createElement('div'); bx.className = 'fields crm-form';
+    bx.innerHTML = `
+      <div class="field w6"><label>Whom *</label><input name="referrer" maxlength="150" placeholder="Type to find on the list, or write a new place" value="${esc(v.referrerName || v.placeName || '')}" data-referrer-id="${v.referrerId || ''}"></div>
+      <div class="field w3"><label>Day *</label><input name="visitDate" type="date" ${plan ? `min="${todayIso()}"` : `max="${todayIso()}"`} value="${v.visitDate ? String(v.visitDate).slice(0, 10) : (plan ? addDays(todayIso(), 1) : todayIso())}"></div>
+      <div class="field w3"><label>Purpose</label><select name="purpose">${PURPOSES.map(([k, n]) => `<option value="${k}" ${(v.purpose || 'FOLLOWUP') === k ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
+      ${plan ? '' : `<div class="field w6"><label>Met with</label><input name="metWith" maxlength="120" value="${esc(v.metWith || '')}" placeholder="e.g. Dr Sharma and his receptionist"></div>
+      <div class="field w3"><label>Next visit</label><input name="nextVisit" type="date" min="${addDays(todayIso(), 1)}" value="${v.nextVisit ? String(v.nextVisit).slice(0, 10) : ''}"></div>
+      <div class="field w3"><label class="check" style="margin-top:18px"><input type="checkbox" name="loc"> Add my location</label></div>
+      <div class="field w12"><label>What came of it *</label><textarea name="outcome" rows="3" maxlength="1000" placeholder="e.g. promised to send knee cases; asked for camp in March">${esc(v.outcome || '')}</textarea></div>`}`;
+    C.referrerPicker($('[name="referrer"]', bx));
+    const d = ui.dialog({ title: plan ? 'Plan a visit' : 'Log a visit', body: bx, wide: true, buttons: [{ label: 'Cancel', value: 'cancel' }, { label: 'Save', value: 'ok', primary: true }] });
+    let ok = false;
+    d.beforeClose = async (k) => {
+      if (k !== 'ok') return true;
+      const g = (n) => { const el = bx.querySelector(`[name="${n}"]`); return el ? el.value.trim() : ''; };
+      const rid = Number($('[name="referrer"]', bx).dataset.referrerId) || null;
+      const b = { visitDate: g('visitDate') || null, referrerId: rid, placeName: rid ? null : g('referrer') || null, purpose: g('purpose'), status: v.status || 'DONE',
+        metWith: g('metWith') || null, outcome: g('outcome') || null, nextVisit: g('nextVisit') || null, userId: v.userId || null };
+      const loc = bx.querySelector('[name="loc"]');
+      if (loc && loc.checked && navigator.geolocation) {
+        try { const p = await new Promise((res, rej) => navigator.geolocation.getCurrentPosition(res, rej, { timeout: 8000 })); b.lat = Math.round(p.coords.latitude * 1e6) / 1e6; b.lng = Math.round(p.coords.longitude * 1e6) / 1e6; }
+        catch { ui.toast('The location could not be read; saved without it'); }
+      }
+      try { await api.post('/api/crm/visits' + (v.id ? '?id=' + v.id : ''), b); ok = true; ui.toast(plan ? 'Visit planned' : 'Visit saved'); return true; }
+      catch (e) { fieldErrors(bx, e); ui.toast(e.message, 'error'); return false; }
+    };
+    await d.result;
+    return ok;
+  };
+
+  /** A task (MDL) for oneself or others. t: { id?, title?, detail?, dueDate?, priority?, assignees?: [userId], referrerId?, referrerName?, leadId? } */
+  C.taskForm = async (t) => {
+    const S = await C.setup();
+    const mine = new Set((t.assignees && t.assignees.length) ? t.assignees : [S.me]);
+    const bx = document.createElement('div'); bx.className = 'fields crm-form';
+    bx.innerHTML = `<div class="field w8"><label>Task *</label><input name="title" maxlength="150" value="${esc(t.title || '')}" placeholder="e.g. Deliver camp posters to Dr Sharma"></div>
+      <div class="field w2"><label>Due *</label><input name="dueDate" type="date" value="${t.dueDate ? String(t.dueDate).slice(0, 10) : addDays(todayIso(), 1)}"></div>
+      <div class="field w2"><label>Priority</label><select name="priority">${[['HIGH', 'High'], ['NORMAL', 'Normal'], ['LOW', 'Low']].map(([k, n]) => `<option value="${k}" ${(t.priority || 'NORMAL') === k ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
+      <div class="field w12"><label>Details</label><textarea name="detail" rows="2" maxlength="1000">${esc(t.detail || '')}</textarea></div>
+      <div class="field w6"><label>About a referrer</label><input name="referrer" maxlength="120" value="${esc(t.referrerName || '')}" data-referrer-id="${t.referrerId || ''}" placeholder="Optional"></div>
+      <fieldset class="field w12" style="border:0;padding:0;margin:0"><legend style="font-size:var(--fs-xs);color:var(--ink-2)">For</legend>
+        <div style="display:flex;flex-wrap:wrap;gap:4px 14px">${S.users.map((u) => `<label class="check"><input type="checkbox" name="who" value="${u.id}" ${mine.has(u.id) ? 'checked' : ''}> ${esc(u.name)}${u.id === S.me ? ' (me)' : ''}</label>`).join('')}</div></fieldset>`;
+    C.referrerPicker($('[name="referrer"]', bx));
+    const d = ui.dialog({ title: t.id ? 'Change task' : 'New task (MDL)', body: bx, wide: true, buttons: [{ label: 'Cancel', value: 'cancel' }, { label: 'Save', value: 'ok', primary: true }] });
+    let ok = false;
+    d.beforeClose = async (k) => {
+      if (k !== 'ok') return true;
+      const g = (n) => bx.querySelector(`[name="${n}"]`).value.trim();
+      const b = { title: g('title'), dueDate: g('dueDate') || null, priority: g('priority'), detail: g('detail') || null, referrerId: Number($('[name="referrer"]', bx).dataset.referrerId) || null,
+        leadId: t.leadId || null, assigneeIds: $$('[name="who"]:checked', bx).map((x) => Number(x.value)) };
+      try { await api.post('/api/crm/tasks' + (t.id ? '?id=' + t.id : ''), b); ok = true; ui.toast('Task saved'); return true; }
+      catch (e) { fieldErrors(bx, e); ui.toast(e.message, 'error'); return false; }
+    };
+    await d.result;
+    return ok;
   };
 
   H.crm = C;
