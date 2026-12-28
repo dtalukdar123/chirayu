@@ -172,7 +172,7 @@ public sealed class OtService
         s.PlannedDate AS plannedDate, s.EstimatedMinutes AS estimatedMinutes, s.TheatreId AS theatreId, t.Name AS theatreName, s.ScheduledStart AS scheduledStart, s.ScheduledEnd AS scheduledEnd,
         s.InAt AS inAt, s.OutAt AS outAt, s.BilledAt AS billedAt, s.AdmissionId AS admissionId, a.IpNo AS ipNo, p.Uhid AS uhid,
         CONCAT(p.FirstName, ' ' + p.MiddleName, ' ' + p.LastName) AS patientName, p.GenderCode AS gender, p.DateOfBirth AS dob,
-        CONCAT('Dr ', sd.FullName) AS surgeonName, CONCAT('Dr ', ad.FullName) AS anaesthetistName, s.AnaesthesiaType AS anaesthesiaType, s.ConsentTaken AS consentTaken,
+        CONCAT('Dr ', sd.FullName) AS surgeonName, CASE WHEN ad.FullName IS NULL THEN NULL ELSE CONCAT('Dr ', ad.FullName) END AS anaesthetistName, s.AnaesthesiaType AS anaesthesiaType, s.ConsentTaken AS consentTaken,
         (SELECT STRING_AGG(c.Phase, ',') FROM ot.Checklist c WHERE c.SurgeryId = s.SurgeryId) AS checklist,
         (SELECT COUNT(*) FROM ot.SurgeryIndent i WHERE i.SurgeryId = s.SurgeryId) AS indents,
         (SELECT COUNT(*) FROM bill.IpCharge x WHERE x.AdmissionId = s.AdmissionId AND x.AutoKey LIKE CONCAT('OT:', s.SurgeryId, ':%') AND x.Status = 'ACTIVE') AS chargesPosted";
@@ -259,7 +259,7 @@ public sealed class OtService
     {
         await using var c = await _db.OpenAsync();
         var s = await c.QuerySingleOrDefaultAsync($@"SELECT {ListCols}, s.ProcedureServiceId AS procedureServiceId, s.Diagnosis AS diagnosis, s.SurgeonId AS surgeonId,
-                s.AssistantId AS assistantId, CONCAT('Dr ', asd.FullName) AS assistantName, s.AnaesthetistId AS anaesthetistId, s.PreOpNotes AS preOpNotes,
+                s.AssistantId AS assistantId, CASE WHEN asd.FullName IS NULL THEN NULL ELSE CONCAT('Dr ', asd.FullName) END AS assistantName, s.AnaesthetistId AS anaesthetistId, s.PreOpNotes AS preOpNotes,
                 s.AnaesStartAt AS anaesStartAt, s.IncisionAt AS incisionAt, s.ClosureAt AS closureAt, s.OperativeNotes AS operativeNotes, s.Findings AS findings,
                 s.Implants AS implants, s.BloodLossMl AS bloodLossMl, s.PostOpOrders AS postOpOrders, s.CancelReason AS cancelReason, s.BilledBy AS billedBy,
                 s.RequestedBy AS requestedBy, s.CreatedAt AS createdAt, p.Mobile AS mobile, a.Status AS admissionStatus

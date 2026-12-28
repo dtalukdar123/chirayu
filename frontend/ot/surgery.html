@@ -214,6 +214,7 @@
       catch (er) { O.fieldErrors(box, er); ui.toast(er.message, 'error'); }
     }
   });
+  window.addEventListener('hashchange', () => { const t = (location.hash || '#details').slice(1); if (t !== tab && x) { tab = t; $$('.ot-tabs [data-tab]').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.tab === tab))); draw(); } });
   load();
 })();
 </script>

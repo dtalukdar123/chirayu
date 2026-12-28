@@ -55,6 +55,8 @@
         ${x.rows.filter((r) => r.theatreId === t.id).map((r) => { const a = minsOf(r.scheduledStart), b = minsOf(r.scheduledEnd); return `<button type="button" class="ot-case ${r.status}" data-id="${r.id}" style="top:${top(a)}px;height:${Math.max(30, (b - a) * PX / 60 - 2)}px">
           <b>${O.time(r.scheduledStart)}–${O.time(r.scheduledEnd)} ${esc(r.procedureName)}</b>${esc(r.patientName)} · ${esc(r.surgeonName)}${r.status !== 'SCHEDULED' ? ' · ' + esc(O.ST[r.status][0].toLowerCase()) : ''}</button>`; }).join('')}</div>`).join('')}</div>
       <p class="help" style="margin:6px 0 0">${x.rows.length} surgeries on ${H.fmtDate($('#day').value)}. Times are the hospital's. Click a surgery to open it; click a waiting one to schedule it.</p>`;
+    const first = x.rows.length ? Math.min(...x.rows.map((r) => minsOf(r.scheduledStart))) : now;
+    if (first != null) $('.ot-day').scrollTop = Math.max(0, top(first) - 40);
   }
   $('#wait').addEventListener('click', async (e) => {
     const b = e.target.closest('[data-id]'); if (!b) return;

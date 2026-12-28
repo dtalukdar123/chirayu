@@ -48,8 +48,9 @@ with sync_playwright() as p:
         pg.click("#setup"); pg.wait_for_timeout(1000); shot(pg, "theatres"); pg.keyboard.press("Escape"); pg.wait_for_timeout(300)
         go("ot/requests.html?view=all", "requests")
         pg.click("#add"); pg.wait_for_timeout(1000); shot(pg, "request-form"); pg.keyboard.press("Escape")
-        for t in ["details", "checklist", "notes", "consumables", "bill"]:
-            go(f"ot/surgery.html?id={ids['surgery']}#{t}", "surgery-" + t, 2500)
+        go(f"ot/surgery.html?id={ids['surgery']}", "surgery-details", 2500)
+        for t in ["checklist", "notes", "consumables", "bill"]:
+            pg.click(f".ot-tabs [data-tab='{t}']"); pg.wait_for_timeout(1500); shot(pg, "surgery-" + t)
         go(f"ot/surgery.html?id={ids['waiting']}#checklist", "checklist-waiting", 2000)
         go("ot/worklist.html?view=done", "worklist")
     step("pages", pages)
