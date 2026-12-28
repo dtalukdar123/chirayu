@@ -132,7 +132,7 @@ call("POST", f"/api/ot/surgery/time?id={sid}&what=in", {"at": t_in}, nurse, expe
 lst = call("GET", "/api/ot/list?view=pac", token=anaes)
 check("PAC waiting list", sid in [r["id"] for r in lst["rows"]] and lst["counts"]["pac"] >= 1, lst["counts"])
 ctx = call("GET", f"/api/ot/pac?surgeryId={sid}", token=anaes)
-check("PAC context", ctx["patient"]["uhid"] == uhid and ctx["last"] is None and ctx["validDays"] == 30 and len(ctx["comorbidities"]) > 10, ctx["patient"])
+check("PAC context", ctx["patient"]["uhid"] == uhid and ctx.get("last") is None and ctx["validDays"] == 30 and len(ctx["comorbidities"]) > 10, ctx["patient"])
 PAC = {"surgeryId": sid, "anaesthetistId": ana, "comorbidities": ["HTN"], "medications": "Amlodipine 5 mg OD", "allergies": "None known", "weightKg": 68, "heightCm": 170,
        "pulse": 84, "sbp": 132, "dbp": 84, "spo2": 98, "rr": 16, "mallampati": 2, "mouthOpening": "ADEQUATE", "thyromental": "OVER6", "neckMovement": "FULL", "dentition": "NORMAL",
        "investigations": "Hb 13.1, platelets 2.4 lakh, INR 1.0, creatinine 0.9, ECG normal", "asa": 2, "asaE": False, "planType": "GA", "fitness": "FIT",
@@ -143,7 +143,7 @@ for k, v in [("mallampati", 5), ("asa", None), ("planType", "XX"), ("fitness", N
 call("POST", "/api/ot/pac", {**PAC, "fitness": "FIT_RISK"}, anaes, expect=400)      # risk not written
 call("POST", "/api/ot/pac", {**PAC, "validUntil": iso(today + timedelta(days=120))}, anaes, expect=400)
 d = call("POST", "/api/ot/pac", {**PAC, "fitness": "DEFER", "riskNotes": "Uncontrolled BP; repeat after review by medicine"}, anaes)
-check("deferred PAC: no validity", d["no"].startswith("PAC/") and d["validUntil"] is None, d)
+check("deferred PAC: no validity", d["no"].startswith("PAC/") and d.get("validUntil") is None, d)
 call("POST", f"/api/ot/surgery/time?id={sid}&what=in", {"at": t_in}, nurse, expect=409)    # deferred
 sql(f"UPDATE ot.Pac SET DoneAt = DATEADD(minute, -30, DoneAt) WHERE PacId = {d['id']}")
 p1 = call("POST", "/api/ot/pac", {**PAC, "sbp": 150}, anaes)
@@ -254,7 +254,7 @@ check("re-posted", sql(f"SELECT COUNT(*) FROM bill.IpCharge WHERE AdmissionId = 
 uhid2 = sql("SELECT TOP 1 Uhid FROM pat.Patient WHERE MergedIntoPatientId IS NULL ORDER BY PatientId DESC")[0]
 em = call("POST", "/api/ot/surgery", {"uhid": uhid2, "procedureName": "Exploratory laparotomy", "urgency": "EMERGENCY", "surgeonId": doc, "plannedDate": iso(today), "estimatedMinutes": 120, "consentTaken": True}, nurse)["id"]
 check("an emergency is not on the PAC list", em not in [r["id"] for r in call("GET", "/api/ot/list?view=pac", token=anaes)["rows"]])
-check("an emergency needs no PAC", call("GET", f"/api/ot/surgery/anaes?id={em}", token=anaes)["pacBlock"] is None)
+check("an emergency needs no PAC", call("GET", f"/api/ot/surgery/anaes?id={em}", token=anaes).get("pacBlock") is None)
 check("the patient's own PAC covers the postponed surgery too", sid2 not in [r["id"] for r in call("GET", "/api/ot/list?view=pac", token=anaes)["rows"]])
 el = call("POST", "/api/ot/surgery", {"uhid": uhid2, "procedureName": "Hernia repair", "surgeonId": doc, "plannedDate": iso(today + timedelta(days=2)), "estimatedMinutes": 60}, nurse)["id"]
 check("another patient's elective waits for a PAC", el in [r["id"] for r in call("GET", "/api/ot/list?view=pac", token=anaes)["rows"]])
