@@ -52,14 +52,14 @@ public static class OtEndpoints
         g.MapGet("/schedule", (DateOnly? date, OtService s, ClaimsPrincipal u) => Run(u, See, async w => Results.Ok(await s.ScheduleAsync(w, date))));
         g.MapGet("/surgery", (long id, OtService s, ClaimsPrincipal u) => Run(u, See, async w => Results.Ok(await s.GetAsync(w, id))));
         g.MapPost("/surgery", (long? id, SurgeryInput b, OtService s, ClaimsPrincipal u) => Run(u, Req, async w => Results.Ok(await s.SaveAsync(w, id, b))));
-        g.MapPost("/surgery/schedule", (long id, ScheduleInput b, OtService s, ClaimsPrincipal u) => Run(u, Sch, async w => { await s.ScheduleSurgeryAsync(w, id, b); return Results.NoContent(); }));
-        g.MapPost("/surgery/act", (long id, string act, ReasonInput b, OtService s, ClaimsPrincipal u) => Run(u, Sch, async w => { await s.ActAsync(w, id, act, b); return Results.NoContent(); }));
-        g.MapPost("/surgery/time", (long id, string what, TimeInput b, OtService s, ClaimsPrincipal u) => Run(u, Nurse, async w => { await s.TimeAsync(w, id, what, b); return Results.NoContent(); }));
-        g.MapPost("/surgery/checklist", (long id, string phase, ChecklistInput b, OtService s, ClaimsPrincipal u) => Run(u, Nurse, async w => { await s.SaveChecklistAsync(w, id, phase, b); return Results.NoContent(); }));
+        g.MapPost("/surgery/schedule", (long id, OtScheduleInput b, OtService s, ClaimsPrincipal u) => Run(u, Sch, async w => { await s.ScheduleSurgeryAsync(w, id, b); return Results.NoContent(); }));
+        g.MapPost("/surgery/act", (long id, string act, OtReasonInput b, OtService s, ClaimsPrincipal u) => Run(u, Sch, async w => { await s.ActAsync(w, id, act, b); return Results.NoContent(); }));
+        g.MapPost("/surgery/time", (long id, string what, OtTimeInput b, OtService s, ClaimsPrincipal u) => Run(u, Nurse, async w => { await s.TimeAsync(w, id, what, b); return Results.NoContent(); }));
+        g.MapPost("/surgery/checklist", (long id, string phase, OtChecklistInput b, OtService s, ClaimsPrincipal u) => Run(u, Nurse, async w => { await s.SaveChecklistAsync(w, id, phase, b); return Results.NoContent(); }));
         g.MapPost("/surgery/notes", (long id, SurgeryNotesInput b, OtService s, ClaimsPrincipal u) => Run(u, Notes, async w => { await s.SaveNotesAsync(w, id, b); return Results.NoContent(); }));
         g.MapGet("/surgery/pharmacy", (long id, OtService s, ClaimsPrincipal u) => Run(u, Nurse, async w => Results.Ok(await s.PharmacyAsync(w, id))));
         g.MapGet("/surgery/items", (int storeId, string? q, OtService s, ClaimsPrincipal u) => Run(u, Nurse, async w => Results.Ok(await s.ItemsAsync(w, storeId, q))));
-        g.MapPost("/surgery/consumables", (long id, ConsumablesInput b, OtService s, ClaimsPrincipal u) => Run(u, Nurse, async w => Results.Ok(await s.ConsumablesAsync(w, id, b))));
+        g.MapPost("/surgery/consumables", (long id, OtConsumablesInput b, OtService s, ClaimsPrincipal u) => Run(u, Nurse, async w => Results.Ok(await s.ConsumablesAsync(w, id, b))));
         g.MapGet("/surgery/bill", (long id, OtService s, ClaimsPrincipal u) => Run(u, Bill, async w => Results.Ok(await s.BillPreviewAsync(w, id))));
         g.MapPost("/surgery/bill", (long id, OtBillInput b, OtService s, ClaimsPrincipal u) => Run(u, Bill, async w => Results.Ok(await s.PostBillAsync(w, id, b))));
     }

@@ -15,15 +15,15 @@ public sealed record TheatreInput(string? Code, string? Name, string? Kind, int?
 public sealed record OtSettingInput(decimal? AnaesthesiaPct, decimal? AssistantPct, int? MinBillMinutes, int? BillStepMinutes);
 public sealed record SurgeryInput(string? Uhid, int? ProcedureServiceId, string? ProcedureName, string? Side, string? Urgency, string? Diagnosis, int? SurgeonId,
     int? AssistantId, int? AnaesthetistId, string? AnaesthesiaType, DateOnly? PlannedDate, int? EstimatedMinutes, bool? ConsentTaken, string? PreOpNotes);
-public sealed record ScheduleInput(int? TheatreId, DateTime? Start, int? Minutes, int? AnaesthetistId, bool? Force);
-public sealed record ReasonInput(string? Reason);
-public sealed record TimeInput(DateTime? At);
-public sealed record ChecklistInput(Dictionary<string, string>? Answers, string? Notes);
-public sealed record StaffInput(string? Role, string? Name);
-public sealed record SurgeryNotesInput(string? OperativeNotes, string? Findings, string? Implants, int? BloodLossMl, string? PostOpOrders, List<StaffInput>? Staff,
+public sealed record OtScheduleInput(int? TheatreId, DateTime? Start, int? Minutes, int? AnaesthetistId, bool? Force);
+public sealed record OtReasonInput(string? Reason);
+public sealed record OtTimeInput(DateTime? At);
+public sealed record OtChecklistInput(Dictionary<string, string>? Answers, string? Notes);
+public sealed record OtStaffInput(string? Role, string? Name);
+public sealed record SurgeryNotesInput(string? OperativeNotes, string? Findings, string? Implants, int? BloodLossMl, string? PostOpOrders, List<OtStaffInput>? Staff,
     int? AssistantId, int? AnaesthetistId, string? AnaesthesiaType);
 public sealed record OtItemLine(int ItemId, int Qty);
-public sealed record ConsumablesInput(int? StoreId, List<OtItemLine>? Lines, string? Remarks);
+public sealed record OtConsumablesInput(int? StoreId, List<OtItemLine>? Lines, string? Remarks);
 public sealed record OtBillLine(string? Kind, int? ServiceId, int? DoctorId, decimal? Rate, string? Remarks);
 public sealed record OtBillInput(List<OtBillLine>? Lines);
 
@@ -339,7 +339,7 @@ public sealed class OtService
     }
 
     /// <summary>Puts the surgery in a theatre at a time. The theatre must be free; the surgeon too, unless forced.</summary>
-    public async Task ScheduleSurgeryAsync(HrCaller who, long id, ScheduleInput b)
+    public async Task ScheduleSurgeryAsync(HrCaller who, long id, OtScheduleInput b)
     {
         if (b.TheatreId is null) throw Invalid("theatreId", "Choose the theatre");
         if (b.Start is not { } startLocal) throw Invalid("start", "Choose the start time");
@@ -373,7 +373,7 @@ public sealed class OtService
     }
 
     /// <summary>postpone (back to the waiting list), cancel, reopen (a cancelled or postponed one back to requested).</summary>
-    public async Task ActAsync(HrCaller who, long id, string act, ReasonInput b)
+    public async Task ActAsync(HrCaller who, long id, string act, OtReasonInput b)
     {
         await using var c = await _db.OpenAsync();
         await using var tx = (SqlTransaction)await c.BeginTransactionAsync();
@@ -399,7 +399,7 @@ public sealed class OtService
     }
 
     /// <summary>in, anaes, incision, closure, out. In needs the sign in and an admission; incision the time out; out the sign out.</summary>
-    public async Task TimeAsync(HrCaller who, long id, string what, TimeInput b)
+    public async Task TimeAsync(HrCaller who, long id, string what, OtTimeInput b)
     {
         var at = b.At is { } l ? ToUtc(l) : DateTime.UtcNow;
         if (at > DateTime.UtcNow.AddMinutes(5)) throw Invalid("at", "The time is in the future");
@@ -444,7 +444,7 @@ public sealed class OtService
         await tx.CommitAsync();
     }
 
-    public async Task SaveChecklistAsync(HrCaller who, long id, string phase, ChecklistInput b)
+    public async Task SaveChecklistAsync(HrCaller who, long id, string phase, OtChecklistInput b)
     {
         phase = (phase ?? "").ToUpperInvariant();
         if (!Checklist.TryGetValue(phase, out var items)) throw Invalid("phase", "Sign in, time out or sign out");
@@ -517,7 +517,7 @@ public sealed class OtService
 
     public Task<List<WardItemDto>> ItemsAsync(HrCaller who, int storeId, string? q) => _ip.WardItemsAsync(storeId, q, who.FacilityId);
 
-    public async Task<object> ConsumablesAsync(HrCaller who, long id, ConsumablesInput b)
+    public async Task<object> ConsumablesAsync(HrCaller who, long id, OtConsumablesInput b)
     {
         var lines = (b.Lines ?? new()).Select((l, i) => new PharmLine(i, l.ItemId, l.Qty, null, null)).ToList();
         if (lines.Count == 0) throw Invalid("lines", "Add at least one item");
