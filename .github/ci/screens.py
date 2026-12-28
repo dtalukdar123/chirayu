@@ -52,7 +52,7 @@ with sync_playwright() as p:
         pg.click(f"tr[data-id='{ids['feedback']}']"); pg.wait_for_timeout(1000); shot(pg, "feedback-one"); pg.keyboard.press("Escape")
         go("crm/grievances.html?view=all", "grievances")
         pg.click(f"tr[data-id='{ids['grievance']}']"); pg.wait_for_timeout(1200); shot(pg, "grievance")
-        pg.click("[data-act='edit']"); pg.wait_for_timeout(800); shot(pg, "grievance-edit"); pg.keyboard.press("Escape"); pg.wait_for_timeout(300); pg.keyboard.press("Escape")
+        pg.keyboard.press("Escape"); pg.wait_for_timeout(300)
         pg.click("#add"); pg.wait_for_timeout(1000); shot(pg, "grievance-new"); pg.keyboard.press("Escape")
         go("crm/feedback-dashboard.html", "dashboard", 3500)
         go("crm/feedback-questions.html", "questions")
