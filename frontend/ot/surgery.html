@@ -12,6 +12,7 @@
 <script src="../assets/opd-offline.js"></script>
 <script src="../assets/opd.js"></script>
 <script src="../assets/ot.js"></script>
+<script src="../assets/ot-anaes.js"></script>
 </head>
 <body data-root="../" data-module="ot" data-title="Surgery">
 <main id="page">
@@ -21,8 +22,10 @@
     <div id="head"></div>
     <div class="ot-tabs" role="tablist">
       <button type="button" role="tab" data-tab="details" aria-selected="true">Details and times</button>
+      <button type="button" role="tab" data-tab="anaes">Anaesthesia</button>
       <button type="button" role="tab" data-tab="checklist">Safety checklist</button>
       <button type="button" role="tab" data-tab="notes">Notes and team</button>
+      <button type="button" role="tab" data-tab="recovery">Recovery</button>
       <button type="button" role="tab" data-tab="consumables">Consumables</button>
       <button type="button" role="tab" data-tab="bill">Billing</button>
     </div>
@@ -45,7 +48,7 @@
     const s = x.surgery;
     document.title = s.no + ' · HMIS';
     $('#title').textContent = s.procedureName;
-    $('#head').innerHTML = `<div class="crm-tags">${O.statusTag(s.status)} ${O.urgTag(s.urgency)} <span class="tag">${esc(s.no)}</span>${s.consentTaken ? '<span class="tag ok">consent taken</span>' : '<span class="tag danger">no consent yet</span>'}</div>
+    $('#head').innerHTML = `<div class="crm-tags">${O.statusTag(s.status)} ${O.urgTag(s.urgency)} <span class="tag">${esc(s.no)}</span>${s.consentTaken ? '<span class="tag ok">consent taken</span>' : '<span class="tag danger">no consent yet</span>'}${O.pacTag(s)}</div>
       <dl class="crm-dl" style="margin:6px 0 10px"><dt>Patient</dt><dd><b>${esc(s.patientName)}</b> · ${esc(s.uhid)}${s.ipNo ? ' · ' + esc(s.ipNo) : ' · <span class="tag warn">not admitted</span>'}</dd>
         <dt>Surgeon</dt><dd>${esc(s.surgeonName)}${s.assistantName ? ' · assistant ' + esc(s.assistantName) : ''}${s.anaesthetistName ? ' · anaesthetist ' + esc(s.anaesthetistName) : ''}${s.anaesthesiaType ? ' (' + esc((S.anaesthesia.find((a) => a.code === s.anaesthesiaType) || {}).name || s.anaesthesiaType) + ')' : ''}</dd>
         <dt>Theatre</dt><dd>${s.theatreName ? esc(s.theatreName) + ' · ' + dt(s.scheduledStart) + '–' + O.time(s.scheduledEnd) : 'not scheduled · planned ' + H.fmtDate(s.plannedDate) + ', ' + s.estimatedMinutes + ' min'}</dd></dl>`;
@@ -63,6 +66,8 @@
 
   function draw() {
     const s = x.surgery;
+    if (tab === 'anaes') return O.anaesTab($('#tab'), s, S, load);
+    if (tab === 'recovery') return O.recoveryTab($('#tab'), s, S, load);
     if (tab === 'checklist') return drawChecklist();
     if (tab === 'notes') return drawNotes();
     if (tab === 'consumables') return drawConsumables();

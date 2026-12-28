@@ -11,7 +11,8 @@ namespace Hmis.Api.Endpoints;
 /// Operation theatre (change 114), under /api/ot:
 ///   setup; theatres (POST ?id=); settings (POST); list?view=; schedule?date=;
 ///   surgery (GET ?id=, POST ?id=); surgery/schedule; surgery/act?act=postpone|cancel|reopen; surgery/time?what=in|anaes|incision|closure|out;
-///   surgery/checklist?phase=; surgery/notes; surgery/pharmacy; surgery/items?storeId=&q=; surgery/consumables; surgery/bill (GET preview, POST post)
+///   surgery/checklist?phase=; surgery/notes; surgery/pharmacy; surgery/items?storeId=&q=; surgery/consumables; surgery/bill (GET preview, POST post);
+///   change 116: pac (GET ?surgeryId= or ?uhid=, POST), pac/one?id=; surgery/anaes (GET, POST); surgery/recovery (GET), surgery/recovery/in|obs|out
 /// </summary>
 public static class OtEndpoints
 {
@@ -35,7 +36,8 @@ public static class OtEndpoints
         catch (OpdConflict c) { return Results.Problem(title: c.Message, statusCode: 409); }
     }
 
-    private static readonly string[] See = { "ot.view", "ot.request", "ot.schedule", "ot.nurse", "ot.bill" };
+    private static readonly string[] See = { "ot.view", "ot.request", "ot.schedule", "ot.nurse", "ot.bill", "ot.anaes" };
+    private static readonly string[] Anaes = { "ot.anaes" };
     private static readonly string[] Req = { "ot.request", "ot.schedule" };
     private static readonly string[] Sch = { "ot.schedule" };
     private static readonly string[] Nurse = { "ot.nurse" };
@@ -57,6 +59,16 @@ public static class OtEndpoints
         g.MapPost("/surgery/time", (long id, string what, OtTimeInput b, OtService s, ClaimsPrincipal u) => Run(u, Nurse, async w => { await s.TimeAsync(w, id, what, b); return Results.NoContent(); }));
         g.MapPost("/surgery/checklist", (long id, string phase, OtChecklistInput b, OtService s, ClaimsPrincipal u) => Run(u, Nurse, async w => { await s.SaveChecklistAsync(w, id, phase, b); return Results.NoContent(); }));
         g.MapPost("/surgery/notes", (long id, SurgeryNotesInput b, OtService s, ClaimsPrincipal u) => Run(u, Notes, async w => { await s.SaveNotesAsync(w, id, b); return Results.NoContent(); }));
+        // change 116: anaesthesia
+        g.MapGet("/pac", (long? surgeryId, string? uhid, OtService s, ClaimsPrincipal u) => Run(u, See, async w => Results.Ok(await s.PacContextAsync(w, surgeryId, uhid))));
+        g.MapGet("/pac/one", (long id, OtService s, ClaimsPrincipal u) => Run(u, See, async w => Results.Ok(await s.PacGetAsync(w, id))));
+        g.MapPost("/pac", (PacInput b, OtService s, ClaimsPrincipal u) => Run(u, Anaes, async w => Results.Ok(await s.SavePacAsync(w, b))));
+        g.MapGet("/surgery/anaes", (long id, OtService s, ClaimsPrincipal u) => Run(u, See, async w => Results.Ok(await s.AnaesGetAsync(w, id))));
+        g.MapPost("/surgery/anaes", (long id, AnaesInput b, OtService s, ClaimsPrincipal u) => Run(u, Anaes, async w => { await s.SaveAnaesAsync(w, id, b); return Results.NoContent(); }));
+        g.MapGet("/surgery/recovery", (long id, OtService s, ClaimsPrincipal u) => Run(u, See, async w => Results.Ok(await s.RecoveryGetAsync(w, id))));
+        g.MapPost("/surgery/recovery/in", (long id, RecoveryInInput b, OtService s, ClaimsPrincipal u) => Run(u, Nurse, async w => { await s.RecoveryInAsync(w, id, b); return Results.NoContent(); }));
+        g.MapPost("/surgery/recovery/obs", (long id, RecoveryObsInput b, OtService s, ClaimsPrincipal u) => Run(u, Nurse, async w => Results.Ok(await s.RecoveryObsAsync(w, id, b))));
+        g.MapPost("/surgery/recovery/out", (long id, RecoveryOutInput b, OtService s, ClaimsPrincipal u) => Run(u, Nurse, async w => { await s.RecoveryOutAsync(w, id, b); return Results.NoContent(); }));
         g.MapGet("/surgery/pharmacy", (long id, OtService s, ClaimsPrincipal u) => Run(u, Nurse, async w => Results.Ok(await s.PharmacyAsync(w, id))));
         g.MapGet("/surgery/items", (int storeId, string? q, OtService s, ClaimsPrincipal u) => Run(u, Nurse, async w => Results.Ok(await s.ItemsAsync(w, storeId, q))));
         g.MapPost("/surgery/consumables", (long id, OtConsumablesInput b, OtService s, ClaimsPrincipal u) => Run(u, Nurse, async w => Results.Ok(await s.ConsumablesAsync(w, id, b))));

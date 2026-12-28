@@ -20,7 +20,7 @@
   <div class="page-body">
     <div class="crm-filters"><div class="chips" role="group" aria-label="View" id="views"></div>
       <input type="search" id="q" placeholder="SRG no., UHID, name, IP no., procedure" style="width:260px" aria-label="Find"></div>
-    <p class="help" style="margin:0 0 8px">The WHO safety checklist guards the theatre: no patient goes in without the sign in, no incision without the time out, and no patient leaves without the sign out.</p>
+    <p class="help" style="margin:0 0 8px">The WHO safety checklist guards the theatre: no patient goes in without the sign in and a valid pre-anaesthesia check-up (PAC), no incision without the time out, and no patient leaves without the sign out.</p>
     <div id="out"><span class="help">Loading…</span></div>
   </div>
 </main>
@@ -29,7 +29,7 @@
   const H = HMIS, O = H.ot;
   const { $, esc, api } = H;
   if (!H.shell.render()) return;
-  const VIEWS = [['checklist', 'Safety checklist to do'], ['consumables', 'OT consumables (today and yesterday)'], ['billing', 'Surgery billing', 'toBill'], ['today', 'Today', 'today'], ['done', 'Done (30 days)']];
+  const VIEWS = [['checklist', 'Safety checklist to do'], ['recovery', 'Recovery room', 'recovery'], ['pac', 'PAC waiting', 'pac'], ['consumables', 'OT consumables (today and yesterday)'], ['billing', 'Surgery billing', 'toBill'], ['today', 'Today', 'today'], ['done', 'Done (30 days)']];
   const qs = new URLSearchParams(location.search);
   let view = VIEWS.some(([k]) => k === qs.get('view')) ? qs.get('view') : VIEWS[0][0], S = null;
   async function load() {
@@ -45,7 +45,7 @@
   }
   $('#views').addEventListener('click', (e) => { const b = e.target.closest('[data-v]'); if (b) { view = b.dataset.v; load(); } });
   let tm = null; $('#q').addEventListener('input', () => { clearTimeout(tm); tm = setTimeout(load, 300); });
-  $('#out').addEventListener('click', (e) => { const r = e.target.closest('tr[data-id]'); if (r) location.href = 'surgery.html?id=' + r.dataset.id + (view === 'billing' ? '#bill' : view === 'consumables' ? '#consumables' : view === 'checklist' ? '#checklist' : ''); });
+  $('#out').addEventListener('click', (e) => { const r = e.target.closest('tr[data-id]'); if (r) location.href = view === 'pac' ? 'pac.html?surgery=' + r.dataset.id : 'surgery.html?id=' + r.dataset.id + (view === 'recovery' ? '#recovery' : view === 'billing' ? '#bill' : view === 'consumables' ? '#consumables' : view === 'checklist' ? '#checklist' : ''); });
   
   load();
 })();

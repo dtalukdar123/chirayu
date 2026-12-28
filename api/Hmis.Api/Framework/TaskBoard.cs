@@ -235,6 +235,8 @@ public sealed class TaskBoardService
               AND (s.Status = 'IN_OT' OR (s.Status = 'SCHEDULED' AND s.ScheduledStart < DATEADD(day, 1, @dayStart))) AND (SELECT COUNT(*) FROM ot.Checklist c WHERE c.SurgeryId = s.SurgeryId) < 3"),
         ["ot.tobill"] = new(new[] { "ot.bill" }, @"SELECT COUNT(*) FROM ot.Surgery s WHERE s.FacilityId = @f AND s.Status = 'DONE' AND s.AdmissionId IS NOT NULL
               AND NOT EXISTS (SELECT 1 FROM bill.IpCharge x WHERE x.AdmissionId = s.AdmissionId AND x.AutoKey LIKE CONCAT('OT:', s.SurgeryId, ':%') AND x.Status = 'ACTIVE')"),
+        ["ot.pac"] = new(new[] { "ot.anaes" }, "SELECT COUNT(*) FROM ot.Surgery s WHERE s.FacilityId = @f AND " + Hmis.Api.Ot.OtService.PacDue),
+        ["ot.recovery"] = new(new[] { "ot.nurse" }, "SELECT COUNT(*) FROM ot.Surgery s WHERE s.FacilityId = @f AND " + Hmis.Api.Ot.OtService.RecoveryDue),
         // CRM part 3 (change 112): complaints late, complaints given to me, discharged patients with no feedback
         ["crm.grvlate"] = new(new[] { "crm.grievance", "crm.manage" }, "SELECT COUNT(*) FROM crm.Grievance WHERE FacilityId = @f AND Status IN ('OPEN', 'IN_PROGRESS') AND DueAt < @now"),
         ["crm.grvmine"] = new(new[] { "crm.grievance", "crm.manage" }, @"SELECT COUNT(*) FROM crm.Grievance g JOIN sec.AppUser u ON u.UserId = g.OwnerUserId
