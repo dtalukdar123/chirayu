@@ -21,6 +21,12 @@ PRINT 'Removing HMIS objects from database ' + DB_NAME() + ' ...';
 
 -- CRM (changes 107, 108): leads point at appointments, patients and users; referrers are named on patient referrals
 IF OBJECT_ID('FK_PatientReferral_Referrer') IS NOT NULL ALTER TABLE pat.PatientReferral DROP CONSTRAINT FK_PatientReferral_Referrer;
+DROP TABLE IF EXISTS crm.GrievanceNote;   -- change 112
+DROP TABLE IF EXISTS crm.Grievance;
+DROP TABLE IF EXISTS crm.FeedbackInvite;
+DROP TABLE IF EXISTS crm.FeedbackAnswer;
+DROP TABLE IF EXISTS crm.Feedback;
+DROP TABLE IF EXISTS crm.FeedbackQuestion;
 DROP TABLE IF EXISTS crm.PayoutLine;
 DROP TABLE IF EXISTS crm.Payout;
 DROP TABLE IF EXISTS crm.Target;

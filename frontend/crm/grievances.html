@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Complaints and grievances · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/crm.js"></script>
+</head>
+<body data-root="../" data-module="crm" data-title="Complaints and grievances">
+<main id="page">
+  <div class="page-head"><div><div class="crumbs"></div><h1 class="page-title">Complaints and grievances</h1></div>
+    <div class="page-actions"><button class="btn btn-primary" id="add">New complaint</button></div></div>
+  <div class="page-body">
+    <div class="crm-filters">
+      <div class="chips" role="group" aria-label="View" id="views"></div>
+      <select id="cat" aria-label="Category"><option value="">Every category</option></select>
+      <input type="search" id="q" placeholder="GRV no., name, mobile, UHID" style="width:220px" aria-label="Find">
+    </div>
+    <p class="help" style="margin:0 0 8px">Time to resolve: critical 24 hours, high 2 days, medium 3 days, low 7 days. A late complaint goes to the CRM manager, and at twice its time to the hospital administrator.</p>
+    <div id="out"><span class="help">Loading…</span></div>
+  </div>
+</main>
+<script>
+(function () {
+  const H = HMIS, C = H.crm;
+  const { $, $$, esc, api, ui } = H;
+  if (!H.shell.render()) return;
+  const qs = new URLSearchParams(location.search);
+  let view = qs.get('view') || 'open', data = null, S = null;
+  const SEV = { CRITICAL: 'danger', HIGH: 'danger', MEDIUM: 'warn', LOW: '' };
+  const ST = { OPEN: ['Open', 'info'], IN_PROGRESS: ['In progress', 'warn'], RESOLVED: ['Resolved', 'ok'], CLOSED: ['Closed', 'muted'], REJECTED: ['Rejected', 'muted'] };
+  const sevTag = (s) => `<span class="tag ${SEV[s]}">${esc(s[0] + s.slice(1).toLowerCase())}</span>`;
+  const stTag = (s) => `<span class="tag ${ST[s][1]}">${ST[s][0]}</span>`;
+  const left = (g) => {
+    if (!(g.status === 'OPEN' || g.status === 'IN_PROGRESS')) return '';
+    const h = Math.round((new Date(g.dueAt) - Date.now()) / 3600000);
+    return h < 0 ? `<span class="tag danger">${-h < 48 ? -h + ' h' : Math.round(-h / 24) + ' days'} late</span>` : `<span class="help">${h < 48 ? h + ' h' : Math.round(h / 24) + ' days'} left</span>`;
+  };
+  const canManage = () => H.auth.can('crm.manage');
+
+  async function load() {
+    try { data = await api.get('/api/crm/grievances?' + new URLSearchParams(Object.entries({ view, q: $('#q').value.trim(), category: $('#cat').value }).filter(([, v]) => v))); }
+    catch (e) { $('#out').innerHTML = `<div class="empty"><strong>${esc(e.message)}</strong></div>`; return; }
+    if ($('#cat').options.length === 1) data.categories.forEach((c) => $('#cat').insertAdjacentHTML('beforeend', `<option value="${esc(c.code)}">${esc(c.name)}</option>`));
+    const n = data.counts;
+    $('#views').innerHTML = [['open', 'Open', n.open], ['mine', 'Mine', n.mine], ['late', 'Late', n.late], ['resolved', 'Resolved, to close', n.resolved], ['closed', 'Closed (90 days)'], ['all', 'All']]
+      .map(([k, l, c]) => `<button class="chip" data-v="${k}" aria-pressed="${k === view}">${l}${c != null ? ` <span class="help">${c || 0}</span>` : ''}</button>`).join('');
+    const rows = data.rows;
+    $('#out').innerHTML = rows.length ? `<div style="overflow:auto;max-height:calc(100vh - 250px)"><table class="data"><thead><tr><th>Complaint</th><th>From</th><th>About</th><th>Severity</th><th>Status</th><th>With</th><th>Time</th></tr></thead><tbody>
+      ${rows.map((g) => `<tr class="clickable" data-id="${g.id}"><td>${esc(g.no)}<div class="help">${H.fmtDateTime(g.createdAt)}</div></td>
+        <td>${esc(g.complainant)}<div class="help">${esc([g.uhid, g.mobile].filter(Boolean).join(' · '))}</div></td>
+        <td style="max-width:360px"><b>${esc(g.subject)}</b><div class="help">${esc([g.categoryName, g.departmentName].filter(Boolean).join(' · '))}${g.source === 'FEEDBACK' ? ' · from feedback' : ''}</div></td>
+        <td>${sevTag(g.severity)}${g.escalationLevel ? ` <span class="tag danger" title="Escalated">Esc ${g.escalationLevel}</span>` : ''}</td><td>${stTag(g.status)}${g.satisfied === false ? ' <span class="tag warn">not satisfied</span>' : ''}</td>
+        <td>${esc(g.ownerName || '')}${!g.ownerName && (g.status === 'OPEN') ? '<span class="tag warn">nobody</span>' : ''}</td><td>${left(g)}</td></tr>`).join('')}</tbody></table></div>`
+      : '<div class="empty"><strong>No complaints here</strong></div>';
+  }
+
+  async function form(g) {
+    S = S || await C.setup();
+    const body = document.createElement('div');
+    body.className = 'fields crm-form';
+    body.innerHTML = `
+      <div class="field w4"><label>How it came</label><select name="source"${g && g.source === 'FEEDBACK' ? ' disabled' : ''}>${C.opts(data.sources.filter((s) => s.code !== 'FEEDBACK' || (g && g.source === 'FEEDBACK')), g ? g.source : 'WALK_IN', null)}</select></div>
+      <div class="field w4"><label>Patient's UHID (if a patient)</label><input name="uhid" maxlength="30" style="text-transform:uppercase" value="${esc(g ? g.uhid || '' : '')}"></div>
+      <div class="field w4"><label>Severity</label><select name="severity">${C.opts([{ code: 'LOW', name: 'Low (7 days)' }, { code: 'MEDIUM', name: 'Medium (3 days)' }, { code: 'HIGH', name: 'High (2 days)' }, { code: 'CRITICAL', name: 'Critical (24 hours)' }], g ? g.severity : 'MEDIUM', null)}</select></div>
+      <div class="field w4"><label>Complainant</label><input name="complainantName" maxlength="120" placeholder="Leave empty for the patient" value="${esc(g ? g.complainant || '' : '')}"></div>
+      <div class="field w4"><label>Mobile</label><input name="mobile" maxlength="10" inputmode="numeric" value="${esc(g ? g.mobile || '' : '')}"></div>
+      <div class="field w4"><label>Relation to the patient</label><input name="relation" maxlength="40" placeholder="Self, son, wife…" value="${esc(g ? g.relation || '' : '')}"></div>
+      <div class="field w6"><label>Category</label><select name="categoryCode">${C.opts(data.categories, g ? g.categoryCode : '')}</select></div>
+      <div class="field w6"><label>Department</label><select name="departmentId">${C.opts(data.departments, g ? g.departmentId : '', 'Not known', 'id')}</select></div>
+      <div class="field w12"><label>What it is about (one line)</label><input name="subject" maxlength="150" value="${esc(g ? g.subject : '')}"></div>
+      <div class="field w12"><label>The complaint in detail</label><textarea name="description" rows="4" maxlength="2000">${esc(g ? g.description || '' : '')}</textarea></div>
+      ${!g ? `<div class="field w6"><label>Give to</label><select name="ownerUserId">${C.opts(S.users.map((u) => ({ code: u.id, name: u.name })), canManage() ? '' : S.me, 'Nobody yet')}</select></div>` : ''}`;
+    const d = ui.dialog({ title: g ? 'Change complaint ' + g.no : 'New complaint', body, wide: true, buttons: [{ label: 'Cancel', value: 'cancel' }, { label: 'Save', value: 'save', primary: true }] });
+    let id = null;
+    d.beforeClose = async (v) => {
+      if (v !== 'save') return true;
+      const val = (n) => { const el = body.querySelector(`[name="${n}"]`); return el ? el.value.trim() : ''; };
+      const b = { source: g ? g.source : val('source'), uhid: val('uhid') || null, complainantName: val('complainantName') || null, mobile: val('mobile') || null, relation: val('relation') || null,
+        categoryCode: val('categoryCode') || null, departmentId: Number(val('departmentId')) || null, severity: val('severity'), subject: val('subject') || null, description: val('description') || null,
+        ownerUserId: Number(val('ownerUserId')) || null };
+      try { id = (await api.post('/api/crm/grievances' + (g ? '?id=' + g.id : ''), b)).id; ui.toast(g ? 'Saved' : 'Complaint registered'); return true; }
+      catch (e) { C.fieldErrors(body, e); ui.toast(e.message, 'error'); return false; }
+    };
+    await d.result;
+    return id;
+  }
+
+  async function act(g, a) {
+    S = S || await C.setup();
+    const body = document.createElement('div');
+    body.className = 'fields crm-form';
+    const T = {
+      note: ['Add a note', `<div class="field w12"><label>Note</label><textarea name="text" rows="3" maxlength="1000"></textarea></div>`],
+      call: ['Log a call', `<div class="field w12"><label>What was said</label><textarea name="text" rows="3" maxlength="1000"></textarea></div>`],
+      assign: ['Give to', `<div class="field w12"><label>Person</label><select name="ownerUserId">${C.opts(S.users.map((u) => ({ code: u.id, name: u.name })), g.ownerUserId, 'Nobody')}</select></div>`],
+      resolve: ['Resolve', `<div class="field w12"><label>Root cause${g.severity === 'HIGH' || g.severity === 'CRITICAL' ? '' : ' (if known)'}</label><textarea name="rootCause" rows="2" maxlength="1000">${esc(g.rootCause || '')}</textarea></div>
+        <div class="field w12"><label>Action taken so it does not happen again</label><textarea name="actionTaken" rows="2" maxlength="1000">${esc(g.actionTaken || '')}</textarea></div>
+        <div class="field w12"><label>Resolution given to the complainant</label><textarea name="resolution" rows="2" maxlength="1000"></textarea></div>`],
+      close: ['Close', `<div class="field w12"><label>Is the complainant satisfied?</label><select name="satisfied"><option value="">Choose…</option><option value="1">Yes</option><option value="0">No</option></select></div>
+        <div class="field w12"><label>Note (optional)</label><input name="text" maxlength="1000"></div>`],
+      reopen: ['Reopen', `<div class="field w12"><label>Why it is reopened</label><textarea name="text" rows="2" maxlength="1000"></textarea></div>`],
+      reject: ['Reject', `<div class="field w12"><label>Why it is not a complaint to act on</label><textarea name="text" rows="2" maxlength="1000"></textarea></div>`]
+    };
+    if (a === 'start') { try { await api.post(`/api/crm/grievances/act?id=${g.id}&act=start`, {}); return true; } catch (e) { ui.toast(e.message, 'error'); return false; } }
+    body.innerHTML = T[a][1];
+    const d = ui.dialog({ title: T[a][0] + ': ' + g.no, body, buttons: [{ label: 'Cancel', value: 'cancel' }, { label: T[a][0], value: 'ok', primary: a !== 'reject', danger: a === 'reject' }] });
+    let ok = false;
+    d.beforeClose = async (v) => {
+      if (v !== 'ok') return true;
+      const val = (n) => { const el = body.querySelector(`[name="${n}"]`); return el ? el.value.trim() : ''; };
+      const b = { text: val('text') || null, ownerUserId: Number(val('ownerUserId')) || null, rootCause: val('rootCause') || null, actionTaken: val('actionTaken') || null,
+        resolution: val('resolution') || null, satisfied: val('satisfied') === '' ? null : val('satisfied') === '1' };
+      try { await api.post(`/api/crm/grievances/act?id=${g.id}&act=${a}`, b); ok = true; return true; }
+      catch (e) { C.fieldErrors(body, e); ui.toast(e.message, 'error'); return false; }
+    };
+    await d.result;
+    return ok;
+  }
+
+  async function open(id) {
+    let x; try { x = await api.get('/api/crm/grievances/one?id=' + id); } catch (e) { ui.toast(e.message, 'error'); return; }
+    const g = x.grievance, live = g.status === 'OPEN' || g.status === 'IN_PROGRESS';
+    const me = data ? data.me : null;
+    const btn = (a, l, p) => `<button class="btn btn-sm${p ? ' btn-primary' : ''}" data-act="${a}">${l}</button>`;
+    const acts = [
+      live ? btn('call', 'Log a call', true) : '', live || g.status === 'RESOLVED' ? btn('note', 'Add a note') : '',
+      live && (canManage() || !g.ownerUserId) ? btn('assign', canManage() ? 'Give to' : 'Take it') : '', g.status === 'OPEN' ? btn('start', 'Start') : '',
+      live ? btn('resolve', 'Resolve', true) : '', g.status === 'RESOLVED' ? btn('close', 'Close', true) : '', g.status === 'RESOLVED' || g.status === 'CLOSED' ? btn('reopen', 'Reopen') : '',
+      live && canManage() ? btn('reject', 'Reject') : '', live ? btn('edit', 'Change details') : ''].join('');
+    const body = document.createElement('div');
+    body.innerHTML = `<div class="crm-tags">${sevTag(g.severity)} ${stTag(g.status)} ${g.escalationLevel ? `<span class="tag danger">Escalated, level ${g.escalationLevel}</span>` : ''} ${left(g)}</div>
+      <div class="crm-big">${esc(g.subject)}</div>
+      <div class="crm-cols"><section><dl class="crm-dl"><dt>From</dt><dd>${esc(g.complainant)}${g.relation ? ' (' + esc(g.relation) + ')' : ''}${g.mobile ? ` · <a href="tel:${esc(g.mobile)}">${esc(g.mobile)}</a>` : ''}</dd>
+        ${g.uhid ? `<dt>Patient</dt><dd>${esc(g.patientName)} · ${esc(g.uhid)}</dd>` : ''}<dt>Came</dt><dd>${esc((data.sources.find((s) => s.code === g.source) || {}).name || g.source)}${g.feedbackNo ? ' · ' + esc(g.feedbackNo) : ''} · ${H.fmtDateTime(g.createdAt)}</dd>
+        <dt>Category</dt><dd>${esc(g.categoryName || '')}${g.departmentName ? ' · ' + esc(g.departmentName) : ''}</dd><dt>With</dt><dd>${esc(g.ownerName || 'Nobody yet')}</dd>
+        <dt>Resolve by</dt><dd>${H.fmtDateTime(g.dueAt)}</dd>
+        ${g.rootCause ? `<dt>Root cause</dt><dd>${esc(g.rootCause)}</dd>` : ''}${g.actionTaken ? `<dt>Action taken</dt><dd>${esc(g.actionTaken)}</dd>` : ''}
+        ${g.resolution ? `<dt>Resolution</dt><dd>${esc(g.resolution)} <span class="help">${H.fmtDateTime(g.resolvedAt)}</span></dd>` : ''}
+        ${g.satisfied != null ? `<dt>Satisfied</dt><dd>${g.satisfied ? 'Yes' : 'No'}</dd>` : ''}</dl>
+        ${g.description ? `<p class="crm-notes">${esc(g.description)}</p>` : ''}</section>
+        <section><h3>Timeline</h3><ol class="crm-tl">${x.notes.map((n) => `<li><span class="when">${H.fmtDateTime(n.at)} · ${esc(n.byName || n.byUser)}</span>${n.kind === 'CALL' ? '📞 ' : n.kind === 'ESCALATE' ? '⚠ ' : ''}${esc(n.text || '')}</li>`).join('')}</ol></section></div>
+      <div class="crm-acts">${acts}</div>`;
+    const d = ui.dialog({ title: 'Complaint ' + g.no, body, wide: true, buttons: [{ label: 'Close', value: 'close' }] });
+    body.addEventListener('click', async (e) => {
+      const b = e.target.closest('[data-act]'); if (!b) return;
+      let done;
+      if (b.dataset.act === 'edit') done = await form(g);
+      else if (b.dataset.act === 'assign' && !canManage()) { try { await api.post(`/api/crm/grievances/act?id=${g.id}&act=assign`, { ownerUserId: me }); done = true; } catch (er) { ui.toast(er.message, 'error'); } }
+      else done = await act(g, b.dataset.act);
+      if (done) { d.close(); load(); open(g.id); }
+    });
+    await d.result;
+  }
+
+  $('#views').addEventListener('click', (e) => { const b = e.target.closest('[data-v]'); if (b) { view = b.dataset.v; load(); } });
+  $('#cat').addEventListener('change', load);
+  let tm = null; $('#q').addEventListener('input', () => { clearTimeout(tm); tm = setTimeout(load, 300); });
+  $('#out').addEventListener('click', (e) => { const r = e.target.closest('tr[data-id]'); if (r) open(Number(r.dataset.id)); });
+  $('#add').addEventListener('click', async () => { const id = await form(null); if (id) { await load(); open(id); } });
+  load().then(() => { if (qs.get('id')) open(Number(qs.get('id'))); });
+})();
+</script>
+</body>
+</html>

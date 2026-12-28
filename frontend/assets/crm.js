@@ -345,5 +345,78 @@
     return ok;
   };
 
+  /* ---------------- change 112: feedback ---------------- */
+  C.npsBand = (n) => (n >= 9 ? 'g' : n >= 7 ? 'p' : 'd');
+  C.npsTag = (n) => `<span class="nps-tag ${C.npsBand(n)}" title="${n >= 9 ? 'Promoter' : n >= 7 ? 'Passive' : 'Detractor'}">${n}</span>`;
+  /** Draws the questions and the NPS question into box; returns read() giving { nps, answers, comments, givenBy } or null with a message. */
+  C.feedbackFields = (box, questions, opts) => {
+    const o = opts || {};
+    box.innerHTML = `<div class="fb-q"><div class="t"><b>${esc(o.npsText || 'How likely are you to recommend us to family and friends?')}</b><div class="help">0 = not at all, 10 = certainly</div></div>
+        <div class="fb-nps" data-nps>${Array.from({ length: 11 }, (_, i) => `<button type="button" data-n="${i}" aria-label="${i}">${i}</button>`).join('')}</div></div>
+      ${questions.map((q) => `<div class="fb-q" data-q="${q.id}" data-t="${q.answerType}"><div class="t">${esc(q.text)}</div>
+        ${q.answerType === 'RATING' ? `<div class="fb-stars">${[1, 2, 3, 4, 5].map((i) => `<button type="button" data-n="${i}" aria-label="${i} of 5">★</button>`).join('')}</div>`
+          : q.answerType === 'YESNO' ? '<div class="fb-yn"><button type="button" data-n="1">Yes</button><button type="button" data-n="0">No</button></div>'
+          : '<input class="fb-text" maxlength="500" style="flex:1 1 260px">'}</div>`).join('')}
+      <div style="margin-top:10px"><label style="display:block;font-size:var(--fs-xs);color:var(--ink-2)">${esc(o.commentLabel || 'Anything else you would like to tell us?')}</label><textarea class="fb-c" rows="3" maxlength="2000" style="width:100%"></textarea></div>
+      ${o.askName ? '<div style="margin-top:6px"><label style="display:block;font-size:var(--fs-xs);color:var(--ink-2)">Answered by (if not the patient)</label><input class="fb-by" maxlength="120" style="width:100%"></div>' : ''}`;
+    box.addEventListener('click', (e) => {
+      const b = e.target.closest('button[data-n]'); if (!b) return;
+      const grp = b.parentElement, v = Number(b.dataset.n);
+      if (grp.matches('[data-nps]')) [...grp.children].forEach((x) => { x.className = Number(x.dataset.n) === v ? 'on ' + C.npsBand(v) : ''; });
+      else if (grp.matches('.fb-stars')) [...grp.children].forEach((x) => x.classList.toggle('on', Number(x.dataset.n) <= v));
+      else [...grp.children].forEach((x) => x.classList.toggle('on', x === b));
+      grp.dataset.val = String(v);
+    });
+    return () => {
+      const n = $('[data-nps]', box).dataset.val;
+      if (n === undefined) return { error: 'Choose 0 to 10 for how likely you are to recommend us' };
+      const answers = $$('[data-q]', box).map((r) => {
+        const id = Number(r.dataset.q), t = r.dataset.t, g = $('.fb-stars, .fb-yn', r);
+        if (t === 'TEXT') { const v = $('.fb-text', r).value.trim(); return v ? { questionId: id, text: v } : null; }
+        if (!g || g.dataset.val === undefined) return null;
+        return t === 'RATING' ? { questionId: id, rating: Number(g.dataset.val) } : { questionId: id, yesNo: g.dataset.val === '1' };
+      }).filter(Boolean);
+      return { nps: Number(n), answers, comments: $('.fb-c', box).value.trim() || null, givenBy: $('.fb-by', box) ? $('.fb-by', box).value.trim() || null : null };
+    };
+  };
+  /** Staff take a patient's feedback for a visit (kind OP) or a stay (IP). */
+  C.takeFeedback = async (kind, id) => {
+    let x;
+    try { x = await api.get(`/api/crm/feedback/form?kind=${kind}&${kind === 'OP' ? 'visitId' : 'admissionId'}=${id}`); } catch (e) { ui.toast(e.message, 'error'); return null; }
+    const body = document.createElement('div');
+    body.innerHTML = `<div class="crm-filters" style="margin:0 0 6px"><b>${esc(x.patient.name)}</b><span class="help">${esc(x.patient.uhid)}</span><span style="flex:1"></span>
+      <label for="fb-ch" class="help">Taken</label><select id="fb-ch"><option value="DESK">at the desk</option><option value="PHONE">by phone</option><option value="TABLET">on a tablet</option></select></div><div class="fb-box"></div>`;
+    const read = C.feedbackFields($('.fb-box', body), x.questions, { askName: true });
+    const d = ui.dialog({ title: (kind === 'OP' ? 'OPD feedback' : 'In-patient feedback'), body, wide: true, buttons: [{ label: 'Cancel', value: 'cancel' }, { label: 'Save feedback', value: 'ok', primary: true }] });
+    let res = null;
+    d.beforeClose = async (v) => {
+      if (v !== 'ok') return true;
+      const r = read(); if (r.error) { ui.toast(r.error, 'error'); return false; }
+      try { res = await api.post('/api/crm/feedback', { kind, visitId: kind === 'OP' ? id : null, admissionId: kind === 'IP' ? id : null, channel: $('#fb-ch', body).value, ...r }); ui.toast(res.grievanceNo ? `Feedback saved. Low score: complaint ${res.grievanceNo} opened for a call back.` : 'Feedback saved, thank you'); return true; }
+      catch (e) { ui.toast(e.message, 'error'); return false; }
+    };
+    await d.result;
+    return res;
+  };
+  /** A one-time link for the patient: copy, or send on WhatsApp. */
+  C.sendLink = async (kind, id) => {
+    let x;
+    try { x = await api.post('/api/crm/feedback/invite', { kind, visitId: kind === 'OP' ? id : null, admissionId: kind === 'IP' ? id : null }); } catch (e) { ui.toast(e.message, 'error'); return false; }
+    const url = new URL(H.root() + x.path, location.href).href;
+    const msg = `Dear ${x.name}, thank you for choosing us. Please tell us about your ${kind === 'OP' ? 'visit' : 'stay'} (1 minute): ${url}`;
+    const body = document.createElement('div');
+    body.innerHTML = `<p style="margin:0 0 6px">This link works once and ends in 14 days.</p><input readonly value="${esc(url)}" style="width:100%"><p class="help" style="margin:8px 0 0">${esc(msg)}</p>`;
+    const d = ui.dialog({ title: 'Feedback link for ' + x.name, body, wide: true, buttons: [{ label: 'Close', value: 'close' }, { label: 'Copy message', value: 'copy' },
+      ...(x.mobile ? [{ label: 'Send on WhatsApp', value: 'wa', primary: true }] : [])] });
+    d.beforeClose = (v) => {
+      if (v === 'copy') { navigator.clipboard.writeText(msg).then(() => ui.toast('Copied'), () => ui.toast('Copy the link from the box', 'error')); return false; }
+      if (v === 'wa') { window.open(`https://wa.me/91${String(x.mobile).replace(/\D/g, '').slice(-10)}?text=${encodeURIComponent(msg)}`, '_blank', 'noopener'); }
+      return true;
+    };
+    await d.result;
+    return true;
+  };
+
+  C.opts = opts; C.fieldErrors = fieldErrors;
   H.crm = C;
 })();

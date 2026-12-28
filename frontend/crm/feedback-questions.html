@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Feedback questions · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/crm.js"></script>
+</head>
+<body data-root="../" data-module="crm" data-title="Feedback questions">
+<main id="page">
+  <div class="page-head"><div><div class="crumbs"></div><h1 class="page-title">Feedback questions</h1></div>
+    <div class="page-actions"><button class="btn btn-primary" id="add" hidden>New question</button></div></div>
+  <div class="page-body">
+    <p class="help" style="margin:0 0 10px">The questions on the OPD and in-patient feedback forms, after "How likely are you to recommend us?" (0 to 10). Keep each form short: 5 to 8 questions. A question that already has answers can be switched off but not turned into another kind.</p>
+    <div id="out"><span class="help">Loading…</span></div>
+  </div>
+</main>
+<script>
+(function () {
+  const H = HMIS, C = H.crm;
+  const { $, esc, api, ui } = H;
+  if (!H.shell.render()) return;
+  const manage = H.auth.can('crm.manage');
+  $('#add').hidden = !manage;
+  const TYPES = [{ code: 'RATING', name: '1 to 5 stars' }, { code: 'YESNO', name: 'Yes / no' }, { code: 'TEXT', name: 'Written answer' }];
+  let x = null;
+  async function load() {
+    try { x = await api.get('/api/crm/feedback/questions?all=true'); } catch (e) { $('#out').innerHTML = `<div class="empty"><strong>${esc(e.message)}</strong></div>`; return; }
+    const area = (a) => (x.areas.find((r) => r.code === a) || {}).name || a;
+    $('#out').innerHTML = ['OP', 'IP'].map((k) => {
+      const rows = x.rows.filter((r) => r.kind === k);
+      return `<section style="margin-bottom:16px"><h3 style="margin:0 0 6px">${k === 'OP' ? 'OPD visit' : 'In-patient stay'} <span class="help">${rows.filter((r) => r.active).length} in use</span></h3>
+        <table class="data"><thead><tr><th>#</th><th>Question</th><th>About</th><th>Answer</th><th></th></tr></thead><tbody>
+        ${rows.map((r) => `<tr class="${manage ? 'clickable' : ''}" data-id="${r.id}"><td>${r.sortOrder}</td><td>${esc(r.text)}</td><td>${esc(area(r.area))}</td><td>${esc((TYPES.find((t) => t.code === r.answerType) || {}).name)}</td>
+          <td>${r.active ? '' : '<span class="tag muted">off</span>'}</td></tr>`).join('')}</tbody></table></section>`;
+    }).join('');
+  }
+  async function form(q) {
+    const body = document.createElement('div');
+    body.className = 'fields crm-form';
+    body.innerHTML = `<div class="field w4"><label>Form</label><select name="kind">${C.opts([{ code: 'OP', name: 'OPD visit' }, { code: 'IP', name: 'In-patient stay' }], q ? q.kind : 'OP', null)}</select></div>
+      <div class="field w4"><label>About</label><select name="area">${C.opts(x.areas, q ? q.area : 'OTHER', null)}</select></div>
+      <div class="field w4"><label>Answer</label><select name="answerType">${C.opts(TYPES, q ? q.answerType : 'RATING', null)}</select></div>
+      <div class="field w12"><label>Question</label><input name="text" maxlength="200" value="${esc(q ? q.text : '')}"></div>
+      <div class="field w4"><label>Order</label><input name="sortOrder" type="number" min="1" max="999" value="${q ? q.sortOrder : 50}"></div>
+      <div class="field w8"><label>In use</label><select name="active"><option value="1">Yes, on the form</option><option value="0" ${q && !q.active ? 'selected' : ''}>No, switched off</option></select></div>`;
+    const d = ui.dialog({ title: q ? 'Change question' : 'New question', body, wide: true, buttons: [{ label: 'Cancel', value: 'cancel' }, { label: 'Save', value: 'save', primary: true }] });
+    d.beforeClose = async (v) => {
+      if (v !== 'save') return true;
+      const val = (n) => body.querySelector(`[name="${n}"]`).value.trim();
+      try { await api.post('/api/crm/feedback/questions' + (q ? '?id=' + q.id : ''), { kind: val('kind'), area: val('area'), answerType: val('answerType'), text: val('text') || null, sortOrder: Number(val('sortOrder')) || 50, active: val('active') === '1' }); ui.toast('Saved'); return true; }
+      catch (e) { C.fieldErrors(body, e); ui.toast(e.message, 'error'); return false; }
+    };
+    if ((await d.result) === 'save') load();
+  }
+  $('#out').addEventListener('click', (e) => { const r = e.target.closest('tr[data-id]'); if (r && manage) form(x.rows.find((q) => q.id === Number(r.dataset.id))); });
+  $('#add').addEventListener('click', () => form(null));
+  load();
+})();
+</script>
+</body>
+</html>
