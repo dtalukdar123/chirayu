@@ -209,6 +209,15 @@ public sealed class TaskBoardService
               + (SELECT COUNT(*) FROM emr.Encounter e WHERE e.FacilityId = @f AND e.Status = 'FINAL' AND e.FollowUpDate BETWEEN DATEADD(day, -3, @today) AND DATEADD(day, 1, @today)
                    AND NOT EXISTS (SELECT 1 FROM crm.FollowUp x WHERE x.Source = 'OPD' AND x.SourceRef = e.EncounterId))"),
         ["crm.hot"] = new(new[] { "crm.view", "crm.leads", "crm.manage" }, "SELECT COUNT(*) FROM crm.Lead WHERE FacilityId = @f AND Priority = 'HOT' AND Stage NOT IN ('CONVERTED', 'LOST')"),
+        // CRM part 2 (change 108): my visits planned today, my tasks (MDL) due, referrers of mine due a visit, payout statements to approve
+        ["crm.visits"] = new(new[] { "crm.field", "crm.manage" }, @"SELECT COUNT(*) FROM crm.FieldVisit v JOIN sec.AppUser u ON u.UserId = v.UserId WHERE v.FacilityId = @f AND u.Username = @u
+              AND v.Status = 'PLANNED' AND v.VisitDate = @today"),
+        ["crm.mdl"] = new(Array.Empty<string>(), @"SELECT COUNT(*) FROM crm.Task t JOIN crm.TaskAssignee a ON a.TaskId = t.TaskId JOIN sec.AppUser u ON u.UserId = a.UserId
+              WHERE t.FacilityId = @f AND t.Status = 'OPEN' AND a.DoneAt IS NULL AND u.Username = @u AND t.DueDate <= @today"),
+        ["crm.visitdue"] = new(new[] { "crm.field", "crm.manage" }, @"SELECT COUNT(*) FROM crm.Referrer x JOIN sec.AppUser u ON u.UserId = x.OwnerUserId
+              WHERE x.FacilityId = @f AND x.IsActive = 1 AND u.Username = @u AND x.VisitEveryDays IS NOT NULL
+                AND NOT EXISTS (SELECT 1 FROM crm.FieldVisit v WHERE v.ReferrerId = x.ReferrerId AND ((v.Status = 'DONE' AND DATEADD(day, x.VisitEveryDays, v.VisitDate) > @today) OR (v.Status = 'PLANNED' AND v.VisitDate >= @today)))"),
+        ["crm.payapprove"] = new(new[] { "crm.payout" }, "SELECT COUNT(*) FROM crm.Payout WHERE FacilityId = @f AND Status IN ('DRAFT', 'APPROVED')"),
         // patient records (change 086): pairs that look like one person, not yet merged or set aside
         ["fo.dups"] = new(new[] { "patient.merge" }, @"SELECT COUNT(*) FROM pat.Patient a JOIN pat.Patient b ON a.PatientId < b.PatientId AND a.FacilityId = b.FacilityId
               AND a.DateOfBirth = b.DateOfBirth AND (a.Mobile = b.Mobile OR a.SearchName = b.SearchName)

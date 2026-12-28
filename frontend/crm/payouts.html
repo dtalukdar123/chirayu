@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Referral payouts · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/crm.js"></script>
+</head>
+<body data-root="../" data-module="crm" data-title="Referral payouts">
+<main id="page">
+  <div class="page-head"><div><div class="crumbs"></div><h1 class="page-title">Referral payout statements</h1></div>
+    <div class="page-actions"><button class="btn btn-primary" id="new" hidden>New statement</button></div></div>
+  <div class="page-body">
+    <div class="crm-filters"><div class="chips" role="group" aria-label="Status" id="st">
+      <button class="chip" data-s="">All</button><button class="chip" data-s="DRAFT">To approve</button><button class="chip" data-s="APPROVED">To pay</button><button class="chip" data-s="PAID">Paid</button><button class="chip" data-s="CANCELLED">Cancelled</button></div></div>
+    <div id="out"><span class="help">Loading…</span></div>
+    <p class="help" style="margin-top:8px">A statement pays for the referrer's patients' final bills in the period under the referrer's payout terms (Referring doctors and hospitals). Each bill is paid for once. Someone other than its maker approves it; paying needs the payout right. Paying doctors for referring patients may be barred by the NMC code of ethics: check with your legal team.</p>
+  </div>
+</main>
+<script>
+(function () {
+  const H = HMIS, C = H.crm;
+  const { $, $$, esc, api, ui } = H;
+  if (!H.shell.render()) return;
+  const rs = (n) => '₹' + Number(n || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const KIND = { OP: 'OP', IP: 'IP', PH: 'Pharmacy' };
+  let status = '', rows = [];
+  const canPay = () => H.auth.can('crm.payout'), canMake = () => H.auth.can('crm.manage');
+
+  async function load() {
+    $$('[data-s]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.s === status)));
+    try { rows = await api.get('/api/crm/payouts' + (status ? '?status=' + status : '')); } catch (e) { $('#out').innerHTML = `<div class="empty"><strong>${esc(e.message)}</strong></div>`; return; }
+    $('#out').innerHTML = rows.length ? `<div style="overflow:auto"><table class="data"><thead><tr><th>Statement</th><th>Referrer</th><th>Period</th><th style="text-align:right">Bills</th><th style="text-align:right">Gross</th><th style="text-align:right">TDS</th><th style="text-align:right">Net</th><th>Status</th><th>Made</th></tr></thead>
+      <tbody>${rows.map((p) => `<tr class="clickable" data-id="${p.id}"><td><b>${esc(p.no)}</b></td><td>${esc(p.referrerName)}<div class="help">${esc(p.referrerCode)}</div></td><td>${H.fmtDate(p.fromDate)} – ${H.fmtDate(p.toDate)}</td>
+        <td style="text-align:right">${p.bills}</td><td style="text-align:right">${rs(p.gross)}</td><td style="text-align:right">${rs(p.tds)}</td><td style="text-align:right"><b>${rs(p.net)}</b></td>
+        <td><span class="tag ${p.status === 'PAID' ? 'ok' : p.status === 'APPROVED' ? 'info' : p.status === 'DRAFT' ? 'warn' : 'muted'}">${p.status.toLowerCase()}</span>${p.payRef ? `<div class="help">${esc(p.payMode)} ${esc(p.payRef)}</div>` : ''}</td>
+        <td>${H.fmtDate(p.createdAt)}<div class="help">${esc(p.createdBy)}</div></td></tr>`).join('')}</tbody></table></div>`
+      : '<div class="empty"><strong>No statements here</strong></div>';
+  }
+
+  const linesTable = (lines) => `<table class="data"><thead><tr><th>Bill</th><th>Date</th><th>Kind</th><th>Patient</th><th style="text-align:right">Bill amount</th><th style="text-align:right">%</th><th style="text-align:right">Payout</th></tr></thead><tbody>
+    ${lines.map((l) => `<tr><td>${esc(l.billNo)}${l.billStatus === 'CANCELLED' ? ' <span class="tag danger">bill cancelled</span>' : ''}</td><td>${H.fmtDate(l.billDate)}</td><td>${KIND[l.billKind] || l.billKind}</td><td>${esc(l.patient)}<div class="help">${esc(l.uhid)}</div></td>
+      <td style="text-align:right">${rs(l.billAmount)}</td><td style="text-align:right">${Number(l.pct)}</td><td style="text-align:right">${rs(l.amount)}</td></tr>`).join('')}</tbody></table>`;
+
+  $('#new').addEventListener('click', async () => {
+    const bx = document.createElement('div');
+    const t = C.todayIso(), first = t.slice(0, 8) + '01', prevEnd = C.addDays(first, -1), prevStart = prevEnd.slice(0, 8) + '01';
+    bx.innerHTML = `<div class="fields crm-form"><div class="field w6"><label>Referrer *</label><input name="referrer" placeholder="Type to find on the list"></div>
+      <div class="field w3"><label>From *</label><input name="from" type="date" value="${prevStart}"></div><div class="field w3"><label>To *</label><input name="to" type="date" max="${t}" value="${prevEnd}"></div></div>
+      <div class="pv" style="margin-top:10px"><span class="help">Choose the referrer and the period, then Preview.</span></div>`;
+    C.referrerPicker($('[name="referrer"]', bx));
+    const d = ui.dialog({ title: 'New payout statement', body: bx, wide: true, buttons: [{ label: 'Cancel', value: 'cancel' }, { label: 'Preview', value: 'pv' }, { label: 'Make statement', value: 'ok', primary: true }] });
+    const req = () => ({ referrerId: Number($('[name="referrer"]', bx).dataset.referrerId) || null, from: $('[name="from"]', bx).value || null, to: $('[name="to"]', bx).value || null });
+    let made = null;
+    d.beforeClose = async (k) => {
+      if (k === 'cancel' || k === 'close') return true;
+      try {
+        if (k === 'pv') {
+          const x = await api.post('/api/crm/payouts/preview', req());
+          const terms = `OP ${x.referrer.opPct}% · IP ${x.referrer.ipPct}% · pharmacy ${x.referrer.phPct}% for ${x.referrer.payoutDays} days from the referral · TDS ${x.referrer.tdsPct}%`;
+          $('.pv', bx).innerHTML = x.lines.length ? `<p class="help" style="margin:0 0 6px">${esc(terms)}</p><div style="max-height:300px;overflow:auto">${linesTable(x.lines)}</div>
+            <p style="text-align:right;margin:6px 0 0">Gross <b>${rs(x.gross)}</b> · TDS ${rs(x.tds)} · Net <b>${rs(x.net)}</b></p>` : `<p class="help">${esc(terms)}. Nothing to pay in the period: no bills under these terms, or all are on earlier statements.</p>`;
+          return false;
+        }
+        made = await api.post('/api/crm/payouts', req()); ui.toast('Statement ' + made.no + ' made'); return true;
+      } catch (e) { ui.toast(e.message, 'error'); return false; }
+    };
+    await d.result;
+    if (made) { await load(); open(made.id); }
+  });
+
+  async function open(id) {
+    let x;
+    try { x = await api.get('/api/crm/payouts/one?id=' + id); } catch (e) { ui.toast(e.message, 'error'); return; }
+    const p = x.payout;
+    const body = document.createElement('div');
+    body.innerHTML = `<dl class="crm-dl" style="margin-bottom:8px"><dt>Referrer</dt><dd><b>${esc(p.referrerName)}</b> · ${esc(p.referrerCode)}${p.organisation ? ' · ' + esc(p.organisation) : ''}${p.pan ? ' · PAN ' + esc(p.pan) : ''}</dd>
+      <dt>Period</dt><dd>${H.fmtDate(p.fromDate)} – ${H.fmtDate(p.toDate)}</dd><dt>Status</dt><dd><span class="tag">${p.status.toLowerCase()}</span>
+      ${p.approvedBy ? ` · approved by ${esc(p.approvedBy)} ${H.fmtDateTime(p.approvedAt)}` : ''}${p.paidAt ? ` · paid ${H.fmtDateTime(p.paidAt)} by ${esc(p.payMode)} ${esc(p.payRef || '')}` : ''}${p.cancelReason ? ' · ' + esc(p.cancelReason) : ''}</dd>
+      <dt>Amount</dt><dd>Gross ${rs(p.gross)} · TDS ${Number(p.tdsPct)}% ${rs(p.tds)} · <b>Net ${rs(p.net)}</b></dd></dl>
+      <div style="max-height:340px;overflow:auto">${linesTable(x.lines)}</div>`;
+    const buttons = [{ label: 'Close', value: 'close' }, { label: 'Print', value: 'print' }];
+    if (p.status === 'DRAFT' && canPay()) buttons.push({ label: 'Approve', value: 'approve', primary: true });
+    if (p.status === 'APPROVED' && canPay()) buttons.push({ label: 'Record payment', value: 'pay', primary: true });
+    if (['DRAFT', 'APPROVED'].includes(p.status) && (canPay() || canMake())) buttons.splice(2, 0, { label: 'Cancel statement', value: 'cancel', danger: true });
+    const d = ui.dialog({ title: 'Payout statement ' + p.no, body, wide: true, buttons });
+    d.beforeClose = async (k) => {
+      try {
+        if (k === 'print') { print(p, x.lines); return false; }
+        if (k === 'approve') { await api.post('/api/crm/payouts/approve?id=' + id, {}); ui.toast('Approved'); return true; }
+        if (k === 'pay') {
+          const bx = document.createElement('div'); bx.className = 'fields crm-form';
+          bx.innerHTML = `<div class="field w4"><label>Paid by</label><select name="mode"><option>NEFT</option><option>CHEQUE</option><option>UPI</option><option>CASH</option></select></div><div class="field w8"><label>UTR / cheque / transaction no.</label><input name="ref" maxlength="60"></div>`;
+          const dd = ui.dialog({ title: 'Record payment of ' + rs(p.net), body: bx, buttons: [{ label: 'Cancel', value: 'cancel' }, { label: 'Save', value: 'ok', primary: true }] });
+          dd.beforeClose = async (v) => { if (v !== 'ok') return true; try { await api.post('/api/crm/payouts/pay?id=' + id, { mode: $('[name="mode"]', bx).value, reference: $('[name="ref"]', bx).value.trim() || null }); ui.toast('Payment recorded'); return true; } catch (er) { ui.toast(er.message, 'error'); return false; } };
+          return (await dd.result) === 'ok';
+        }
+        if (k === 'cancel') {
+          const bx = document.createElement('div'); bx.className = 'fields crm-form';
+          bx.innerHTML = '<div class="field w12"><label>Why is it cancelled? *</label><input name="r" maxlength="200"></div><p class="help" style="grid-column:1/-1;margin:0">Its bills can go on a new statement.</p>';
+          const dd = ui.dialog({ title: 'Cancel ' + p.no, body: bx, buttons: [{ label: 'Back', value: 'back' }, { label: 'Cancel the statement', value: 'ok', danger: true }] });
+          dd.beforeClose = async (v) => { if (v !== 'ok') return true; try { await api.post('/api/crm/payouts/cancel?id=' + id, { reason: $('[name="r"]', bx).value.trim() || null }); ui.toast('Cancelled'); return true; } catch (er) { ui.toast(er.message, 'error'); return false; } };
+          return (await dd.result) === 'ok';
+        }
+        return true;
+      } catch (e) { ui.toast(e.message, 'error'); return false; }
+    };
+    await d.result;
+    load();
+  }
+  function print(p, lines) {
+    const w = window.open('', '_blank'); if (!w) { ui.toast('Allow pop-ups to print', 'error'); return; }
+    w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>${esc(p.no)}</title><style>body{font:10pt Arial,sans-serif;margin:12mm}table{width:100%;border-collapse:collapse}td,th{border:1px solid #999;padding:3px 5px;text-align:left}th{background:#eee}.r{text-align:right}h2{margin:4mm 0}</style></head><body>
+      ${H.brand.printHeader({ right: '<b>REFERRAL PAYOUT</b>' })}<h2>Payout statement ${esc(p.no)}</h2>
+      <p>${esc(p.referrerName)} (${esc(p.referrerCode)})${p.organisation ? ', ' + esc(p.organisation) : ''}${p.address ? '<br>' + esc([p.address, p.city].filter(Boolean).join(', ')) : ''}${p.pan ? '<br>PAN ' + esc(p.pan) : ''}<br>Period ${H.fmtDate(p.fromDate)} to ${H.fmtDate(p.toDate)} · Status: ${esc(p.status.toLowerCase())}</p>
+      <table><thead><tr><th>Bill</th><th>Date</th><th>Kind</th><th>Patient</th><th class="r">Bill amount</th><th class="r">%</th><th class="r">Payout</th></tr></thead><tbody>
+      ${lines.map((l) => `<tr><td>${esc(l.billNo)}</td><td>${H.fmtDate(l.billDate)}</td><td>${KIND[l.billKind] || l.billKind}</td><td>${esc(l.uhid)}</td><td class="r">${rs(l.billAmount)}</td><td class="r">${Number(l.pct)}</td><td class="r">${rs(l.amount)}</td></tr>`).join('')}</tbody></table>
+      <p class="r">Gross ${rs(p.gross)}<br>TDS ${Number(p.tdsPct)}%: ${rs(p.tds)}<br><b>Net payable ${rs(p.net)}</b></p>
+      <p style="margin-top:20mm">Prepared by ${esc(p.createdBy)}${p.approvedBy ? ' · Approved by ' + esc(p.approvedBy) : ''}</p></body></html>`);
+    w.document.close(); H.brand.afterImages(w.document, () => w.print());
+  }
+  $('#out').addEventListener('click', (e) => { const r = e.target.closest('tr[data-id]'); if (r) open(Number(r.dataset.id)); });
+  $$('[data-s]').forEach((b) => b.addEventListener('click', () => { status = b.dataset.s; load(); }));
+  $('#new').hidden = !canMake();
+  load();
+})();
+</script>
+</body>
+</html>

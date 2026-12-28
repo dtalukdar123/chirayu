@@ -9,6 +9,7 @@
 <script src="../assets/modules.js"></script>
 <script src="../assets/lookups.js"></script>
 <script src="../assets/hmis.js"></script>
+<script src="../assets/crm.js"></script>
 <script src="../assets/patient-card.js"></script>
 <script src="../assets/abdm-offline.js"></script>
 <script src="../assets/geo-offline.js"></script>
@@ -618,6 +619,9 @@
     H.ui.fillSelect($('.ref-type', wrap), lookups.REF_TYPE || [], { value: row.type || 'DOCTOR_OUT' });
     H.ui.fillSelect($('.ref-doc', wrap), await loadDoctors(), { value: row.doctorId ? String(row.doctorId) : '', placeholder: 'Choose doctor' });
     $('.ref-name', wrap).value = row.type === 'DOCTOR_IN' ? '' : (row.name || '');
+    // change 108: pick the referrer from the CRM list (fills the place and phone); a typed name still works
+    $('.ref-name', wrap).dataset.referrerId = row.referrerId ? String(row.referrerId) : '';
+    if (H.crm) H.crm.referrerPicker($('.ref-name', wrap), (r) => { if (!$('.ref-place', wrap).value) $('.ref-place', wrap).value = r.organisation || r.city || ''; if (!$('.ref-phone', wrap).value) $('.ref-phone', wrap).value = r.mobile || ''; });
     $('.ref-place', wrap).value = row.place || '';
     $('.ref-phone', wrap).value = row.phone || '';
     $('.ref-type', wrap).addEventListener('change', () => refKind(wrap));
@@ -873,7 +877,7 @@
       const type = $('.ref-type', r).value || null;
       return type === 'DOCTOR_IN'
         ? { type, doctorId: Number($('.ref-doc', r).value) || null, place: $('.ref-place', r).value.trim() || null, phone: $('.ref-phone', r).value.trim() || null }
-        : { type, name: $('.ref-name', r).value.trim() || null, place: $('.ref-place', r).value.trim() || null, phone: $('.ref-phone', r).value.trim() || null };
+        : { type, name: $('.ref-name', r).value.trim() || null, referrerId: Number($('.ref-name', r).dataset.referrerId) || null, place: $('.ref-place', r).value.trim() || null, phone: $('.ref-phone', r).value.trim() || null };
     }).filter((r) => r.doctorId || r.name || r.place || r.phone);
     p.referredBy = null;
     p.disabilityPercent = p.disabilityCode && p.disabilityPercent != null ? Number(p.disabilityPercent) : null;

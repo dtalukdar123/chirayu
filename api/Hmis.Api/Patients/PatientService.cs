@@ -158,7 +158,7 @@ public sealed partial class PatientService
                 SELECT ContentType, ImageData FROM pat.PatientPhoto WHERE PatientId = @id;
                 SELECT Uhid FROM pat.Patient WHERE MergedIntoPatientId = @id ORDER BY Uhid;
                 SELECT Line1, Line2, Locality, City, District, StateCode, Pin, CountryCode FROM pat.PatientAddress WHERE PatientId = @id AND AddressType = 'PERMANENT';
-                SELECT r.TypeCode AS Type, r.DoctorId, COALESCE(d.FullName, r.Name) AS Name, r.Place, r.Phone, r.Note
+                SELECT r.TypeCode AS Type, r.DoctorId, r.ReferrerId, COALESCE(d.FullName, r.Name) AS Name, r.Place, r.Phone, r.Note
                   FROM pat.PatientReferral r LEFT JOIN opd.Doctor d ON d.DoctorId = r.DoctorId WHERE r.PatientId = @id ORDER BY r.SortOrder;
                 " + LetterSql + @" WHERE l.PatientId = @id AND l.Status = 'ACTIVE'
                    AND l.PayerId = (SELECT TOP 1 pp.PayerId FROM pat.PatientPayer pp WHERE pp.PatientId = @id AND pp.IsDefault = 1 AND pp.IsActive = 1)
@@ -421,11 +421,21 @@ public sealed partial class PatientService
         }
 
         // Referrals (change 094)
+        // change 108: a referral keeps the day it was first noted (payouts count from it), and may name a referrer on the CRM list
+        var before = (await c.QueryAsync<(string TypeCode, int? DoctorId, int? ReferrerId, string? Name, DateTime ReferredAt)>(
+            "SELECT TypeCode, DoctorId, ReferrerId, Name, ReferredAt FROM pat.PatientReferral WHERE PatientId = @id", new { id }, tx)).ToList();
         await c.ExecuteAsync("DELETE pat.PatientReferral WHERE PatientId = @id", new { id }, tx);
         byte rn = 0;
         foreach (var r in p.Referrals)
-            await c.ExecuteAsync(@"INSERT pat.PatientReferral (PatientId, SortOrder, TypeCode, DoctorId, Name, Place, Phone, Note)
-                VALUES (@id, @rn, @Type, @DoctorId, @Name, @Place, @Phone, @Note)", new { id, rn = ++rn, r.Type, r.DoctorId, r.Name, r.Place, r.Phone, r.Note }, tx);
+        {
+            if (r.ReferrerId is { } rid && await c.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM crm.Referrer WHERE ReferrerId = @rid", new { rid }, tx) == 0) r.ReferrerId = null;
+            var was = before.FirstOrDefault(x => x.TypeCode == r.Type && (r.ReferrerId is not null ? x.ReferrerId == r.ReferrerId
+                : r.DoctorId is not null ? x.DoctorId == r.DoctorId : string.Equals(x.Name, r.Name, StringComparison.OrdinalIgnoreCase)));
+            var rp = new DynamicParameters(new { id, rn = ++rn, r.Type, r.DoctorId, r.ReferrerId, r.Name, r.Place, r.Phone, r.Note });
+            rp.Add("at", was.TypeCode is null ? (DateTime?)null : was.ReferredAt, DbType.DateTime2);   // datetime2, so the time is kept to the millisecond
+            await c.ExecuteAsync(@"INSERT pat.PatientReferral (PatientId, SortOrder, TypeCode, DoctorId, ReferrerId, Name, Place, Phone, Note, ReferredAt)
+                VALUES (@id, @rn, @Type, @DoctorId, @ReferrerId, @Name, @Place, @Phone, @Note, ISNULL(@at, SYSUTCDATETIME()))", rp, tx);
+        }
 
         // Identity documents: rows the user left untouched (masked Aadhaar) are kept as they are.
         await c.ExecuteAsync("DELETE pat.PatientIdentifier WHERE PatientId = @id AND IdTypeCode NOT IN @keep",

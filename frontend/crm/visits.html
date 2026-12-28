@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Field visits (DCR) · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/crm.js"></script>
+<style>
+  .dcr { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 14px; align-items: start; } @media (max-width: 1000px) { .dcr { grid-template-columns: 1fr; } }
+  .dcr-side { display: flex; flex-direction: column; gap: 10px; }
+  .dcr-side section { border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; background: var(--surface); }
+  .dcr-side h3 { margin: 0 0 6px; font-size: var(--fs-sm); }
+  .dcr-side li { list-style: none; padding: 4px 0; border-bottom: 1px dashed var(--line); font-size: var(--fs-sm); display: flex; justify-content: space-between; gap: 6px; align-items: center; }
+  .dcr-side ul { margin: 0; padding: 0; max-height: 360px; overflow: auto; }
+</style>
+</head>
+<body data-root="../" data-module="crm" data-title="Field visits (DCR)">
+<main id="page">
+  <div class="page-head"><div><div class="crumbs"></div><h1 class="page-title">Field visits (daily call report)</h1></div>
+    <div class="page-actions"><button class="btn" id="plan">Plan a visit</button><button class="btn btn-primary" id="log">Log a visit</button></div></div>
+  <div class="page-body">
+    <div class="crm-filters">
+      <label for="from">From</label><input type="date" id="from"><label for="to">to</label><input type="date" id="to">
+      <button class="chip" id="d-today">Today</button><button class="chip" id="d-week">This week</button>
+      <label class="visually-hidden" for="who">Whose</label><select id="who" hidden></select>
+    </div>
+    <div class="dcr">
+      <div id="out"><span class="help">Loading…</span></div>
+      <aside class="dcr-side"><section id="people" hidden></section><section id="due"></section></aside>
+    </div>
+  </div>
+</main>
+<script>
+(function () {
+  const H = HMIS, C = H.crm;
+  const { $, esc, api, ui } = H;
+  if (!H.shell.render()) return;
+  let S = null, x = null;
+  const today = C.todayIso();
+  $('#from').value = today; $('#to').value = today;
+  const monday = () => { const d = new Date(today + 'T00:00:00Z'); const k = (d.getUTCDay() + 6) % 7; return C.addDays(today, -k); };
+
+  async function load() {
+    const p = { from: $('#from').value, to: $('#to').value, user: $('#who').value };
+    try { x = await api.get('/api/crm/visits?' + new URLSearchParams(Object.entries(p).filter(([, v]) => v))); }
+    catch (e) { $('#out').innerHTML = `<div class="empty"><strong>${esc(e.message)}</strong></div>`; return; }
+    const one = x.from === x.to || String(x.from).slice(0, 10) === String(x.to).slice(0, 10);
+    const done = x.rows.filter((r) => r.status === 'DONE').length;
+    $('#out').innerHTML = `<p class="help" style="margin:0 0 6px">${x.rows.length} visit${x.rows.length === 1 ? '' : 's'}: ${done} done, ${x.rows.filter((r) => r.status === 'PLANNED').length} planned, ${x.rows.filter((r) => r.status === 'MISSED').length} missed.</p>` +
+      (x.rows.length ? `<div style="overflow:auto;max-height:calc(100vh - 230px)"><table class="data"><thead><tr>${one ? '' : '<th>Day</th>'}${x.userId ? '' : '<th>Who</th>'}<th>Visited</th><th>Purpose</th><th>Status</th><th>Met with · what came of it</th><th>Next visit</th><th></th></tr></thead><tbody>
+      ${x.rows.map((r) => `<tr data-id="${r.id}">${one ? '' : `<td>${H.fmtDate(r.visitDate)}</td>`}${x.userId ? '' : `<td>${esc(r.userName)}</td>`}
+        <td><b>${esc(r.name)}</b>${r.referrerCode ? `<div class="help">${esc([r.organisation, r.area, 'Cat. ' + r.category].filter(Boolean).join(' · '))}</div>` : '<div class="help">not on the list</div>'}</td>
+        <td>${esc(C.PURPOSES[r.purpose] || r.purpose)}</td><td><span class="tag ${r.status === 'DONE' ? 'ok' : r.status === 'PLANNED' ? 'info' : 'danger'}">${r.status.toLowerCase()}</span>${r.lat ? ` <a class="help" target="_blank" rel="noopener" href="https://maps.google.com/?q=${r.lat},${r.lng}">map</a>` : ''}</td>
+        <td>${r.metWith ? `<b>${esc(r.metWith)}</b> · ` : ''}${esc(r.outcome || '')}</td><td>${r.nextVisit ? H.fmtDate(r.nextVisit) : ''}</td>
+        <td style="white-space:nowrap">${r.status === 'PLANNED' && (r.userId === x.me || S.canManage) ? '<button class="btn btn-sm btn-primary" data-a="done">Done</button>' : ''}${r.userId === x.me || S.canManage ? ' <button class="btn btn-sm btn-ghost" data-a="edit">Change</button>' : ''}</td></tr>`).join('')}</tbody></table></div>`
+      : '<div class="empty"><strong>No visit on these days</strong>Log each visit as you finish it, or plan the next ones.</div>');
+    $('#due').innerHTML = `<h3>Due a visit</h3>` + (x.due.length ? `<ul>${x.due.map((d) => `<li><span>${esc(d.name)}<span class="help" style="display:block">${esc([d.organisation, d.area].filter(Boolean).join(' · '))} · ${d.lastVisit ? 'last ' + H.fmtDate(d.lastVisit) : 'never visited'}</span></span>
+      <button class="btn btn-sm" data-plan="${d.id}" data-name="${esc(d.name)}">Plan</button></li>`).join('')}</ul>` : '<p class="help" style="margin:0">None: every referrer given to this person with a visit interval is up to date.</p>');
+    $('#people').hidden = !x.people.length;
+    $('#people').innerHTML = `<h3>By person</h3><ul>${x.people.map((p) => `<li><a href="#" data-user="${p.id}">${esc(p.name)}</a><span class="help">${p.done} done · ${p.planned} planned · ${p.missed} missed</span></li>`).join('')}</ul>`;
+  }
+  $('#out').addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-a]'); if (!b) return;
+    const r = x.rows.find((v) => String(v.id) === b.closest('tr').dataset.id);
+    const f = { id: r.id, referrerId: r.referrerId, referrerName: r.referrerCode ? r.name : null, placeName: r.referrerCode ? null : r.name, visitDate: b.dataset.a === 'done' ? today : r.visitDate,
+      purpose: r.purpose, metWith: r.metWith, outcome: r.outcome, nextVisit: r.nextVisit, status: b.dataset.a === 'done' ? 'DONE' : r.status, userId: r.userId };
+    if (await C.visitForm(f)) load();
+  });
+  $('#due').addEventListener('click', async (e) => { const b = e.target.closest('[data-plan]'); if (b && await C.visitForm({ referrerId: Number(b.dataset.plan), referrerName: b.dataset.name, status: 'PLANNED', userId: x.userId })) load(); });
+  $('#people').addEventListener('click', (e) => { const a = e.target.closest('[data-user]'); if (!a) return; e.preventDefault(); $('#who').value = a.dataset.user; load(); });
+  $('#log').addEventListener('click', async () => { if (await C.visitForm({ status: 'DONE', userId: Number($('#who').value) || null })) load(); });
+  $('#plan').addEventListener('click', async () => { if (await C.visitForm({ status: 'PLANNED', userId: Number($('#who').value) || null })) load(); });
+  $('#d-today').onclick = () => { $('#from').value = today; $('#to').value = today; load(); };
+  $('#d-week').onclick = () => { $('#from').value = monday(); $('#to').value = C.addDays(monday(), 6); load(); };
+  ['from', 'to', 'who'].forEach((k) => $('#' + k).addEventListener('change', load));
+  (async () => {
+    try { S = await C.setup(); } catch (e) { $('#out').innerHTML = `<div class="empty"><strong>${esc(e.message)}</strong></div>`; return; }
+    if (S.canManage) { $('#who').hidden = false; $('#who').innerHTML = `<option value="">Mine</option><option value="all">Everyone</option>` + S.users.filter((u) => u.id !== S.me).map((u) => `<option value="${u.id}">${esc(u.name)}</option>`).join(''); }
+    load();
+  })();
+})();
+</script>
+</body>
+</html>

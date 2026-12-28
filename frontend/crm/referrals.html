@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Referral tracking · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/tools.js"></script>
+<script src="../assets/fx.js"></script>
+<script src="../assets/fx-dash.js"></script>
+<script src="../assets/mis.js"></script>
+<script src="../assets/crm.js"></script>
+</head>
+<body data-root="../" data-module="crm" data-title="Referral tracking">
+<main id="page">
+  <div class="page-head"><div><div class="crumbs"></div><h1 class="page-title">Referral tracking</h1></div>
+    <div class="page-actions"><div class="chips" role="group" aria-label="View"><button class="chip" id="v-sum" aria-pressed="true">By referrer</button><button class="chip" id="v-un" aria-pressed="false">Not linked to the list</button></div></div></div>
+  <div class="page-body">
+    <div class="crm-filters" id="filters">
+      <label for="from">From</label><input type="date" id="from"><label for="to">to</label><input type="date" id="to">
+      <label class="visually-hidden" for="owner">Whose</label><select id="owner"><option value="">Everyone's referrers</option><option value="me">My referrers</option></select>
+      <button class="btn btn-sm" id="csv">CSV</button>
+    </div>
+    <div class="mis-kpis" id="kpis" style="margin-bottom:8px"></div>
+    <div id="out"><span class="help">Loading…</span></div>
+  </div>
+</main>
+<script>
+(function () {
+  const H = HMIS, C = H.crm;
+  const { $, esc, api, ui } = H;
+  if (!H.shell.render()) return;
+  const rs = (n) => '₹' + Number(n || 0).toLocaleString('en-IN', { maximumFractionDigits: 0 });
+  const t = C.todayIso();
+  $('#from').value = t.slice(0, 8) + '01'; $('#to').value = t;
+  let view = 'sum', x = null, un = [];
+  const KIND = { DOCTOR: 'Doctor', HOSPITAL: 'Hospital', CLINIC: 'Clinic', AGENT: 'Agent', CORPORATE: 'Corporate', OTHER: 'Other' };
+  const tile = (l, v, s) => `<div class="mis-kpi"><span class="l">${esc(l)}</span><b>${v}</b>${s ? `<span class="s">${esc(s)}</span>` : ''}</div>`;
+
+  async function load() {
+    $('#v-sum').setAttribute('aria-pressed', String(view === 'sum')); $('#v-un').setAttribute('aria-pressed', String(view === 'un'));
+    $('#filters').hidden = view !== 'sum'; $('#kpis').hidden = view !== 'sum';
+    if (view === 'un') return loadUn();
+    try { x = await api.get('/api/crm/referrals?' + new URLSearchParams(Object.entries({ from: $('#from').value, to: $('#to').value, owner: $('#owner').value }).filter(([, v]) => v))); }
+    catch (e) { $('#out').innerHTML = `<div class="empty"><strong>${esc(e.message)}</strong></div>`; return; }
+    const sum = (k) => x.rows.reduce((a, r) => a + Number(r[k] || 0), 0);
+    $('#kpis').innerHTML = tile('Patients referred', sum('referred').toLocaleString('en-IN'), 'referral noted in the period') + tile('Admitted', sum('admitted').toLocaleString('en-IN'), 'referred patients admitted')
+      + tile('OP billed', rs(sum('op'))) + tile('IP billed', rs(sum('ip'))) + tile('Pharmacy', rs(sum('ph')))
+      + tile('Active referrers', x.rows.filter((r) => r.referred > 0).length.toLocaleString('en-IN'), 'sent a patient in the period') + tile('Field visits', sum('visits').toLocaleString('en-IN'), 'to referrers, done')
+      + tile('Not linked', x.unlisted.toLocaleString('en-IN'), 'referrals typed by name, not picked from the list');
+    $('#out').innerHTML = x.rows.length ? `<div style="overflow:auto;max-height:calc(100vh - 290px)"><table class="data"><thead><tr><th>Referrer</th><th>Kind</th><th>Cat.</th><th>With</th>
+      <th style="text-align:right">Referred</th><th style="text-align:right">Admitted</th><th style="text-align:right">OP</th><th style="text-align:right">IP</th><th style="text-align:right">Pharmacy</th><th style="text-align:right">Total</th><th style="text-align:right">Visits</th></tr></thead>
+      <tbody>${x.rows.map((r) => `<tr class="clickable" data-id="${r.id}"><td><b>${esc(r.name)}</b><div class="help">${esc(r.code)}${r.organisation ? ' · ' + esc(r.organisation) : ''}</div></td><td>${esc(KIND[r.kind] || r.kind)}</td><td>${esc(r.category)}</td><td>${esc(r.ownerName || '—')}</td>
+        <td style="text-align:right">${r.referred}</td><td style="text-align:right">${r.admitted}</td><td style="text-align:right">${rs(r.op)}</td><td style="text-align:right">${rs(r.ip)}</td><td style="text-align:right">${rs(r.ph)}</td>
+        <td style="text-align:right"><b>${rs(r.op + r.ip + r.ph)}</b></td><td style="text-align:right">${r.visits}</td></tr>`).join('')}</tbody></table></div>`
+      : '<div class="empty"><strong>No referrals in the period</strong>Pick the referrer from the list at registration so their patients count here.</div>';
+  }
+  async function loadUn() {
+    try { un = await api.get('/api/crm/referrals/unlisted'); } catch (e) { $('#out').innerHTML = `<div class="empty"><strong>${esc(e.message)}</strong></div>`; return; }
+    const canLink = H.auth.can('crm.field') || H.auth.can('crm.leads') || H.auth.can('crm.manage');
+    $('#out').innerHTML = `<p class="help" style="margin:0 0 6px">Referrals from the last 180 days typed by name at registration. Link each to a referrer on the list so the patient counts for them${canLink ? '' : ' (needs the CRM right)'}.</p>` +
+      (un.length ? `<div style="overflow:auto;max-height:calc(100vh - 220px)"><table class="data"><thead><tr><th>Noted</th><th>Patient</th><th>Referred by (as typed)</th><th>Place</th><th>Phone</th><th>Link to</th></tr></thead><tbody>
+      ${un.map((r) => `<tr data-id="${r.id}"><td>${H.fmtDate(r.referredAt)}</td><td>${esc(r.patient)}<div class="help">${esc(r.uhid)}</div></td><td>${esc(r.name || '')}</td><td>${esc(r.place || '')}</td><td>${esc(r.phone || '')}</td>
+        <td>${canLink ? `<input class="pick" style="width:220px" placeholder="Type to find on the list" value="${esc(r.name || '')}"> <button class="btn btn-sm" data-link>Link</button>` : ''}</td></tr>`).join('')}</tbody></table></div>` : '<div class="empty"><strong>All referrals are linked</strong></div>');
+    if (canLink) $('#out').querySelectorAll('.pick').forEach((i) => C.referrerPicker(i));
+  }
+  $('#out').addEventListener('click', async (e) => {
+    const l = e.target.closest('[data-link]');
+    if (l) {
+      const tr = l.closest('tr'), rid = Number($('.pick', tr).dataset.referrerId);
+      if (!rid) { ui.toast('Pick the referrer from the list (add them on Referring doctors and hospitals first)', 'error'); return; }
+      try { await api.post(`/api/crm/referrals/link?id=${tr.dataset.id}&referrerId=${rid}`, {}); ui.toast('Linked'); loadUn(); } catch (er) { ui.toast(er.message, 'error'); }
+      return;
+    }
+    const r = e.target.closest('tr[data-id]'); if (r && view === 'sum') location.href = 'referrers.html?id=' + r.dataset.id;
+  });
+  $('#csv').addEventListener('click', () => {
+    if (!x) return;
+    const head = ['Code', 'Referrer', 'Kind', 'Category', 'With', 'Referred', 'Admitted', 'OP', 'IP', 'Pharmacy', 'Total', 'Visits'];
+    const q = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const csv = [head.map(q).join(',')].concat(x.rows.map((r) => [r.code, r.name, r.kind, r.category, r.ownerName, r.referred, r.admitted, r.op, r.ip, r.ph, r.op + r.ip + r.ph, r.visits].map(q).join(','))).join('\r\n');
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['\ufeff' + csv], { type: 'text/csv' })); a.download = `referrals-${$('#from').value}-to-${$('#to').value}.csv`; a.click();
+  });
+  $('#v-sum').onclick = () => { view = 'sum'; load(); }; $('#v-un').onclick = () => { view = 'un'; load(); };
+  ['from', 'to', 'owner'].forEach((k) => $('#' + k).addEventListener('change', load));
+  if (new URLSearchParams(location.search).get('view') === 'unlisted') view = 'un';
+  load();
+})();
+</script>
+</body>
+</html>

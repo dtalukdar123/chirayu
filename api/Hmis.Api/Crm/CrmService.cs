@@ -12,7 +12,7 @@ namespace Hmis.Api.Crm;
 
 /* ---------------------------------------------------------------- inputs (change 107) */
 public sealed record LeadInput(string? Name, string? Mobile, string? Email, string? Gender, int? AgeYears, string? City, string? SourceCode, int? CampaignId,
-    int? DepartmentId, string? Interest, string? Priority, int? OwnerUserId, string? Notes, DateOnly? FollowUpDate, string? FollowUpNote, string? Uhid, bool? Force);
+    int? DepartmentId, string? Interest, string? Priority, int? OwnerUserId, string? Notes, DateOnly? FollowUpDate, string? FollowUpNote, string? Uhid, bool? Force, int? ReferrerId = null);
 public sealed record LeadActivityInput(string? Kind, string? Outcome, string? StageTo, string? LostCode, string? LostNote, DateOnly? FollowUpDate, string? FollowUpNote);
 public sealed record LeadAssignInput(int? OwnerUserId);
 public sealed record LeadBookInput(int? DoctorId, DateOnly? Date, string? StartTime, string? Remarks);
@@ -142,7 +142,7 @@ public sealed partial class CrmService
             new { f = who.FacilityId });
         var users = await c.QueryAsync(@"SELECT u.UserId AS id, u.DisplayName AS name, u.Username AS username FROM sec.AppUser u
               WHERE u.IsActive = 1 AND EXISTS (SELECT 1 FROM sec.UserRole ur JOIN sec.Role r ON r.RoleId = ur.RoleId
-                    WHERE ur.UserId = u.UserId AND (r.Code = 'ADMIN' OR EXISTS (SELECT 1 FROM sec.RolePermission rp WHERE rp.RoleId = r.RoleId AND rp.PermissionCode IN ('crm.leads', 'crm.manage'))))
+                    WHERE ur.UserId = u.UserId AND (r.Code = 'ADMIN' OR EXISTS (SELECT 1 FROM sec.RolePermission rp WHERE rp.RoleId = r.RoleId AND rp.PermissionCode IN ('crm.leads', 'crm.manage', 'crm.field'))))
               ORDER BY u.DisplayName");
         var campaigns = await c.QueryAsync(@"SELECT CampaignId AS id, CampaignNo AS no, Name AS name, Kind AS kind FROM crm.Campaign
               WHERE FacilityId = @f AND IsActive = 1 AND (EndDate IS NULL OR EndDate >= DATEADD(day, -60, @today)) ORDER BY StartDate DESC", new { f = who.FacilityId, today = D(TodayIst) });
@@ -167,7 +167,7 @@ public sealed partial class CrmService
         dp.Name AS departmentName, l.Interest AS interest, l.Priority AS priority, l.Stage AS stage, l.LostCode AS lostCode, lr.Name AS lostName, l.LostNote AS lostNote,
         l.OwnerUserId AS ownerUserId, ou.DisplayName AS ownerName, l.PatientId AS patientId, pt.Uhid AS uhid, l.AppointmentId AS appointmentId,
         l.NextFollowUp AS nextFollowUp, l.Notes AS notes, l.ConvertedAt AS convertedAt, l.ClosedAt AS closedAt, l.CreatedAt AS createdAt, l.CreatedBy AS createdBy,
-        l.UpdatedAt AS updatedAt,
+        l.UpdatedAt AS updatedAt, l.ReferrerId AS referrerId, rf.Name AS referrerName,
         (SELECT TOP 1 a.At FROM crm.LeadActivity a WHERE a.LeadId = l.LeadId AND a.Kind IN ('CALL', 'VISIT', 'WHATSAPP', 'SMS', 'EMAIL') ORDER BY a.At DESC) AS lastContactAt";
     private const string LeadFrom = @" FROM crm.Lead l
         LEFT JOIN core.LookupValue src ON src.TypeCode = 'CRM_SOURCE' AND src.Code = l.SourceCode
@@ -175,7 +175,8 @@ public sealed partial class CrmService
         LEFT JOIN crm.Campaign cp ON cp.CampaignId = l.CampaignId
         LEFT JOIN core.Department dp ON dp.DepartmentId = l.DepartmentId
         LEFT JOIN sec.AppUser ou ON ou.UserId = l.OwnerUserId
-        LEFT JOIN pat.Patient pt ON pt.PatientId = l.PatientId";
+        LEFT JOIN pat.Patient pt ON pt.PatientId = l.PatientId
+        LEFT JOIN crm.Referrer rf ON rf.ReferrerId = l.ReferrerId";
 
     /// <summary>Leads, newest first. owner: me, none (not given to anyone) or a user id; due: today (follow-up due today or before), overdue.</summary>
     public async Task<object> LeadsAsync(HrCaller who, string? q, string? stage, string? source, int? campaignId, string? owner, string? due, DateOnly? from, DateOnly? to, bool open)
@@ -265,6 +266,8 @@ public sealed partial class CrmService
             throw Invalid("campaignId", "Choose the campaign from the list");
         if (b.DepartmentId is { } did && await c.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM core.Department WHERE DepartmentId = @did AND FacilityId = @f", new { did, f = who.FacilityId }, tx) == 0)
             throw Invalid("departmentId", "Choose the department from the list");
+        if (b.ReferrerId is { } rfid && await c.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM crm.Referrer WHERE ReferrerId = @rfid AND FacilityId = @f", new { rfid, f = who.FacilityId }, tx) == 0)
+            throw Invalid("referrerId", "Choose the referrer from the list");
         await CheckUser(c, tx, b.OwnerUserId, "ownerUserId");
         long? patientId = null;
         if (!string.IsNullOrWhiteSpace(b.Uhid)) patientId = (await PatientAsync(c, tx, b.Uhid, who)).Id;
@@ -272,7 +275,7 @@ public sealed partial class CrmService
         var values = new
         {
             name, mobile, email, gender, age = b.AgeYears, city = Clean(b.City, 60), source, campaignId = b.CampaignId, departmentId = b.DepartmentId,
-            interest = Clean(b.Interest, 200), priority, notes = Clean(b.Notes, 1000)
+            interest = Clean(b.Interest, 200), priority, notes = Clean(b.Notes, 1000), referrerId = b.ReferrerId
         };
         long leadId;
         if (id is null)
@@ -288,10 +291,10 @@ public sealed partial class CrmService
             if (ownerId is not null && ownerId != me && !who.Can("crm.manage")) throw new Forbidden("Only a CRM manager can give a lead to someone else.");
             var no = $"LD/{Fy}/{await NextNumber(c, tx, who.FacilityId, "CRMLEAD"):D6}";
             leadId = await c.ExecuteScalarAsync<long>(@"INSERT crm.Lead (FacilityId, LeadNo, Name, Mobile, Email, GenderCode, AgeYears, City, SourceCode, CampaignId, DepartmentId,
-                    Interest, Priority, Stage, OwnerUserId, PatientId, Notes, CreatedBy) OUTPUT INSERTED.LeadId
-                VALUES (@f, @no, @name, @mobile, @email, @gender, @age, @city, @source, @campaignId, @departmentId, @interest, @priority, 'NEW', @ownerId, @patientId, @notes, @by)",
+                    Interest, Priority, Stage, OwnerUserId, PatientId, Notes, ReferrerId, CreatedBy) OUTPUT INSERTED.LeadId
+                VALUES (@f, @no, @name, @mobile, @email, @gender, @age, @city, @source, @campaignId, @departmentId, @interest, @priority, 'NEW', @ownerId, @patientId, @notes, @referrerId, @by)",
                 new { f = who.FacilityId, no, values.name, values.mobile, values.email, values.gender, values.age, values.city, values.source, values.campaignId,
-                      values.departmentId, values.interest, values.priority, ownerId, patientId, values.notes, by = who.Username }, tx);
+                      values.departmentId, values.interest, values.priority, ownerId, patientId, values.notes, values.referrerId, by = who.Username }, tx);
             await Log(c, tx, leadId, "CREATE", values.interest, who.Username, null, "NEW");
             var fuDate = b.FollowUpDate ?? TodayIst;
             await c.ExecuteAsync(@"INSERT crm.FollowUp (FacilityId, LeadId, Kind, DueDate, AssignedUserId, Note, CreatedBy)
@@ -307,10 +310,10 @@ public sealed partial class CrmService
                 new { leadId, f = who.FacilityId }, tx);
             if (cur.Stage is null) throw new NotFound("No such lead");
             await c.ExecuteAsync(@"UPDATE crm.Lead SET Name = @name, Mobile = @mobile, Email = @email, GenderCode = @gender, AgeYears = @age, City = @city, SourceCode = @source,
-                    CampaignId = @campaignId, DepartmentId = @departmentId, Interest = @interest, Priority = @priority, Notes = @notes,
+                    CampaignId = @campaignId, DepartmentId = @departmentId, Interest = @interest, Priority = @priority, Notes = @notes, ReferrerId = @referrerId,
                     PatientId = ISNULL(@patientId, PatientId), UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @by WHERE LeadId = @leadId",
                 new { values.name, values.mobile, values.email, values.gender, values.age, values.city, values.source, values.campaignId, values.departmentId,
-                      values.interest, values.priority, values.notes, patientId, by = who.Username, leadId }, tx);
+                      values.interest, values.priority, values.notes, values.referrerId, patientId, by = who.Username, leadId }, tx);
             await Audit(c, tx, "CrmLead", leadId.ToString(), "U", values, who.Username);
         }
         await tx.CommitAsync();

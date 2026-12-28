@@ -19,10 +19,18 @@ END
 
 PRINT 'Removing HMIS objects from database ' + DB_NAME() + ' ...';
 
--- CRM (change 107): leads point at appointments, patients and users
+-- CRM (changes 107, 108): leads point at appointments, patients and users; referrers are named on patient referrals
+IF OBJECT_ID('FK_PatientReferral_Referrer') IS NOT NULL ALTER TABLE pat.PatientReferral DROP CONSTRAINT FK_PatientReferral_Referrer;
+DROP TABLE IF EXISTS crm.PayoutLine;
+DROP TABLE IF EXISTS crm.Payout;
+DROP TABLE IF EXISTS crm.Target;
+DROP TABLE IF EXISTS crm.TaskAssignee;
+DROP TABLE IF EXISTS crm.Task;
+DROP TABLE IF EXISTS crm.FieldVisit;
 DROP TABLE IF EXISTS crm.FollowUp;
 DROP TABLE IF EXISTS crm.LeadActivity;
 DROP TABLE IF EXISTS crm.Lead;
+DROP TABLE IF EXISTS crm.Referrer;
 DROP TABLE IF EXISTS crm.Campaign;
 -- Company letters and registration rules (change 094): the bill's link to a letter goes first
 IF OBJECT_ID('FK_Bill_Letter') IS NOT NULL ALTER TABLE bill.Bill DROP CONSTRAINT FK_Bill_Letter;
