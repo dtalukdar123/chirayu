@@ -49,7 +49,7 @@ def user(name, role):
 
 from datetime import datetime as _dt
 sql("""INSERT sec.Role (Code, Name, CreatedBy) VALUES ('CI_IPBILL', N'IP billing', 'ci');
-       INSERT sec.RolePermission (RoleId, PermissionCode) SELECT RoleId, p FROM sec.Role CROSS JOIN (VALUES ('ipbill.manage'), ('ipaccount.read'), ('patient.view')) v(p) WHERE Code = 'CI_IPBILL';
+       INSERT sec.RolePermission (RoleId, PermissionCode) SELECT RoleId, p FROM sec.Role CROSS JOIN (VALUES ('ipbill.manage'), ('ipbill.view'), ('patient.view')) v(p) WHERE Code = 'CI_IPBILL';
        INSERT sec.RolePermission (RoleId, PermissionCode) SELECT DISTINCT rp.RoleId, v.p FROM sec.RolePermission rp JOIN (VALUES ('ipbill.manage', 'ot.view'), ('ipbill.manage', 'ot.bill')) v (src, p) ON v.src = rp.PermissionCode
          WHERE NOT EXISTS (SELECT 1 FROM sec.RolePermission x WHERE x.RoleId = rp.RoleId AND x.PermissionCode = v.p);""")
 nurse = user("rekha", "OT_NURSE")
