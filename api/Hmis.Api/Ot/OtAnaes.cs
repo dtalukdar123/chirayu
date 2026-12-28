@@ -326,9 +326,9 @@ public sealed partial class OtService
     public async Task<object> RecoveryObsAsync(HrCaller who, long id, RecoveryObsInput b)
     {
         var e = new Dictionary<string, string[]>();
-        foreach (var (k, v, l) in new[] { ("activity", b.Activity, "Activity"), ("respiration", b.Respiration, "Breathing"), ("circulation", b.Circulation, "Circulation"),
+        foreach (var (k, v, lab) in new[] { ("activity", b.Activity, "Activity"), ("respiration", b.Respiration, "Breathing"), ("circulation", b.Circulation, "Circulation"),
                      ("consciousness", b.Consciousness, "Consciousness"), ("saturation", b.Saturation, "Oxygen saturation") })
-            if (v is not (>= 0 and <= 2)) e[k] = new[] { $"{l}: choose 0, 1 or 2" };
+            if (v is not (>= 0 and <= 2)) e[k] = new[] { $"{lab}: choose 0, 1 or 2" };
         Range(e, "hr", b.Hr, 20, 250, "Pulse");
         Range(e, "sbp", b.Sbp, 30, 280, "Systolic BP");
         Range(e, "dbp", b.Dbp, 10, 180, "Diastolic BP");
