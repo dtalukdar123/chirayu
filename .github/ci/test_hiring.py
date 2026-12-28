@@ -86,7 +86,7 @@ call("POST", f"/api/icu/flowsheet?admissionId={icu_a}", {"hour": H(3), "pulse": 
 call("POST", f"/api/icu/flowsheet?admissionId={icu_a}", {"hour": H(3), "bpSystolic": 80, "bpDiastolic": 90}, nurse, expect=400)
 r1 = call("POST", f"/api/icu/flowsheet?admissionId={icu_a}", {"hour": H(3), "pulse": 118, "bpSystolic": 92, "bpDiastolic": 54, "respRate": 26, "spO2": 91, "tempF": 101.8,
           "gcsE": 3, "gcsV": 4, "gcsM": 6, "o2Mode": "MASK", "fiO2": 40, "intakeIv": 100, "outputUrine": 30, "infusions": "Noradrenaline 0.05 mcg/kg/min"}, nurse)
-check("MAP, AVPU from GCS, NEWS2 worked out", r1["map"] == 67 and r1["avpu"] == "C" and r1["news2"] == 13 and r1["news2Red"] is True, r1)
+check("MAP, AVPU from GCS, NEWS2 worked out", r1["map"] == 67 and r1["avpu"] == "C" and r1["news2"] == 16 and r1["news2Red"] is True, r1)
 call("POST", f"/api/icu/flowsheet?admissionId={icu_a}", {"hour": H(3), "pulse": 112, "bpSystolic": 96, "bpDiastolic": 56, "respRate": 24, "spO2": 93, "tempF": 101.0,
      "gcsE": 3, "gcsV": 4, "gcsM": 6, "o2Mode": "MASK", "fiO2": 40, "intakeIv": 120, "outputUrine": 35}, nurse)
 check("same hour changed, not doubled", sql(f"SELECT CONCAT(COUNT(*), '|', MAX(Pulse), '|', MAX(UpdatedBy)) FROM icu.Flowsheet WHERE AdmissionId = {icu_a}") == ["1|112|rekha"])
@@ -102,7 +102,7 @@ call("POST", f"/api/icu/scores?admissionId={icu_a}", {"kind": "GCS", "inputs": {
 g = call("POST", f"/api/icu/scores?admissionId={icu_a}", {"kind": "GCS", "inputs": {"e": 2, "v": 2, "m": 4}}, nurse)
 check("GCS 8 severe", g["total"] == 8 and g["band"].startswith("Severe"), g)
 n = call("POST", f"/api/icu/scores?admissionId={icu_a}", {"kind": "NEWS2", "inputs": {"respRate": 26, "spO2": 91, "onOxygen": True, "bpSystolic": 92, "pulse": 118, "tempF": 101.8, "avpu": "C"}}, nurse)
-check("NEWS2 13 high", n["total"] == 13 and n["band"].startswith("High"), n)
+check("NEWS2 16 high", n["total"] == 16 and n["band"].startswith("High"), n)
 q = call("POST", f"/api/icu/scores?admissionId={icu_a}", {"kind": "QSOFA", "inputs": {"respRate": 24, "bpSystolic": 96, "alteredMentation": False}}, nurse)
 check("qSOFA 2", q["total"] == 2, q)
 call("POST", f"/api/icu/scores?admissionId={icu_a}", {"kind": "SOFA", "inputs": {"pao2": 80}}, nurse, expect=400)

@@ -58,7 +58,7 @@ public sealed class IcuService
                 f.HourAt AS lastHour, f.Pulse AS pulse, f.BpSystolic AS bpSystolic, f.BpDiastolic AS bpDiastolic, f.Map AS map, f.RespRate AS respRate, f.SpO2 AS spO2,
                 f.TempF AS tempF, f.O2Mode AS o2Mode, f.FiO2 AS fiO2, f.News2 AS news2, f.News2Red AS news2Red, f.Rass AS rass,
                 f.GcsE + f.GcsV + f.GcsM AS gcs,
-                (SELECT TOP 1 CONCAT(s.Total, '|', s.Band) FROM icu.Score s WHERE s.AdmissionId = a.AdmissionId AND s.Kind = 'SOFA' ORDER BY s.ScoredAt DESC) AS sofa,
+                (SELECT TOP 1 CONCAT(s.Total, '|', s.Band) FROM icu.Score s WHERE s.AdmissionId = a.AdmissionId AND s.Kind = 'SOFA' ORDER BY s.ScoredAt DESC, s.ScoreId DESC) AS sofa,
                 bal.inMl, bal.outMl
               " + InIcu + @"
               OUTER APPLY (SELECT TOP 1 * FROM icu.Flowsheet x WHERE x.AdmissionId = a.AdmissionId ORDER BY x.HourAt DESC) f
