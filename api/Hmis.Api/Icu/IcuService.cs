@@ -46,8 +46,8 @@ public sealed class IcuService
         JOIN ipd.AdmissionBed ab ON ab.AdmissionId = a.AdmissionId AND ab.ToAt IS NULL
         JOIN ipd.Bed bd ON bd.BedId = ab.BedId JOIN ipd.BedType bt ON bt.BedTypeId = bd.BedTypeId
         JOIN ipd.Room rm ON rm.RoomId = bd.RoomId JOIN ipd.Ward w ON w.WardId = rm.WardId
-        JOIN pat.Patient p ON p.PatientId = a.PatientId LEFT JOIN opd.Doctor d ON d.DoctorId = a.DoctorId
-        WHERE a.FacilityId = @f AND a.Status = 'ADMITTED' AND bt.IsCritical = 1";
+        JOIN pat.Patient p ON p.PatientId = a.PatientId LEFT JOIN opd.Doctor d ON d.DoctorId = a.DoctorId";
+    private const string InIcuWhere = " WHERE a.FacilityId = @f AND a.Status = 'ADMITTED' AND bt.IsCritical = 1";
 
     public async Task<object> BoardAsync(HrCaller who)
     {
@@ -65,6 +65,7 @@ public sealed class IcuService
               OUTER APPLY (SELECT SUM(ISNULL(IntakeIv, 0) + ISNULL(IntakeOral, 0) + ISNULL(IntakeBlood, 0)) AS inMl,
                                   SUM(ISNULL(OutputUrine, 0) + ISNULL(OutputDrain, 0) + ISNULL(OutputOther, 0)) AS outMl
                              FROM icu.Flowsheet x WHERE x.AdmissionId = a.AdmissionId AND x.HourAt >= DATEADD(hour, -24, SYSUTCDATETIME())) bal
+             " + InIcuWhere + @"
              ORDER BY w.SortOrder, w.Name, bd.Code", new { f = who.FacilityId })).ToList();
         var beds = await c.QuerySingleAsync(@"SELECT COUNT(*) AS total, SUM(CASE WHEN EXISTS (SELECT 1 FROM ipd.AdmissionBed ab WHERE ab.BedId = b.BedId AND ab.ToAt IS NULL) THEN 1 ELSE 0 END) AS occupied
               FROM ipd.Bed b JOIN ipd.BedType bt ON bt.BedTypeId = b.BedTypeId JOIN ipd.Room r ON r.RoomId = b.RoomId JOIN ipd.Ward w ON w.WardId = r.WardId
