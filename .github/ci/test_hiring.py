@@ -97,7 +97,7 @@ call("POST", "/api/crm/feedback", {"kind": "OP", "visitId": int(vids[0]), "chann
 call("POST", "/api/crm/feedback", {"kind": "OP", "visitId": int(vids[0]), "channel": "DESK", "nps": 11, "answers": []}, fo, expect=400)
 call("POST", "/api/crm/feedback", {"kind": "OP", "visitId": int(vids[0]), "channel": "DESK", "nps": 9, "answers": [{"questionId": form["questions"][0]["id"], "rating": 7}]}, fo, expect=400)
 f1 = call("POST", "/api/crm/feedback", {"kind": "OP", "visitId": int(vids[0]), "channel": "DESK", "nps": 10, "answers": rate(form, 5), "comments": "Dr Verma explained everything"}, fo)
-check("feedback number, no complaint for a happy patient", f1["no"].startswith("FB/") and f1["no"].endswith("000001") and f1["grievanceNo"] is None, f1)
+check("feedback number, no complaint for a happy patient", f1["no"].startswith("FB/") and f1["no"].endswith("000001") and f1.get("grievanceNo") is None, f1)
 call("POST", "/api/crm/feedback", {"kind": "OP", "visitId": int(vids[0]), "channel": "DESK", "nps": 10, "answers": []}, fo, expect=409)
 check("answers and average stored", sql(f"SELECT CONCAT(COUNT(*), '|', MAX(x.AvgRating)) FROM crm.FeedbackAnswer a JOIN crm.Feedback x ON x.FeedbackId = a.FeedbackId WHERE x.FeedbackId = {f1['id']} GROUP BY x.FeedbackId")[0] == "7|5.00")
 
@@ -106,7 +106,7 @@ answers = rate(form, 4)
 wait_q = next(q for q in form["questions"] if q["area"] == "WAIT")
 answers = [dict(a, rating=1) if a["questionId"] == wait_q["id"] else a for a in answers]
 f2 = call("POST", "/api/crm/feedback", {"kind": "OP", "visitId": int(vids[1]), "channel": "PHONE", "nps": 3, "answers": answers, "comments": "Waited 2 hours", "givenBy": "Son"}, fo)
-check("low score opens a complaint", f2["grievanceNo"] and f2["grievanceNo"].startswith("GRV/"), f2)
+check("low score opens a complaint", f2.get("grievanceNo") and f2["grievanceNo"].startswith("GRV/"), f2)
 g = sql(f"SELECT CONCAT(Source, '|', Severity, '|', CategoryCode, '|', Status, '|', DATEDIFF(hour, CreatedAt, DueAt)) FROM crm.Grievance WHERE FeedbackId = {f2['id']}")
 check("complaint: high, waiting, 48 hours", g == ["FEEDBACK|HIGH|WAITING|OPEN|48"], g)
 gid2 = sql(f"SELECT GrievanceId FROM crm.Grievance WHERE FeedbackId = {f2['id']}")[0]
