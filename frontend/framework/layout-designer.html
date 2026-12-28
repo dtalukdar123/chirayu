@@ -1025,7 +1025,7 @@
           rd.onload = () => {
             try {
               const j = JSON.parse(rd.result);
-              if (j.format !== 'chirayu-report-layout' || !j.definition) throw new Error('This is not an Amaya report file.');
+              if (j.format !== 'chirayu-report-layout' || !j.definition) throw new Error('This is not a Sanjeevani report file.');
               load({ name: (j.name || 'Imported report') + (list.some((x) => x.name === j.name) ? ' (imported)' : ''), description: j.description, category: j.category, definition: j.definition });
               if (!sources.some((s) => s.key === D().source)) ui.toast('The data this report uses is not on this HMIS. Choose the data again.', 'warn');
               else ui.toast('Imported. Check it, then Save.');

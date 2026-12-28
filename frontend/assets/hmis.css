@@ -982,7 +982,7 @@ body.board-page #page { height: calc(100vh - var(--header-h) - 4px); display: fl
   box-shadow: inset 0 1px 0 #fff, inset 0 -3px 6px color-mix(in srgb, var(--dc) 18%, transparent), 0 5px 10px -5px color-mix(in srgb, var(--dc) 55%, transparent); }
 .mt.planned .mt-ico svg { filter: drop-shadow(0 1.5px 0 color-mix(in srgb, var(--dc) 30%, transparent)); }
 
-/* ---------------- the application's identity: Amaya ---------------- */
+/* ---------------- the application's identity: Sanjeevani ---------------- */
 .brand-mark.brand-app { width: 32px; height: 32px; background: none; border-radius: 8px; padding: 0; box-shadow: 0 0 0 1px rgb(255 255 255 / .18); }
 .brand-mark.brand-app svg { width: 32px; height: 32px; display: block; }
 html[data-theme="dark"] .brand-mark.brand-app { background: none; }

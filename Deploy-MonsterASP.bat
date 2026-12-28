@@ -1,6 +1,6 @@
 @echo off
 setlocal EnableExtensions
-title Amaya - publish the demo to MonsterASP.NET
+title Sanjeevani - publish the demo to MonsterASP.NET
 
 rem =====================================================================
 rem  Builds the HMIS and uploads it to https://chirayudemo.runasp.net

@@ -1,5 +1,5 @@
 <#
-  Amaya HMIS - publish the demo to MonsterASP.NET (https://chirayudemo.runasp.net).
+  Sanjeevani HMIS - publish the demo to MonsterASP.NET (https://chirayudemo.runasp.net).
   Run it with Deploy-MonsterASP.bat in the project folder (no Administrator rights needed).
 
   What it does
@@ -60,7 +60,7 @@ if (-not (Test-Path $settings)) {
         $ok = $cs -match '(?i)(^|;)\s*Server\s*=' -and $cs -match '(?i)(^|;)\s*Database\s*=' -and $cs -match '(?i)(^|;)\s*Password\s*=\s*[^;*]'
         if (-not $ok) { Write-Host "  That does not look like the full connection string with the password (Server=...; Database=...; User Id=...; Password=...;). Try again." -ForegroundColor Yellow }
     } until ($ok)
-    if ($cs -notmatch '(?i)Application Name\s*=') { $cs = $cs.TrimEnd(';', ' ') + '; Application Name=Amaya' }
+    if ($cs -notmatch '(?i)Application Name\s*=') { $cs = $cs.TrimEnd(';', ' ') + '; Application Name=Sanjeevani' }
 
     Write-Host ""
     Write-Host "  First password for the user 'admin' (at least 8 characters). The app asks to change it at the first sign-in."

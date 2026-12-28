@@ -547,21 +547,21 @@
       return found ? out : null;
     }
   };
-  /* ------------------------------------------------------------------ the application: Amaya */
+  /* ------------------------------------------------------------------ the application: Sanjeevani */
   // The application's own name and logo (the top bar, sign-in page, browser tab). The hospital's names and logos stay on
   // printed documents (bills, prescriptions, reports, cards) and the patients' queue screens.
   const APP = {
-    name: 'Amaya',
+    name: 'Sanjeevani',
     tagline: 'Hospital Information System',
-    /** The logo: two leaves (growth and recovery) joined by a heartbeat (amaya: free from illness). */
+    /** The logo: two leaves (growth and recovery) joined by a heartbeat (sanjeevani: the life-giving herb). */
     logo(size) {
-      return `<svg class="app-logo" ${size ? `width="${size}" height="${size}"` : ''} viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Amaya">
-        <defs><linearGradient id="amaya-g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#14a38b"/><stop offset="1" stop-color="#0b5d63"/></linearGradient></defs>
-        <rect width="64" height="64" rx="16" fill="url(#amaya-g)"/>
+      return `<svg class="app-logo" ${size ? `width="${size}" height="${size}"` : ''} viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Sanjeevani">
+        <defs><linearGradient id="sanjeevani-g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#14a38b"/><stop offset="1" stop-color="#0b5d63"/></linearGradient></defs>
+        <rect width="64" height="64" rx="16" fill="url(#sanjeevani-g)"/>
         <g transform="translate(7 5) scale(0.5)"><path d="M50 80 C30 72 21 52 27 30 C44 34 54 52 50 80 Z" fill="#fff"/><path d="M50 80 C70 72 80 50 74 27 C57 33 46 52 50 80 Z" fill="#8fe3c4"/>
         <polyline points="12,62 34,62 40,52 46,72 53,42 59,62 88,62" fill="none" stroke="#0b3b38" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"/></g></svg>`;
     },
-    favicon() { return 'data:image/svg+xml,' + encodeURIComponent(APP.logo().replace('role="img" aria-label="Amaya"', '')); },
+    favicon() { return 'data:image/svg+xml,' + encodeURIComponent(APP.logo().replace('role="img" aria-label="Sanjeevani"', '')); },
   };
   (function tabIdentity() {
     let link = document.querySelector('link[rel="icon"]');
