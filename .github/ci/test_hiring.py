@@ -74,7 +74,8 @@ check("first follow-up today", len(one["followUps"]) == 1 and one["followUps"][0
 dup = call("POST", "/api/crm/leads", {"name": "Ramesh G", "mobile": "9812345678", "sourceCode": "WALK_IN"}, fo, expect=409)
 check("duplicate open lead warned", "LD/" in dup["title"], dup)
 l1b = call("POST", "/api/crm/leads", {"name": "Ramesh G", "mobile": "9812345678", "sourceCode": "WALK_IN", "force": True}, fo)["id"]
-call("POST", "/api/crm/leads", {"name": "Kamla Devi", "mobile": "9887766554", "sourceCode": "CAMP", "campaignId": camp, "ownerUserId": priya[0]["id"]}, fo, expect=403)
+adminId = [u for u in st["users"] if u["username"] == "admin"][0]["id"]
+call("POST", "/api/crm/leads", {"name": "Kamla Devi", "mobile": "9887766554", "sourceCode": "CAMP", "campaignId": camp, "ownerUserId": adminId}, fo, expect=403)
 l2 = call("POST", "/api/crm/leads", {"name": "Kamla Devi", "mobile": "9887766554", "sourceCode": "CAMP", "campaignId": camp, "interest": "Sugar check-up", "ownerUserId": priya[0]["id"], "followUpDate": iso(today + timedelta(days=1))}, tok)["id"]
 l3 = call("POST", "/api/crm/leads", {"name": "Suresh Jain", "mobile": "9776655443", "sourceCode": "CAMP", "campaignId": camp, "interest": "Diabetes review"}, tok)["id"]
 call("POST", f"/api/crm/leads?id={l1b}", {"name": "Ramesh G", "mobile": "9812345678", "sourceCode": "WALK_IN", "priority": "COLD"}, fo)
