@@ -258,9 +258,10 @@ check("an emergency needs no PAC", call("GET", f"/api/ot/surgery/anaes?id={em}",
 check("the patient's own PAC covers the postponed surgery too", sid2 not in [r["id"] for r in call("GET", "/api/ot/list?view=pac", token=anaes)["rows"]])
 el = call("POST", "/api/ot/surgery", {"uhid": uhid2, "procedureName": "Hernia repair", "surgeonId": doc, "plannedDate": iso(today + timedelta(days=2)), "estimatedMinutes": 60}, nurse)["id"]
 check("another patient's elective waits for a PAC", el in [r["id"] for r in call("GET", "/api/ot/list?view=pac", token=anaes)["rows"]])
-tasks = call("GET", "/api/tasks", token=anaes)
+tasks = call("GET", "/api/tasks?keys=ot.pac,ot.recovery,ot.today", token=anaes)
 print("anaes tasks:", json.dumps(tasks)[:300])
-check("PAC task for the anaesthetist", "ot.pac" in json.dumps(tasks))
+check("PAC task for the anaesthetist, not recovery", "ot.pac" in json.dumps(tasks) and "ot.recovery" not in json.dumps(tasks), tasks)
+check("recovery task for the OT nurse", "ot.recovery" in json.dumps(call("GET", "/api/tasks?keys=ot.pac,ot.recovery", token=nurse)))
 tasks = call("GET", "/api/tasks", token=nurse)
 print("tasks:", json.dumps(tasks)[:400])
 json.dump({"surgery": sid, "waiting": sid2, "emergency": em, "day": iso(start.date())}, open("/tmp/ci-ids.json", "w"))
