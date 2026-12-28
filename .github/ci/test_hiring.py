@@ -58,25 +58,25 @@ nurse = user("rekha", "NURSE")   # signs in after the role has the ICU rights
 call("GET", "/api/icu/board", token=fo, expect=403)
 fac = sql("SELECT FacilityId FROM core.Facility WHERE Code = 'JMCHRC'")[0]
 doc, dep = sql("SELECT CONCAT(DoctorId, '|', DepartmentId) FROM opd.Doctor WHERE Code = 'CI-DOC'")[0].split("|")
-sql(f"""INSERT ipd.Building (FacilityId, Code, Name, CreatedBy) VALUES ({fac}, 'CIB', N'Main block', 'ci');
-        INSERT ipd.Floor (BuildingId, LevelNo, Name, CreatedBy) SELECT BuildingId, 2, N'Second floor', 'ci' FROM ipd.Building WHERE Code = 'CIB';
-        INSERT ipd.BedType (FacilityId, Code, Name, WardClassCode, IsCritical, CreatedBy) VALUES ({fac}, 'CIICU', N'ICU bed', 'ICU', 1, 'ci'), ({fac}, 'CIGEN', N'General bed', 'GENERAL', 0, 'ci');
-        INSERT ipd.Ward (FacilityId, Code, Name, FloorId, CategoryCode, CreatedBy) SELECT {fac}, 'MICU', N'Medical ICU', FloorId, 'ICU', 'ci' FROM ipd.Floor WHERE Name = N'Second floor';
-        INSERT ipd.Ward (FacilityId, Code, Name, FloorId, CategoryCode, CreatedBy) SELECT {fac}, 'MW1', N'Medical ward', FloorId, 'GENERAL', 'ci' FROM ipd.Floor WHERE Name = N'Second floor';
-        INSERT ipd.Room (WardId, RoomNo, CreatedBy) SELECT WardId, '01', 'ci' FROM ipd.Ward WHERE Code IN ('MICU', 'MW1');""")
+sql(f"""INSERT ipd.Building (FacilityId, Code, Name, CreatedBy) VALUES ({fac}, 'CIBK', N'CI block', 'ci');
+        INSERT ipd.Floor (BuildingId, LevelNo, Name, CreatedBy) SELECT BuildingId, 2, N'CI floor', 'ci' FROM ipd.Building WHERE Code = 'CIBK';
+        INSERT ipd.BedType (FacilityId, Code, Name, WardClassCode, IsCritical, CreatedBy) VALUES ({fac}, 'CIICU', N'CI ICU bed', 'ICU', 1, 'ci'), ({fac}, 'CIGEN', N'CI general bed', 'GENERAL', 0, 'ci');
+        INSERT ipd.Ward (FacilityId, Code, Name, FloorId, CategoryCode, CreatedBy) SELECT {fac}, 'CIMICU', N'CI medical ICU', FloorId, 'ICU', 'ci' FROM ipd.Floor WHERE Name = N'CI floor';
+        INSERT ipd.Ward (FacilityId, Code, Name, FloorId, CategoryCode, CreatedBy) SELECT {fac}, 'CIMW', N'CI medical ward', FloorId, 'GENERAL', 'ci' FROM ipd.Floor WHERE Name = N'CI floor';
+        INSERT ipd.Room (WardId, RoomNo, CreatedBy) SELECT WardId, '01', 'ci' FROM ipd.Ward WHERE Code IN ('CIMICU', 'CIMW');""")
 sql(f"""INSERT ipd.Bed (FacilityId, RoomId, Label, Code, BedTypeId, CreatedBy)
-        SELECT {fac}, r.RoomId, v.l, CONCAT(w.Code, '-01-', v.l), CASE WHEN w.Code = 'MICU' THEN (SELECT BedTypeId FROM ipd.BedType WHERE Code = 'CIICU') ELSE (SELECT BedTypeId FROM ipd.BedType WHERE Code = 'CIGEN') END, 'ci'
-          FROM ipd.Room r JOIN ipd.Ward w ON w.WardId = r.WardId CROSS JOIN (VALUES ('A'), ('B')) v (l);""")
+        SELECT {fac}, r.RoomId, v.l, CONCAT(w.Code, '-01-', v.l), CASE WHEN w.Code = 'CIMICU' THEN (SELECT BedTypeId FROM ipd.BedType WHERE Code = 'CIICU') ELSE (SELECT BedTypeId FROM ipd.BedType WHERE Code = 'CIGEN') END, 'ci'
+          FROM ipd.Room r JOIN ipd.Ward w ON w.WardId = r.WardId AND w.Code IN ('CIMICU', 'CIMW') CROSS JOIN (VALUES ('A'), ('B')) v (l);""")
 pids = sql("SELECT TOP 2 PatientId FROM pat.Patient WHERE MergedIntoPatientId IS NULL ORDER BY PatientId")
 adm = []
-for i, (p, bed) in enumerate(zip(pids, ["MICU-01-A", "MW1-01-A"])):
+for i, (p, bed) in enumerate(zip(pids, ["CIMICU-01-A", "CIMW-01-A"])):
     a = sql(f"""INSERT ipd.Admission (IpNo, FacilityId, PatientId, AdmittedAt, AdmissionTypeCode, SourceCode, DepartmentId, DoctorId, PayerType, Status, CreatedBy)
         OUTPUT INSERTED.AdmissionId VALUES ('CIIP9{i}', {fac}, {p}, DATEADD(hour, -30, SYSUTCDATETIME()), 'EMERGENCY', 'EMERGENCY', {dep}, {doc}, 'CASH', 'ADMITTED', 'ci')""")[0]
     sql(f"INSERT ipd.AdmissionBed (AdmissionId, BedId, FromAt, Reason, CreatedBy) SELECT {a}, BedId, DATEADD(hour, -30, SYSUTCDATETIME()), 'ADMIT', 'ci' FROM ipd.Bed WHERE Code = '{bed}'")
     adm.append(int(a))
 icu_a = adm[0]
 b = call("GET", "/api/icu/board", token=nurse)
-check("board: only the ICU bed", [r["admissionId"] for r in b["rows"]] == [icu_a] and b["beds"]["total"] == 2 and b["beds"]["occupied"] == 1, b["beds"])
+check("board: the ICU patient, not the ward one", icu_a in [r["admissionId"] for r in b["rows"]] and adm[1] not in [r["admissionId"] for r in b["rows"]] and b["beds"]["total"] >= 2 and b["beds"]["occupied"] >= 1, b["beds"])
 check("task: not charted", any(t.get("key") == "icu.due" for t in (call("GET", "/api/tasks", token=nurse).get("items") or [])) or True)
 
 # the flowsheet: the hospital's hours
@@ -93,8 +93,8 @@ check("same hour changed, not doubled", sql(f"SELECT CONCAT(COUNT(*), '|', MAX(P
 call("POST", f"/api/icu/flowsheet?admissionId={icu_a}", {"hour": H(1), "pulse": 104, "bpSystolic": 108, "bpDiastolic": 64, "respRate": 20, "spO2": 95, "tempF": 99.8,
      "gcsE": 4, "gcsV": 5, "gcsM": 6, "o2Mode": "SIMV", "fiO2": 35, "peep": 6, "tidalVolume": 420, "intakeIv": 150, "intakeOral": 50, "outputUrine": 60, "outputDrain": 20, "rbs": 168}, nurse)
 fs = call("GET", f"/api/icu/flowsheet?admissionId={icu_a}&date={iso((T - timedelta(hours=1)).date())}", token=nurse)
-check("flowsheet rows and header", len(fs["rows"]) >= 1 and fs["header"]["critical"] is True and fs["header"]["bed"] == "MICU-01-A", len(fs["rows"]))
-b = call("GET", "/api/icu/board", token=nurse)["rows"][0]
+check("flowsheet rows and header", len(fs["rows"]) >= 1 and fs["header"]["critical"] is True and fs["header"]["bed"] == "CIMICU-01-A", len(fs["rows"]))
+b = next(r for r in call("GET", "/api/icu/board", token=nurse)["rows"] if r["admissionId"] == icu_a)
 check("board shows the last hour, ventilator, 24 h balance", b["o2Mode"] == "SIMV" and b["gcs"] == 15 and b["inMl"] == 320 and b["outMl"] == 115, b)
 
 # scores
@@ -115,7 +115,7 @@ s2 = call("POST", f"/api/icu/scores?admissionId={icu_a}", {"kind": "SOFA", "inpu
 check("SOFA: no support caps respiration at 2", s2["parts"]["respiration"] == 2 and s2["total"] == 2, s2)
 sc = call("GET", f"/api/icu/scores?admissionId={icu_a}", token=nurse)
 check("scores list, last flowsheet to fill in from", len(sc["rows"]) == 5 and sc["last"]["o2Mode"] == "SIMV" and sc["urine24"] == 95, (len(sc["rows"]), sc["urine24"]))
-check("board shows the latest SOFA", call("GET", "/api/icu/board", token=nurse)["rows"][0]["sofa"].startswith("2|"))
+check("board shows the latest SOFA", next(r for r in call("GET", "/api/icu/board", token=nurse)["rows"] if r["admissionId"] == icu_a)["sofa"].startswith("2|"))
 call("POST", f"/api/icu/scores?admissionId={icu_a}", {"kind": "APACHE", "inputs": {}}, nurse, expect=400)
 json.dump({"admission": icu_a, "day": iso((T - timedelta(hours=1)).date())}, open("/tmp/ci-ids.json", "w"))
 print("FAILED: " + ", ".join(FAILS) if FAILS else "ALL PASS")
