@@ -1,5 +1,5 @@
 /* =====================================================================
-   Change 109: CRM part 3 — patient feedback, NPS, complaints and grievances.
+   Change 112: CRM part 3 — patient feedback, NPS, complaints and grievances.
      crm.FeedbackQuestion  the questions asked: OP or IP, rating 1-5, yes / no or text, the area it is about
                            (front office, doctor, nursing, billing, ...). Editable; defaults seeded.
      crm.Feedback (+Answer) one patient's feedback for an OPD visit or an admission (FB/26-27/000001): how likely they are to
@@ -177,5 +177,5 @@ SELECT DISTINCT rp.RoleId, v.p FROM sec.RolePermission rp
   JOIN (VALUES ('opd.book', 'crm.feedback'), ('opd.book', 'crm.grievance'), ('crm.manage', 'crm.feedback'), ('crm.manage', 'crm.grievance')) v(src, p) ON v.src = rp.PermissionCode
  WHERE NOT EXISTS (SELECT 1 FROM sec.RolePermission x WHERE x.RoleId = rp.RoleId AND x.PermissionCode = v.p);
 GO
-PRINT 'Change 109 done: CRM feedback, NPS and grievances.';
+PRINT 'Change 112 done: CRM feedback, NPS and grievances.';
 GO

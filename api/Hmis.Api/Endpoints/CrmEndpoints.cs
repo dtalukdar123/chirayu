@@ -33,13 +33,24 @@ public static class CrmEndpoints
         catch (OpdConflict c) { return Results.Problem(title: c.Message, statusCode: 409); }
     }
 
-    private static readonly string[] See = { "crm.view", "crm.leads", "crm.manage", "crm.field", "crm.payout" };
+    private static readonly string[] See = { "crm.view", "crm.leads", "crm.manage", "crm.field", "crm.payout", "crm.feedback", "crm.grievance" };
     private static readonly string[] Field = { "crm.field", "crm.manage" };
     private static readonly string[] RefEdit = { "crm.field", "crm.leads", "crm.manage" };
     private static readonly string[] Pick = { "crm.view", "crm.leads", "crm.manage", "crm.field", "patient.register", "patient.edit" };
     private static readonly string[] Pay = { "crm.manage", "crm.payout" };
+    private static readonly string[] Fb = { "crm.feedback", "crm.manage" };
+    private static readonly string[] Grv = { "crm.grievance", "crm.manage" };
+    private static readonly string[] FbSee = { "crm.view", "crm.leads", "crm.manage", "crm.feedback", "crm.grievance" };
     private static readonly string[] Work = { "crm.leads", "crm.manage" };
     private static readonly string[] Manage = { "crm.manage" };
+
+    private static async Task<IResult> Public(Func<Task<IResult>> work)
+    {
+        try { return await work(); }
+        catch (ValidationFailed v) { return Results.ValidationProblem(v.Errors, title: v.Errors.Count == 1 ? v.Errors.Values.First().First() : v.Message); }
+        catch (NotFound n) { return Results.Problem(title: n.Message, statusCode: 404); }
+        catch (OpdConflict c) { return Results.Problem(title: c.Message, statusCode: 409); }
+    }
 
     public static void MapCrmEndpoints(this IEndpointRouteBuilder app)
     {
@@ -91,6 +102,25 @@ public static class CrmEndpoints
         g.MapPost("/payouts/pay", (int id, PayoutPayInput b, CrmService s, ClaimsPrincipal u) => Run(u, Pay, async w => { await s.PayoutStepAsync(w, id, "pay", b, null); return Results.NoContent(); }));
         g.MapPost("/payouts/cancel", (int id, PayoutCancelInput b, CrmService s, ClaimsPrincipal u) => Run(u, Pay, async w => { await s.PayoutStepAsync(w, id, "cancel", null, b); return Results.NoContent(); }));
 
+        // change 112: patient feedback, NPS, complaints and grievances
+        g.MapGet("/feedback/questions", (string? kind, bool? all, CrmService s, ClaimsPrincipal u) => Run(u, FbSee, async w => Results.Ok(await s.QuestionsAsync(w, kind, all ?? false))));
+        g.MapPost("/feedback/questions", (int? id, FeedbackQuestionInput b, CrmService s, ClaimsPrincipal u) => Run(u, Manage, async w => Results.Ok(await s.SaveQuestionAsync(w, id, b))));
+        g.MapGet("/feedback/to-collect", (string? kind, CrmService s, ClaimsPrincipal u) => Run(u, Fb, async w => Results.Ok(await s.ToCollectAsync(w, kind))));
+        g.MapGet("/feedback/form", (string? kind, long? visitId, long? admissionId, CrmService s, ClaimsPrincipal u) => Run(u, Fb, async w => Results.Ok(await s.FeedbackFormAsync(w, kind, visitId, admissionId))));
+        g.MapPost("/feedback", (FeedbackInput b, CrmService s, ClaimsPrincipal u) => Run(u, Fb, async w => Results.Ok(await s.SaveFeedbackAsync(w, b))));
+        g.MapPost("/feedback/invite", (FeedbackInviteInput b, CrmService s, ClaimsPrincipal u) => Run(u, Fb, async w => Results.Ok(await s.InviteAsync(w, b))));
+        g.MapGet("/feedback", (DateOnly? from, DateOnly? to, string? kind, string? band, string? q, CrmService s, ClaimsPrincipal u) => Run(u, FbSee, async w => Results.Ok(await s.FeedbackListAsync(w, from, to, kind, band, q))));
+        g.MapGet("/feedback/one", (long id, CrmService s, ClaimsPrincipal u) => Run(u, FbSee, async w => Results.Ok(await s.FeedbackOneAsync(w, id))));
+        g.MapGet("/feedback/dashboard", (DateOnly? from, DateOnly? to, CrmService s, ClaimsPrincipal u) => Run(u, FbSee, async w => Results.Ok(await s.FeedbackDashboardAsync(w, from, to))));
+        g.MapGet("/grievances", (string? view, string? q, string? category, CrmService s, ClaimsPrincipal u) => Run(u, Grv, async w => Results.Ok(await s.GrievancesAsync(w, view, q, category))));
+        g.MapGet("/grievances/one", (long id, CrmService s, ClaimsPrincipal u) => Run(u, Grv, async w => Results.Ok(await s.GrievanceAsync(w, id))));
+        g.MapPost("/grievances", (long? id, GrievanceInput b, CrmService s, ClaimsPrincipal u) => Run(u, Grv, async w => Results.Ok(await s.SaveGrievanceAsync(w, id, b))));
+        g.MapPost("/grievances/act", (long id, string act, GrievanceActInput b, CrmService s, ClaimsPrincipal u) => Run(u, Grv, async w => { await s.GrievanceActAsync(w, id, act, b); return Results.NoContent(); }));
+
         g.MapGet("/dashboard", (DateOnly? from, DateOnly? to, CrmService s, ClaimsPrincipal u) => Run(u, See, async w => Results.Ok(await s.DashboardAsync(w, from, to))));
+
+        // the patient's feedback form behind a one-time link (no sign-in)
+        app.MapGet("/api/public/feedback", (string? t, CrmService s) => Public(async () => Results.Ok(await s.PublicFormAsync(t)))).AllowAnonymous();
+        app.MapPost("/api/public/feedback", (string? t, FeedbackInput b, CrmService s) => Public(async () => Results.Ok(await s.PublicSubmitAsync(t, b)))).AllowAnonymous().DisableAntiforgery();
     }
 }

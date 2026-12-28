@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Feedback and NPS · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<script src="../assets/tools.js"></script>
+<script src="../assets/fx.js"></script>
+<script src="../assets/fx-dash.js"></script>
+<script src="../assets/mis.js"></script>
+<script src="../assets/crm.js"></script>
+</head>
+<body data-root="../" data-module="crm" data-title="Feedback and NPS" class="fill-page">
+<main id="page">
+  <div class="page-head">
+    <div><div class="crumbs"></div><h1 class="page-title">Feedback and NPS</h1></div>
+    <div class="page-actions"><div class="mis-range"><label for="f">From</label><input type="date" id="f"><span class="muted">to</span><label class="visually-hidden" for="t">To</label><input type="date" id="t"></div></div>
+  </div>
+  <div class="page-body" style="overflow:auto">
+    <div class="mis-kpis" id="kpis"></div>
+    <div class="mis-grid" id="grid"><span class="help">Loading…</span></div>
+    <p class="mis-note">NPS (net promoter score) = % promoters (9-10) − % detractors (0-6), from −100 to +100. Ratings are 1 to 5 stars. Complaints raised between the dates; open and late are as of now; "in time" = resolved before its time ran out.</p>
+  </div>
+</main>
+<script>
+(function () {
+  const H = HMIS, M = H.mis, C = H.crm;
+  const { $, esc, api } = H;
+  if (!H.shell.render()) return;
+  const slot = () => { const d = document.createElement('section'); d.className = 'mis-panel'; $('#grid').appendChild(d); return d; };
+  const nps = (v) => (v == null ? '—' : (v > 0 ? '+' : '') + Number(v).toLocaleString('en-IN', { maximumFractionDigits: 1 }));
+  const npsCols = (first) => [{ key: 'name', label: first, type: 'text' }, { key: 'n', label: 'Feedbacks', type: 'number', total: true }, { key: 'nps', label: 'NPS', type: 'number' }, { key: 'avgRating', label: 'Rating (of 5)', type: 'number' }];
+
+  async function load() {
+    let x;
+    try { x = await api.get('/api/crm/feedback/dashboard?' + new URLSearchParams(Object.entries({ from: $('#f').value, to: $('#t').value }).filter(([, v]) => v))); }
+    catch (e) { $('#grid').innerHTML = `<div class="empty"><strong>${esc(e.message)}</strong></div>`; return; }
+    $('#f').value = String(x.from).slice(0, 10); $('#t').value = String(x.to).slice(0, 10);
+    const s = x.totals, n = s.n || 0, g = x.grievances;
+    const k = (kind) => x.byKind.find((r) => r.kind === kind) || {};
+    const h = g.hoursToResolve;
+    M.kpis($('#kpis'), [
+      { label: 'NPS', value: nps(s.nps), sub: n ? `${M.count(n)} feedbacks` : 'no feedback yet', tone: s.nps != null && s.nps < 0 ? 'warn' : '' },
+      { label: 'OPD NPS', value: nps(k('OP').nps), sub: M.count(k('OP').n || 0) + ' feedbacks' },
+      { label: 'In-patient NPS', value: nps(k('IP').nps), sub: M.count(k('IP').n || 0) + ' feedbacks' },
+      { label: 'Promoters', value: n ? M.pct(100 * s.promoters / n) : '—', sub: M.count(s.promoters || 0) + ' gave 9-10' },
+      { label: 'Detractors', value: n ? M.pct(100 * s.detractors / n) : '—', sub: M.count(s.detractors || 0) + ' gave 0-6', tone: s.detractors ? 'warn' : '' },
+      { label: 'Average rating', value: s.avgRating == null ? '—' : Number(s.avgRating).toFixed(2) + ' ★', sub: 'of 5' },
+      { label: 'Complaints', value: M.count(g.raised || 0), sub: M.count(g.fromFeedback || 0) + ' from low feedback' },
+      { label: 'Open now', value: M.count(g.open || 0), sub: M.count(g.late || 0) + ' late', tone: g.late ? 'warn' : '' },
+      { label: 'Resolved in time', value: g.resolved ? M.pct(100 * g.inTime / g.resolved) : '—', sub: M.count(g.resolved || 0) + ' resolved' },
+      { label: 'Time to resolve', value: h == null ? '—' : (h < 24 ? Math.round(h * 10) / 10 + ' h' : Math.round(h / 2.4) / 10 + ' days'), sub: 'average' },
+      { label: 'Satisfied', value: g.asked ? M.pct(100 * g.satisfied / g.asked) : '—', sub: 'of the complaints closed' }]);
+    $('#grid').innerHTML = '';
+    M.panel(slot(), { title: 'NPS by month', file: 'nps-months', rows: x.byMonth.map((r) => ({ ...r, name: r.month })), columns: [{ key: 'name', label: 'Month', type: 'text' }, { key: 'n', label: 'Feedbacks', type: 'number', total: true }, { key: 'nps', label: 'NPS', type: 'number' }],
+      chart: { visual: 'column', label: 'name', values: ['nps'] }, empty: 'No feedback yet' });
+    M.panel(slot(), { title: 'What patients rate lowest', file: 'feedback-areas', rows: x.byArea.map((r) => ({ name: r.areaName + (r.kind === 'IP' ? ' (in-patient)' : ' (OPD)'), n: r.n, avgRating: r.avgRating, poor: r.poor })),
+      columns: [{ key: 'name', label: 'Area', type: 'text' }, { key: 'n', label: 'Answers', type: 'number' }, { key: 'avgRating', label: 'Rating (of 5)', type: 'number' }, { key: 'poor', label: '1-2 stars', type: 'number', total: true }],
+      chart: { visual: 'bar', label: 'name', values: ['avgRating'] }, empty: 'No ratings in the period' });
+    M.panel(slot(), { title: 'By department', file: 'feedback-departments', rows: x.byDept, columns: npsCols('Department'), chart: { visual: 'bar', label: 'name', values: ['nps'], top: 12 }, empty: 'No feedback in the period' });
+    M.panel(slot(), { title: 'By doctor', file: 'feedback-doctors', rows: x.byDoctor, columns: npsCols('Doctor'), empty: 'No feedback in the period' });
+    M.panel(slot(), { title: 'Complaints by category', file: 'grievance-categories', rows: x.grvByCat, columns: [{ key: 'name', label: 'Category', type: 'text' }, { key: 'n', label: 'Raised', type: 'number', total: true }, { key: 'open', label: 'Open', type: 'number', total: true }],
+      chart: { visual: 'bar', label: 'name', values: ['n'] }, empty: 'No complaint in the period' });
+    M.panel(slot(), { title: 'Complaints by department', file: 'grievance-departments', rows: x.grvByDept, columns: [{ key: 'name', label: 'Department', type: 'text' }, { key: 'n', label: 'Raised', type: 'number', total: true }], empty: 'No complaint in the period' });
+    const box = slot();
+    box.innerHTML = `<div class="mis-panel-h"><h3>Latest comments</h3></div>${x.comments.length ? `<ul class="crm-tl" style="max-height:340px">${x.comments.map((c) => `<li><span class="when">${H.fmtDateTime(c.createdAt)} · ${esc(c.no)} · ${c.kind === 'OP' ? 'OPD' : 'In-patient'}</span>${C.npsTag(c.nps)} ${esc(c.comments)}</li>`).join('')}</ul>` : '<p class="help">No comments in the period.</p>'}`;
+  }
+  $('#f').onchange = load; $('#t').onchange = load;
+  load();
+  H.tools.attach({ info: { what: 'Patient feedback in the period: NPS overall, for OPD and in-patients, by month, department and doctor, the areas rated lowest, the latest comments, and complaints raised, open, late and resolved.' } });
+})();
+</script>
+</body>
+</html>

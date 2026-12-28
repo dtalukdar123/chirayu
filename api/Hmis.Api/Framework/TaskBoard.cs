@@ -218,6 +218,13 @@ public sealed class TaskBoardService
               WHERE x.FacilityId = @f AND x.IsActive = 1 AND u.Username = @u AND x.VisitEveryDays IS NOT NULL
                 AND NOT EXISTS (SELECT 1 FROM crm.FieldVisit v WHERE v.ReferrerId = x.ReferrerId AND ((v.Status = 'DONE' AND DATEADD(day, x.VisitEveryDays, v.VisitDate) > @today) OR (v.Status = 'PLANNED' AND v.VisitDate >= @today)))"),
         ["crm.payapprove"] = new(new[] { "crm.payout" }, "SELECT COUNT(*) FROM crm.Payout WHERE FacilityId = @f AND Status IN ('DRAFT', 'APPROVED')"),
+        // CRM part 3 (change 112): complaints late, complaints given to me, discharged patients with no feedback
+        ["crm.grvlate"] = new(new[] { "crm.grievance", "crm.manage" }, "SELECT COUNT(*) FROM crm.Grievance WHERE FacilityId = @f AND Status IN ('OPEN', 'IN_PROGRESS') AND DueAt < @now"),
+        ["crm.grvmine"] = new(new[] { "crm.grievance", "crm.manage" }, @"SELECT COUNT(*) FROM crm.Grievance g JOIN sec.AppUser u ON u.UserId = g.OwnerUserId
+              WHERE g.FacilityId = @f AND g.Status IN ('OPEN', 'IN_PROGRESS') AND u.Username = @u"),
+        ["crm.grvnew"] = new(new[] { "crm.manage" }, "SELECT COUNT(*) FROM crm.Grievance WHERE FacilityId = @f AND Status = 'OPEN' AND OwnerUserId IS NULL"),
+        ["crm.fbip"] = new(new[] { "crm.feedback", "crm.manage" }, @"SELECT COUNT(*) FROM ipd.Admission a WHERE a.FacilityId = @f AND a.Status = 'DISCHARGED' AND a.DischargedAt >= DATEADD(day, -7, @now)
+              AND NOT EXISTS (SELECT 1 FROM crm.Feedback x WHERE x.AdmissionId = a.AdmissionId)"),
         // patient records (change 086): pairs that look like one person, not yet merged or set aside
         ["fo.dups"] = new(new[] { "patient.merge" }, @"SELECT COUNT(*) FROM pat.Patient a JOIN pat.Patient b ON a.PatientId < b.PatientId AND a.FacilityId = b.FacilityId
               AND a.DateOfBirth = b.DateOfBirth AND (a.Mobile = b.Mobile OR a.SearchName = b.SearchName)

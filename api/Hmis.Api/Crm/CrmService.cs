@@ -142,7 +142,7 @@ public sealed partial class CrmService
             new { f = who.FacilityId });
         var users = await c.QueryAsync(@"SELECT u.UserId AS id, u.DisplayName AS name, u.Username AS username FROM sec.AppUser u
               WHERE u.IsActive = 1 AND EXISTS (SELECT 1 FROM sec.UserRole ur JOIN sec.Role r ON r.RoleId = ur.RoleId
-                    WHERE ur.UserId = u.UserId AND (r.Code = 'ADMIN' OR EXISTS (SELECT 1 FROM sec.RolePermission rp WHERE rp.RoleId = r.RoleId AND rp.PermissionCode IN ('crm.leads', 'crm.manage', 'crm.field'))))
+                    WHERE ur.UserId = u.UserId AND (r.Code = 'ADMIN' OR EXISTS (SELECT 1 FROM sec.RolePermission rp WHERE rp.RoleId = r.RoleId AND rp.PermissionCode IN ('crm.leads', 'crm.manage', 'crm.field', 'crm.grievance'))))
               ORDER BY u.DisplayName");
         var campaigns = await c.QueryAsync(@"SELECT CampaignId AS id, CampaignNo AS no, Name AS name, Kind AS kind FROM crm.Campaign
               WHERE FacilityId = @f AND IsActive = 1 AND (EndDate IS NULL OR EndDate >= DATEADD(day, -60, @today)) ORDER BY StartDate DESC", new { f = who.FacilityId, today = D(TodayIst) });
@@ -156,7 +156,7 @@ public sealed partial class CrmService
             activityKinds = ActivityKinds.Select(k => new { code = k.Key, name = k.Value }),
             campaignKinds = CampaignKinds.Select(k => new { code = k.Key, name = k.Value }),
             reminderKinds = ReminderKinds.Select(k => new { code = k.Key, name = k.Value }),
-            canManage = who.Can("crm.manage"), canWork = who.Can("crm.leads")
+            canManage = who.Can("crm.manage"), canWork = who.Can("crm.leads"), canFeedback = who.Can("crm.feedback") || who.Can("crm.manage"), canGrievance = who.Can("crm.grievance") || who.Can("crm.manage")
         };
     }
 
