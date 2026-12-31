@@ -719,7 +719,7 @@ public sealed class AbdmShareService
         {
             mode = _hie.ModeName, simulator = O.IsSimulator, clientId = Mask(O.ClientId), hasSecret = !string.IsNullOrWhiteSpace(O.ClientSecret),
             hipId = O.HipId, hipName = O.HipName, bridgeUrl = O.BridgeUrl, cmId = O.CmId, gatewayBaseUrl = O.GatewayBaseUrl, sessionUrl = O.SessionUrl, certsUrl = O.CertsUrl,
-            bridgeRegisterUrl = O.BridgeRegisterUrl, hipRegisterUrl = O.HipRegisterUrl, verifyCallbacks = O.VerifyCallbacks, lastInbound = lastIn, lastAccepted = lastOk,
+            bridgeRegisterUrl = O.BridgeRegisterUrl, hipRegisterUrl = O.HipRegisterUrl, verifyCallbacks = O.VerifyCallbacks, lastInbound = lastIn?.AddMinutes(_off), lastAccepted = lastOk?.AddMinutes(_off),
         };
     }
 
@@ -756,10 +756,11 @@ public sealed class AbdmShareService
     public async Task<IEnumerable<object>> MessagesAsync(string? dir, string? q, int take)
     {
         await using var c = await _db.OpenAsync();
-        return await c.QueryAsync(@"SELECT TOP (@take) MessageId AS id, At AS at, RTRIM(Direction) AS direction, Mode AS mode, Method AS method, Path AS path, RequestId AS requestId,
+        // times in the hospital's local time (stored in UTC), like the other screens
+        return await c.QueryAsync(@"SELECT TOP (@take) MessageId AS id, DATEADD(minute, @off, At) AS at, RTRIM(Direction) AS direction, Mode AS mode, Method AS method, Path AS path, RequestId AS requestId,
                 ResponseTo AS responseTo, HttpStatus AS httpStatus, Ok AS ok, Verified AS verified, Body AS body, Error AS error
               FROM abdm.Message WHERE (@dir IS NULL OR Direction = @dir) AND (@q IS NULL OR Path LIKE @like OR RequestId = @q OR ResponseTo = @q)
-              ORDER BY MessageId DESC", new { take = Math.Clamp(take, 1, 500), dir = dir is "IN" or "OUT" ? dir : null, q = string.IsNullOrWhiteSpace(q) ? null : q.Trim(), like = "%" + (q ?? "").Trim() + "%" });
+              ORDER BY MessageId DESC", new { off = _off, take = Math.Clamp(take, 1, 500), dir = dir is "IN" or "OUT" ? dir : null, q = string.IsNullOrWhiteSpace(q) ? null : q.Trim(), like = "%" + (q ?? "").Trim() + "%" });
     }
 
     // Phone test page: at most this many shares a minute from everyone together, so the open page cannot flood the queue.
