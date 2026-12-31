@@ -100,11 +100,13 @@ builder.Services.AddScoped<Hmis.Api.Billing.IpBillingService>();
 if (backgroundJobs) builder.Services.AddHostedService<Hmis.Api.Billing.IpChargeWorker>();
 // ABDM: section "Abdm" of the settings; Mode Simulator (default), Sandbox or Production.
 builder.Services.Configure<Hmis.Api.Abdm.AbdmOptions>(cfg.GetSection("Abdm"));
-builder.Services.AddHttpClient<Hmis.Api.Abdm.AbdmAbhaGateway>();
+// Abdm:Proxy: ABDM accepts calls only from servers in India; a server abroad (the demo) sends them through a relay in India.
+HttpMessageHandler AbdmHandler(IServiceProvider sp) => Hmis.Api.Abdm.AbdmProxy.Handler(sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<Hmis.Api.Abdm.AbdmOptions>>().Value);
+builder.Services.AddHttpClient<Hmis.Api.Abdm.AbdmAbhaGateway>().ConfigurePrimaryHttpMessageHandler(AbdmHandler);
 builder.Services.AddSingleton<Hmis.Api.Abdm.AbhaSimulator>();
 builder.Services.AddScoped<Hmis.Api.Abdm.AbhaService>();
 // ABDM bridge (change 045): callbacks from the gateway, Scan and Share
-builder.Services.AddHttpClient("abdm");
+builder.Services.AddHttpClient("abdm").ConfigurePrimaryHttpMessageHandler(AbdmHandler);
 builder.Services.AddSingleton<Hmis.Api.Abdm.AbdmHie>();
 builder.Services.AddSingleton<Hmis.Api.Abdm.GatewaySignature>();
 builder.Services.AddSingleton<Hmis.Api.Abdm.AbdmBridge>();

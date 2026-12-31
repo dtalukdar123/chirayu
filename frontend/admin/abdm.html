@@ -85,7 +85,7 @@
         <dt>Client ID</dt><dd>${esc(S.clientId || '—')}${S.hasSecret ? ' · secret set' : S.simulator ? '' : ' · <b class="ch-hi">no secret</b>'}</dd>
         <dt>Hospital HFR ID (HIP ID)</dt><dd>${esc(S.hipId || '—')}${S.hipName ? ' · ' + esc(S.hipName) : ''}</dd>
         <dt>Bridge URL</dt><dd>${esc(S.bridgeUrl || '—')}</dd>
-        <dt>Gateway</dt><dd>${esc(S.gatewayBaseUrl)} · CM ${esc(S.cmId)}</dd>
+        <dt>Gateway</dt><dd>${esc(S.gatewayBaseUrl)} · CM ${esc(S.cmId)}${S.relay ? ' · through the relay in India ' + esc(S.relay) : ''}</dd>
         <dt>Callback signature check</dt><dd>${S.simulator ? 'Not in the simulator' : S.verifyCallbacks ? 'On' : '<b>Off</b> (switch on before going live)'}</dd>
         <dt>Last message from ABDM</dt><dd>${esc(t(S.lastInbound))}</dd>
         <dt>Last accepted by ABDM</dt><dd>${esc(t(S.lastAccepted))}</dd>

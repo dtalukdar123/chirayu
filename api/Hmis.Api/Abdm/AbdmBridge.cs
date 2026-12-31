@@ -722,7 +722,7 @@ public sealed class AbdmShareService
         {
             mode = _hie.ModeName, simulator = O.IsSimulator, clientId = Mask(O.ClientId), hasSecret = !string.IsNullOrWhiteSpace(O.ClientSecret),
             hipId = O.HipId, hipName = O.HipName, bridgeUrl = O.BridgeUrl, cmId = O.CmId, gatewayBaseUrl = O.GatewayBaseUrl, sessionUrl = O.SessionUrl, certsUrl = O.CertsUrl,
-            bridgeRegisterUrl = O.BridgeRegisterUrl, hipRegisterUrl = O.HipRegisterUrl, verifyCallbacks = O.VerifyCallbacks, lastInbound = lastIn?.AddMinutes(_off), lastAccepted = lastOk?.AddMinutes(_off),
+            bridgeRegisterUrl = O.BridgeRegisterUrl, hipRegisterUrl = O.HipRegisterUrl, verifyCallbacks = O.VerifyCallbacks, relay = string.IsNullOrWhiteSpace(O.Proxy) ? null : (Uri.TryCreate(O.Proxy.Trim(), UriKind.Absolute, out var pu) ? pu.Host : "set"), lastInbound = lastIn?.AddMinutes(_off), lastAccepted = lastOk?.AddMinutes(_off),
         };
     }
 

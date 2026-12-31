@@ -10,6 +10,13 @@ public sealed class AbdmOptions
     public string Mode { get; set; } = "Simulator";
     public string? ClientId { get; set; }
     public string? ClientSecret { get; set; }
+    /// <summary>
+    /// Optional relay for servers outside India (ABDM refuses them): an HTTP proxy in India, e.g. "http://203.0.113.10:8888".
+    /// Leave empty on a server in India. ProxyUser / ProxyPassword when the proxy asks for a sign-in (keep them in the server settings only).
+    /// </summary>
+    public string? Proxy { get; set; }
+    public string? ProxyUser { get; set; }
+    public string? ProxyPassword { get; set; }
     /// <summary>Gateway session (access token) address.</summary>
     public string SessionUrl { get; set; } = "https://dev.abdm.gov.in/api/hiecm/gateway/v3/sessions";
     /// <summary>ABHA V3 base address (enrolment, login, profile, card).</summary>
@@ -106,4 +113,20 @@ public sealed class AbdmError : Exception
     public int Status { get; }
     public string? Field { get; }
     public AbdmError(string message, int status = 400, string? field = null) : base(message) { Status = status; Field = field; }
+}
+
+/// <summary>The HTTP handler for calls to ABDM: direct, or through Abdm:Proxy (a relay in India).</summary>
+public static class AbdmProxy
+{
+    public static HttpMessageHandler Handler(AbdmOptions o)
+    {
+        var h = new SocketsHttpHandler { PooledConnectionLifetime = TimeSpan.FromMinutes(5) };
+        if (!string.IsNullOrWhiteSpace(o.Proxy))
+        {
+            var p = new System.Net.WebProxy(new Uri(o.Proxy.Trim()));
+            if (!string.IsNullOrEmpty(o.ProxyUser)) p.Credentials = new System.Net.NetworkCredential(o.ProxyUser, o.ProxyPassword);
+            h.Proxy = p; h.UseProxy = true;
+        }
+        return h;
+    }
 }
