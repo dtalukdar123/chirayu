@@ -348,7 +348,8 @@ public sealed class AbdmBridge
     /// The HMIS gives a token number (the same one if the same ABHA scans again within Abdm:ShareRepeatMinutes),
     /// shows it on the desk's queue, and answers ABDM with on-share.
     /// </summary>
-    public async Task<long> ShareAsync(JsonNode body, string requestId, string? hipHeader)
+    /// <param name="played">A share played from the set-up screen: ABDM never sent it, so no on-share answer goes to ABDM.</param>
+    public async Task<long> ShareAsync(JsonNode body, string requestId, string? hipHeader, bool played = false)
     {
         var meta = body["metaData"] ?? body["metadata"];
         var pt = body["profile"]?["patient"] ?? body["patient"];
@@ -409,9 +410,11 @@ public sealed class AbdmBridge
             },
             ["response"] = new JsonObject { ["requestId"] = requestId },
         };
-        var (sent, _, err) = await _hie.SendAsync(HttpMethod.Post, O.GatewayBaseUrl.TrimEnd('/') + O.OnSharePath, ack, hipId, requestId);
+        bool sent = false; string? err = null;
+        if (played) await _hie.LogAsync("OUT", "POST", O.OnSharePath + " (not sent: the share was played from the set-up screen)", Guid.NewGuid().ToString(), requestId, null, true, null, ack, "Test, not sent to ABDM");
+        else (sent, _, err) = await _hie.SendAsync(HttpMethod.Post, O.GatewayBaseUrl.TrimEnd('/') + O.OnSharePath, ack, hipId, requestId);
         await c.ExecuteAsync("UPDATE abdm.ProfileShare SET AckStatus = @st, AckError = @err WHERE ShareId = @id",
-            new { id, st = O.IsSimulator ? "SIMULATED" : sent ? "SENT" : "FAILED", err });
+            new { id, st = O.IsSimulator || played ? "SIMULATED" : sent ? "SENT" : "FAILED", err });
         // the link to the patient's details form, by SMS (and WhatsApp when switched on)
         if (isNew)
             try { await SendDetailsLinkAsync(c, O, id, null, "abdm"); }
@@ -831,7 +834,7 @@ public sealed class AbdmShareService
         };
         var reqId = Guid.NewGuid().ToString();
         await _hie.LogAsync("IN", "POST", "/api/v3/hip/patient/share (phone test page)", reqId, null, 202, true, null, body, "Test, not from ABDM");
-        var id = await _bridge.ShareAsync(body, reqId, null);
+        var id = await _bridge.ShareAsync(body, reqId, null, played: true);
         var s = await c.QuerySingleAsync<(int TokenNo, string? CounterName, string? DetailsKey)>(
             "SELECT s.TokenNo, k.Name AS CounterName, s.DetailsKey FROM abdm.ProfileShare s LEFT JOIN abdm.Counter k ON k.FacilityId = s.FacilityId AND k.Code = s.CounterCode WHERE s.ShareId = @id", new { id });
         return new { token = s.TokenNo, counter = s.CounterName, name, minutes = Math.Max(1, O.ShareTokenSeconds / 60), detailsKey = s.DetailsKey };
@@ -860,7 +863,7 @@ public sealed class AbdmShareService
         };
         var reqId = Guid.NewGuid().ToString();
         await _hie.LogAsync("IN", "POST", "/api/v3/hip/patient/share (played from the set-up screen)", reqId, null, 202, true, null, body, "Test, not from ABDM");
-        var id = await _bridge.ShareAsync(body, reqId, null);
+        var id = await _bridge.ShareAsync(body, reqId, null, played: true);
         return await ShareAsync(facilityId, id);
     }
 }
