@@ -17,6 +17,18 @@ The server can be the development PC itself (for a first internal trial) or a se
 3. **.NET 10 Hosting Bundle**: https://dotnet.microsoft.com/download/dotnet/10.0, Runtime section, Windows, "Hosting Bundle". Install it, then run `iisreset`.
    (IIS itself is switched on by install.ps1.)
 
+## Updating the server from GitHub in one click
+
+Once, on the server (needs Git for Windows, https://git-scm.com/download/win):
+
+```powershell
+git clone https://github.com/dtalukdar123/chirayu.git "D:\HMIS JECRC\hmis-git"
+```
+
+Sign in to GitHub when asked. After that, to update: double-click **`Update-HMIS.bat`** in `D:\HMIS JECRC\hmis-git`.
+It asks for Administrator rights, runs `git pull` for the newest code, then `Deploy-HMIS.bat` (build, backups, database scripts, install).
+The settings and keys in `C:\HMIS\config` are kept.
+
 ## Every release
 
 On the development PC, in PowerShell:
