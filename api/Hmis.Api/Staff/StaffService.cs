@@ -23,7 +23,10 @@ public sealed partial class StaffService
                e.StaffCategoryCode, e.EmploymentTypeCode, e.DateOfJoining, e.DateOfLeaving, e.ReportsToEmployeeId AS ReportsToId,
                CONCAT_WS(' ', rt.FirstName, rt.MiddleName, rt.LastName) AS ReportsToName,
                CAST(CASE WHEN e.PhotoData IS NULL THEN 0 ELSE 1 END AS bit) AS HasPhoto, e.IsActive AS Active,
-               au.UserId, au.Username, doc.DoctorId, doc.Code AS DoctorCode
+               au.UserId, au.Username, doc.DoctorId, doc.Code AS DoctorCode,
+               e.FatherName, e.SpouseName, e.MaritalCode, e.BloodCode, e.Qualification, e.PersonalEmail, e.AltMobile,
+               e.AddrLine, e.AddrCity, e.AddrStateCode, e.AddrPin, e.PermSame, e.PermLine, e.PermCity, e.PermStateCode, e.PermPin,
+               e.EmergName, e.EmergRelationCode, e.EmergPhone
           FROM hr.Employee e
           JOIN core.Department dep ON dep.DepartmentId = e.DepartmentId
           LEFT JOIN core.LookupValue des ON des.TypeCode = 'DESIGNATION' AND des.Code = e.DesignationCode
@@ -43,6 +46,7 @@ public sealed partial class StaffService
           LEFT JOIN opd.Doctor doc ON doc.UserId = u.UserId";
 
     [GeneratedRegex("^[6-9][0-9]{9}$")] private static partial Regex MobileRx();
+    [GeneratedRegex("^[1-9][0-9]{5}$")] private static partial Regex PinRx();
     [GeneratedRegex(@"^[^\s@]+@[^\s@]+\.[^\s@]{2,}$")] private static partial Regex EmailRx();
     [GeneratedRegex("^[a-z0-9._-]{3,50}$")] private static partial Regex UsernameRx();
     [GeneratedRegex(@"^data:(image/(?:jpeg|png));base64,([A-Za-z0-9+/=]+)$")] private static partial Regex DataUrlRx();
@@ -101,6 +105,30 @@ public sealed partial class StaffService
         return e;
     }
 
+    /// <summary>Change 119: a doctor profile (OPD) made from an employee, so the name is not typed twice. Fees and sessions are then set in Doctors.</summary>
+    public async Task<object> MakeDoctorAsync(int id, int facilityId, string by)
+    {
+        await using var c = await _db.OpenAsync();
+        await using var tx = await c.BeginTransactionAsync();
+        var e = await c.QuerySingleOrDefaultAsync<EmployeeDto>(EmployeeSql + " WHERE e.EmployeeId = @id AND e.FacilityId = @facilityId", new { id, facilityId }, tx)
+                ?? throw new NotFound("Employee not found");
+        if (e.DoctorId is not null) throw new OpdConflict($"{e.Name} already has a doctor profile ({e.DoctorCode})");
+        if (!e.Active) throw new OpdConflict($"{e.Name} is not active");
+        var last = await c.ExecuteScalarAsync<int?>(@"SELECT MAX(TRY_CAST(SUBSTRING(Code, 3, 18) AS int))
+              FROM opd.Doctor WITH (UPDLOCK, HOLDLOCK) WHERE FacilityId = @facilityId AND Code LIKE 'DR[0-9]%'", new { facilityId }, tx);
+        var code = "DR" + ((last ?? 0) + 1).ToString("D4");
+        var newId = await c.ExecuteScalarAsync<int>(@"
+            INSERT opd.Doctor (FacilityId, Code, FullName, GenderCode, DepartmentId, Designation, DesignationCode, Mobile, Email,
+                               NewVisitFee, FollowUpFee, FollowUpDays, FreeFollowUps, IsActive, EmployeeId, UserId, CreatedBy)
+            OUTPUT INSERTED.DoctorId
+            VALUES (@facilityId, @code, @name, @gender, @dep, @desig, @desigCode, @mobile, @email, 0, 0, 7, 1, 1, @id, @userId, @by)",
+            new { facilityId, code, name = e.Name, gender = e.Gender, dep = e.DepartmentId, desig = e.Designation, desigCode = e.Designation is null ? null : e.DesignationCode,
+                  mobile = e.Mobile, email = e.Email, id, userId = e.UserId, by }, tx);
+        await Audit(c, tx, "Doctor", code, "C", null, new { fromEmployee = e.Code, name = e.Name }, by);
+        await tx.CommitAsync();
+        return new { doctorId = newId, code };
+    }
+
     public async Task<EmployeeDto> SaveEmployeeAsync(int? id, EmployeeEdit b, int facilityId, string by)
     {
         var errors = new Dictionary<string, string[]>();
@@ -115,6 +143,14 @@ public sealed partial class StaffService
         if (b.Dob is { } dob && (dob > today.AddYears(-14) || dob < new DateOnly(1930, 1, 1))) errors["dob"] = new[] { "Check the date of birth" };
         if (b.DateOfJoining is { } doj && b.DateOfLeaving is { } dol && dol < doj) errors["dateOfLeaving"] = new[] { "Leaving date cannot be before the joining date" };
         if (id is not null && b.ReportsToId == id) errors["reportsToId"] = new[] { "An employee cannot report to himself or herself" };
+        if (b.Details)
+        {
+            if (Clean(b.AltMobile, 15) is { } am && !MobileRx().IsMatch(am)) errors["altMobile"] = new[] { "Enter a 10-digit mobile number" };
+            if (Clean(b.EmergPhone, 15) is { } ep && !MobileRx().IsMatch(ep)) errors["emergPhone"] = new[] { "Enter a 10-digit mobile number" };
+            if (Clean(b.PersonalEmail, 120) is { } pe && !EmailRx().IsMatch(pe)) errors["personalEmail"] = new[] { "Enter a valid email address" };
+            if (Clean(b.AddrPin, 6) is { } ap && !PinRx().IsMatch(ap)) errors["addrPin"] = new[] { "Enter the 6-digit PIN code" };
+            if (!b.PermSame && Clean(b.PermPin, 6) is { } pp && !PinRx().IsMatch(pp)) errors["permPin"] = new[] { "Enter the 6-digit PIN code" };
+        }
 
         string? photoType = null;
         byte[]? photoBytes = null;
@@ -143,6 +179,14 @@ public sealed partial class StaffService
         await CheckLookup(c, "DESIGNATION", desig, "designationCode", "a designation");
         await CheckLookup(c, "STAFF_CAT", cat, "staffCategoryCode", "a staff category");
         await CheckLookup(c, "EMP_TYPE", empType, "employmentTypeCode", "an employment type");
+        if (b.Details)
+        {
+            await CheckLookup(c, "MARITAL", Clean(b.MaritalCode, 20), "maritalCode", "a marital status");
+            await CheckLookup(c, "BLOOD", Clean(b.BloodCode, 20), "bloodCode", "a blood group");
+            await CheckLookup(c, "STATE", Clean(b.AddrStateCode, 20), "addrStateCode", "a state");
+            if (!b.PermSame) await CheckLookup(c, "STATE", Clean(b.PermStateCode, 20), "permStateCode", "a state");
+            await CheckLookup(c, "RELATION", Clean(b.EmergRelationCode, 20), "emergRelationCode", "a relation");
+        }
         if (b.ReportsToId is { } rtId &&
             await c.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM hr.Employee WHERE EmployeeId = @rtId AND FacilityId = @facilityId", new { rtId, facilityId }) == 0)
             throw Invalid("reportsToId", "Choose the reporting officer from the list");
@@ -204,6 +248,27 @@ public sealed partial class StaffService
                 await Audit(c, tx, "AppUser", old.Username ?? uid.ToString(), "U", new { active = true }, new { active = false }, by, "Employee " + code + " is no longer active");
             }
         }
+        if (b.Details)
+        {
+            var perm = !b.PermSame;
+            await c.ExecuteAsync(@"UPDATE hr.Employee SET FatherName = @fa, SpouseName = @sp, MaritalCode = @ma, BloodCode = @bl, Qualification = @qu,
+                    PersonalEmail = @pe, AltMobile = @am, AddrLine = @al, AddrCity = @ac, AddrStateCode = @ast, AddrPin = @ap, PermSame = @ps,
+                    PermLine = @pl, PermCity = @pc, PermStateCode = @pst, PermPin = @ppn, EmergName = @en, EmergRelationCode = @er, EmergPhone = @eph
+                 WHERE EmployeeId = @id",
+                new
+                {
+                    id, fa = Clean(b.FatherName, 100), sp = Clean(b.SpouseName, 100), ma = Clean(b.MaritalCode, 20)?.ToUpperInvariant(), bl = Clean(b.BloodCode, 20)?.ToUpperInvariant(),
+                    qu = Clean(b.Qualification, 150), pe = Clean(b.PersonalEmail, 120), am = Clean(b.AltMobile, 15), al = Clean(b.AddrLine, 200), ac = Clean(b.AddrCity, 60),
+                    ast = Clean(b.AddrStateCode, 20)?.ToUpperInvariant(), ap = Clean(b.AddrPin, 6), ps = b.PermSame,
+                    pl = perm ? Clean(b.PermLine, 200) : null, pc = perm ? Clean(b.PermCity, 60) : null, pst = perm ? Clean(b.PermStateCode, 20)?.ToUpperInvariant() : null,
+                    ppn = perm ? Clean(b.PermPin, 6) : null, en = Clean(b.EmergName, 100), er = Clean(b.EmergRelationCode, 20)?.ToUpperInvariant(), eph = Clean(b.EmergPhone, 15)
+                }, tx);
+        }
+        // A linked doctor profile follows the employee's name, gender and contact; it is switched off when the employee leaves.
+        await c.ExecuteAsync(@"UPDATE opd.Doctor SET FullName = CONCAT_WS(' ', @first, @middle, @last), GenderCode = @gender, Mobile = @mobile, Email = @email,
+                IsActive = CASE WHEN @active = 0 THEN 0 ELSE IsActive END, UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @by
+             WHERE EmployeeId = @id AND FacilityId = @facilityId",
+            new { id, facilityId, values.first, values.middle, values.last, values.gender, values.mobile, values.email, values.active, by }, tx);
         await tx.CommitAsync();
         return await EmployeeAsync(id.Value, facilityId);
     }

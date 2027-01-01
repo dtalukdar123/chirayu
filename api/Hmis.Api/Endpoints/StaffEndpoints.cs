@@ -47,6 +47,10 @@ public static class StaffEndpoints
             Run(http, async (fac, by) => Results.Ok(await svc.SaveEmployeeAsync(id, body, fac, by))))
             .RequireAuthorization(Permissions.MastersEmployees);
 
+        emp.MapPost("/make-doctor", (int id, StaffService svc, HttpContext http) =>
+            Run(http, async (fac, by) => Results.Ok(await svc.MakeDoctorAsync(id, fac, by))))
+            .RequireAuthorization(Permissions.OpdMasters);
+
         app.MapGet("/api/permissions", async (StaffService svc) => Results.Ok(await svc.PermissionsAsync()))
             .RequireAuthorization(Permissions.AdminUsers);
         var roles = app.MapGroup("/api/roles").RequireAuthorization(Permissions.AdminUsers);
