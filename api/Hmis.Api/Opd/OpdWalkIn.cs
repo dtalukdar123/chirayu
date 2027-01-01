@@ -18,36 +18,36 @@ internal sealed class TodayVisitRow
 public sealed partial class OpdService
 {
     /// <summary>Checks the doctor can see the patient today and works out new visit / follow-up and the fee.</summary>
-    internal static async Task<(DoctorDto Doctor, VisitTypeInfo Type)> WalkInQuote(SqlConnection c, IDbTransaction? tx, long patientId, int doctorId, int facilityId, DateOnly today)
+    internal static async Task<(DoctorDto Doctor, VisitTypeInfo Type)> WalkInQuote(SqlConnection c, IDbTransaction? tx, long patientId, int doctorId, int facilityId, DateOnly today, string cat = "OPD")
     {
         var doctor = await FindDoctor(c, tx, doctorId, facilityId, "lines");
         var leave = await LeaveOn(c, tx, doctor.Id, today);
         if (leave is not null) throw new OpdConflict($"Dr {doctor.Name} is on leave today. Choose another doctor.");
         var existing = await c.QuerySingleOrDefaultAsync<TodayVisitRow>(@"SELECT TOP 1 TokenNo, BillStatus FROM opd.Visit
-             WHERE PatientId = @patientId AND DoctorId = @doctorId AND VisitDate = @today AND Status <> 'CANCELLED'",
-            new { patientId, doctorId = doctor.Id, today }, tx);
+             WHERE PatientId = @patientId AND DoctorId = @doctorId AND VisitDate = @today AND VisitCategory = @cat AND Status <> 'CANCELLED'",
+            new { patientId, doctorId = doctor.Id, today, cat }, tx);
         if (existing is not null)
             throw new OpdConflict(existing.BillStatus == "UNBILLED"
                 ? $"The patient already has token {existing.TokenNo} with Dr {doctor.Name} today. Tick it under 'Consultations to bill' instead."
                 : $"The patient already has token {existing.TokenNo} with Dr {doctor.Name} today, and it is {(existing.BillStatus == "FREE" ? "free" : "billed")}.");
-        var vt = await ComputeVisitType(c, tx, patientId, doctor, today);
+        var vt = await ComputeVisitType(c, tx, patientId, doctor, today, cat);
         return (doctor, vt);
     }
 
     /// <summary>Makes the visit and token for a consultation being billed. The bill marks it billed.</summary>
     internal static async Task<(long VisitId, int TokenNo)> CreateWalkIn(SqlConnection c, IDbTransaction tx, long patientId, string uhid, DoctorDto doctor, VisitTypeInfo vt,
-        int facilityId, DateOnly today, string by)
+        int facilityId, DateOnly today, string by, string cat = "OPD")
     {
-        var visitNo = await Hmis.Api.Framework.NumberSeries.NextAsync(c, tx, facilityId, "VISIT");
+        var visitNo = await Hmis.Api.Framework.NumberSeries.NextAsync(c, tx, facilityId, SeriesKey(cat));
         var token = await NextNumber(c, tx, facilityId, today, "TOKEN", doctor.Id);
         long visitId;
         try
         {
             visitId = await c.ExecuteScalarAsync<long>(@"
-                INSERT opd.Visit (VisitNo, FacilityId, PatientId, DoctorId, DepartmentId, VisitDate, TokenNo, VisitType, Fee, BillStatus, CreatedBy)
+                INSERT opd.Visit (VisitNo, FacilityId, PatientId, DoctorId, DepartmentId, VisitDate, TokenNo, VisitType, VisitCategory, Fee, BillStatus, CreatedBy)
                 OUTPUT INSERTED.VisitId
-                VALUES (@visitNo, @facilityId, @patientId, @did, @dep, @today, @token, @type, @fee, 'UNBILLED', @by)",
-                new { visitNo, facilityId, patientId, did = doctor.Id, dep = doctor.DepartmentId, today, token, type = vt.VisitType, fee = vt.Fee, by }, tx);
+                VALUES (@visitNo, @facilityId, @patientId, @did, @dep, @today, @token, @type, @cat, @fee, 'UNBILLED', @by)",
+                new { visitNo, facilityId, patientId, did = doctor.Id, dep = doctor.DepartmentId, today, token, type = vt.VisitType, cat, fee = vt.Fee, by }, tx);
         }
         catch (SqlException sx) when (IsUniqueViolation(sx, "UX_Visit_PatientDoctorDay"))
         {

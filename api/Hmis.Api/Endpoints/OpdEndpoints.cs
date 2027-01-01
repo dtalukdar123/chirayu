@@ -72,8 +72,8 @@ public static class OpdEndpoints
         opd.MapGet("/slots", (int doctorId, DateOnly date, OpdService svc, HttpContext http) =>
             Run(http, async (fac, _) => Results.Ok(await svc.SlotsAsync(doctorId, date, fac))))
             .RequireAuthorization(Permissions.OpdAny);
-        opd.MapGet("/visit-type", (string? uhid, int? doctorId, DateOnly? date, OpdService svc, HttpContext http) =>
-            Run(http, async (fac, _) => Results.Ok(await svc.VisitTypeAsync(uhid, doctorId, date, fac))))
+        opd.MapGet("/visit-type", (string? uhid, int? doctorId, DateOnly? date, string? category, OpdService svc, HttpContext http) =>
+            Run(http, async (fac, _) => Results.Ok(await svc.VisitTypeAsync(uhid, doctorId, date, fac, category))))
             .RequireAuthorization(Permissions.OpdAny);
 
         var appt = app.MapGroup("/api/opd/appointments");
@@ -98,8 +98,8 @@ public static class OpdEndpoints
         visits.MapPost("", (VisitRequest body, OpdService svc, HttpContext http) =>
             Run(http, async (fac, by) => Results.Ok(await svc.CreateVisitAsync(body, fac, by))))
             .RequireAuthorization(Permissions.OpdBook);
-        visits.MapGet("", (DateOnly? date, int? doctorId, int? departmentId, string? status, string? uhid, OpdService svc, HttpContext http) =>
-            Run(http, async (fac, _) => Results.Ok(await svc.VisitsAsync(fac, date, doctorId, departmentId, status, uhid))))
+        visits.MapGet("", (DateOnly? date, int? doctorId, int? departmentId, string? status, string? uhid, string? category, OpdService svc, HttpContext http) =>
+            Run(http, async (fac, _) => Results.Ok(await svc.VisitsAsync(fac, date, doctorId, departmentId, status, uhid, category))))
             .RequireAuthorization(Permissions.OpdAny);
         visits.MapGet("/one", (long id, OpdService svc, HttpContext http) =>
             Run(http, async (_, _) => Results.Ok(await svc.VisitAsync(id))))

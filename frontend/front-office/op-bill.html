@@ -532,7 +532,8 @@
       const code = q.serviceCode || (svc ? svc.code : 'CONSULT');
       const gross = q.grossAmount ?? null;
       const dpct = gross && l.disc != null ? Math.round(Number(l.disc) * 10000 / gross) / 100 : '';
-      const docCell = isVisit ? esc(v ? 'Dr ' + v.doctorName : cd ? 'Dr ' + cd.name : (q.doctorName ? 'Dr ' + q.doctorName : ''))
+      const docCell = l.consultDoctorId ? `${esc(cd ? 'Dr ' + cd.name : (q.doctorName ? 'Dr ' + q.doctorName : ''))}<select data-k="consultCategory" aria-label="Visit" style="margin-top:2px">${[['OPD', 'OPD'], ['ER', 'Emergency'], ['DAYCARE', 'Day care']].map(([c, t]) => `<option value="${c}" ${(l.consultCategory || 'OPD') === c ? 'selected' : ''}>${t}</option>`).join('')}</select>`
+        : isVisit ? esc(v ? 'Dr ' + v.doctorName : cd ? 'Dr ' + cd.name : (q.doctorName ? 'Dr ' + q.doctorName : ''))
         : needsDoc(svc) ? `<select data-k="doctorId" aria-label="Doctor for ${esc(name)}">${docOptions(l.doctorId, svc.doctorRequirement === 'REQUIRED' ? 'Choose doctor *' : 'No doctor')}</select>` : '<span class="code">—</span>';
       return `<tr data-i="${i}" class="${svc && svc.doctorRequirement === 'REQUIRED' && !l.doctorId ? 'err' : ''}">
         <td>${i + 1}</td>
@@ -560,6 +561,7 @@
     if (k === 'qty') l.qty = Math.max(1, Math.min(999, Number(val) || 1));
     if (k === 'rate') l.rate = val === '' ? null : Number(val);
     if (k === 'doctorId') l.doctorId = Number(val) || null;
+    if (k === 'consultCategory') l.consultCategory = val;
     if (k === 'remarks') { l.remarks = val.trim(); return; }
     if (k === 'disc') l.disc = val === '' ? null : Math.max(0, Number(val));
     if (k === 'pct') { const q = quote && quote.lines[Number(tr.dataset.i)]; l.disc = val === '' ? null : r2((q ? q.grossAmount : 0) * Math.min(100, Number(val)) / 100); }
@@ -587,7 +589,7 @@
   const payload = () => {
     const anyDisc = !planId() && lines.some((l) => l.disc != null && Number(l.disc) > 0);
     return lines.map((l) => {
-      const base = l.visitId ? { visitId: l.visitId, qty: 1 } : l.consultDoctorId ? { consultDoctorId: l.consultDoctorId, qty: 1 }
+      const base = l.visitId ? { visitId: l.visitId, qty: 1 } : l.consultDoctorId ? { consultDoctorId: l.consultDoctorId, qty: 1, consultCategory: l.consultCategory || 'OPD' }
         : { serviceId: l.serviceId, qty: l.qty || 1, rate: l.rate ?? null, doctorId: l.doctorId || null };
       if (l.orderId) base.orderId = l.orderId;
       if (anyDisc) base.discountAmount = Number(l.disc || 0);

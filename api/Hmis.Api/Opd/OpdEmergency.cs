@@ -14,16 +14,16 @@ public sealed partial class OpdService
         int doctorId, int facilityId, DateOnly today, string erNo, string by)
     {
         var doctor = await FindDoctor(c, tx, doctorId, facilityId);
-        var fee = await c.ExecuteScalarAsync<decimal>("SELECT NewVisitFee FROM opd.Doctor WHERE DoctorId = @doctorId", new { doctorId = doctor.Id }, tx);
-        var visitNo = await Hmis.Api.Framework.NumberSeries.NextAsync(c, tx, facilityId, "VISIT");
+        var fee = await c.ExecuteScalarAsync<decimal>("SELECT ISNULL(EmergencyFee, NewVisitFee) FROM opd.Doctor WHERE DoctorId = @doctorId", new { doctorId = doctor.Id }, tx);
+        var visitNo = await Hmis.Api.Framework.NumberSeries.NextAsync(c, tx, facilityId, "ERVISIT");
         var token = await NextNumber(c, tx, facilityId, today, "TOKEN", doctor.Id);
         long visitId;
         try
         {
             visitId = await c.ExecuteScalarAsync<long>(@"
-                INSERT opd.Visit (VisitNo, FacilityId, PatientId, DoctorId, DepartmentId, VisitDate, TokenNo, VisitType, Fee, Status, BillStatus, StartedAt, CreatedBy)
+                INSERT opd.Visit (VisitNo, FacilityId, PatientId, DoctorId, DepartmentId, VisitDate, TokenNo, VisitType, VisitCategory, Fee, Status, BillStatus, StartedAt, CreatedBy)
                 OUTPUT INSERTED.VisitId
-                VALUES (@visitNo, @facilityId, @patientId, @did, @dep, @today, @token, 'EMERGENCY', @fee, 'IN_CONSULT', 'UNBILLED', SYSUTCDATETIME(), @by)",
+                VALUES (@visitNo, @facilityId, @patientId, @did, @dep, @today, @token, 'EMERGENCY', 'ER', @fee, 'IN_CONSULT', 'UNBILLED', SYSUTCDATETIME(), @by)",
                 new { visitNo, facilityId, patientId, did = doctor.Id, dep = doctor.DepartmentId, today, token, fee, by }, tx);
         }
         catch (SqlException sx) when (IsUniqueViolation(sx, "UX_Visit_PatientDoctorDay"))

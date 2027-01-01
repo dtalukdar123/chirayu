@@ -12,6 +12,9 @@
   const { $, $$, esc, api, ui } = H;
 
   const VT = { NEW: 'New visit', FOLLOWUP: 'Paid follow-up', FREE_FOLLOWUP: 'Free follow-up', EMERGENCY: 'Emergency' };
+  /** Visit categories (change 120). */
+  const CAT = { OPD: 'OPD', ER: 'Emergency', DAYCARE: 'Day care' };
+  const catTag = (c) => (c && c !== 'OPD' ? `<span class="tag ${c === 'ER' ? 'danger' : 'info'}">${CAT[c]}</span>` : '');
   const VISIT_STATUS = { WAITING: 'Waiting', CALLED: 'Called', IN_CONSULT: 'In consultation', COMPLETED: 'Completed', CANCELLED: 'Cancelled' };
   const APPT_STATUS = { BOOKED: 'Booked', ARRIVED: 'Arrived', CANCELLED: 'Cancelled', NOSHOW: 'Did not come' };
   const SOURCES = [{ code: 'DESK', name: 'At the desk' }, { code: 'PHONE', name: 'Phone call' }, { code: 'ONLINE', name: 'Online' }, { code: 'REFERRAL', name: 'Referral' }];
@@ -181,7 +184,7 @@
     const hosp = H.config.hospitalName;
     return `<div class="slip">
       <div class="slip-h">${esc(hosp)}</div>
-      <div class="slip-k">OPD token</div>
+      <div class="slip-k">${esc((CAT[v.visitCategory] || 'OPD') === 'OPD' ? 'OPD' : CAT[v.visitCategory])} token · ${esc(v.visitNo || '')}</div>
       <div class="slip-token">${esc(v.tokenNo)}</div>
       <div class="slip-doc">Dr ${esc(v.doctorName)}</div>
       <div>${esc(v.departmentName || '')}${v.roomNo ? ' · Room ' + esc(v.roomNo) : ''}</div>
@@ -247,6 +250,7 @@
     body.innerHTML = `
       ${appt ? `<div class="alert alert-info" style="margin:0 0 8px"><div><p><strong>Appointment ${esc(time(appt.startTime))}</strong> with Dr ${esc(appt.doctorName)} · ${esc(appt.patientName)}${appt.mobile ? ' · ' + esc(appt.mobile) : ''}${appt.provisional ? '<br>Booked by phone or online before registration. Find the registered patient, or register them first.' : ''}</p></div></div>` : ''}
       <div class="fields">
+        <div class="field" style="grid-column:1/-1"><span class="label">Visit</span><div class="seg" id="iv-cat">${Object.entries(CAT).map(([k, l], i) => `<label><input type="radio" name="iv-cat" value="${k}" ${i === 0 ? 'checked' : ''}><span>${l}</span></label>`).join('')}</div></div>
         <div class="pp-host" style="grid-column:1/-1"></div>
         ${appt ? '' : `<div class="field w6"><label for="iv-dep">Department</label><select id="iv-dep"></select></div>
         <div class="field w6"><label for="iv-doc">Doctor <span class="req">*</span></label><select id="iv-doc"></select><span class="help" id="iv-doc-help"></span><span class="err" role="alert"></span></div>`}
@@ -256,7 +260,7 @@
       ${appt && appt.provisional ? `<p class="help" style="margin:4px 0 0"><a href="${H.root()}front-office/patient-registration.html?firstName=${encodeURIComponent(appt.patientName || '')}&mobile=${encodeURIComponent(appt.mobile || '')}" target="_blank" rel="noopener">Register ${esc(appt.patientName)} as a new patient</a> (opens a new tab), then search here.</p>` : ''}`;
 
     const d = ui.dialog({
-      title: appt ? 'Patient arrived: issue token' : 'Walk-in OPD visit',
+      title: appt ? 'Patient arrived: issue token' : 'New visit: OPD, emergency or day care',
       body,
       buttons: [{ label: 'Cancel', value: 'cancel' }, { label: 'Issue token', value: 'ok', primary: true }]
     });
@@ -265,6 +269,8 @@
     let typeInfo = null, seq = 0;
     const docSel = $('#iv-doc', body), depSel = $('#iv-dep', body);
     const doctorId = () => (appt ? appt.doctorId : Number(docSel.value) || null);
+    const cat = () => ($('input[name="iv-cat"]:checked', body) || {}).value || 'OPD';
+    $('#iv-cat', body).addEventListener('change', () => refreshType());
 
     async function refreshType() {
       const p = picker.value, did = doctorId();
@@ -275,11 +281,11 @@
       const my = ++seq;
       box.innerHTML = '<span class="help">Checking earlier visits…</span>';
       try {
-        const info = await api.get(`/api/opd/visit-type?uhid=${encodeURIComponent(p.uhid)}&doctorId=${did}&date=${H.today()}`);
+        const info = await api.get(`/api/opd/visit-type?uhid=${encodeURIComponent(p.uhid)}&doctorId=${did}&date=${H.today()}&category=${cat()}`);
         if (my !== seq) return;
         typeInfo = info;
         box.innerHTML = visitTypeHtml(info);
-        $('#iv-new-wrap', body).hidden = info.visitType === 'NEW';
+        $('#iv-new-wrap', body).hidden = info.visitType === 'NEW' || cat() !== 'OPD';
       } catch (e) { box.innerHTML = `<span class="help">${esc(e.message)}</span>`; }
     }
 
@@ -326,7 +332,7 @@
         try {
           created = await api.post('/api/opd/visits', {
             uhid: p.uhid, doctorId: doctorId(), appointmentId: appt ? appt.id : null,
-            visitType: $('#iv-new', body).checked ? 'NEW' : null
+            visitType: $('#iv-new', body).checked ? 'NEW' : null, category: cat()
           });
           d.close('done');
         } catch (e) {
@@ -363,7 +369,7 @@
   }
 
   H.opd = {
-    VT, VISIT_STATUS, APPT_STATUS, SOURCES, DAYS, DAYS_LONG,
+    VT, CAT, catTag, VISIT_STATUS, APPT_STATUS, SOURCES, DAYS, DAYS_LONG,
     time, money, isoDay, addDays, dayLabel, ageSex, minutesSince, sessionsText,
     departments, doctors, loadLookups, patientPicker, finder, visitTypeHtml, slip, slipHtml, printSlip, issueVisit, askReason
   };

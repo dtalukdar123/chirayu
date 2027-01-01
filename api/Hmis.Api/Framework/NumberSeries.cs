@@ -26,6 +26,8 @@ public sealed partial class NumberSeries
     {
         new("UHID", "Patients", "UHID (patient registration)", "", "NONE", "", 9, "NEVER", "UHID"),
         new("VISIT", "Patients", "OPD visit number", "OP", "DATE", "", 5, "DAY", "VISIT"),
+        new("ERVISIT", "Patients", "Emergency visit number", "EV", "DATE", "", 5, "DAY", null),
+        new("DCVISIT", "Patients", "Day care visit number", "DC", "DATE", "", 5, "DAY", null),
         new("BILL", "OPD billing", "OPD bill", "OPB/", "FY", "/", 6, "FY", "BILL"),
         new("RECEIPT", "OPD billing", "Receipt (all counters)", "RCT/", "FY", "/", 6, "FY", "RECEIPT"),
         new("ADVANCE", "OPD billing", "OPD advance", "ADV/", "FY", "/", 6, "FY", "ADVANCE"),

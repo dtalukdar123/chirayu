@@ -101,7 +101,9 @@
               <div class="field w2"><label for="d-followUpFee">Follow-up fee (₹)</label><input id="d-followUpFee" type="number" min="0" max="100000" step="1"><span class="err" role="alert"></span></div>
               <div class="field w2"><label for="d-followUpDays">Follow-up valid (days)</label><input id="d-followUpDays" type="number" min="0" max="365" step="1"><span class="err" role="alert"></span></div>
               <div class="field w2"><label for="d-freeFollowUps">Free follow-ups</label><input id="d-freeFollowUps" type="number" min="0" max="10" step="1"><span class="err" role="alert"></span></div>
-              <div class="field w4 rule-note" id="rule-note"></div>
+              <div class="field w2"><label for="d-emergencyFee">Emergency fee (₹)</label><input id="d-emergencyFee" type="number" min="0" max="100000" step="1" placeholder="= new visit"><span class="err" role="alert"></span></div>
+              <div class="field w2"><label for="d-daycareFee">Day care fee (₹)</label><input id="d-daycareFee" type="number" min="0" max="100000" step="1" placeholder="= new visit"><span class="err" role="alert"></span></div>
+              <div class="field w12 rule-note" id="rule-note"></div>
             </div>
           </section>
           <div class="two">
@@ -149,7 +151,7 @@
   const { $, $$, esc, api, ui } = H;
   if (!H.shell.render()) return;
   const canEdit = H.auth.can('opd.masters');
-  const FIELDS = ['code', 'name', 'gender', 'departmentId', 'designationCode', 'registrationNo', 'roomNo', 'mobile', 'email', 'newVisitFee', 'followUpFee', 'followUpDays', 'freeFollowUps'];
+  const FIELDS = ['code', 'name', 'gender', 'departmentId', 'designationCode', 'registrationNo', 'roomNo', 'mobile', 'email', 'newVisitFee', 'followUpFee', 'followUpDays', 'freeFollowUps', 'emergencyFee', 'daycareFee'];
   let deps = [], docs = [], current = null, sessions = [], dirty = false;
   HMIS.shell.isDirty = () => dirty;   // Back and Close ask before leaving unsaved work
 
@@ -379,6 +381,7 @@
       designationCode: g('designationCode') || null, qualificationCodes: quals.slice(), registrationNo: g('registrationNo') || null,
       roomNo: g('roomNo') || null, mobile: g('mobile') || null, email: g('email') || null,
       newVisitFee: num('newVisitFee'), followUpFee: num('followUpFee'), followUpDays: num('followUpDays'), freeFollowUps: num('freeFollowUps'),
+      emergencyFee: num('emergencyFee'), daycareFee: num('daycareFee'),
       active: $('#d-active').checked, employeeId: empPicker.value ? empPicker.value.id : null
     };
     // Quick checks before going to the server.

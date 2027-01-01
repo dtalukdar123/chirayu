@@ -140,7 +140,7 @@
         <td><strong>${esc(v.patientName)}</strong> ${v.isVip ? '<span class="tag vip">VIP</span>' : ''}${v.referred ? '<span class="tag info">referred</span>' : ''}
           <div class="sub">${esc(v.uhid)} · ${esc(O.ageSex(v))}${v.mobile ? ' · ' + esc(v.mobile) : ''}</div>
           ${v.allergies && !/^nkda$/i.test(v.allergies) ? `<div class="sub allergy">Allergy: ${esc(v.allergies)}</div>` : ''}</td>
-        <td>${esc(O.VT[v.visitType] || v.visitType)}<div class="sub">${v.appointmentTime ? 'appt ' + esc(O.time(v.appointmentTime)) : 'walk-in'} · ${v.billStatus === 'UNBILLED' ? 'fee not paid' : v.billStatus === 'FREE' ? 'no fee' : 'paid'}</div></td>
+        <td>${O.catTag ? O.catTag(v.visitCategory) : ''} ${esc(O.VT[v.visitType] || v.visitType)}<div class="sub">${v.appointmentTime ? 'appt ' + esc(O.time(v.appointmentTime)) : 'walk-in'} · ${v.billStatus === 'UNBILLED' ? 'fee not paid' : v.billStatus === 'FREE' ? 'no fee' : 'paid'}</div></td>
         <td>${esc(hm(v.arrivedAt))}${waited != null ? `<div class="sub ${waited >= 45 ? 'wait-long' : ''}">waiting ${waited} min</div>` : v.completedAt ? `<div class="sub">done ${esc(hm(v.completedAt))}</div>` : ''}</td>
         <td><span class="tag ${v.status === 'COMPLETED' ? 'ok' : v.status === 'CALLED' ? 'warn' : v.status === 'IN_CONSULT' ? 'info' : ''}">${esc(v.status === 'IN_CONSULT' ? 'With doctor' : O.VISIT_STATUS[v.status])}</span></td>
         <td>${note}${v.diagnosis ? `<div class="sub">${esc(v.diagnosis)}</div>` : ''}</td>

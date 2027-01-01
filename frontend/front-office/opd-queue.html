@@ -29,7 +29,7 @@
     <div class="page-actions">
       <a class="btn" href="../queue/display.html" target="_blank" rel="noopener">Waiting-hall display</a>
       <a class="btn" href="appointments.html">Appointments</a>
-      <button class="btn btn-primary" type="button" id="walkin">Walk-in visit</button>
+      <button class="btn btn-primary" type="button" id="walkin">New visit</button>
     </div>
   </div>
   <div class="page-body">
@@ -38,6 +38,7 @@
         <div class="field"><label for="f-date">Date</label><input id="f-date" type="date"></div>
         <div class="field"><label for="f-dep">Department</label><select id="f-dep"></select></div>
         <div class="field"><label for="f-doc">Doctor</label><select id="f-doc"></select></div>
+        <div class="field"><label for="f-cat">Visit</label><select id="f-cat"><option value="">All: OPD, emergency, day care</option><option value="OPD">OPD</option><option value="ER">Emergency</option><option value="DAYCARE">Day care</option></select></div>
         <div class="field"><label for="f-q">Find in the list</label><input id="f-q" type="search" placeholder="Token, name, UHID or mobile" autocomplete="off"></div>
         <div class="field"><button class="btn" type="button" id="refresh">Refresh</button></div>
       </div>
@@ -78,6 +79,7 @@
     const q = new URLSearchParams({ date: $('#f-date').value || H.today() });
     if ($('#f-dep').value) q.set('departmentId', $('#f-dep').value);
     if ($('#f-doc').value) q.set('doctorId', $('#f-doc').value);
+    if ($('#f-cat').value) q.set('category', $('#f-cat').value);
     try {
       visits = await api.get('/api/opd/visits?' + q.toString());
       $('#updated').textContent = 'Updated ' + new Date().toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' }) + (isToday() ? ' · refreshes every 20 seconds' : '');
@@ -112,7 +114,7 @@
         <td><span class="token">${esc(v.tokenNo)}</span></td>
         <td><strong>${esc(v.patientName)}</strong> ${v.isVip ? '<span class="tag vip">VIP</span>' : ''}<div class="sub">${esc(v.uhid)} · ${esc(O.ageSex(v))}${v.mobile ? ' · ' + esc(v.mobile) : ''}</div></td>
         <td>Dr ${esc(v.doctorName)}<div class="sub">${esc(v.departmentName || '')}${v.roomNo ? ' · Room ' + esc(v.roomNo) : ''}</div></td>
-        <td>${esc(O.VT[v.visitType] || v.visitType)}<div class="sub">${v.fee ? esc(O.money(v.fee)) + (v.billStatus === 'BILLED' ? ' · billed' : ' · not billed') : 'No charge'}${v.appointmentTime ? ' · appt ' + esc(O.time(v.appointmentTime)) : ' · walk-in'}</div></td>
+        <td>${O.catTag(v.visitCategory)} ${esc(O.VT[v.visitType] || v.visitType)}<div class="sub">${v.fee ? esc(O.money(v.fee)) + (v.billStatus === 'BILLED' ? ' · billed' : ' · not billed') : 'No charge'}${v.appointmentTime ? ' · appt ' + esc(O.time(v.appointmentTime)) : ' · walk-in'}</div></td>
         <td>${esc(new Date(v.arrivedAt).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' }))}${waited != null ? `<div class="sub ${waited >= 45 ? 'wait-long' : ''}">waiting ${waited} min</div>` : ''}</td>
         <td><span class="tag ${v.status === 'COMPLETED' ? 'ok' : v.status === 'CANCELLED' ? 'muted' : v.status === 'CALLED' ? 'warn' : v.status === 'IN_CONSULT' ? 'info' : ''}">${esc(O.VISIT_STATUS[v.status])}</span>${v.cancelReason ? `<div class="sub">${esc(v.cancelReason)}</div>` : ''}</td>
         <td class="acts">${acts.map(([to, label, cls]) => `<button type="button" class="btn btn-sm ${cls}" data-to="${to}">${esc(label)}</button>`).join('')}
@@ -154,6 +156,7 @@
   $('#f-date').addEventListener('change', () => { load(); schedule(); });
   $('#f-dep').addEventListener('change', () => { prefs.dep = $('#f-dep').value; store.set('hmis.queue.prefs', prefs); fillDoctors(); load(); });
   $('#f-doc').addEventListener('change', () => { prefs.doc = $('#f-doc').value; store.set('hmis.queue.prefs', prefs); load(); });
+  $('#f-cat').addEventListener('change', () => load());
   $('#f-q').addEventListener('input', draw);
   $('#refresh').addEventListener('click', () => load());
   $('#walkin').addEventListener('click', async () => {
