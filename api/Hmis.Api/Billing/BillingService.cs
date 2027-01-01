@@ -340,10 +340,12 @@ public sealed partial class BillingService
             else if (l.ConsultDoctorId is { } cdid)
             {
                 // A consultation without a token: priced like one; the visit is made when the bill is saved.
-                var (doc, vt) = await OpdService.WalkInQuote(c, tx, patientId, cdid, facilityId, Today);
+                var ccat = OpdService.Category(l.ConsultCategory);
+                var (doc, vt) = await OpdService.WalkInQuote(c, tx, patientId, cdid, facilityId, Today, ccat);
                 if (!consultDoctors.Add(doc.Id)) throw Invalid("lines", $"The consultation with Dr {doc.Name} is listed twice");
                 line.ServiceId = consult.Id; line.ServiceCode = consult.Code; line.GroupCode = consult.GroupCode;
-                line.ServiceName = $"Consultation, Dr {doc.Name} ({(vt.VisitType == "NEW" ? "new visit" : vt.VisitType == "FREE_FOLLOWUP" ? "free follow-up" : "follow-up")})";
+                line.ServiceName = $"Consultation, Dr {doc.Name} ({(ccat == "ER" ? "emergency" : ccat == "DAYCARE" ? "day care" : vt.VisitType == "NEW" ? "new visit" : vt.VisitType == "FREE_FOLLOWUP" ? "free follow-up" : "follow-up")})";
+                line.ConsultCategory = ccat;
                 line.DoctorId = doc.Id; line.DoctorName = doc.Name; line.ConsultDoctorId = doc.Id; line.VisitType = vt.VisitType; line.Qty = 1; line.DoctorRequirement = "REQUIRED";
                 line.BasePrice = vt.Fee;
                 line.UnitPrice = R2(vt.Fee * (100 - disc) / 100);
@@ -790,8 +792,9 @@ public sealed partial class BillingService
         // Consultations billed without a token: make the OPD visit and token now, in the same transaction.
         foreach (var ln in q.Lines.Where(x => x.ConsultDoctorId is not null))
         {
-            var (doc, vt) = await OpdService.WalkInQuote(c, tx, p.PatientId, ln.ConsultDoctorId!.Value, facilityId, Today);
-            var (visitId, _) = await OpdService.CreateWalkIn(c, tx, p.PatientId, p.Uhid, doc, vt, facilityId, Today, by);
+            var ccat = OpdService.Category(ln.ConsultCategory);
+            var (doc, vt) = await OpdService.WalkInQuote(c, tx, p.PatientId, ln.ConsultDoctorId!.Value, facilityId, Today, ccat);
+            var (visitId, _) = await OpdService.CreateWalkIn(c, tx, p.PatientId, p.Uhid, doc, vt, facilityId, Today, by, ccat);
             ln.VisitId = visitId;
         }
         // An OP package's services follow it on the bill at ₹0, so the lab (and the record) gets each of them (change 065).

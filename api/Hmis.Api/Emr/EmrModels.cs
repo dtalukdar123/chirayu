@@ -256,6 +256,7 @@ internal sealed class ServicePick
 
 public sealed class WorklistVisit
 {
+    public string VisitCategory { get; set; } = "OPD";
     public long VisitId { get; set; }
     public string VisitNo { get; set; } = "";
     public DateOnly VisitDate { get; set; }
@@ -286,6 +287,7 @@ public sealed class WorklistVisit
 internal sealed class WorklistRow
 {
     public long VisitId { get; set; }
+    public string VisitCategory { get; set; } = "OPD";
     public string VisitNo { get; set; } = "";
     public DateOnly VisitDate { get; set; }
     public int TokenNo { get; set; }

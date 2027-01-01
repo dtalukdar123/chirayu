@@ -92,7 +92,7 @@ public sealed class EmrService
         var rows = await c.QueryAsync<WorklistRow>(@"
             SELECT v.VisitId, v.VisitNo, v.VisitDate, v.TokenNo, v.DoctorId, d.FullName AS DoctorName, p.Uhid,
                    CONCAT_WS(' ', p.FirstName, p.MiddleName, p.LastName) AS PatientName, p.GenderCode AS Gender, p.DateOfBirth AS Dob, p.Mobile, p.IsVip,
-                   v.VisitType, v.Status, v.BillStatus, a.StartTime AS AppointmentStart, v.ArrivedAt, v.CalledAt, v.StartedAt, v.CompletedAt,
+                   v.VisitType, v.VisitCategory, v.Status, v.BillStatus, a.StartTime AS AppointmentStart, v.ArrivedAt, v.CalledAt, v.StartedAt, v.CompletedAt,
                    e.Status AS NoteStatus, pc.Allergies,
                    (SELECT TOP 1 x.Description FROM emr.EncounterDiagnosis x WHERE x.EncounterId = e.EncounterId ORDER BY x.[LineNo]) AS Diagnosis,
                    CAST(CASE WHEN EXISTS (SELECT 1 FROM emr.Referral r WHERE r.PatientId = v.PatientId AND r.Status = 'OPEN'
@@ -109,7 +109,7 @@ public sealed class EmrService
         {
             VisitId = r.VisitId, VisitNo = r.VisitNo, VisitDate = r.VisitDate, TokenNo = r.TokenNo, DoctorId = r.DoctorId, DoctorName = r.DoctorName,
             Uhid = r.Uhid, PatientName = r.PatientName, Gender = r.Gender, Dob = r.Dob, Mobile = r.Mobile, IsVip = r.IsVip,
-            VisitType = r.VisitType, Status = r.Status, BillStatus = r.BillStatus, AppointmentTime = r.AppointmentStart?.ToString(@"hh\:mm"),
+            VisitType = r.VisitType, VisitCategory = r.VisitCategory, Status = r.Status, BillStatus = r.BillStatus, AppointmentTime = r.AppointmentStart?.ToString(@"hh\:mm"),
             ArrivedAt = r.ArrivedAt, CalledAt = r.CalledAt, StartedAt = r.StartedAt, CompletedAt = r.CompletedAt,
             NoteStatus = r.NoteStatus, Allergies = r.Allergies, Diagnosis = r.Diagnosis, Referred = r.Referred
         }).ToList();

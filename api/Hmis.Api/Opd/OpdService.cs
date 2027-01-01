@@ -58,7 +58,7 @@ public sealed partial class OpdService
     private const string DoctorSql = @"
         SELECT d.DoctorId AS Id, d.Code, d.FullName AS Name, d.GenderCode AS Gender, d.Qualification, d.RegistrationNo,
                d.DepartmentId, dep.Name AS DepartmentName, d.Designation, d.DesignationCode, d.QualificationCodes, d.RoomNo, d.Mobile, d.Email,
-               d.NewVisitFee, d.FollowUpFee, CAST(d.FollowUpDays AS int) AS FollowUpDays,
+               d.NewVisitFee, d.EmergencyFee, d.DaycareFee, d.FollowUpFee, CAST(d.FollowUpDays AS int) AS FollowUpDays,
                CAST(d.FreeFollowUps AS int) AS FreeFollowUps, d.IsActive AS Active,
                d.EmployeeId, emp.EmpCode AS EmployeeCode, d.UserId, au.Username
           FROM opd.Doctor d
@@ -82,7 +82,7 @@ public sealed partial class OpdService
                CONCAT_WS(' ', p.FirstName, p.MiddleName, p.LastName) AS PatientName,
                p.GenderCode AS Gender, p.DateOfBirth AS Dob, p.Mobile, p.IsVip,
                v.DoctorId, d.FullName AS DoctorName, dep.Name AS DepartmentName, " + string.Format(RoomSql, "v.VisitDate") + @" AS RoomNo,
-               v.VisitType, v.Fee, v.Status, v.BillStatus, v.AppointmentId, a.StartTime AS AppointmentStart,
+               v.VisitType, v.VisitCategory, v.Fee, v.Status, v.BillStatus, v.AppointmentId, a.StartTime AS AppointmentStart,
                v.ArrivedAt, v.CalledAt, v.StartedAt, v.CompletedAt, v.CancelReason, v.CreatedBy
           FROM opd.Visit v
           JOIN pat.Patient p ON p.PatientId = v.PatientId
@@ -146,7 +146,7 @@ public sealed partial class OpdService
 
     private static VisitDto VisitToDto(VisitRow r) => new()
     {
-        Id = r.Id, VisitNo = r.VisitNo, VisitDate = r.VisitDate, TokenNo = r.TokenNo, Uhid = r.Uhid, PatientName = r.PatientName,
+        Id = r.Id, VisitCategory = r.VisitCategory, VisitNo = r.VisitNo, VisitDate = r.VisitDate, TokenNo = r.TokenNo, Uhid = r.Uhid, PatientName = r.PatientName,
         Gender = r.Gender, Dob = r.Dob, Mobile = r.Mobile, IsVip = r.IsVip, DoctorId = r.DoctorId, DoctorName = r.DoctorName,
         DepartmentName = r.DepartmentName, RoomNo = r.RoomNo, VisitType = r.VisitType, Fee = r.Fee, Status = r.Status,
         BillStatus = r.BillStatus, AppointmentId = r.AppointmentId,
@@ -302,6 +302,8 @@ public sealed partial class OpdService
         if (mobile is not null && !MobileRx().IsMatch(mobile)) errors["mobile"] = new[] { "Enter a 10-digit mobile number" };
         if (email is not null && !EmailRx().IsMatch(email)) errors["email"] = new[] { "Enter a valid email address" };
         if (b.NewVisitFee is < 0 or > 100000) errors["newVisitFee"] = new[] { "Fee must be between 0 and 1,00,000" };
+        if (b.EmergencyFee is < 0 or > 100000) errors["emergencyFee"] = new[] { "Fee must be between 0 and 1,00,000" };
+        if (b.DaycareFee is < 0 or > 100000) errors["daycareFee"] = new[] { "Fee must be between 0 and 1,00,000" };
         if (b.FollowUpFee is < 0 or > 100000) errors["followUpFee"] = new[] { "Fee must be between 0 and 1,00,000" };
         if (b.FollowUpDays is < 0 or > 365) errors["followUpDays"] = new[] { "Between 0 and 365 days" };
         if (b.FreeFollowUps is < 0 or > 10) errors["freeFollowUps"] = new[] { "Between 0 and 10" };
@@ -353,7 +355,7 @@ public sealed partial class OpdService
             name, gender = Clean(b.Gender, 20), qualification = qualText, qualCodes = qualCodes.Length == 0 ? null : string.Join(",", qualCodes),
             regNo = Clean(b.RegistrationNo, 40),
             dep = b.DepartmentId, designation = desigName, desigCode, room = Clean(b.RoomNo, 20), mobile, email,
-            newFee = b.NewVisitFee ?? 0, fuFee = b.FollowUpFee ?? 0, fuDays = b.FollowUpDays ?? 7, freeFu = b.FreeFollowUps ?? 1,
+            newFee = b.NewVisitFee ?? 0, erFee = b.EmergencyFee, dcFee = b.DaycareFee, fuFee = b.FollowUpFee ?? 0, fuDays = b.FollowUpDays ?? 7, freeFu = b.FreeFollowUps ?? 1,
             active = b.Active ?? true, employeeId = b.EmployeeId
         };
 
@@ -368,17 +370,17 @@ public sealed partial class OpdService
             var code = "DR" + ((last ?? 0) + 1).ToString("D4");
             var newId = await c.ExecuteScalarAsync<int>(@"
                 INSERT opd.Doctor (FacilityId, Code, FullName, GenderCode, Qualification, QualificationCodes, RegistrationNo, DepartmentId,
-                                   Designation, DesignationCode, RoomNo, Mobile, Email, NewVisitFee, FollowUpFee, FollowUpDays, FreeFollowUps, IsActive,
+                                   Designation, DesignationCode, RoomNo, Mobile, Email, NewVisitFee, EmergencyFee, DaycareFee, FollowUpFee, FollowUpDays, FreeFollowUps, IsActive,
                                    EmployeeId, UserId, CreatedBy)
                 OUTPUT INSERTED.DoctorId
                 VALUES (@facilityId, @code, @name, @gender, @qualification, @qualCodes, @regNo, @dep,
-                        @designation, @desigCode, @room, @mobile, @email, @newFee, @fuFee, @fuDays, @freeFu, @active,
+                        @designation, @desigCode, @room, @mobile, @email, @newFee, @erFee, @dcFee, @fuFee, @fuDays, @freeFu, @active,
                         @employeeId, @employeeUserId, @by)",
                 new
                 {
                     facilityId, code, by, values.name, values.gender, values.qualification, values.qualCodes, values.regNo, values.dep,
                     values.designation, values.desigCode,
-                    values.room, values.mobile, values.email, values.newFee, values.fuFee, values.fuDays, values.freeFu, values.active,
+                    values.room, values.mobile, values.email, values.newFee, values.erFee, values.dcFee, values.fuFee, values.fuDays, values.freeFu, values.active,
                     values.employeeId, employeeUserId
                 }, tx);
             await Audit(c, tx, "Doctor", code, "C", null, values, by);
@@ -393,7 +395,7 @@ public sealed partial class OpdService
                 UPDATE opd.Doctor SET FullName = @name, GenderCode = @gender, Qualification = @qualification, QualificationCodes = @qualCodes,
                        RegistrationNo = @regNo, DepartmentId = @dep, Designation = @designation, DesignationCode = @desigCode,
                        RoomNo = @room, Mobile = @mobile, Email = @email,
-                       NewVisitFee = @newFee, FollowUpFee = @fuFee, FollowUpDays = @fuDays, FreeFollowUps = @freeFu, IsActive = @active,
+                       NewVisitFee = @newFee, EmergencyFee = @erFee, DaycareFee = @dcFee, FollowUpFee = @fuFee, FollowUpDays = @fuDays, FreeFollowUps = @freeFu, IsActive = @active,
                        EmployeeId = @employeeId,
                        UserId = CASE WHEN @employeeId IS NOT NULL THEN @employeeUserId WHEN @hadEmployee = 1 THEN NULL ELSE UserId END,
                        UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @by
@@ -402,7 +404,7 @@ public sealed partial class OpdService
                 {
                     id, by, values.name, values.gender, values.qualification, values.qualCodes, values.regNo, values.dep,
                     values.designation, values.desigCode,
-                    values.room, values.mobile, values.email, values.newFee, values.fuFee, values.fuDays, values.freeFu, values.active,
+                    values.room, values.mobile, values.email, values.newFee, values.erFee, values.dcFee, values.fuFee, values.fuDays, values.freeFu, values.active,
                     values.employeeId, employeeUserId, hadEmployee = old.EmployeeId is null ? 0 : 1
                 });
             old.Sessions = new List<SessionDto>();
@@ -556,8 +558,20 @@ public sealed partial class OpdService
 
     // ------------------------------------------------------------------ visit type (new / follow-up)
 
-    private static async Task<VisitTypeInfo> ComputeVisitType(SqlConnection c, IDbTransaction? tx, long patientId, DoctorDto d, DateOnly date)
+    /// <summary>Visit category (change 120): OPD, ER (emergency) or DAYCARE; each has its own number series and fee.</summary>
+    internal static string Category(string? v)
     {
+        var x = (v ?? "").Trim().ToUpperInvariant();
+        return x switch { "" or "OPD" => "OPD", "ER" or "EMERGENCY" => "ER", "DAYCARE" or "DC" => "DAYCARE",
+            _ => throw new ValidationFailed(new() { ["category"] = new[] { "Choose OPD, emergency or day care" } }) };
+    }
+    internal static string SeriesKey(string cat) => cat switch { "ER" => "ERVISIT", "DAYCARE" => "DCVISIT", _ => "VISIT" };
+
+    private static async Task<VisitTypeInfo> ComputeVisitType(SqlConnection c, IDbTransaction? tx, long patientId, DoctorDto d, DateOnly date, string cat = "OPD")
+    {
+        // Emergency and day care: their own fee (the new-visit fee when not set); the follow-up rules are for OPD visits.
+        if (cat == "ER") return new VisitTypeInfo { VisitType = "EMERGENCY", Fee = d.EmergencyFee ?? d.NewVisitFee };
+        if (cat == "DAYCARE") return new VisitTypeInfo { VisitType = "NEW", Fee = d.DaycareFee ?? d.NewVisitFee };
         var info = new VisitTypeInfo { VisitType = "NEW", Fee = d.NewVisitFee };
         if (d.FollowUpDays <= 0) return info;
         var last = await c.QuerySingleOrDefaultAsync<LastVisitRow>(@"
@@ -579,12 +593,12 @@ public sealed partial class OpdService
         return info;
     }
 
-    public async Task<VisitTypeInfo> VisitTypeAsync(string? uhid, int? doctorId, DateOnly? date, int facilityId)
+    public async Task<VisitTypeInfo> VisitTypeAsync(string? uhid, int? doctorId, DateOnly? date, int facilityId, string? category = null)
     {
         await using var c = await _db.OpenAsync();
         var p = await FindPatient(c, null, uhid);
         var d = await FindDoctor(c, null, doctorId, facilityId);
-        return await ComputeVisitType(c, null, p.PatientId, d, date ?? Today);
+        return await ComputeVisitType(c, null, p.PatientId, d, date ?? Today, Category(category));
     }
 
     // ------------------------------------------------------------------ appointments
@@ -769,27 +783,28 @@ public sealed partial class OpdService
         var leave = await LeaveOn(c, null, doctor.Id, today);
         if (leave is not null) throw new OpdConflict($"Dr {doctor.Name} is on leave today. Choose another doctor.");
 
+        var cat = Category(b.Category);
         var existing = await c.ExecuteScalarAsync<int?>(@"SELECT TOP 1 TokenNo FROM opd.Visit
-             WHERE PatientId = @pid AND DoctorId = @did AND VisitDate = @today AND Status <> 'CANCELLED'",
-            new { pid = patient.PatientId, did = doctor.Id, today });
+             WHERE PatientId = @pid AND DoctorId = @did AND VisitDate = @today AND VisitCategory = @cat AND Status <> 'CANCELLED'",
+            new { pid = patient.PatientId, did = doctor.Id, today, cat });
         if (existing is not null) throw new OpdConflict($"This patient is already in Dr {doctor.Name}'s queue today with token {existing}");
 
         await using var tx = await c.BeginTransactionAsync();
-        var vt = await ComputeVisitType(c, tx, patient.PatientId, doctor, today);
-        if ((b.VisitType ?? "").Trim().ToUpperInvariant() == "NEW") { vt.VisitType = "NEW"; vt.Fee = doctor.NewVisitFee; }
-        var visitNo = await Hmis.Api.Framework.NumberSeries.NextAsync(c, tx, facilityId, "VISIT");
+        var vt = await ComputeVisitType(c, tx, patient.PatientId, doctor, today, cat);
+        if (cat == "OPD" && (b.VisitType ?? "").Trim().ToUpperInvariant() == "NEW") { vt.VisitType = "NEW"; vt.Fee = doctor.NewVisitFee; }
+        var visitNo = await Hmis.Api.Framework.NumberSeries.NextAsync(c, tx, facilityId, SeriesKey(cat));
         var token = await NextNumber(c, tx, facilityId, today, "TOKEN", doctor.Id);
         long visitId;
         try
         {
             visitId = await c.ExecuteScalarAsync<long>(@"
-                INSERT opd.Visit (VisitNo, FacilityId, PatientId, DoctorId, DepartmentId, VisitDate, TokenNo, VisitType, Fee, AppointmentId, BillStatus, CreatedBy)
+                INSERT opd.Visit (VisitNo, FacilityId, PatientId, DoctorId, DepartmentId, VisitDate, TokenNo, VisitType, VisitCategory, Fee, AppointmentId, BillStatus, CreatedBy)
                 OUTPUT INSERTED.VisitId
-                VALUES (@visitNo, @facilityId, @pid, @did, @dep, @today, @token, @type, @fee, @apptId, @bill, @by)",
+                VALUES (@visitNo, @facilityId, @pid, @did, @dep, @today, @token, @type, @cat, @fee, @apptId, @bill, @by)",
                 new
                 {
                     visitNo, facilityId, pid = patient.PatientId, did = doctor.Id, dep = doctor.DepartmentId, today, token,
-                    type = vt.VisitType, fee = vt.Fee, apptId = appt?.Id, bill = vt.Fee == 0 ? "FREE" : "UNBILLED", by
+                    type = vt.VisitType, cat, fee = vt.Fee, apptId = appt?.Id, bill = vt.Fee == 0 ? "FREE" : "UNBILLED", by
                 }, tx);
         }
         catch (SqlException ex) when (IsUniqueViolation(ex, "UX_Visit_PatientDoctorDay"))
@@ -804,7 +819,7 @@ public sealed partial class OpdService
             if (n == 0) throw new OpdConflict("This appointment was changed by someone else. Refresh and try again.");
         }
         await Audit(c, tx, "Visit", visitNo, "C", null,
-            new { visitNo, uhid = patient.Uhid, doctorId = doctor.Id, token, vt.VisitType, vt.Fee, appointmentId = appt?.Id }, by);
+            new { visitNo, uhid = patient.Uhid, doctorId = doctor.Id, token, vt.VisitType, category = cat, vt.Fee, appointmentId = appt?.Id }, by);
         await tx.CommitAsync();
         return await VisitAsync(visitId);
     }
@@ -822,15 +837,15 @@ public sealed partial class OpdService
         return dto;
     }
 
-    public async Task<IEnumerable<VisitDto>> VisitsAsync(int facilityId, DateOnly? date, int? doctorId, int? departmentId, string? status, string? uhid)
+    public async Task<IEnumerable<VisitDto>> VisitsAsync(int facilityId, DateOnly? date, int? doctorId, int? departmentId, string? status, string? uhid, string? category = null)
     {
         await using var c = await _db.OpenAsync();
         var rows = await c.QueryAsync<VisitRow>(VisitSql + @"
              WHERE v.FacilityId = @facilityId AND v.VisitDate = @date
                AND (@doctorId IS NULL OR v.DoctorId = @doctorId) AND (@departmentId IS NULL OR v.DepartmentId = @departmentId)
-               AND (@status IS NULL OR v.Status = @status) AND (@uhid IS NULL OR p.Uhid = @uhid)
+               AND (@status IS NULL OR v.Status = @status) AND (@uhid IS NULL OR p.Uhid = @uhid) AND (@cat IS NULL OR v.VisitCategory = @cat)
              ORDER BY d.FullName, v.TokenNo",
-            new { facilityId, date = date ?? Today, doctorId, departmentId, status = Clean(status, 12)?.ToUpperInvariant(), uhid = Clean(uhid, 20)?.ToUpperInvariant() });
+            new { cat = string.IsNullOrWhiteSpace(category) ? null : Category(category), facilityId, date = date ?? Today, doctorId, departmentId, status = Clean(status, 12)?.ToUpperInvariant(), uhid = Clean(uhid, 20)?.ToUpperInvariant() });
         return rows.Select(VisitToDto);
     }
 

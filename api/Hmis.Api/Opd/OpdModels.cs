@@ -23,7 +23,8 @@ public sealed record DoctorEdit(
     string? Code, string? Name, string? Gender, string? Qualification, string? RegistrationNo,
     int? DepartmentId, string? Designation, string? RoomNo, string? Mobile, string? Email,
     decimal? NewVisitFee, decimal? FollowUpFee, int? FollowUpDays, int? FreeFollowUps, bool? Active,
-    string? DesignationCode, string[]? QualificationCodes, int? EmployeeId);
+    string? DesignationCode, string[]? QualificationCodes, int? EmployeeId,
+    decimal? EmergencyFee = null, decimal? DaycareFee = null);   // change 120: blank = the new-visit fee
 
 internal sealed class EmployeeLinkRow
 {
@@ -59,6 +60,8 @@ public sealed class DoctorDto
     public string? Mobile { get; set; }
     public string? Email { get; set; }
     public decimal NewVisitFee { get; set; }
+    public decimal? EmergencyFee { get; set; }
+    public decimal? DaycareFee { get; set; }
     public decimal FollowUpFee { get; set; }
     public int FollowUpDays { get; set; }
     public int FreeFollowUps { get; set; }
@@ -197,12 +200,14 @@ public sealed class VisitTypeInfo
 
 // ------------------------------------------------------------------ visits and queue
 
-public sealed record VisitRequest(string? Uhid, int? DoctorId, long? AppointmentId, string? VisitType);
+/// <summary>Category (change 120): OPD (default), ER (emergency) or DAYCARE.</summary>
+public sealed record VisitRequest(string? Uhid, int? DoctorId, long? AppointmentId, string? VisitType, string? Category = null);
 public sealed record VisitStatusRequest(string? Status, string? Reason);
 
 public sealed class VisitDto
 {
     public long Id { get; set; }
+    public string VisitCategory { get; set; } = "OPD";
     public string VisitNo { get; set; } = "";
     public DateOnly VisitDate { get; set; }
     public int TokenNo { get; set; }
@@ -234,6 +239,7 @@ public sealed class VisitDto
 internal sealed class VisitRow
 {
     public long Id { get; set; }
+    public string VisitCategory { get; set; } = "OPD";
     public string VisitNo { get; set; } = "";
     public DateOnly VisitDate { get; set; }
     public int TokenNo { get; set; }

@@ -70,7 +70,7 @@ public sealed class TariffItemDto
 /// ConsultDoctorId: a consultation billed without a token first; saving the bill issues the OPD visit and token.</summary>
 /// <summary>PackageDoctors: for an OP package with consultations, the doctor chosen in each department (change 066).</summary>
 public sealed record LineInput(int? ServiceId, long? VisitId, int? Qty, decimal? Rate, int? DoctorId = null, decimal? DiscountAmount = null, string? Remarks = null, long? OrderId = null, int? ConsultDoctorId = null,
-    List<PackageDoctor>? PackageDoctors = null);
+    List<PackageDoctor>? PackageDoctors = null, string? ConsultCategory = null);
 
 public sealed record PackageDoctor(int DepartmentId, int? DoctorId);
 
@@ -90,6 +90,8 @@ public sealed class QuoteLine
     public long? OrderId { get; set; }
     /// <summary>A new consultation: the visit and token are made when the bill is saved.</summary>
     public int? ConsultDoctorId { get; set; }
+    /// <summary>Change 120: OPD, ER or DAYCARE for a new consultation.</summary>
+    public string? ConsultCategory { get; set; }
     public string? VisitType { get; set; }
     public int Qty { get; set; }
     public decimal BasePrice { get; set; }
