@@ -81,6 +81,40 @@
               <div class="field w2"><span class="label">&nbsp;</span><label class="check"><input type="checkbox" id="e-active" checked> Active</label></div>
             </div>
           </section>
+          <section class="form-section">
+            <header><h2>Personal</h2></header>
+            <div class="fields">
+              <div class="field w3"><label for="e-fatherName">Father's name</label><input id="e-fatherName" type="text" maxlength="100" autocapitalize="words"></div>
+              <div class="field w3"><label for="e-spouseName">Spouse's name</label><input id="e-spouseName" type="text" maxlength="100" autocapitalize="words"></div>
+              <div class="field w2"><label for="e-maritalCode">Marital status</label><select id="e-maritalCode"></select><span class="err" role="alert"></span></div>
+              <div class="field w2"><label for="e-bloodCode">Blood group</label><select id="e-bloodCode"></select><span class="err" role="alert"></span></div>
+              <div class="field w2"><label for="e-altMobile">Other phone</label><input id="e-altMobile" type="tel" inputmode="numeric" maxlength="10"><span class="err" role="alert"></span></div>
+              <div class="field w6"><label for="e-qualification">Qualification</label><input id="e-qualification" type="text" maxlength="150" placeholder="e.g. MBBS, MD (Medicine)"></div>
+              <div class="field w6"><label for="e-personalEmail">Personal email</label><input id="e-personalEmail" type="email" maxlength="120"><span class="err" role="alert"></span></div>
+            </div>
+          </section>
+          <section class="form-section">
+            <header><h2>Address</h2></header>
+            <div class="fields">
+              <div class="field w6"><label for="e-addrLine">Present address</label><input id="e-addrLine" type="text" maxlength="200" placeholder="House, street, area"></div>
+              <div class="field w2"><label for="e-addrCity">City</label><input id="e-addrCity" type="text" maxlength="60"></div>
+              <div class="field w2"><label for="e-addrStateCode">State / UT</label><select id="e-addrStateCode"></select><span class="err" role="alert"></span></div>
+              <div class="field w2"><label for="e-addrPin">PIN</label><input id="e-addrPin" type="text" inputmode="numeric" maxlength="6"><span class="err" role="alert"></span></div>
+              <div class="field w12"><label class="check"><input type="checkbox" id="e-permSame" checked> Permanent address is the same</label></div>
+              <div class="field w6 perm"><label for="e-permLine">Permanent address</label><input id="e-permLine" type="text" maxlength="200"></div>
+              <div class="field w2 perm"><label for="e-permCity">City</label><input id="e-permCity" type="text" maxlength="60"></div>
+              <div class="field w2 perm"><label for="e-permStateCode">State / UT</label><select id="e-permStateCode"></select><span class="err" role="alert"></span></div>
+              <div class="field w2 perm"><label for="e-permPin">PIN</label><input id="e-permPin" type="text" inputmode="numeric" maxlength="6"><span class="err" role="alert"></span></div>
+            </div>
+          </section>
+          <section class="form-section">
+            <header><h2>Emergency contact</h2></header>
+            <div class="fields">
+              <div class="field w5"><label for="e-emergName">Name</label><input id="e-emergName" type="text" maxlength="100" autocapitalize="words"></div>
+              <div class="field w3"><label for="e-emergRelationCode">Relation</label><select id="e-emergRelationCode"></select><span class="err" role="alert"></span></div>
+              <div class="field w4"><label for="e-emergPhone">Mobile</label><input id="e-emergPhone" type="tel" inputmode="numeric" maxlength="10"><span class="err" role="alert"></span></div>
+            </div>
+          </section>
           <div class="info-strip" id="links"></div>
         </div>
         <div class="form-foot">
@@ -99,7 +133,11 @@
   if (!H.shell.render()) return;
   const canEdit = H.auth.can('masters.employees');
   const L = () => window.HMIS_LOOKUPS.lookups;
-  const FIELDS = ['title', 'firstName', 'middleName', 'lastName', 'gender', 'dob', 'mobile', 'email', 'departmentId', 'designationCode', 'staffCategoryCode', 'employmentTypeCode', 'dateOfJoining', 'dateOfLeaving'];
+  const FIELDS = ['title', 'firstName', 'middleName', 'lastName', 'gender', 'dob', 'mobile', 'email', 'departmentId', 'designationCode', 'staffCategoryCode', 'employmentTypeCode', 'dateOfJoining', 'dateOfLeaving',
+    'fatherName', 'spouseName', 'maritalCode', 'bloodCode', 'altMobile', 'qualification', 'personalEmail', 'addrLine', 'addrCity', 'addrStateCode', 'addrPin',
+    'permLine', 'permCity', 'permStateCode', 'permPin', 'emergName', 'emergRelationCode', 'emergPhone'];
+  const canDoctor = H.auth.can('opd.masters');
+  const permShow = () => { $$('.perm').forEach((f) => { f.hidden = $('#e-permSame').checked; }); };
   let deps = [], list = [], current = null, dirty = false, photo = null, photoChanged = false;
   HMIS.shell.isDirty = () => dirty;   // Back and Close ask before leaving unsaved work
   const status = (t) => { $('#status').textContent = t; };
@@ -143,13 +181,17 @@
     FIELDS.forEach((k) => { const el = $('#e-' + k); el.value = e && e[k] != null ? e[k] : ''; });
     $('#e-code').value = e ? e.code : '';
     $('#e-active').checked = e ? e.active : true;
+    $('#e-permSame').checked = e ? e.permSame !== false : true; permShow();
     reportsTo.excludeId = e ? e.id : null;
     reportsTo.setFromRecord(e && e.reportsToId ? { id: e.reportsToId, code: '', name: e.reportsToName } : null);
     photo = e ? e.photo || null : null; photoChanged = false; drawPhoto();
     $('#form-title').textContent = e ? e.name : 'New employee';
     $('#form-sub').textContent = e ? `${e.code}${e.active ? '' : ' · inactive'}` : 'The employee code is given on save.';
     $('#links').innerHTML = e
-      ? `<span>Login: ${e.username ? `<strong>${esc(e.username)}</strong>` : 'none yet'}</span>${e.doctorCode ? `<span>Doctor record: <strong>${esc(e.doctorCode)}</strong></span>` : ''}<span>Logins are created in Masters and Access › Users.</span>`
+      ? `<span>Login: ${e.username ? `<strong>${esc(e.username)}</strong>` : 'none yet'}</span>`
+        + (e.doctorCode ? `<span>Doctor profile: <a href="doctors.html?id=${e.doctorId}"><strong>${esc(e.doctorCode)}</strong> (fees, OPD sessions)</a></span>`
+          : canDoctor && e.active ? `<span><button type="button" class="btn btn-sm${e.staffCategoryCode === 'MEDICAL' ? ' btn-primary' : ''}" id="btn-doctor">Set up as doctor</button></span>` : '')
+        + '<span>Logins: Masters and Access › Users · Bank, PAN, UAN: HRMS › Salary</span>'
       : '<span>After saving, create a login for this employee in Masters and Access › Users.</span>';
     dirty = false; status('');
     drawList();
@@ -159,7 +201,15 @@
     try { fill(await api.get('/api/employees/one?id=' + id)); } catch (e) { ui.toast(e.message, 'error'); }
   }
   $('#form').addEventListener('input', () => { dirty = true; status('Unsaved changes'); });
-  $('#e-mobile').addEventListener('input', (e) => { e.target.value = e.target.value.replace(/\D/g, ''); });
+  ['#e-mobile', '#e-altMobile', '#e-emergPhone', '#e-addrPin', '#e-permPin'].forEach((q) => $(q).addEventListener('input', (e) => { e.target.value = e.target.value.replace(/\D/g, ''); }));
+  $('#e-permSame').addEventListener('change', permShow);
+  $('#links').addEventListener('click', async (ev) => {
+    if (!ev.target.closest('#btn-doctor') || !current) return;
+    if (dirty) { ui.toast('Save the employee first', 'error'); return; }
+    if (!(await ui.confirm('Set up as doctor', `Make an OPD doctor profile for ${current.name} from this record? Name, department, designation and contact are copied; you then set the fees, qualifications and OPD sessions.`, 'Set up as doctor'))) return;
+    try { const r = await api.post('/api/employees/make-doctor?id=' + current.id, {}); ui.toast(`Doctor profile ${r.code} made`); location.href = 'doctors.html?id=' + r.doctorId; }
+    catch (ex) { ui.toast(ex.message, 'error'); }
+  });
   $('#photo-file').addEventListener('change', async (e) => {
     const f = e.target.files[0]; e.target.value = '';
     if (!f) return;
@@ -186,10 +236,13 @@
     body.reportsToId = reportsTo.value ? reportsTo.value.id : null;
     body.active = $('#e-active').checked;
     body.photo = photoChanged ? (photo || '') : null;
+    body.details = true; body.permSame = $('#e-permSame').checked;
     let bad = false;
     if (!body.firstName) bad = fieldError('firstName', 'Enter the first name') || bad;
     if (!body.departmentId) bad = fieldError('departmentId', 'Choose the department') || bad;
     if (body.mobile && !H.valid.mobileIN(body.mobile)) bad = fieldError('mobile', 'Enter a 10-digit mobile number') || bad;
+    ['altMobile', 'emergPhone'].forEach((k) => { if (body[k] && !H.valid.mobileIN(body[k])) bad = fieldError(k, 'Enter a 10-digit mobile number') || bad; });
+    ['addrPin', 'permPin'].forEach((k) => { if (body[k] && !/^[1-9][0-9]{5}$/.test(body[k])) bad = fieldError(k, 'Enter the 6-digit PIN code') || bad; });
     if (body.dateOfJoining && body.dateOfLeaving && body.dateOfLeaving < body.dateOfJoining) bad = fieldError('dateOfLeaving', 'Leaving date cannot be before the joining date') || bad;
     if (bad) { const f = $('#form .invalid input, #form .invalid select'); if (f) f.focus(); return; }
     if (current && current.active && current.username && (!body.active || (body.dateOfLeaving && body.dateOfLeaving <= H.today()))
@@ -223,6 +276,11 @@
     ui.fillSelect($('#e-designationCode'), L().DESIGNATION || [], {});
     ui.fillSelect($('#e-staffCategoryCode'), L().STAFF_CAT || [], {});
     ui.fillSelect($('#e-employmentTypeCode'), L().EMP_TYPE || [], {});
+    ui.fillSelect($('#e-maritalCode'), L().MARITAL || [], {});
+    ui.fillSelect($('#e-bloodCode'), L().BLOOD || [], {});
+    ui.fillSelect($('#e-addrStateCode'), L().STATE || [], {});
+    ui.fillSelect($('#e-permStateCode'), L().STATE || [], {});
+    ui.fillSelect($('#e-emergRelationCode'), L().RELATION || [], {});
     ui.fillSelect($('#e-departmentId'), deps, { valueKey: 'id' });
     ui.fillSelect($('#l-dep'), deps, { placeholder: 'All departments', valueKey: 'id' });
     await fetchList();
@@ -231,7 +289,7 @@
   })();
   // Info and History buttons in the header.
   H.tools.attach({
-    info: { what: 'Everyone on the hospital staff, with department, designation, category and reporting line. A login (Users) and a doctor profile (Doctors) link to the employee.', verify: 'Open History to see who changed an employee and what changed. Employee codes are given by the system and never reused.' },
+    info: { what: 'Everyone on the hospital staff: personal details, address, emergency contact, department, designation, category and reporting line. A login (Users) and a doctor profile (Doctors) link to the employee; “Set up as doctor” makes the doctor profile from this record.', verify: 'Open History to see who changed an employee and what changed. Employee codes are given by the system and never reused.' },
     history: () => (current && current.id ? { entity: 'Employee', key: current.code, title: current.name || current.code } : null)
   });
 })();

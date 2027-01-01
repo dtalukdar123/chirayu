@@ -6,7 +6,12 @@ namespace Hmis.Api.Staff;
 public sealed record EmployeeEdit(
     string? Title, string? FirstName, string? MiddleName, string? LastName, string? Gender, DateOnly? Dob,
     string? Mobile, string? Email, int? DepartmentId, string? DesignationCode, string? StaffCategoryCode,
-    string? EmploymentTypeCode, DateOnly? DateOfJoining, DateOnly? DateOfLeaving, int? ReportsToId, bool? Active, string? Photo);
+    string? EmploymentTypeCode, DateOnly? DateOfJoining, DateOnly? DateOfLeaving, int? ReportsToId, bool? Active, string? Photo,
+    // change 119: personal details, address, emergency contact (null = keep what is saved, when Details is false)
+    bool Details = false, string? FatherName = null, string? SpouseName = null, string? MaritalCode = null, string? BloodCode = null, string? Qualification = null,
+    string? PersonalEmail = null, string? AltMobile = null, string? AddrLine = null, string? AddrCity = null, string? AddrStateCode = null, string? AddrPin = null,
+    bool PermSame = true, string? PermLine = null, string? PermCity = null, string? PermStateCode = null, string? PermPin = null,
+    string? EmergName = null, string? EmergRelationCode = null, string? EmergPhone = null);
 
 public sealed class EmployeeDto
 {
@@ -37,6 +42,26 @@ public sealed class EmployeeDto
     public string? Username { get; set; }
     public int? DoctorId { get; set; }
     public string? DoctorCode { get; set; }
+    // change 119
+    public string? FatherName { get; set; }
+    public string? SpouseName { get; set; }
+    public string? MaritalCode { get; set; }
+    public string? BloodCode { get; set; }
+    public string? Qualification { get; set; }
+    public string? PersonalEmail { get; set; }
+    public string? AltMobile { get; set; }
+    public string? AddrLine { get; set; }
+    public string? AddrCity { get; set; }
+    public string? AddrStateCode { get; set; }
+    public string? AddrPin { get; set; }
+    public bool PermSame { get; set; } = true;
+    public string? PermLine { get; set; }
+    public string? PermCity { get; set; }
+    public string? PermStateCode { get; set; }
+    public string? PermPin { get; set; }
+    public string? EmergName { get; set; }
+    public string? EmergRelationCode { get; set; }
+    public string? EmergPhone { get; set; }
     /// <summary>Only on a single record: the photo as a data URL.</summary>
     public string? Photo { get; set; }
 }
