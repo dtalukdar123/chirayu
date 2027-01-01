@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Number series · HMIS</title>
+<link rel="stylesheet" href="../assets/hmis.css">
+<script src="../assets/config.js"></script>
+<script src="../assets/modules.js"></script>
+<script src="../assets/lookups.js"></script>
+<script src="../assets/hmis.js"></script>
+<style>
+  .ns-head { display: flex; gap: 8px; align-items: center; margin: 14px 0 6px; }
+  .ns-head h2 { margin: 0; font-size: var(--fs-lg); font-weight: 600; }
+  .ns-next { font-family: var(--font-mono, ui-monospace, Consolas, monospace); font-weight: 600; }
+  td .sub { display: block; color: var(--ink-3); font-size: var(--fs-sm); }
+  .ns-preview { background: var(--surface-2, #f4f6fa); border: 1px solid var(--line); border-radius: var(--r-lg); padding: 10px 14px; margin-top: 4px; }
+  .ns-preview .ns-next { font-size: 1.35em; }
+</style>
+</head>
+<body data-root="../" data-module="admin" data-title="Number series">
+<main id="page">
+  <div class="page-head"><div><div class="crumbs"></div><h1 class="page-title">Number series</h1></div></div>
+  <div class="page-body">
+    <p style="margin:0 0 6px;color:var(--ink-2);max-width:95ch">How each document number of this unit is made:
+      <b>prefix</b> + <b>period</b> (financial year, year, month or date) + <b>separator</b> + running number with a set number of <b>digits</b>.
+      <b>Starts again</b> says when the running number goes back to 1. A change applies to the next number; numbers already issued stay as they are.</p>
+    <div class="crm-filters"><input id="q" placeholder="Find a document" style="width:240px" aria-label="Find a document"></div>
+    <div id="out"><span class="help">Loading…</span></div>
+  </div>
+</main>
+<script>
+(function () {
+  const H = HMIS;
+  const { $, $$, esc, api, ui } = H;
+  if (!H.shell.render()) return;
+  let X = null;
+  const name = (list, code) => ((list.find((x) => x.code === code) || {}).name || code);
+  const short = (list, code) => name(list, code).split(' (')[0];
+
+  function fy(d) { const s = d.getMonth() >= 3 ? d.getFullYear() : d.getFullYear() - 1; return String(s % 100).padStart(2, '0') + '-' + String((s + 1) % 100).padStart(2, '0'); }
+  function render(c, n) {
+    const d = new Date(X.today + 'T12:00:00'), yy = String(d.getFullYear()).slice(2), mm = String(d.getMonth() + 1).padStart(2, '0'), dd = String(d.getDate()).padStart(2, '0');
+    const p = { NONE: '', FY: fy(d), YEAR: String(d.getFullYear()), MONTH: yy + mm, DATE: yy + mm + dd }[c.periodPart] || '';
+    return c.prefix + p + (p ? c.separator : '') + String(n).padStart(c.digits, '0');
+  }
+
+  async function load() {
+    try { X = await api.get('/api/number-series'); draw(); } catch (e) { $('#out').innerHTML = `<div class="empty"><strong>${esc(e.message)}</strong></div>`; }
+  }
+
+  function draw() {
+    const q = $('#q').value.trim().toLowerCase();
+    const rows = X.rows.filter((r) => !q || (r.name + ' ' + r.module + ' ' + r.next).toLowerCase().includes(q));
+    const mods = [...new Set(rows.map((r) => r.module))];
+    $('#out').innerHTML = mods.length ? mods.map((m) => `<div class="ns-head"><h2>${esc(m)}</h2></div>
+      <div class="table-wrap"><table class="data"><thead><tr><th>Document</th><th style="width:220px">Next number</th><th style="width:230px">Starts again</th>
+        <th style="width:150px">Period</th><th class="num" style="width:70px">Digits</th><th class="num" style="width:110px">Issued this period</th><th style="width:70px"></th></tr></thead>
+      <tbody>${rows.filter((r) => r.module === m).map((r) => `<tr>
+        <td>${esc(r.name)}${r.custom ? `<span class="sub">changed ${H.fmtDate(r.updatedAt)} · ${esc(r.updatedBy)}</span>` : '<span class="sub">standard format</span>'}</td>
+        <td><span class="ns-next">${esc(r.next)}</span></td><td>${esc(name(X.resets, r.resetEvery))}</td><td>${esc(short(X.periods, r.periodPart))}</td>
+        <td class="num">${r.digits}</td><td class="num">${r.lastIssued}</td>
+        <td>${X.canEdit ? `<button class="btn btn-sm" type="button" data-edit="${r.key}">Edit</button>` : ''}</td></tr>`).join('')}</tbody></table></div>`).join('')
+      : '<div class="empty"><strong>Nothing found</strong></div>';
+  }
+
+  function editor(r) {
+    const uhid = r.key === 'UHID';
+    const body = document.createElement('div');
+    const opts = (list, v) => list.map((o) => `<option value="${o.code}" ${o.code === v ? 'selected' : ''}>${esc(o.name)}</option>`).join('');
+    const seps = [['', 'None'], ['/', '/'], ['-', '-'], ['.', '.'], [':', ':']];
+    body.innerHTML = `<div class="fields">
+      <div class="field w4"><label for="e-prefix">Prefix</label><input id="e-prefix" maxlength="${uhid ? 10 : 12}" value="${esc(r.prefix)}" ${uhid && X.uhidLocked ? 'disabled' : ''}
+        style="text-transform:${uhid ? 'uppercase' : 'none'}"><span class="help">${uhid ? (X.uhidLocked ? `${X.patients} patients have UHIDs with this prefix: it cannot change now.` : 'Letters, digits and : / - _ . (e.g. JMCHRC:)') : 'Include its separator, e.g. OPB/ or JMC-OPB-'}</span></div>
+      <div class="field w4"><label for="e-period">Period in the number</label><select id="e-period" ${uhid ? 'disabled' : ''}>${opts(X.periods, r.periodPart)}</select></div>
+      <div class="field w2"><label for="e-sep">Separator after it</label><select id="e-sep" ${uhid ? 'disabled' : ''}>${seps.map(([v, l]) => `<option value="${esc(v)}" ${v === r.separator ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+      <div class="field w2"><label for="e-digits">Digits</label><input id="e-digits" type="number" min="${uhid ? 6 : 3}" max="10" value="${r.digits}"></div>
+      <div class="field w6"><label for="e-reset">Starts again at 1</label><select id="e-reset" ${uhid ? 'disabled' : ''}>${opts(X.resets, r.resetEvery)}</select>
+        <span class="help" id="e-rule"></span></div>
+      <div class="field w6"><label for="e-next">Next number (optional)</label><input id="e-next" type="number" min="1" placeholder="${r.lastIssued + 1}">
+        <span class="help">To carry on from an old system: the running number to use next. It cannot go below ${r.lastIssued + 1}.</span></div>
+      <div class="field w12"><div class="ns-preview">Next number will be <span class="ns-next" id="e-preview"></span><div class="help" id="e-then"></div></div></div>
+      ${r.defaults && !uhid ? `<div class="field w12"><button type="button" class="btn btn-sm" id="e-std">Use the standard format (${esc(render(r.defaults, 1))})</button></div>` : ''}</div>`;
+    const v = () => ({ prefix: $('#e-prefix', body).value.trim(), periodPart: $('#e-period', body).value, separator: $('#e-sep', body).value, digits: Number($('#e-digits', body).value) || r.digits, resetEvery: $('#e-reset', body).value });
+    const upd = () => {
+      const c = v(); if (uhid) c.prefix = c.prefix.toUpperCase();
+      if (c.periodPart === 'NONE') c.separator = '';
+      const next = Number($('#e-next', body).value) || (c.resetEvery === r.resetEvery ? r.lastIssued + 1 : 1);
+      $('#e-preview', body).textContent = render(c, next);
+      $('#e-then', body).textContent = `then ${render(c, next + 1)}, ${render(c, next + 2)} … · starts again ${name(X.resets, c.resetEvery).toLowerCase()}`;
+      const need = X.rules[c.resetEvery] || [];
+      const bad = !need.includes(c.periodPart);
+      $('#e-rule', body).textContent = bad ? `Needs ${need.map((p) => short(X.periods, p).toLowerCase()).join(' or ')} in the number, or numbers would repeat.` : '';
+      $('#e-rule', body).style.color = bad ? 'var(--danger)' : '';
+      $('#e-sep', body).disabled = uhid || c.periodPart === 'NONE';
+    };
+    body.addEventListener('input', upd); body.addEventListener('change', upd);
+    const std = $('#e-std', body);
+    if (std) std.onclick = () => { const d = r.defaults; $('#e-prefix', body).value = d.prefix; $('#e-period', body).value = d.periodPart; $('#e-sep', body).value = d.separator; $('#e-digits', body).value = d.digits; $('#e-reset', body).value = d.resetEvery; upd(); };
+    upd();
+    const d = ui.dialog({ title: r.name, body, buttons: [{ label: 'Cancel', value: 'cancel' }, { label: 'Save', value: 'save', primary: true }] });
+    d.beforeClose = (btn) => {
+      if (btn !== 'save') return true;
+      const c = v(); const nx = $('#e-next', body).value;
+      return api.post('/api/number-series?key=' + encodeURIComponent(r.key), { ...c, nextNumber: nx ? Number(nx) : null })
+        .then((res) => { ui.toast(`Saved: next ${r.name.toLowerCase()} is ${res.next}`); load(); return true; })
+        .catch((e) => {
+          Object.keys(e.errors || {}).forEach((k) => { const el = { prefix: '#e-prefix', periodPart: '#e-period', separator: '#e-sep', digits: '#e-digits', resetEvery: '#e-reset', nextNumber: '#e-next' }[k]; if (el) $(el, body).closest('.field').classList.add('invalid'); });
+          ui.toast(e.message, 'error'); return false;
+        });
+    };
+  }
+
+  $('#out').addEventListener('click', (e) => { const b = e.target.closest('[data-edit]'); if (b) editor(X.rows.find((r) => r.key === b.dataset.edit)); });
+  $('#q').addEventListener('input', () => X && draw());
+  load();
+})();
+</script>
+</body>
+</html>

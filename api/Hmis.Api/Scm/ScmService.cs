@@ -868,7 +868,7 @@ public sealed partial class ScmService
 
         await using var tx = await c.BeginTransactionAsync();
         var fy = FinancialYear;
-        var no = $"OS/{fy}/{await NextNumber(c, tx, facilityId, "OPSTOCK", fy):D6}";
+        var no = await Hmis.Api.Framework.NumberSeries.NextAsync(c, tx, facilityId, "OPSTOCK");
         var total = Math.Round(clean.Sum(x => x.Qty * x.UnitCost), 2);
         var entryId = await c.ExecuteScalarAsync<long>(@"INSERT scm.StockEntry (EntryNo, FacilityId, StoreId, EntryType, EntryDate, Remarks, TotalValue, CreatedBy)
             OUTPUT INSERTED.EntryId VALUES (@no, @facilityId, @storeId, 'OPENING', @date, @remarks, @total, @by)",

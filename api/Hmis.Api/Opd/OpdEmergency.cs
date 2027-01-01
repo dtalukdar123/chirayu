@@ -15,9 +15,8 @@ public sealed partial class OpdService
     {
         var doctor = await FindDoctor(c, tx, doctorId, facilityId);
         var fee = await c.ExecuteScalarAsync<decimal>("SELECT NewVisitFee FROM opd.Doctor WHERE DoctorId = @doctorId", new { doctorId = doctor.Id }, tx);
-        var visitSeq = await NextNumber(c, tx, facilityId, today, "VISIT", 0);
+        var visitNo = await Hmis.Api.Framework.NumberSeries.NextAsync(c, tx, facilityId, "VISIT");
         var token = await NextNumber(c, tx, facilityId, today, "TOKEN", doctor.Id);
-        var visitNo = "OP" + today.ToString("yyMMdd") + visitSeq.ToString("D5");
         long visitId;
         try
         {

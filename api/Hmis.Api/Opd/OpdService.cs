@@ -777,9 +777,8 @@ public sealed partial class OpdService
         await using var tx = await c.BeginTransactionAsync();
         var vt = await ComputeVisitType(c, tx, patient.PatientId, doctor, today);
         if ((b.VisitType ?? "").Trim().ToUpperInvariant() == "NEW") { vt.VisitType = "NEW"; vt.Fee = doctor.NewVisitFee; }
-        var visitSeq = await NextNumber(c, tx, facilityId, today, "VISIT", 0);
+        var visitNo = await Hmis.Api.Framework.NumberSeries.NextAsync(c, tx, facilityId, "VISIT");
         var token = await NextNumber(c, tx, facilityId, today, "TOKEN", doctor.Id);
-        var visitNo = "OP" + today.ToString("yyMMdd") + visitSeq.ToString("D5");
         long visitId;
         try
         {

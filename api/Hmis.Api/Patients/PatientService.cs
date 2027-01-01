@@ -45,11 +45,7 @@ public sealed partial class PatientService
         await using var tx = (SqlTransaction)await c.BeginTransactionAsync();
         try
         {
-            var args = new DynamicParameters();
-            args.Add("@FacilityId", facilityId);
-            args.Add("@Uhid", dbType: DbType.AnsiString, size: 20, direction: ParameterDirection.Output);
-            await c.ExecuteAsync("pat.usp_NextUhid", args, tx, commandType: CommandType.StoredProcedure);
-            var uhid = args.Get<string>("@Uhid");
+            var uhid = await Hmis.Api.Framework.NumberSeries.NextAsync(c, tx, facilityId, "UHID");
 
             var row = await c.QuerySingleAsync<(long PatientId, DateTime CreatedAt)>(InsertPatientSql, Columns(p, uhid, facilityId, by), tx);
             if (registeredAtUtc is { } at)

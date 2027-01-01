@@ -243,9 +243,9 @@ public sealed class HealthPlanService
             if (!PayModes.Contains(mode)) throw Invalid("mode", "Choose how the fee is paid");
             reference = Clean(b.Reference, 60);
             if (mode != "CASH" && reference is null) throw Invalid("reference", "Enter the card, UPI, cheque or bank transfer reference");
-            receipt = $"HPF/{Fy}/{await NextNumber(c, tx, main.FacilityId, "PLANFEE"):D6}";
+            receipt = await Hmis.Api.Framework.NumberSeries.NextAsync(c, tx, main.FacilityId, "PLANFEE");
         }
-        var no = $"HP/{Fy}/{await NextNumber(c, tx, main.FacilityId, "PLAN"):D6}";
+        var no = await Hmis.Api.Framework.NumberSeries.NextAsync(c, tx, main.FacilityId, "PLAN");
         var eid = await c.ExecuteScalarAsync<long>(@"INSERT hp.Enrolment (FacilityId, EnrolmentNo, PlanId, PatientId, StartDate, EndDate, Fee, ReceiptNo, PayMode, PayRef, RenewedFrom, CreatedBy)
             OUTPUT INSERTED.EnrolmentId VALUES (@f, @no, @plan, @pid, @start, @end, @fee, @receipt, @mode, @reference, @renewOf, @u)",
             new { f = main.FacilityId, no, plan = plan.Id, pid = main.Id, start = start.ToDateTime(TimeOnly.MinValue), end = end.ToDateTime(TimeOnly.MinValue), fee = plan.Fee, receipt, mode, reference, renewOf, u = who.Username }, tx);
@@ -438,7 +438,7 @@ public sealed class HealthPlanService
         if (amount > bill.Due) throw Invalid("amount", $"Only ₹{bill.Due:0.00} is due on {bill.BillNo}");
         var left = await WalletBalanceAsync(c, tx, e.Id);
         if (amount > left) throw Invalid("amount", $"The plan wallet has ₹{left:0.00}");
-        var rct = $"RCT/{Fy}/{await NextNumber(c, tx, bill.FacilityId, "RECEIPT"):D6}";
+        var rct = await Hmis.Api.Framework.NumberSeries.NextAsync(c, tx, bill.FacilityId, "RECEIPT");
         await c.ExecuteAsync(@"INSERT bill.Payment (BillId, ReceiptNo, Mode, Amount, Reference, ReceivedBy) VALUES (@bill, @rct, 'WALLET', @amount, @ref, @u);
             UPDATE bill.Bill SET PaidAmount = PaidAmount + @amount, DueAmount = DueAmount - @amount WHERE BillId = @bill;
             INSERT hp.Wallet (EnrolmentId, Kind, Amount, BillId, PatientId, Remarks, DoneBy) VALUES (@eid, 'USE', -@amount, @bill, @pid, @rct, @u);",

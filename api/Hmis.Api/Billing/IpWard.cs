@@ -195,7 +195,7 @@ public sealed partial class IpBillingService
         var stay = StayAt(await Stays(c, tx, a.Id), DateTime.UtcNow);
 
         var fy = FinancialYear;
-        var indentNo = $"IND/{fy}/{await NextNumber(c, tx, facilityId, "PHIND", fy):D6}";
+        var indentNo = await Hmis.Api.Framework.NumberSeries.NextAsync(c, tx, facilityId, "PHIND");
         var indentId = await c.ExecuteScalarAsync<long>(@"INSERT ipd.PharmacyIndent (FacilityId, IndentNo, AdmissionId, PatientId, StoreId, PayMode, Priority, Remarks, DoctorId, OrderedBy)
             OUTPUT INSERTED.IndentId VALUES (@facilityId, @indentNo, @aid, @pid, @sid, @mode, @priority, @remarks, @doctorId, @by)",
             new { facilityId, indentNo, aid = a.Id, pid = a.PatientId, sid, mode, priority, remarks, doctorId, by }, tx);
@@ -552,7 +552,7 @@ public sealed partial class IpBillingService
             var paid = payments.Sum(x => R2(x.Amount));
             if (paid != net) throw Invalid("payments", net == 0 ? "Nothing to collect" : $"Collect ₹{net:0.00} for what is issued now (entered ₹{paid:0.00})");
             var fy = FinancialYear;
-            var billNo = $"PHB/{fy}/{await NextNumber(c, tx, facilityId, "PHBILL", fy):D6}";
+            var billNo = await Hmis.Api.Framework.NumberSeries.NextAsync(c, tx, facilityId, "PHBILL");
             var svc = await c.ExecuteScalarAsync<int?>("SELECT ServiceId FROM bill.Service WHERE FacilityId = @facilityId AND Code = 'PHARMACY'", new { facilityId }, tx)
                 ?? throw new OpdConflict("The service PHARMACY is missing. Run database change 054.");
             billId = await c.ExecuteScalarAsync<long>(@"
@@ -568,7 +568,7 @@ public sealed partial class IpBillingService
                     new { billId, lineNo = ++lineNo, svc, x.ItemName, x.Qty, unit = R2(x.Gross / x.Qty), x.Gross, x.Disc, net = x.Gross - x.Disc, today }, tx);
             if (payments.Count > 0)
             {
-                var receiptNo = $"RCT/{fy}/{await NextNumber(c, tx, facilityId, "RECEIPT", fy):D6}";
+                var receiptNo = await Hmis.Api.Framework.NumberSeries.NextAsync(c, tx, facilityId, "RECEIPT");
                 foreach (var pm in payments)
                     await c.ExecuteAsync("INSERT bill.Payment (BillId, ReceiptNo, Mode, Amount, Reference, ReceivedBy) VALUES (@billId, @receiptNo, @mode, @amount, @reference, @username)",
                         new { billId, receiptNo, mode = pm.Mode!.Trim().ToUpperInvariant(), amount = R2(pm.Amount), reference = Clean(pm.Reference, 60), username }, tx);

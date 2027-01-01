@@ -82,7 +82,7 @@ public sealed class MaintService
     {
         var sla = await c.QuerySingleOrDefaultAsync<(int R, int F)>("SELECT RespondMinutes, ResolveMinutes FROM mnt.Sla WHERE VerticalCode = @vertical AND Priority = @pri", new { vertical, pri }, tx);
         if (sla.R == 0) sla = pri switch { "P1" => (15, 240), "P2" => (60, 480), "P3" => (240, 1440), _ => (1440, 4320) };
-        var no = $"CMP/{_assets.FinancialYear}/{await NextNumber(c, tx, facilityId, "TICKET", _assets.FinancialYear):D6}";
+        var no = await Hmis.Api.Framework.NumberSeries.NextAsync(c, tx, facilityId, "TICKET");
         var now = DateTime.UtcNow;
         var id = await c.ExecuteScalarAsync<long>(@"INSERT mnt.Ticket (TicketNo, FacilityId, Kind, VerticalCode, AssetId, DepartmentId, Location, Title, Description, Priority, AssetDown,
                 RaisedBy, RaisedAt, ContactPhone, RespondBy, ResolveBy, PpmDue)

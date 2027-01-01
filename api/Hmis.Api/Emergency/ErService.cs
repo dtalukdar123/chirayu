@@ -204,8 +204,7 @@ public sealed class ErService
         await using var c = await _db.OpenAsync();
         await using var tx = await c.BeginTransactionAsync();
         long pid; string uhid;
-        var erSeq = await NextNumber(c, tx, facilityId, "ER", FinancialYear);
-        var erNo = $"ER/{FinancialYear}/{erSeq:D6}";
+        var erNo = await Hmis.Api.Framework.NumberSeries.NextAsync(c, tx, facilityId, "ER");
         var uhidIn = Clean(b.Uhid, 20)?.ToUpperInvariant();
         if (uhidIn is not null)
         {
@@ -222,7 +221,7 @@ public sealed class ErService
         if (mlc is { IsMlc: true })
         {
             CheckMlc(mlc);
-            mlcNo = $"MLC/{FinancialYear}/{await NextNumber(c, tx, facilityId, "MLC", FinancialYear):D6}";
+            mlcNo = await Hmis.Api.Framework.NumberSeries.NextAsync(c, tx, facilityId, "MLC");
         }
         var t = b.Triage;
         var level = Clean(t?.Level, 6)?.ToUpperInvariant();
@@ -289,11 +288,7 @@ public sealed class ErService
                 new { first, last, mobile, gender }, tx);
             if (twice.ErNo is not null) throw new OpdConflict($"{first} {last} is already registered in the emergency as {twice.ErNo} (UHID {twice.Uhid}). Open that patient on the board.");
         }
-        var args = new DynamicParameters();
-        args.Add("@FacilityId", facilityId);
-        args.Add("@Uhid", dbType: DbType.AnsiString, size: 20, direction: ParameterDirection.Output);
-        await c.ExecuteAsync("pat.usp_NextUhid", args, tx, commandType: CommandType.StoredProcedure);
-        var uhid = args.Get<string>("@Uhid");
+        var uhid = await Hmis.Api.Framework.NumberSeries.NextAsync(c, tx, facilityId, "UHID");
         var remarks = b.Unknown ? $"Unknown patient brought to the emergency ({erNo}). Identity not known." : $"Registered in the emergency ({erNo}). Complete the details at Front Office.";
         var pid = await c.ExecuteScalarAsync<long>(@"INSERT pat.Patient (Uhid, FacilityId, FirstName, LastName, GenderCode, DateOfBirth, IsDobEstimated, NationalityCode, MobileCountryCode, Mobile, Remarks, CreatedBy)
             OUTPUT INSERTED.PatientId VALUES (@uhid, @facilityId, @first, @last, @gender, @dob, @estimated, 'IN', '+91', @mobile, @remarks, @by)",
@@ -480,7 +475,7 @@ public sealed class ErService
                 return await Done(c, tx, id, facilityId);
             }
             CheckMlc(m);
-            var mlcNo = h.MlcNo ?? $"MLC/{FinancialYear}/{await NextNumber(c, tx, facilityId, "MLC", FinancialYear):D6}";
+            var mlcNo = h.MlcNo ?? await Hmis.Api.Framework.NumberSeries.NextAsync(c, tx, facilityId, "MLC");
             await c.ExecuteAsync(@"UPDATE er.Visit SET IsMlc = 1, MlcNo = @mlcNo, MlcType = @type, PoliceStation = @ps, PoliceInformedAt = @at, PoliceOfficer = @officer, MlcNotes = @notes,
                     UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @by WHERE ErVisitId = @id",
                 new { mlcNo, type = m.MlcType!.ToUpperInvariant(), ps = Clean(m.PoliceStation, 100), at = m.PoliceInformedAt, officer = Clean(m.PoliceOfficer, 100), notes = Clean(m.Notes, 500), by, id }, tx);

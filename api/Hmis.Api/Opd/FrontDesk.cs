@@ -270,7 +270,7 @@ public sealed class FrontDeskService
             throw Invalid("date", $"{pk.Name} is full on that day ({lim} a day)");
         if (p is not null && await c.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM opd.CheckupBooking WHERE PatientId = @pid AND BookDate = @d AND Status IN ('BOOKED', 'ARRIVED')", new { pid = p.Id, d }, tx) > 0)
             throw Invalid("date", "The patient already has a check-up booked that day");
-        var no = $"HC/{Fy}/{await NextNumber(c, tx, who.FacilityId, "CHECKUP"):D6}";
+        var no = await Hmis.Api.Framework.NumberSeries.NextAsync(c, tx, who.FacilityId, "CHECKUP");
         var id = await c.ExecuteScalarAsync<long>(@"INSERT opd.CheckupBooking (FacilityId, BookingNo, PatientId, ProvisionalName, Mobile, PackageId, BookDate, ArriveTime, Company, Remarks, CreatedBy)
             OUTPUT INSERTED.BookingId VALUES (@f, @no, @pid, @name, @mobile, @pk, @d, @t, @co, @rem, @u)",
             new { f = who.FacilityId, no, pid = p?.Id, name, mobile, pk = pk.Id, d, t = b.ArriveTime?.ToTimeSpan(), co = Clean(b.Company, 120), rem = Clean(b.Remarks, 250), u = who.Username }, tx);
@@ -395,7 +395,7 @@ public sealed class FrontDeskService
         var address = Clean(b.Address, 300) ?? Clean(p.Address, 300) ?? throw Invalid("address", "Enter the address");
         var phone = Clean(b.ContactPhone, 15) ?? p.Mobile;
         if (!Mobile10(phone)) throw Invalid("contactPhone", "Enter a 10-digit phone number");
-        var no = $"HV/{Fy}/{await NextNumber(c, tx, who.FacilityId, "HOMEVISIT"):D6}";
+        var no = await Hmis.Api.Framework.NumberSeries.NextAsync(c, tx, who.FacilityId, "HOMEVISIT");
         var id = await c.ExecuteScalarAsync<long>(@"INSERT opd.HomeVisit (FacilityId, VisitNo, PatientId, ServiceCode, Details, Address, Pin, Landmark, ContactName, ContactPhone, VisitDate, TimeFrom, TimeTo, Charges, CreatedBy)
             OUTPUT INSERTED.HomeVisitId VALUES (@fac, @no, @pid, @svc, @det, @addr, @pin, @lm, @cn, @ph, @d, @f, @t, @ch, @u)",
             new { fac = who.FacilityId, no, pid = p.Id, svc, det = Clean(b.Details, 300), addr = address, pin = pin ?? p.Pin, lm = Clean(b.Landmark, 120), cn = Clean(b.ContactName, 100), ph = phone,

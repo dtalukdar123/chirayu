@@ -99,7 +99,7 @@ public sealed partial class ScmService
         if (itemIds.Any(i => !ok.Contains(i))) throw Invalid("lines", "An item on the indent is not active. Remove it.");
         await using var tx = (SqlTransaction)await c.BeginTransactionAsync();
         var fy = FinancialYear;
-        var no = $"SIN/{fy}/{await NextNumber(c, tx, facilityId, "SINDENT", fy):D6}";
+        var no = await Hmis.Api.Framework.NumberSeries.NextAsync(c, tx, facilityId, "SINDENT");
         var id = await c.ExecuteScalarAsync<long>(@"INSERT scm.Indent (IndentNo, FacilityId, FromStoreId, ToStoreId, Priority, NeededBy, Remarks, CreatedBy)
             OUTPUT INSERTED.IndentId VALUES (@no, @facilityId, @FromStoreId, @ToStoreId, @priority, @nb, @remarks, @by)",
             new { no, facilityId, b.FromStoreId, b.ToStoreId, priority, nb = b.NeededBy?.ToDateTime(TimeOnly.MinValue), remarks = Clean(b.Remarks, 300), by }, tx);
@@ -214,7 +214,7 @@ public sealed partial class ScmService
         await CheckStoreAccess(c, tx, d.To, facilityId, by, allStores);
         if (d.Status is not ("SUBMITTED" or "PARTIAL")) throw new OpdConflict("This indent is not open for issue.");
         var fy = FinancialYear;
-        var no = $"ISS/{fy}/{await NextNumber(c, tx, facilityId, "SISSUE", fy):D6}";
+        var no = await Hmis.Api.Framework.NumberSeries.NextAsync(c, tx, facilityId, "SISSUE");
         var tid = await c.ExecuteScalarAsync<long>(@"INSERT scm.Transfer (TransferNo, Kind, FacilityId, IndentId, FromStoreId, ToStoreId, Remarks, TotalValue, SentBy)
             OUTPUT INSERTED.TransferId VALUES (@no, 'ISSUE', @facilityId, @indentId, @To, @From, @remarks, 0, @by)",
             new { no, facilityId, indentId, d.To, d.From, remarks = Clean(b.Remarks, 300), by }, tx);
@@ -276,7 +276,7 @@ public sealed partial class ScmService
         }
         await using var tx = (SqlTransaction)await c.BeginTransactionAsync();
         var fy = FinancialYear;
-        var no = $"SRT/{fy}/{await NextNumber(c, tx, facilityId, "SRETURN", fy):D6}";
+        var no = await Hmis.Api.Framework.NumberSeries.NextAsync(c, tx, facilityId, "SRETURN");
         var tid = await c.ExecuteScalarAsync<long>(@"INSERT scm.Transfer (TransferNo, Kind, FacilityId, FromStoreId, ToStoreId, Remarks, TotalValue, SentBy)
             OUTPUT INSERTED.TransferId VALUES (@no, 'RETURN', @facilityId, @FromStoreId, @toId, @remarks, 0, @by)", new { no, facilityId, b.FromStoreId, toId, remarks, by }, tx);
         short n = 0; decimal value = 0;
@@ -412,7 +412,7 @@ public sealed partial class ScmService
         else if (b.CategoryId is { } cid) scope = "Category: " + (await c.ExecuteScalarAsync<string?>("SELECT Name FROM scm.ItemCategory WHERE CategoryId = @cid", new { cid }) ?? throw Invalid("categoryId", "Choose a category"));
         await using var tx = (SqlTransaction)await c.BeginTransactionAsync();
         var fy = FinancialYear;
-        var no = $"PSV/{fy}/{await NextNumber(c, tx, facilityId, "SCOUNT", fy):D6}";
+        var no = await Hmis.Api.Framework.NumberSeries.NextAsync(c, tx, facilityId, "SCOUNT");
         var id = await c.ExecuteScalarAsync<long>(@"INSERT scm.StockCount (CountNo, FacilityId, StoreId, Scope, Remarks, CreatedBy) OUTPUT INSERTED.CountId
             VALUES (@no, @facilityId, @StoreId, @scope, @remarks, @by)", new { no, facilityId, b.StoreId, scope, remarks = Clean(b.Remarks, 300), by }, tx);
         var n = await c.ExecuteAsync(@"

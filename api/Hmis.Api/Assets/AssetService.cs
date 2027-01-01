@@ -319,7 +319,7 @@ public sealed class AssetService
                 if (a.Status == "IN_STORE" && a.StoreId is null) { a.StoreId = left.StoreId; p.Add("StoreId", left.StoreId); }   // kept where it was received
             }
             if (a.StockTxnId is null) p.Add("txnItem", null, DbType.Int32);
-            var no = $"AST/{FinancialYear}/{await NextNumber(c, tx, facilityId, "ASSET", FinancialYear):D6}";
+            var no = await Hmis.Api.Framework.NumberSeries.NextAsync(c, tx, facilityId, "ASSET");
             p.Add("no", no); p.Add("txn", a.StockTxnId);
             id = await c.ExecuteScalarAsync<long>(@"INSERT ast.Asset (AssetNo, FacilityId, CategoryId, Name, TypeName, Make, Model, SerialNo, TagNo, ItemId, StockTxnId, DepartmentId, Location, Custodian,
                     Status, Criticality, PurchaseDate, InstallDate, Cost, SupplierId, WarrantyTill, ContractType, ContractVendorId, ContractNo, ContractFrom, ContractTill, ContractCost,

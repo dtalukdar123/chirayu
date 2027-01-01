@@ -104,7 +104,7 @@ public sealed partial class IpBillingService
         foreach (var g in rows.GroupBy(r => r.StoreId))
         {
             var fy = FinancialYear;
-            var no = $"RTN/{fy}/{await NextNumber(c, tx, facilityId, "PHRETURN", fy):D6}";
+            var no = await Hmis.Api.Framework.NumberSeries.NextAsync(c, tx, facilityId, "PHRETURN");
             var rid = await c.ExecuteScalarAsync<long>(@"INSERT ipd.PharmacyReturn (FacilityId, ReturnNo, AdmissionId, PatientId, StoreId, Reason, RequestedBy)
                 OUTPUT INSERTED.ReturnId VALUES (@facilityId, @no, @aid, @pid, @store, @why, @by)", new { facilityId, no, aid = a.Id, pid = a.PatientId, store = g.Key, why, by }, tx);
             foreach (var r in g)

@@ -772,7 +772,7 @@ public sealed partial class BillingService
         if (due > 0 && remarks is null) throw Invalid("remarks", "Say why the balance is left due");
 
         var fy = FinancialYear;
-        var billNo = $"OPB/{fy}/{await NextNumber(c, tx, facilityId, "BILL", fy):D6}";
+        var billNo = await Hmis.Api.Framework.NumberSeries.NextAsync(c, tx, facilityId, "BILL");
         var billId = await c.ExecuteScalarAsync<long>(@"
             INSERT bill.Bill (BillNo, FacilityId, PatientId, TariffId, PayerId, SchemeCode, PayerTypeCode, BillType, GrossAmount, DiscountAmount, TaxAmount, RoundOff, NetAmount,
                               PaidAmount, CreditAmount, FreeAmount, DueAmount, DiscountReason, DiscountReasonCode, DiscountRequestId, Remarks,
@@ -839,7 +839,7 @@ public sealed partial class BillingService
         string? receiptNo = null;
         if (payments.Count > 0 || walletAmount > 0)
         {
-            receiptNo = $"RCT/{fy}/{await NextNumber(c, tx, facilityId, "RECEIPT", fy):D6}";
+            receiptNo = await Hmis.Api.Framework.NumberSeries.NextAsync(c, tx, facilityId, "RECEIPT");
             foreach (var pm in payments)
                 await InsertPaymentAsync(c, tx, billId, receiptNo, pm, by);
         }
@@ -886,7 +886,7 @@ public sealed partial class BillingService
         var sum = payments.Sum(x => R2(x.Amount));
         if (sum > bill.DueAmount) throw Invalid("payments", $"Only ₹{bill.DueAmount:0.00} is due on this bill");
         var fy = FinancialYear;
-        var receiptNo = $"RCT/{fy}/{await NextNumber(c, tx, facilityId, "RECEIPT", fy):D6}";
+        var receiptNo = await Hmis.Api.Framework.NumberSeries.NextAsync(c, tx, facilityId, "RECEIPT");
         foreach (var pm in payments)
             await InsertPaymentAsync(c, tx, id, receiptNo, pm, by);
         await c.ExecuteAsync("UPDATE bill.Bill SET PaidAmount = PaidAmount + @sum, DueAmount = DueAmount - @sum WHERE BillId = @id", new { sum, id }, tx);

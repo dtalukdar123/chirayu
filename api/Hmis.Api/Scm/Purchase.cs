@@ -99,7 +99,7 @@ public sealed partial class ScmService
             throw Invalid("lines", "An item on the request cannot be bought. Remove it.");
         await using var tx = (SqlTransaction)await c.BeginTransactionAsync();
         var fy = FinancialYear;
-        var no = $"PRQ/{fy}/{await NextNumber(c, tx, facilityId, "SPR", fy):D6}";
+        var no = await Hmis.Api.Framework.NumberSeries.NextAsync(c, tx, facilityId, "SPR");
         var id = await c.ExecuteScalarAsync<long>(@"INSERT scm.PurchaseRequest (PrNo, FacilityId, StoreId, Priority, NeededBy, Remarks, CreatedBy) OUTPUT INSERTED.PrId
             VALUES (@no, @facilityId, @StoreId, @priority, @nb, @remarks, @by)", new { no, facilityId, b.StoreId, priority, nb = b.NeededBy?.ToDateTime(TimeOnly.MinValue), remarks = Clean(b.Remarks, 300), by }, tx);
         short n = 0;
@@ -204,7 +204,7 @@ public sealed partial class ScmService
         else
         {
             var fy = FinancialYear;
-            no = $"PO/{fy}/{await NextNumber(c, tx, facilityId, "SPO", fy):D6}";
+            no = await Hmis.Api.Framework.NumberSeries.NextAsync(c, tx, facilityId, "SPO");
             var terms = Clean(b.PaymentTerms, 200) ?? await c.ExecuteScalarAsync<string?>("SELECT COALESCE(PaymentTerms, CASE WHEN CreditDays IS NULL THEN NULL ELSE CONCAT(CreditDays, ' days credit') END) FROM scm.Vendor WHERE VendorId = @VendorId", new { b.VendorId }, tx);
             id = await c.ExecuteScalarAsync<long>(@"INSERT scm.PurchaseOrder (PoNo, FacilityId, VendorId, StoreId, DeliveryBy, PaymentTerms, Remarks, InterState, CreatedBy) OUTPUT INSERTED.PoId
                 VALUES (@no, @facilityId, @VendorId, @StoreId, @db, @terms, @rm, @inter, @by)",
@@ -432,7 +432,7 @@ public sealed partial class ScmService
         if (await c.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM scm.Grn WHERE VendorId = @VendorId AND InvoiceNo = @invNo", new { po.VendorId, invNo }, tx) > 0)
             throw Invalid("invoiceNo", "This vendor's invoice is already received");
         var fy = FinancialYear;
-        var no = $"GRN/{fy}/{await NextNumber(c, tx, facilityId, "SGRN", fy):D6}";
+        var no = await Hmis.Api.Framework.NumberSeries.NextAsync(c, tx, facilityId, "SGRN");
         var gid = await c.ExecuteScalarAsync<long>(@"INSERT scm.Grn (GrnNo, FacilityId, PoId, VendorId, StoreId, InvoiceNo, InvoiceDate, InvoiceAmount, TaxableAmount, GstAmount, RoundOff, NetAmount, Remarks, ReceivedBy)
             OUTPUT INSERTED.GrnId VALUES (@no, @facilityId, @PoId, @VendorId, @StoreId, @invNo, @d, @InvoiceAmount, 0, 0, 0, 0, @rm, @by)",
             new { no, facilityId, b.PoId, po.VendorId, po.StoreId, invNo, d = invDate.ToDateTime(TimeOnly.MinValue), b.InvoiceAmount, rm = Clean(b.Remarks, 300), by }, tx);
@@ -535,7 +535,7 @@ public sealed partial class ScmService
         if (vendors.Any(v => v != vendorId)) throw Invalid("vendorId", "A batch came from another vendor");
         if (await c.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM scm.Vendor WHERE VendorId = @vendorId", new { vendorId }, tx) == 0) throw Invalid("vendorId", "Choose the vendor");
         var fy = FinancialYear;
-        var no = $"PRT/{fy}/{await NextNumber(c, tx, facilityId, "SPRT", fy):D6}";
+        var no = await Hmis.Api.Framework.NumberSeries.NextAsync(c, tx, facilityId, "SPRT");
         var rid = await c.ExecuteScalarAsync<long>(@"INSERT scm.PurchaseReturn (ReturnNo, FacilityId, VendorId, StoreId, Reason, Amount, CreatedBy) OUTPUT INSERTED.ReturnId
             VALUES (@no, @facilityId, @vendorId, @StoreId, @reason, 0, @by)", new { no, facilityId, vendorId, b.StoreId, reason, by }, tx);
         short n = 0; decimal value = 0;
