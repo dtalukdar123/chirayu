@@ -70,6 +70,10 @@ SELECT u.UserId INTO #goneUser FROM sec.AppUser u
 IF NOT EXISTS (SELECT 1 FROM sec.AppUser WHERE UserId NOT IN (SELECT UserId FROM #goneUser))
     THROW 50001, 'No user has the Administrator role: nothing was changed.', 1;
 
+-- A doctor's own EMR templates go with the doctors (hospital-wide templates stay).
+DELETE FROM emr.Template WHERE DoctorId IS NOT NULL;
+IF @@ROWCOUNT > 0 PRINT 'Removed the doctors'' own EMR templates (hospital-wide templates kept).';
+
 -- 2. Kept rows that point at rows being cleared: an optional link is emptied; a required one means the row goes
 --    (mappings such as a user's stores, or a doctor's template).
 DECLARE @child nvarchar(300), @col nvarchar(300), @nullable bit, @parent sysname, @pcol sysname, @isUser bit;
