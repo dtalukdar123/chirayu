@@ -57,7 +57,7 @@ uh = R["UHID"]
 check("UHID carries on from the old counter", uh["lastIssued"] == int(sql("SELECT LastNumber FROM pat.UhidCounter WHERE FacilityId = 1")[0]) and uh["next"].startswith(uh["prefix"]), uh)
 
 # ---- rules
-S = lambda key, b, expect=200: call("POST", f"/api/number-series?key={key}", b, tok, expect=expect)
+S = lambda key, b, expect=200, t=None: call("POST", f"/api/number-series?key={key}", b, t or tok, expect=expect)
 B = {"prefix": "JMC/OPB/", "periodPart": "MONTH", "separator": "-", "digits": 5, "resetEvery": "MONTH"}
 S("BILL", {**B, "periodPart": "FY"}, 400)                          # month reset needs the month in the number
 S("BILL", {**B, "periodPart": "NONE"}, 400)
@@ -68,7 +68,7 @@ S("NOPE", B, 404)
 S("UHID", {"prefix": "AB:", "periodPart": "FY", "separator": "", "digits": 9, "resetEvery": "NEVER"}, 400)
 S("UHID", {"prefix": "AB:", "periodPart": "NONE", "separator": "", "digits": 9, "resetEvery": "NEVER"}, 400)   # patients exist
 fo = user("maya", "FRONT_OFFICE") if sql("SELECT COUNT(*) FROM sec.Role WHERE Code = 'FRONT_OFFICE'") == ["1"] else None
-if fo: S("BILL", B, 403)
+if fo: S("BILL", B, 403, fo)
 r = S("BILL", B)
 check("new OPD bill format", r["next"] == f"JMC/OPB/{T.strftime('%y%m')}-00001", r)
 r = S("BILL", {**B, "nextNumber": 500})
