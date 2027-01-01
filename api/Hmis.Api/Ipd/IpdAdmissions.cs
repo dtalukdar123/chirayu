@@ -218,7 +218,7 @@ public sealed partial class IpdService
             }
             if (p.PayerType is "CORP" or "INS" && p.PayerId is null) throw Invalid("uhid", "The patient's company or insurer is missing: correct the registration");
 
-            var ipNo = $"IP{await NextNumber(c, tx, facilityId, "IPNO", "ALL"):D6}";
+            var ipNo = await Hmis.Api.Framework.NumberSeries.NextAsync(c, tx, facilityId, "IPNO");
             var now = DateTime.UtcNow;
             var id = await c.ExecuteScalarAsync<long>(@"
                 INSERT ipd.Admission (IpNo, FacilityId, PatientId, AdmittedAt, AdmissionTypeCode, SourceCode, VisitId, AdviceId, DepartmentId, DoctorId, Diagnosis,
@@ -275,7 +275,7 @@ public sealed partial class IpdService
     private async Task<string> InsertDeposit(SqlConnection c, IDbTransaction tx, int facilityId, long admissionId, (string Mode, decimal Amount, string? Reference) d, string by)
     {
         var fy = FinancialYear;
-        var receiptNo = $"DEP/{fy}/{await NextNumber(c, tx, facilityId, "DEPOSIT", fy):D6}";
+        var receiptNo = await Hmis.Api.Framework.NumberSeries.NextAsync(c, tx, facilityId, "DEPOSIT");
         await c.ExecuteAsync("INSERT ipd.Deposit (AdmissionId, ReceiptNo, Mode, Amount, Reference, ReceivedBy) VALUES (@admissionId, @receiptNo, @mode, @amount, @reference, @by)",
             new { admissionId, receiptNo, mode = d.Mode, amount = d.Amount, reference = d.Reference, by }, tx);
         await Audit(c, tx, "ipd.Deposit", receiptNo, "C", null, new { what = "deposit received", admissionId, d.Mode, d.Amount, d.Reference }, by);

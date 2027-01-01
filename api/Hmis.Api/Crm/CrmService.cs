@@ -289,7 +289,7 @@ public sealed partial class CrmService
             // a lead someone adds is theirs unless they give it to another person (or have no right to work leads)
             var ownerId = b.OwnerUserId ?? (who.Can("crm.leads") ? me : null);
             if (ownerId is not null && ownerId != me && !who.Can("crm.manage")) throw new Forbidden("Only a CRM manager can give a lead to someone else.");
-            var no = $"LD/{Fy}/{await NextNumber(c, tx, who.FacilityId, "CRMLEAD"):D6}";
+            var no = await Hmis.Api.Framework.NumberSeries.NextAsync(c, tx, who.FacilityId, "CRMLEAD");
             leadId = await c.ExecuteScalarAsync<long>(@"INSERT crm.Lead (FacilityId, LeadNo, Name, Mobile, Email, GenderCode, AgeYears, City, SourceCode, CampaignId, DepartmentId,
                     Interest, Priority, Stage, OwnerUserId, PatientId, Notes, ReferrerId, CreatedBy) OUTPUT INSERTED.LeadId
                 VALUES (@f, @no, @name, @mobile, @email, @gender, @age, @city, @source, @campaignId, @departmentId, @interest, @priority, 'NEW', @ownerId, @patientId, @notes, @referrerId, @by)",
@@ -587,7 +587,7 @@ public sealed partial class CrmService
         int cid;
         if (id is null)
         {
-            var no = $"CMP/{Fy}/{await NextNumber(c, tx, who.FacilityId, "CRMCMP"):D4}";
+            var no = await Hmis.Api.Framework.NumberSeries.NextAsync(c, tx, who.FacilityId, "CRMCMP");
             cid = await c.ExecuteScalarAsync<int>(@"INSERT crm.Campaign (FacilityId, CampaignNo, Name, Kind, StartDate, EndDate, Budget, TargetLeads, Place, Description, IsActive, CreatedBy)
                 OUTPUT INSERTED.CampaignId VALUES (@f, @no, @name, @kind, @start, @end, @budget, @target, @place, @description, @active, @by)",
                 new { f = who.FacilityId, no, v.name, v.kind, v.start, v.end, v.budget, v.target, v.place, v.description, v.active, by = who.Username }, tx);

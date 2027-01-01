@@ -114,7 +114,7 @@ public sealed class FrontMoneyService
         await using var c = await _db.OpenAsync();
         await using var tx = (SqlTransaction)await c.BeginTransactionAsync();
         var p = await PatientAsync(c, tx, b.Uhid, who);
-        var no = $"ADV/{Fy}/{await NextNumber(c, tx, p.FacilityId, "ADVANCE"):D6}";
+        var no = await Hmis.Api.Framework.NumberSeries.NextAsync(c, tx, p.FacilityId, "ADVANCE");
         var id = await c.ExecuteScalarAsync<long>(@"INSERT bill.Advance (FacilityId, PatientId, Kind, Amount, DocNo, Mode, Reference, Purpose, Remarks, DoneBy)
             OUTPUT INSERTED.AdvanceId VALUES (@f, @p, 'RECEIPT', @amount, @no, @mode, @ref, @purpose, @rem, @u)",
             new { f = p.FacilityId, p = p.Id, amount, no, mode = b.Mode!.ToUpperInvariant(), @ref = Clean(b.Reference, 60), purpose, rem = Clean(b.Remarks, 250), u = who.Username }, tx);
@@ -157,7 +157,7 @@ public sealed class FrontMoneyService
         await c.ExecuteAsync("SELECT PatientId FROM pat.Patient WITH (UPDLOCK) WHERE PatientId = @id", new { id = p.Id }, tx);
         var free = await BalanceAsync(c, tx, p.Id) - await HeldAsync(c, tx, p.Id);
         if (amount > free) throw Invalid("amount", $"Only ₹{free:0.00} of the advance can be used");
-        var rct = $"RCT/{Fy}/{await NextNumber(c, tx, p.FacilityId, "RECEIPT"):D6}";
+        var rct = await Hmis.Api.Framework.NumberSeries.NextAsync(c, tx, p.FacilityId, "RECEIPT");
         await c.ExecuteAsync(@"INSERT bill.Payment (BillId, ReceiptNo, Mode, Amount, Reference, ReceivedBy) VALUES (@bill, @rct, 'ADVANCE', @amount, N'From the advance', @u);
             UPDATE bill.Bill SET PaidAmount = PaidAmount + @amount, DueAmount = DueAmount - @amount WHERE BillId = @bill;
             INSERT bill.Advance (FacilityId, PatientId, Kind, Amount, DocNo, BillId, Remarks, DoneBy) VALUES (@f, @p, 'APPLY', -@amount, @billNo, @bill, @rct, @u);",
@@ -180,7 +180,7 @@ public sealed class FrontMoneyService
         await c.ExecuteAsync("SELECT PatientId FROM pat.Patient WITH (UPDLOCK) WHERE PatientId = @id", new { id = p.Id }, tx);
         var free = await BalanceAsync(c, tx, p.Id) - await HeldAsync(c, tx, p.Id);
         if (amount > free) throw Invalid("amount", $"Only ₹{free:0.00} of the advance can be moved");
-        var dep = $"DEP/{Fy}/{await NextNumber(c, tx, p.FacilityId, "DEPOSIT"):D6}";
+        var dep = await Hmis.Api.Framework.NumberSeries.NextAsync(c, tx, p.FacilityId, "DEPOSIT");
         await c.ExecuteAsync(@"INSERT ipd.Deposit (AdmissionId, ReceiptNo, Mode, Amount, Reference, ReceivedBy) VALUES (@a, @dep, 'ADVANCE', @amount, 'From the OP advance', @u);
             INSERT bill.Advance (FacilityId, PatientId, Kind, Amount, DocNo, AdmissionId, Remarks, DoneBy) VALUES (@f, @p, 'TRANSFER', -@amount, @dep, @a, @ip, @u);",
             new { a = adm.Id, dep, amount, u = who.Username, f = p.FacilityId, p = p.Id, ip = adm.IpNo }, tx);
@@ -350,7 +350,7 @@ public sealed class FrontMoneyService
         await using var tx = (SqlTransaction)await c.BeginTransactionAsync();
         var r = await RefundForUpdateAsync(c, tx, id, who);
         if (r.Status != "APPROVED") throw Invalid("id", "Only an approved refund can be paid");
-        var no = $"RFN/{Fy}/{await NextNumber(c, tx, r.FacilityId, "OPREFUND"):D6}";
+        var no = await Hmis.Api.Framework.NumberSeries.NextAsync(c, tx, r.FacilityId, "OPREFUND");
         if (b.ToAdvance == true)
         {
             if (r.Source == "ADVANCE") throw Invalid("toAdvance", "Advance money is already in the advance");
@@ -536,7 +536,7 @@ public sealed class FrontMoneyService
         string no;
         if (id is null)
         {
-            no = $"EST/{Fy}/{await NextNumber(c, tx, who.FacilityId, "ESTIMATE"):D6}";
+            no = await Hmis.Api.Framework.NumberSeries.NextAsync(c, tx, who.FacilityId, "ESTIMATE");
             id = await c.ExecuteScalarAsync<long>(@"INSERT bill.Estimate (FacilityId, EstimateNo, Kind, PatientId, PatientName, Mobile, Title, DoctorId, BedTypeId, WardDays, IcuBedTypeId, IcuDays,
                     TariffId, ContingencyPercent, SubTotal, Contingency, Total, Notes, ValidTill, CreatedBy)
                 OUTPUT INSERTED.EstimateId VALUES (@f, @no, @kind, @pid, @pname, @mobile, @title, @doc, @bt, @wd, @icu, @id_, @tariff, @cp, @sub, @cont, @total, @notes, @vt, @u)",

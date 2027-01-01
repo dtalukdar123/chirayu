@@ -38,9 +38,8 @@ public sealed partial class OpdService
     internal static async Task<(long VisitId, int TokenNo)> CreateWalkIn(SqlConnection c, IDbTransaction tx, long patientId, string uhid, DoctorDto doctor, VisitTypeInfo vt,
         int facilityId, DateOnly today, string by)
     {
-        var visitSeq = await NextNumber(c, tx, facilityId, today, "VISIT", 0);
+        var visitNo = await Hmis.Api.Framework.NumberSeries.NextAsync(c, tx, facilityId, "VISIT");
         var token = await NextNumber(c, tx, facilityId, today, "TOKEN", doctor.Id);
-        var visitNo = "OP" + today.ToString("yyMMdd") + visitSeq.ToString("D5");
         long visitId;
         try
         {

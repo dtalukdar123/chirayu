@@ -298,7 +298,7 @@ public sealed partial class IpBillingService
         var paid = payments.Sum(x => R2(x.Amount));
         if (paid != patientPays) throw Invalid("payments", patientPays == 0 ? $"{terms.PayerName} pays the whole bill: take no payment" : $"Collect ₹{patientPays:0.00} (entered ₹{paid:0.00})");
         var fy = FinancialYear;
-        var billNo = $"PHB/{fy}/{await NextNumber(c, tx, facilityId, "PHBILL", fy):D6}";
+        var billNo = await Hmis.Api.Framework.NumberSeries.NextAsync(c, tx, facilityId, "PHBILL");
         var svc = await c.ExecuteScalarAsync<int?>("SELECT ServiceId FROM bill.Service WHERE FacilityId = @facilityId AND Code = 'PHARMACY'", new { facilityId }, tx)
             ?? throw new OpdConflict("The service PHARMACY is missing. Run database change 054.");
         var remarks = Clean(b.Remarks, 250) ?? "Pharmacy OP sale";
@@ -329,7 +329,7 @@ public sealed partial class IpBillingService
         }
         if (payments.Count > 0)
         {
-            var receiptNo = $"RCT/{fy}/{await NextNumber(c, tx, facilityId, "RECEIPT", fy):D6}";
+            var receiptNo = await Hmis.Api.Framework.NumberSeries.NextAsync(c, tx, facilityId, "RECEIPT");
             foreach (var pm in payments) await BillingService.InsertPaymentAsync(c, tx, billId, receiptNo, pm with { Mode = pm.Mode!.Trim() }, username);
         }
         if (b.EncounterId is { } enId)
@@ -407,7 +407,7 @@ public sealed partial class IpBillingService
         await CheckStore(c, tx, bill.StoreId, facilityId, username, allStores);
         if (bill.Status != "FINAL") throw new OpdConflict("This bill is cancelled.");
         var fy = FinancialYear;
-        var returnNo = $"PSR/{fy}/{await NextNumber(c, tx, facilityId, "PHSRETURN", fy):D6}";
+        var returnNo = await Hmis.Api.Framework.NumberSeries.NextAsync(c, tx, facilityId, "PHSRETURN");
         var returnId = await c.ExecuteScalarAsync<long>(@"INSERT phm.SaleReturn (FacilityId, ReturnNo, BillId, Amount, Reason, DoneBy) OUTPUT INSERTED.ReturnId
             VALUES (@facilityId, @returnNo, @billId, 0, @reason, @username)", new { facilityId, returnNo, billId, reason, username }, tx);
         decimal value = 0;

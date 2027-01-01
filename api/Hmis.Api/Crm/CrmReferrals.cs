@@ -507,7 +507,7 @@ public sealed partial class CrmService
         if (lines.Count == 0) throw new OpdConflict("Nothing to pay for this referrer in the period: no bills under their payout terms, or all are on earlier statements.");
         var amounts = lines.Select(l => R2((decimal)l.billAmount * (decimal)l.pct / 100)).ToList();
         var gross = amounts.Sum(); var tdsPct = (decimal)x.tdsPct; var tds = R2(gross * tdsPct / 100);
-        var no = $"PO/{Fy}/{await NextNumber(c, tx, who.FacilityId, "CRMPAY"):D4}";
+        var no = await Hmis.Api.Framework.NumberSeries.NextAsync(c, tx, who.FacilityId, "CRMPAY");
         var pid = await c.ExecuteScalarAsync<int>(@"INSERT crm.Payout (FacilityId, PayoutNo, ReferrerId, FromDate, ToDate, Gross, TdsPct, Tds, Net, CreatedBy) OUTPUT INSERTED.PayoutId
             VALUES (@f, @no, @rid, @from, @to, @gross, @tdsPct, @tds, @net, @by)",
             new { f = who.FacilityId, no, rid = (int)x.id, from = D(from), to = D(to), gross, tdsPct, tds, net = gross - tds, by = who.Username }, tx);

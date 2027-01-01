@@ -797,7 +797,7 @@ public sealed class EmrService
         if (h.EncounterId is null) throw new OpdConflict("Save the consultation note first, then issue the certificate");
         if (b.FromDate is { } ff && ff < h.VisitDate.AddDays(-30)) throw Invalid("fromDate", "The rest period cannot start more than 30 days before the visit");
         var fy = FinancialYear;
-        var certNo = $"MC/{fy}/{await NextNumber(c, tx, facilityId, "MEDCERT", fy):D6}";
+        var certNo = await Hmis.Api.Framework.NumberSeries.NextAsync(c, tx, facilityId, "MEDCERT");
         var id = await c.ExecuteScalarAsync<long>(@"INSERT emr.Certificate (CertNo, FacilityId, PatientId, EncounterId, DoctorId, Kind, FromDate, ToDate, Diagnosis, Remarks, IssuedBy)
             OUTPUT INSERTED.CertificateId VALUES (@certNo, @facilityId, @pid, @eid, @doc, @kind, @FromDate, @ToDate, @dx, @remarks, @by)",
             new { certNo, facilityId, pid = h.PatientId, eid = h.EncounterId, doc = h.DoctorId, kind, b.FromDate, b.ToDate, dx = Clean(b.Diagnosis, 300), remarks = Clean(b.Remarks, 1000), by }, tx);

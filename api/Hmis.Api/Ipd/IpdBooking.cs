@@ -162,7 +162,7 @@ public sealed partial class IpdService
         }
         else
         {
-            no = $"BKG/{FinancialYear}/{await NextNumber(c, tx, facilityId, "BEDBOOK", FinancialYear):D6}";
+            no = await Hmis.Api.Framework.NumberSeries.NextAsync(c, tx, facilityId, "BEDBOOK");
             id = await c.ExecuteScalarAsync<long>(@"INSERT ipd.BedBooking (FacilityId, BookingNo, PatientId, AdviceId, ExpectedAt, ExpectedDays, WardClassCode, BedTypeId, BedId, DoctorId, DepartmentId, Purpose, Notes, CreatedBy)
                 OUTPUT INSERTED.BookingId VALUES (@facilityId, @no, @pid, @adv, @atUtc, @days, @wardClass, @bedTypeId, @bedId, @did, @deptId, @purpose, @notes, @by)", new
                 { facilityId, no, args.pid, args.adv, atUtc, args.days, wardClass, bedTypeId, args.bedId, args.did, deptId, args.purpose, args.notes, by }, tx);
@@ -304,7 +304,7 @@ public sealed partial class IpdService
         if (payerType is not ("INS" or "CORP" or "GOV")) throw Invalid("uhid", "Pre-authorisation is for patients paid by an insurer, a company or a government scheme. Correct the patient's payer first.");
         var req = Math.Round(b.RequestedAmount ?? 0, 2);
         if (req < 0) throw Invalid("requestedAmount", "Enter the amount asked for");
-        var no = $"PA/{FinancialYear}/{await NextNumber(c, tx, facilityId, "PREAUTH", FinancialYear):D6}";
+        var no = await Hmis.Api.Framework.NumberSeries.NextAsync(c, tx, facilityId, "PREAUTH");
         var id = await c.ExecuteScalarAsync<long>(@"INSERT ipd.PreAuth (FacilityId, PreAuthNo, PatientId, AdmissionId, BookingId, PayerType, PayerId, SchemeCode, PolicyNumber, MemberId, PayerRef,
                 Diagnosis, Treatment, ExpectedDays, RequestedAmount, LastEventAt, CreatedBy)
             OUTPUT INSERTED.PreAuthId VALUES (@facilityId, @no, @patientId, @aid, @bk, @payerType, @payerId, @scheme, @policy, @member, @ref, @diagnosis, @treat, @days, @req, SYSUTCDATETIME(), @by)",

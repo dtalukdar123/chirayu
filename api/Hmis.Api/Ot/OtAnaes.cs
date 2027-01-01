@@ -186,7 +186,7 @@ public sealed partial class OtService
             if (p.FacilityId != who.FacilityId && !who.Admin) throw new Hmis.Api.Hr.Forbidden("This patient is registered at another hospital.");
             pid = p.Id;
         }
-        var no = $"PAC/{Fy}/{await NextNumber(c, tx, who.FacilityId, "OTPAC", Fy):D6}";
+        var no = await Hmis.Api.Framework.NumberSeries.NextAsync(c, tx, who.FacilityId, "OTPAC");
         var id = await c.ExecuteScalarAsync<long>(@"INSERT ot.Pac (FacilityId, PacNo, PatientId, SurgeryId, AnaesthetistId, Comorbidities, Medications, Allergies, PastAnaesthesia, Habits, OtherHistory,
                 WeightKg, HeightCm, Pulse, Sbp, Dbp, Spo2, Rr, Cvs, Rs, Mallampati, MouthOpening, Thyromental, NeckMovement, Dentition, DifficultAirway, Investigations,
                 Asa, AsaE, PlanType, PlanNotes, Fitness, RiskNotes, NpoSolidsHours, NpoClearHours, Premedication, Instructions, BloodUnits, ConsentTaken, ValidUntil, DoneBy)

@@ -163,7 +163,7 @@ public sealed partial class CrmService
         }
         var ratings = answers.Where(a => a.R is not null).Select(a => a.R!.Value).ToList();
         decimal? avg = ratings.Count > 0 ? Math.Round((decimal)ratings.Average(), 2) : null;
-        var no = $"FB/{Fy}/{await NextNumber(c, tx, f, "CRMFB"):D6}";
+        var no = await Hmis.Api.Framework.NumberSeries.NextAsync(c, tx, f, "CRMFB");
         var comments = Clean(b.Comments, 2000);
         var fid = await c.ExecuteScalarAsync<long>(@"INSERT crm.Feedback (FacilityId, FeedbackNo, Kind, PatientId, VisitId, AdmissionId, DoctorId, DepartmentId, Channel, Nps, AvgRating, Comments, GivenBy, CreatedBy)
             OUTPUT INSERTED.FeedbackId VALUES (@f, @no, @kind, @pid, @v, @a, @doc, @dep, @channel, @nps, @avg, @comments, @given, @by)",
@@ -177,7 +177,7 @@ public sealed partial class CrmService
         {
             var area = low.Count > 0 ? qs[low[0].Q].Area : "OTHER";
             var sev = nps <= 3 || low.Any(a => a.R == 1) ? "HIGH" : "MEDIUM";
-            gno = $"GRV/{Fy}/{await NextNumber(c, tx, f, "CRMGRV"):D4}";
+            gno = await Hmis.Api.Framework.NumberSeries.NextAsync(c, tx, f, "CRMGRV");
             var weak = string.Join(", ", low.Select(a => Areas[qs[a.Q].Area]).Distinct());
             var gid = await c.ExecuteScalarAsync<long>(@"INSERT crm.Grievance (FacilityId, GrievanceNo, Source, FeedbackId, PatientId, ComplainantName, Mobile, CategoryCode, DepartmentId, Severity, Subject,
                     Description, DueAt, CreatedBy) OUTPUT INSERTED.GrievanceId
@@ -365,7 +365,7 @@ public sealed partial class CrmService
         long gid;
         if (id is null)
         {
-            var no = $"GRV/{Fy}/{await NextNumber(c, tx, who.FacilityId, "CRMGRV"):D4}";
+            var no = await Hmis.Api.Framework.NumberSeries.NextAsync(c, tx, who.FacilityId, "CRMGRV");
             gid = await c.ExecuteScalarAsync<long>(@"INSERT crm.Grievance (FacilityId, GrievanceNo, Source, PatientId, ComplainantName, Mobile, Relation, CategoryCode, DepartmentId, Severity, Subject,
                     Description, OwnerUserId, DueAt, CreatedBy) OUTPUT INSERTED.GrievanceId
                 VALUES (@f, @no, @source, @pid, @name, @mobile, @rel, @cat, @dep, @sev, @subject, @desc, @owner, DATEADD(hour, @h, SYSUTCDATETIME()), @by)",

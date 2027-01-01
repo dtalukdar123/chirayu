@@ -803,7 +803,7 @@ public sealed partial class IpBillingService
         var fy = FinancialYear;
         foreach (var pm in pays)
         {
-            var dep = $"DEP/{fy}/{await NextNumber(c, tx, facilityId, "DEPOSIT", fy):D6}";
+            var dep = await Hmis.Api.Framework.NumberSeries.NextAsync(c, tx, facilityId, "DEPOSIT");
             await c.ExecuteAsync("INSERT ipd.Deposit (AdmissionId, ReceiptNo, Mode, Amount, Reference, ReceivedBy) VALUES (@id, @dep, @Mode, @Amount, @refText, @by)",
                 new { id = a.Id, dep, pm.Mode, pm.Amount, refText = $"From {bill.BillNo}" + (pm.Reference is null ? "" : " · " + pm.Reference), by }, tx);
             await c.ExecuteAsync("UPDATE bill.Payment SET Status = 'CANCELLED' WHERE PaymentId = @PaymentId", new { pm.PaymentId }, tx);
@@ -935,7 +935,7 @@ public sealed partial class IpBillingService
         }
 
         var fy = FinancialYear;
-        var billNo = $"IPB/{fy}/{await NextNumber(c, tx, facilityId, "IPBILL", fy):D6}";
+        var billNo = await Hmis.Api.Framework.NumberSeries.NextAsync(c, tx, facilityId, "IPBILL");
         var billId = await c.ExecuteScalarAsync<long>(@"
             INSERT bill.Bill (BillNo, FacilityId, PatientId, TariffId, PayerId, SchemeCode, PayerTypeCode, BillType, BillKind, GrossAmount, DiscountAmount, TaxAmount, RoundOff, NetAmount,
                               PaidAmount, CreditAmount, FreeAmount, DueAmount, DepositAdjusted, RefundAmount, DiscountReason, Remarks, ClaimNo, PolicyNo, CreatedBy, AdmissionId,
@@ -968,13 +968,13 @@ public sealed partial class IpBillingService
         await c.ExecuteAsync("UPDATE bill.IpCharge SET BillId = @billId WHERE IpChargeId IN @ids", new { billId, ids }, tx);
         if (payments.Count > 0)
         {
-            var receiptNo = $"RCT/{fy}/{await NextNumber(c, tx, facilityId, "RECEIPT", fy):D6}";
+            var receiptNo = await Hmis.Api.Framework.NumberSeries.NextAsync(c, tx, facilityId, "RECEIPT");
             foreach (var pm in payments)
                 await BillingService.InsertPaymentAsync(c, tx, billId, receiptNo, pm with { Mode = pm.Mode!.Trim() }, by);
         }
         if (refund > 0)
         {
-            var refNo = $"REF/{fy}/{await NextNumber(c, tx, facilityId, "REFUND", fy):D6}";
+            var refNo = await Hmis.Api.Framework.NumberSeries.NextAsync(c, tx, facilityId, "REFUND");
             await c.ExecuteAsync("INSERT ipd.Refund (AdmissionId, BillId, ReceiptNo, Mode, Amount, Reference, PaidBy) VALUES (@id, @billId, @refNo, @refundMode, @refund, @refundRef, @by)",
                 new { id = a.Id, billId, refNo, refundMode, refund, refundRef, by }, tx);
         }
@@ -1011,7 +1011,7 @@ public sealed partial class IpBillingService
             var fy = FinancialYear;
             foreach (var p in pays)
             {
-                var dep = $"DEP/{fy}/{await NextNumber(c, tx, facilityId, "DEPOSIT", fy):D6}";
+                var dep = await Hmis.Api.Framework.NumberSeries.NextAsync(c, tx, facilityId, "DEPOSIT");
                 await c.ExecuteAsync("INSERT ipd.Deposit (AdmissionId, ReceiptNo, Mode, Amount, Reference, ReceivedBy) VALUES (@admissionId, @dep, @Mode, @Amount, @refText, @by)",
                     new { admissionId, dep, p.Mode, p.Amount, refText = $"From cancelled {bill.BillNo}" + (p.Reference is null ? "" : " · " + p.Reference), by }, tx);
                 await c.ExecuteAsync("UPDATE bill.Payment SET Status = 'CANCELLED' WHERE PaymentId = @PaymentId", new { p.PaymentId }, tx);

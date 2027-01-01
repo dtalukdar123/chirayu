@@ -322,6 +322,8 @@ DROP TABLE IF EXISTS fx.FormRecord;
 DROP TABLE IF EXISTS fx.FormVersion;
 DROP TABLE IF EXISTS fx.Form;
 DROP TABLE IF EXISTS fx.Module;
+DROP TABLE IF EXISTS fx.SeriesCounter;   -- change 117
+DROP TABLE IF EXISTS fx.NumberSeries;
 DROP TABLE IF EXISTS fx.Counter;
 
 -- Health plans (change 090)

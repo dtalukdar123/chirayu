@@ -56,6 +56,8 @@ builder.Services.AddScoped<Hmis.Api.Billing.HealthPlanService>();   // change 09
 builder.Services.AddScoped<Hmis.Api.Crm.CrmService>();   // change 107
 builder.Services.AddScoped<Hmis.Api.Ot.OtService>();   // change 114
 builder.Services.AddScoped<Hmis.Api.Icu.IcuService>();   // change 115
+builder.Services.AddScoped<Hmis.Api.Framework.NumberSeries>();   // change 117
+Hmis.Api.Framework.NumberSeries.UtcOffsetMinutes = cfg.GetValue("Hospital:UtcOffsetMinutes", 330);
 builder.Services.AddScoped<Hmis.Api.Emr.DischargeService>();   // change 091
 builder.Services.AddScoped<Hmis.Api.Opd.FrontDeskService>();   // change 088
 builder.Services.AddScoped<Hmis.Api.Geo.GeoService>();
@@ -317,6 +319,7 @@ app.MapHealthPlanEndpoints();   // change 090
 app.MapCrmEndpoints();   // change 107
 app.MapOtEndpoints();   // change 114
 app.MapIcuEndpoints();   // change 115
+app.MapNumberSeriesEndpoints();   // change 117
 app.MapDischargeEndpoints();   // change 091
 app.MapFrontDeskEndpoints();   // change 088
 app.MapErEndpoints();

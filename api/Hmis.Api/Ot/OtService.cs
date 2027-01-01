@@ -330,7 +330,7 @@ public sealed partial class OtService
             if (p.FacilityId != who.FacilityId && !who.Admin) throw new Hmis.Api.Hr.Forbidden("This patient is registered at another hospital.");
             var adm = await c.ExecuteScalarAsync<long?>("SELECT TOP 1 AdmissionId FROM ipd.Admission WHERE PatientId = @pid AND FacilityId = @f AND Status = 'ADMITTED' ORDER BY AdmittedAt DESC",
                 new { pid = p.Id, f = who.FacilityId }, tx);
-            var no = $"SRG/{Fy}/{await NextNumber(c, tx, who.FacilityId, "OTSRG", Fy):D6}";
+            var no = await Hmis.Api.Framework.NumberSeries.NextAsync(c, tx, who.FacilityId, "OTSRG");
             sid = await c.ExecuteScalarAsync<long>(@"INSERT ot.Surgery (FacilityId, SurgeryNo, PatientId, AdmissionId, ProcedureServiceId, ProcedureName, Side, Urgency, Diagnosis, SurgeonId,
                     AssistantId, AnaesthetistId, AnaesthesiaType, PlannedDate, EstimatedMinutes, ConsentTaken, PreOpNotes, RequestedBy)
                 OUTPUT INSERTED.SurgeryId VALUES (@f, @no, @pid, @adm, @psid, @procName, @side, @urg, @dx, @surg, @asst, @an, @anaes, @planned, @mins, @consent, @pre, @by)",
